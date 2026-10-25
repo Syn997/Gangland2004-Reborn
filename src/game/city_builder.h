@@ -19,7 +19,8 @@
 
 namespace reborn {
 
-std::vector<LevelObject> BuildCity(const FmpMap& map, const TileCatalog& catalog);
+/// Places every object of the map; `buildings` receives one entry per building (ids = indices).
+std::vector<LevelObject> BuildCity(const FmpMap& map, const TileCatalog& catalog, std::vector<LevelBuilding>& buildings);
 
 /// Applies a catalogue Type to an object's blend mode and visibility.
 void ApplyObjectType(const TileObjectDef& def, StaticObject& object);

@@ -13,11 +13,23 @@
 //  Types load on first use and stay cached. Each animation becomes one GPU buffer holding all key
 //  frames (positions + smoothed normals); the shader blends between two of them.
 //
+//  Combat data:
+//      text/characterproperties/<id>.ini   HitPoints, WalkSpeed / RunSpeed (cm/s), VisualRange (m),
+//                                          [Levels] Accuracy1 / Armor1 (percent, level 1 is used)
+//      character.ini [GENERAL] weaponfire = HANDGUN            the weapon the character carries
+//      character.ini [<state>] attackframes = 2;15;            frames where a shot / blow happens
+//                              weapon = HANDGUN, sockets = 1|2 (one or two hands)
+//                              bloodframe / bloodx / bloodz    (DIE) when and where the blood pool appears
+//
+//  Hand sockets: the model has a material "socket" with two small triangles, one per hand. They are
+//  animated like every other vertex, so a weapon drawn in the triangle's frame follows the hand.
+//
 //      CharacterType* hero = GetCharacters().Get("HERO");
 //      const CharacterAnimation* walk = hero->Animation("walk");
 // =====================================================================================================
 #pragma once
 
+#include "core/math_types.h"
 #include "render/scene_types.h"
 
 #include <map>
@@ -31,12 +43,33 @@ class IniFile;
 class TextureCache;
 struct CloneMap;
 struct MmoLayer;
+struct MmoModel;
 
 struct CharacterAnimation {
     std::string name, file;
     float fps = 25.f;
     int startFrame = 0;
-    MorphAnimation gpu;   // states that use the same file share gpu.frameBuffer
+    MorphAnimation gpu;                 // states that use the same file share gpu.frameBuffer
+
+    // combat
+    std::string weapon;                 // weapon this state is made for (FIST, HANDGUN ...), may be empty
+    int sockets = 1;                    // hands holding a weapon
+    std::vector<float> attackTimes;     // seconds into the animation where a shot / blow happens
+    float bloodTime = -1;               // DIE: seconds until the blood pool appears (-1 = none)
+    float bloodX = 0, bloodZ = 0;       // DIE: blood pool offset (model space)
+
+    /// Socket vertex positions per key frame: frames x (2 hands x 3 corners), empty if the model has none.
+    std::shared_ptr<const std::vector<Vec3>> socketFrames;
+};
+
+/// From text/characterproperties/<id>.ini (values converted to metres and seconds).
+struct CharacterStats {
+    float hitPoints = 200;
+    float walkSpeed = 1.65f, runSpeed = 4.5f;   // m/s
+    float visualRange = 30;                     // metres
+    float accuracy = 100;                       // percent, multiplies the weapon's accuracy
+    float damageTaken = 100;                    // percent of incoming damage that hurts ("Armor")
+    float woundedBelow = 30;                    // percent of hit points: wounded animations below this
 };
 
 class CharacterType {
@@ -54,6 +87,8 @@ public:
     const MorphMesh& Mesh() const { return mMesh; }
 
     bool HasAnimation(const std::string& state) const { return mAnimations.count(state) != 0; }
+    /// The state if it exists, without fallback.
+    const CharacterAnimation* FindAnimation(const std::string& state) const;
     /// The state, or idle / walk / any as fallbacks (null only if the type has no animations).
     const CharacterAnimation* Animation(const std::string& state) const;
     std::vector<std::string> AnimationNames() const;
@@ -61,8 +96,18 @@ public:
     /// Textures per material for a clothing variant (cached). `poor` = the poor clothing set.
     const std::vector<const Texture*>& SkinTextures(int variant, bool poor, TextureCache& textures);
 
+    const CharacterStats& Stats() const { return mStats; }
+    /// [GENERAL] weaponfire, e.g. "HANDGUN" (empty: unarmed).
+    const std::string& DefaultWeapon() const { return mDefaultWeapon; }
+
+    /// Model-space frame of a hand at a moment of an animation: origin in the palm, -Z along the
+    /// barrel of a held gun, +Y up. False if the model or animation has no socket data.
+    bool HandTransform(const CharacterAnimation& animation, float animTime, bool rightHand, Mat4& out) const;
+
 private:
     std::string SkinTexturePath(int material, int variant, bool poor) const;
+    void LoadStats();
+    void FindSockets(const MmoModel& model);
     bool LoadAnimations(const IniFile& ini, const std::string& animPath, const MmoLayer& rest,
                         const CloneMap& clones);
 
@@ -74,6 +119,16 @@ private:
     std::vector<bool> mMaterialHidden;            // sockets and untextured helpers
     std::map<std::string, CharacterAnimation> mAnimations;
     std::map<int, std::vector<const Texture*>> mSkins;   // key: variant * 2 + poor
+    CharacterStats mStats;
+    std::string mDefaultWeapon;
+
+    /// One hand socket triangle, vertices ordered (corner, along the arm, up).
+    struct HandSocket {
+        uint16_t corner = 0, arm = 0, up = 0;
+        float forwardSign = 1;   // makes cross(arm, up) point forward (-Z) in the rest pose
+        bool rightHand = false;  // +X in model space
+    };
+    std::vector<HandSocket> mSockets;   // 0..2
 };
 
 class CharacterLibrary {

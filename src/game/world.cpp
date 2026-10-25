@@ -14,6 +14,7 @@ namespace reborn {
 namespace {
 
 const char* const kSelectionRingModel = "data/models/general/characters/character_selection/character_selection.mmo";
+const char* const kBloodModel = "data/models/general/effects/blood/blood.mmo";
 
 /// Yaw that makes a character (facing -Z) look along (dx, dz).
 float CharacterYawFor(float dx, float dz) { return std::atan2(-dx, -dz); }
@@ -42,6 +43,7 @@ void World::Init(const Level& level) {
 void World::Clear() {
     mAgents.clear();
     mCars.clear();
+    mBlood.clear();
     mNextId = 1;
 }
 
@@ -59,7 +61,9 @@ Agent* World::Spawn(const std::string& characterType, Team team, const Vec3& pos
     agent.skin = mRandom.Index(4);
     agent.animationTime = mRandom.Range(0, 3);   // so a crowd does not move in lockstep
     agent.wanderTimer = mRandom.Range(0, 6);
+    agent.health = agent.maxHealth = type->Stats().hitPoints;
     mAgents.push_back(agent);
+    GiveWeapon(mAgents.back(), type->DefaultWeapon());
     return &mAgents.back();
 }
 
@@ -121,12 +125,67 @@ Agent* World::FindAgent(int id) {
     return nullptr;
 }
 
+Car* World::FindCar(int id) {
+    for (Car& c : mCars)
+        if (c.id == id) return &c;
+    return nullptr;
+}
+
 void World::MoveTo(Agent& agent, const Vec3& target, bool run) {
     if (!agent.alive) return;
     agent.path = mNav.FindPath(agent.position, target);
     agent.pathIndex = 0;
     agent.running = run;
     agent.oneShotPlaying = false;
+    agent.boardingVehicleId = 0;   // a new order cancels getting into a car
+}
+
+Vec3 World::DoorPosition(const Car& car) const {
+    const Vehicle& v = car.vehicle;
+    const Vec3 right(std::sin(v.yaw), 0, std::cos(v.yaw));   // right of the driving direction
+    return v.position - right * (v.type->halfWidth + 0.7f);
+}
+
+void World::Board(Agent& agent, Car& car) {
+    if (!agent.alive || agent.InVehicle()) return;
+    MoveTo(agent, DoorPosition(car), agent.running);
+    agent.boardingVehicleId = car.id;
+    if (agent.path.empty()) TryEnterVehicle(agent);   // already standing at the door
+}
+
+void World::TryEnterVehicle(Agent& agent) {
+    constexpr float kReach = 3.f;   // metres from the door
+    Car* car = FindCar(agent.boardingVehicleId);
+    agent.boardingVehicleId = 0;
+    if (!car || (int)car->passengers.size() >= car->seats) return;
+    if (DistanceXZ(agent.position, DoorPosition(*car)) > kReach) return;
+    agent.vehicleId = car->id;
+    agent.selected = false;
+    agent.path.clear();
+    agent.pathIndex = 0;
+    car->passengers.push_back(agent.id);
+    car->parked = false;
+    if (onBoard) onBoard(agent, *car);
+}
+
+void World::Unload(Car& car) {
+    const Vec3 door = DoorPosition(car);
+    const Vec3 back = car.vehicle.Forward() * -1.f;
+    int index = 0;
+    for (int id : car.passengers) {
+        Agent* a = FindAgent(id);
+        if (!a) continue;
+        a->vehicleId = 0;
+        // line up along the car, starting at the door
+        a->position = mNav.NearestWalkable(door + back * (1.1f * index++), 6.f);
+        a->position.y = mNav.HeightAt(a->position);
+        a->yaw = car.vehicle.yaw + kPi / 2;
+        a->animation = "idle";
+        a->animationTime = 0;
+    }
+    car.passengers.clear();
+    car.route.clear();
+    car.routeIndex = 0;
 }
 
 void World::PlayOnce(Agent& agent, const std::string& animation) {
@@ -172,15 +231,30 @@ void World::PlanTrafficRoute(Car& car) {
 // ------------------------------------------------------------------------------------------ update
 
 void World::Update(float dt) {
+    for (BloodPool& b : mBlood) b.age += dt;
     for (Agent& a : mAgents) UpdateAgent(a, dt);
     for (Car& c : mCars) UpdateCar(c, dt);
 }
 
 void World::UpdateAgent(Agent& a, float dt) {
-    if (!a.alive) {
+    if (!a.alive) {   // the die animation plays once and holds; the blood pool spreads at its blood frame
         a.animationTime += dt;
+        const CharacterAnimation* die = a.type->FindAnimation(a.animation);
+        const float bloodTime = die && die->bloodTime >= 0 ? die->bloodTime : 1.5f;
+        if (a.deadTime < bloodTime && a.deadTime + dt >= bloodTime) {
+            const float bx = die ? die->bloodX : 0, bz = die ? die->bloodZ : 0;
+            const Vec3 offset = Mat4::RotateY(a.yaw).TransformPoint({bx, 0, bz});
+            mBlood.push_back({a.position + offset, a.yaw, 0});
+        }
+        a.deadTime += dt;
         return;
     }
+    if (a.InVehicle()) {   // ride along, invisible
+        if (const Car* car = FindCar(a.vehicleId)) a.position = car->vehicle.position;
+        return;
+    }
+    UpdateCombat(a, dt);
+    if (a.fleeing && !a.IsMoving()) a.fleeing = false;
     Vec3 velocity;
     if (a.IsMoving()) {
         const Vec3 waypoint = a.path[a.pathIndex];
@@ -190,15 +264,18 @@ void World::UpdateAgent(Agent& a, float dt) {
             if (++a.pathIndex >= a.path.size()) {
                 a.path.clear();
                 a.pathIndex = 0;
-                if (onArrive) onArrive(a);
+                if (a.boardingVehicleId) TryEnterVehicle(a);
+                else if (onArrive) onArrive(a);
+                if (a.InVehicle()) return;
             }
         } else {
             const Vec3 direction = toWaypoint * (1.f / distance);
-            velocity = direction * (a.running ? mTuning.runSpeed : mTuning.walkSpeed);
+            const CharacterStats& stats = a.type->Stats();
+            velocity = direction * (a.running ? stats.runSpeed : stats.walkSpeed);
             const float wantedYaw = CharacterYawFor(direction.x, direction.z);
             a.yaw += AngleDifference(a.yaw, wantedYaw) * std::min(1.f, dt * 10.f);   // turn smoothly
         }
-    } else if (a.team == Team::Civilian && !a.oneShotPlaying) {
+    } else if (a.team == Team::Civilian && !a.oneShotPlaying && !a.fleeing) {
         a.wanderTimer -= dt;
         if (a.wanderTimer <= 0) {
             a.wanderTimer = mRandom.Range(4, 14);
@@ -212,7 +289,7 @@ void World::UpdateAgent(Agent& a, float dt) {
     // personal space: push away from anyone closer than personalSpace
     const float space = mTuning.personalSpace;
     for (const Agent& other : mAgents) {
-        if (&other == &a || !other.alive) continue;
+        if (&other == &a || !other.alive || other.InVehicle()) continue;
         const float dx = a.position.x - other.position.x, dz = a.position.z - other.position.z;
         const float d2 = dx * dx + dz * dz;
         if (d2 < space * space && d2 > 1e-6f) {
@@ -243,40 +320,71 @@ void World::UpdateAgentAnimation(Agent& a, float dt) {
         }
         return;
     }
-    std::string wanted = a.IsMoving() ? (a.running ? "run" : "walk") : "idle";
-    if (wanted == "run" && !a.type->HasAnimation("run")) wanted = "walk";
+    std::string state = a.IsMoving() ? (a.running ? "run" : "walk") : "idle";
+    if (state == "run" && !a.type->HasAnimation("run")) state = "walk";
+    const std::string wanted = AnimationVariant(a, state, false);   // limps when wounded
     if (wanted != a.animation) {
         a.animation = wanted;
         a.animationTime = 0;
     }
     // play walk/run at the speed the agent actually moves, so feet do not slide
-    const float nominal = a.animation == "run" ? mTuning.runSpeed : mTuning.walkSpeed;
-    a.animationTime += a.animation == "idle" ? dt : dt * std::max(0.5f, a.speed / nominal);
+    const float nominal = state == "run" ? a.type->Stats().runSpeed : a.type->Stats().walkSpeed;
+    a.animationTime += state == "idle" ? dt : dt * std::max(0.5f, a.speed / nominal);
 }
 
-bool World::IsPathBlockedAhead(const Car& car) const {
+World::Obstacle World::FindObstacle(const Car& car, bool reverse) {
+    Obstacle result;
+    for (Agent& a : mAgents)
+        if (a.alive && !a.InVehicle() && CarPathHits(car, reverse, a.position, 1.6f)) {
+            result.blocked = true;
+            result.pedestrian = &a;
+            return result;
+        }
+    if (car.ignoreCarsTime > 0) return result;
+    for (const Car& other : mCars) {
+        if (&other == &car || !CarPathHitsCar(car, reverse, other)) continue;
+        // two cars waiting for each other: the older one (lower id) has right of way
+        if (car.id < other.id && CarPathHitsCar(other, other.reversing, car)) continue;
+        result.blocked = true;
+        result.blockedByCar = true;
+    }
+    return result;
+}
+
+bool World::CarPathHits(const Car& car, bool reverse, const Vec3& point, float clearance) const {
     const Vehicle& v = car.vehicle;
-    const Vec3 forward = v.Forward();
-    const float lookAhead = 6.5f + v.speed * 0.6f;
-    auto blocks = [&](const Vec3& p, float clearance) {
-        Vec3 d = p - v.position;
-        d.y = 0;
-        const float ahead = Dot(d, forward);
-        if (ahead < 0 || ahead > lookAhead) return false;
-        return Length(d - forward * ahead) < clearance;
-    };
-    for (const Agent& a : mAgents)
-        if (a.alive && blocks(a.position, 1.6f)) return true;
-    for (const Car& other : mCars)
-        if (&other != &car && blocks(other.vehicle.position, 2.0f)) return true;
+    const Vec3 direction = v.Forward() * (reverse ? -1.f : 1.f);
+    const float lookAhead = v.type->halfLength + 4.f + std::fabs(v.speed) * 0.6f;
+    Vec3 d = point - v.position;
+    d.y = 0;
+    const float ahead = Dot(d, direction);
+    if (ahead < 0 || ahead > lookAhead) return false;
+    return Length(d - direction * ahead) < clearance;
+}
+
+bool World::CarPathHitsCar(const Car& car, bool reverse, const Car& other) const {
+    // sample the other car's body from its rear to its front
+    const Vec3 forward = other.vehicle.Forward();
+    const float halfLength = other.vehicle.type->halfLength * 0.8f;
+    for (float t : {-1.f, -0.5f, 0.f, 0.5f, 1.f})
+        if (CarPathHits(car, reverse, other.vehicle.position + forward * (halfLength * t), 2.0f)) return true;
     return false;
+}
+
+void World::StepAside(Agent& pedestrian, const Car& car) {
+    // walk 3 m sideways, away from the car's line of travel
+    const Vec3 forward = car.vehicle.Forward();
+    const Vec3 side(-forward.z, 0, forward.x);
+    const Vec3 offset = pedestrian.position - car.vehicle.position;
+    const float away = Dot(offset, side) >= 0 ? 1.f : -1.f;
+    MoveTo(pedestrian, pedestrian.position + side * (3.f * away), false);
 }
 
 void World::UpdateCar(Car& car, float dt) {
     Vehicle& v = car.vehicle;
-    if (car.routeIndex >= car.route.size()) {
-        if (car.traffic) PlanTrafficRoute(car);
-        if (car.routeIndex >= car.route.size()) {   // nowhere to go: roll to a stop
+    if (car.routeIndex >= car.route.size() || !car.HasDriver()) {
+        if (car.traffic && car.routeIndex >= car.route.size()) PlanTrafficRoute(car);
+        if (car.routeIndex >= car.route.size() || !car.HasDriver()) {   // nowhere to go: roll to a stop
             v.speed = std::max(0.f, v.speed - v.type->slowDown * 2 * dt);
             v.Integrate(dt);
             return;
@@ -301,7 +409,10 @@ void World::UpdateCar(Car& car, float dt) {
     Vec3 toTarget = target - v.position;
     toTarget.y = 0;
     const float distance = Length(toTarget);
-    if (distance < 2.2f) {
+    // reached: close enough, or already level with the tile along the travel direction (a car cannot
+    // hit a point inside its turning circle, it would circle around it forever)
+    const float pastTarget = (v.position.x - target.x) * dirX + (v.position.z - target.z) * dirZ;
+    if (distance < 3.f || (pastTarget > -0.5f && distance < kTileSize)) {
         ++car.routeIndex;
         return;
     }
@@ -309,20 +420,47 @@ void World::UpdateCar(Car& car, float dt) {
     // steer towards the target
     const float wantedYaw = std::atan2(-toTarget.z, toTarget.x);
     const float yawError = AngleDifference(v.yaw, wantedYaw);
-    const float maxSteer = v.type->maxSteerAngle * 0.6f;
-    const float steerTarget = std::clamp(yawError * 140.f, -maxSteer, maxSteer);
+    // full lock only at low speed (tight corners), gentler steering when fast
+    const float maxSteer = v.type->maxSteerAngle * (std::fabs(v.speed) < 4.f ? 1.f : 0.6f);
+
+    // three-point turn: when the target is behind, back up with the wheels turned the other way
+    constexpr float kStartReversing = 2.0f, kStopReversing = 0.7f, kMaxReverseSeconds = 4.f;
+    if (car.reversing) {
+        car.reverseTime += dt;
+        if (std::fabs(yawError) < kStopReversing || car.reverseTime > kMaxReverseSeconds) car.reversing = false;
+    } else if (std::fabs(yawError) > kStartReversing && std::fabs(v.speed) < 1.f) {
+        car.reversing = true;
+        car.reverseTime = 0;
+    }
+    const float steerTarget = car.reversing ? (yawError > 0 ? -maxSteer : maxSteer)
+                                            : std::clamp(yawError * 140.f, -maxSteer, maxSteer);
     v.steerAngle += (steerTarget - v.steerAngle) * std::min(1.f, dt * 6.f);
 
     // speed: slow in curves, stop at the destination and for obstacles
-    float desired = std::fabs(yawError) > 0.5f ? 3.f : car.cruiseSpeed;
-    if (!car.traffic && car.routeIndex + 1 >= car.route.size()) desired = std::min(desired, std::max(1.5f, distance));
-    if (IsPathBlockedAhead(car)) desired = 0;
+    float desired = car.reversing ? std::max(v.type->minSpeed, -2.f) : std::fabs(yawError) > 0.5f ? 3.f : car.cruiseSpeed;
+    if (!car.reversing && !car.traffic && car.routeIndex + 1 >= car.route.size())
+        desired = std::min(desired, std::max(1.5f, distance));
+    car.ignoreCarsTime = std::max(0.f, car.ignoreCarsTime - dt);
+    const Obstacle obstacle = FindObstacle(car, car.reversing);
+    // jam breaker: after waiting long for other cars, squeeze past them for a moment
+    car.blockedByCarTime = obstacle.blockedByCar ? car.blockedByCarTime + dt : 0.f;
+    if (car.blockedByCarTime > 5.f) {
+        car.ignoreCarsTime = 2.f;
+        car.blockedByCarTime = 0;
+    }
+    if (obstacle.blocked) {
+        desired = 0;
+        // people do not stand in front of a waiting car forever
+        if (obstacle.pedestrian && obstacle.pedestrian->team == Team::Civilian && !obstacle.pedestrian->IsMoving() &&
+            std::fabs(v.speed) < 0.5f)
+            StepAside(*obstacle.pedestrian, car);
+    }
     if (v.speed < desired) v.speed = std::min(desired, v.speed + v.type->acceleration * 0.5f * dt);
     else v.speed = std::max(desired, v.speed - v.type->slowDown * 3.f * dt);
     v.Integrate(dt);
 
     // traffic that is stuck for long gives up and picks another destination
-    if (v.speed < 0.2f && desired > 0) {
+    if (std::fabs(v.speed) < 0.2f && desired != 0) {
         car.stuckTime += dt;
         if (car.stuckTime > 8.f && car.traffic) {
             car.route.clear();
@@ -339,6 +477,7 @@ Agent* World::AgentAt(const Vec3& p, float radius) {
     Agent* best = nullptr;
     float bestDistance = radius;
     for (Agent& a : mAgents) {
+        if (a.InVehicle()) continue;
         const float d = DistanceXZ(a.position, p);
         if (d < bestDistance) {
             bestDistance = d;
@@ -365,6 +504,7 @@ Car* World::CarAt(const Vec3& p) {
 void World::AppendDraws(Renderer& renderer, bool night, float time) {
     const GpuModel* ring = renderer.Models().Get(kSelectionRingModel);
     for (Agent& a : mAgents) {
+        if (a.InVehicle()) continue;
         const CharacterAnimation* anim = a.type->Animation(a.animation);
         CharacterDraw d;
         d.mesh = &a.type->Mesh();
@@ -374,6 +514,7 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
         d.yaw = a.yaw;
         d.textures = &a.type->SkinTextures(a.skin, a.poor, renderer.Textures());
         renderer.characters.push_back(d);
+        AppendWeaponDraw(renderer, a);
 
         if (a.selected && ring) {
             DynamicDraw marker;
@@ -384,6 +525,18 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
             marker.emissive = 1;
             marker.tint = a.team == Team::Player ? Vec3(0.3f, 1.f, 0.3f) : Vec3(1.f, 0.3f, 0.2f);
             renderer.dynamics.push_back(marker);
+        }
+    }
+    // blood pools spread over two seconds
+    if (const GpuModel* blood = mBlood.empty() ? nullptr : renderer.Models().Get(kBloodModel)) {
+        for (const BloodPool& b : mBlood) {
+            DynamicDraw d;
+            d.model = blood;
+            for (const GpuLayer& layer : blood->layers) d.layers.push_back(&layer);
+            const float spread = std::min(1.f, 0.25f + b.age * 0.4f);
+            d.world = Mat4::Translate(b.position + Vec3(0, 0.03f, 0)) * Mat4::RotateY(b.yaw) * Mat4::Scale(spread);
+            d.blend = BlendMode::Alpha;
+            renderer.dynamics.push_back(d);
         }
     }
     for (Car& car : mCars) {

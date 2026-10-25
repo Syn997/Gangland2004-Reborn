@@ -4,8 +4,10 @@
 #include "core/log.h"
 #include "core/strings.h"
 #include "core/vfs.h"
+#include "formats/mmo_model.h"
 #include "game/city_builder.h"
 
+#include <algorithm>
 #include <set>
 
 namespace reborn {
@@ -58,8 +60,33 @@ bool Level::Load(const std::string& levelIniPath) {
     if (!mDaylight.Load(mIni.Get("environment", "daylightvalues", kDefaultDaylight)))
         mDaylight.Load(kDefaultDaylight);
 
-    mObjects = BuildCity(mMap, mCatalog);
+    mObjects = BuildCity(mMap, mCatalog, mBuildings);
     LogInfo("Level built: %zu objects", mObjects.size());
+    return true;
+}
+
+bool Level::BuildingEntrance(int buildingId, Vec3& outside) const {
+    if (buildingId < 0 || buildingId >= (int)mBuildings.size()) return false;
+    const LevelBuilding& building = mBuildings[buildingId];
+
+    // the door in model space; the front of every building model is -Z
+    Vec3 door(0, 0, -kTileSize * building.tilesZ * 0.5f);
+    std::vector<uint8_t> bytes;
+    MmoModel model;
+    if (GetVfs().Read(building.model, bytes) && model.Parse(bytes.data(), bytes.size())) {
+        const MmoLayer* layer = model.FindLayer("door closed");
+        if (!layer) layer = model.FindLayer("path");
+        if (layer && !layer->vertices.empty()) {
+            float minX = 1e9f, maxX = -1e9f, minZ = 1e9f;
+            for (const MmoVertex& v : layer->vertices) {
+                minX = std::min(minX, v.pos[0]);
+                maxX = std::max(maxX, v.pos[0]);
+                minZ = std::min(minZ, v.pos[2]);
+            }
+            door = Vec3((minX + maxX) * 0.5f, 0, minZ);
+        }
+    }
+    outside = building.world.TransformPoint(door + Vec3(0, 0, -1.5f));
     return true;
 }
 

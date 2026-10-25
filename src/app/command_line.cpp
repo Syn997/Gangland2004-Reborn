@@ -21,6 +21,9 @@ AppOptions ParseCommandLine(int argc, char** argv) {
         else if (arg == "--fullscreen") o.fullscreen = true;
         else if (arg == "--list") o.listLevels = true;
         else if (arg == "--lua-test") o.luaTest = true;
+        else if (arg == "--dump-nav") o.dumpNavPath = value();
+        else if (arg == "--list-buildings") o.listBuildings = true;
+        else if (arg == "--shot-every") o.shotEvery = (float)std::atof(value().c_str());
         else if (arg == "--shot") o.shotPath = value();
         else if (arg == "--screen") o.shotScreen = value();
         else if (arg == "--seconds") o.shotSeconds = (float)std::atof(value().c_str());

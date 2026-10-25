@@ -145,6 +145,83 @@ float NavGrid::HeightAt(const Vec3& p) const {
     return mTileHeight[t.second * mTilesX + t.first];
 }
 
+bool NavGrid::LineOfSight(const Vec3& a, const Vec3& b) const {
+    constexpr float kStep = 0.25f, kIgnoreEnds = 0.6f;
+    const float dx = b.x - a.x, dz = b.z - a.z;
+    const float length = std::sqrt(dx * dx + dz * dz);
+    for (float d = kIgnoreEnds; d < length - kIgnoreEnds; d += kStep) {
+        const float t = d / length;
+        if (!WalkableAt(Vec3(a.x + dx * t, 0, a.z + dz * t))) return false;
+    }
+    return true;
+}
+
+bool NavGrid::OpenBuilding(const LevelBuilding& building) {
+    std::vector<uint8_t> bytes;
+    MmoModel model;
+    if (!GetVfs().Read(building.model, bytes) || !model.Parse(bytes.data(), bytes.size())) return false;
+
+    // axis-aligned boxes in model space
+    struct Box {
+        float minX, maxX, minZ, maxZ;
+        bool Contains(float x, float z) const { return x >= minX && x <= maxX && z >= minZ && z <= maxZ; }
+    };
+    auto boundsOf = [](const MmoLayer& layer, float grow) {
+        Box box{1e9f, -1e9f, 1e9f, -1e9f};
+        for (const MmoVertex& v : layer.vertices) {
+            box.minX = std::min(box.minX, v.pos[0]);
+            box.maxX = std::max(box.maxX, v.pos[0]);
+            box.minZ = std::min(box.minZ, v.pos[2]);
+            box.maxZ = std::max(box.maxZ, v.pos[2]);
+        }
+        return Box{box.minX - grow, box.maxX + grow, box.minZ - grow, box.maxZ + grow};
+    };
+    // the room: the "inside physics" box (the "inside" mesh may include a backyard)
+    const MmoLayer* floor = model.FindLayer("inside physics");
+    if (!floor) floor = model.FindLayer("inside height");
+    if (!floor) floor = model.FindLayer("inside");
+    if (!floor) return false;
+    const Box room = boundsOf(*floor, -0.6f);   // the outer walls are thin: keep a cell away from them
+    std::vector<Box> furniture;
+    for (const MmoLayer& layer : model.layers)
+        if (StartsWith(layer.name, "collision")) furniture.push_back(boundsOf(layer, 0.25f));
+    // a corridor through the front wall (-Z): at the door, or in the middle when the model has none
+    // (gambling dens and speakeasies are entered through an opening in their front)
+    std::vector<Box> doors;
+    const MmoLayer* door = model.FindLayer("door closed");
+    if (!door) door = model.FindLayer("door open");
+    if (door) {
+        const Box d = boundsOf(*door, 0);
+        doors.push_back({d.minX + 0.2f, d.maxX - 0.2f, d.minZ - 1.5f, d.maxZ + 1.0f});
+    } else {
+        const Box inside = boundsOf(*floor, 0);
+        doors.push_back({-0.9f, 0.9f, inside.minZ - 1.5f, inside.minZ + 1.0f});
+    }
+
+    // world -> model: undo the building's translation and quarter turn
+    const float c = std::cos(-building.yaw), s = std::sin(-building.yaw);
+    const float half = std::max(building.tilesX, building.tilesZ) * kTileSize * 0.5f + 2.f;
+    const int x0 = std::max(0, CellOf(building.centre.x - half)), x1 = std::min(mCellsX - 1, CellOf(building.centre.x + half));
+    const int z0 = std::max(0, CellOf(building.centre.z - half)), z1 = std::min(mCellsZ - 1, CellOf(building.centre.z + half));
+    int opened = 0;
+    for (int z = z0; z <= z1; ++z)
+        for (int x = x0; x <= x1; ++x) {
+            const float wx = (x + 0.5f) * kCellSize - building.centre.x, wz = (z + 0.5f) * kCellSize - building.centre.z;
+            const float mx = c * wx + s * wz, mz = -s * wx + c * wz;   // RotateY(-yaw)
+            bool walkable = room.Contains(mx, mz);
+            for (const Box& f : furniture)
+                if (f.Contains(mx, mz)) walkable = false;
+            for (const Box& d : doors)
+                if (d.Contains(mx, mz)) walkable = true;
+            if (walkable && !mWalkable[z * mCellsX + x]) {
+                mWalkable[z * mCellsX + x] = 1;
+                ++opened;
+            }
+        }
+    LogInfo("NavGrid: opened building %d (%s), %d cells", building.id, building.name.c_str(), opened);
+    return opened > 0;
+}
+
 bool NavGrid::LineWalkable(const Vec3& a, const Vec3& b) const {
     constexpr float kClearance = 0.3f;
     const float dx = b.x - a.x, dz = b.z - a.z;

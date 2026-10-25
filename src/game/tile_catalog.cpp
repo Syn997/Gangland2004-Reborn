@@ -27,6 +27,7 @@ void TileCatalog::LoadTable(const std::string& path, Table& out) {
         TileObjectDef d;
         d.type = ToLower(s.Get("type", "default"));
         d.model = s.Get("filename");
+        d.name = s.Get("name");
         d.mirror = s.GetInt("mirror", 0);
         d.cost = s.GetInt("cost", (int)GroundCost::Blocked);
 

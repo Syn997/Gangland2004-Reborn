@@ -83,14 +83,17 @@ uniform float uTime;            // seconds
 
 out vec4 oColor;
 
-float ShadowFactor() {
+// `diffuse` = how directly the sun hits the surface; grazing light needs a larger depth bias
+// against shadow acne (stripes), steep light a small one so contact shadows stay tight.
+float ShadowFactor(float diffuse) {
     vec3 p = vShadowCoord.xyz / vShadowCoord.w * 0.5 + 0.5;
     if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 || p.z > 1.0) return 1.0;
     vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
+    float bias = mix(0.0045, 0.0012, diffuse);
     float lit = 0.0;
     for (int y = -1; y <= 1; ++y)
         for (int x = -1; x <= 1; ++x)
-            lit += texture(uShadowMap, vec3(p.xy + vec2(x, y) * texel, p.z - 0.0015));
+            lit += texture(uShadowMap, vec3(p.xy + vec2(x, y) * texel, p.z - bias));
     return lit / 9.0;
 }
 
@@ -112,7 +115,7 @@ void main() {
     vec3 normal = normalize(vNormal);
     if (!gl_FrontFacing) normal = -normal;      // the data mixes winding orders
     float diffuse = max(dot(normal, -uSunDirection), 0.0);
-    float shadow = uUseShadows > 0.5 ? ShadowFactor() : 1.0;
+    float shadow = uUseShadows > 0.5 && diffuse > 0.0 ? ShadowFactor(diffuse) : 1.0;
     vec3 light = mix(uAmbient + uSunColor * diffuse * shadow, vec3(1.0), uEmissive);
     vec3 color = tex.rgb * uColor.rgb * light;
 

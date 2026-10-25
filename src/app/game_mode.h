@@ -48,6 +48,7 @@ struct GameContext {
     const Scenario& scenario;
     SDL_Window* window;
     bool automatedTest;   // started with --shot: apply the scenario's [Test] section, no real input
+    std::function<void()> returnToMenu;   // ends the scenario (e.g. after a mission is over)
 };
 
 class GameMode {
@@ -69,6 +70,8 @@ public:
     }
     /// False hands the keyboard camera controls to the mode.
     virtual bool CameraControlsEnabled() const { return true; }
+    /// True while the mode plays its own music (the App then leaves the level's music alone).
+    virtual bool OwnsMusic() const { return false; }
 };
 
 class GameModeRegistry {

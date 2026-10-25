@@ -51,7 +51,7 @@ void BuildStreetTile(const FmpTile& tile, const TileCatalog& catalog, std::vecto
 }
 
 void BuildBuilding(const FmpTile& anchor, const Footprint& footprint, const TileCatalog& catalog,
-                   std::vector<LevelObject>& out) {
+                   std::vector<LevelObject>& out, std::vector<LevelBuilding>& buildings) {
     const TileObjectDef* building = catalog.Building(anchor.buildingId);
     if (!building || building->model.empty()) {
         LogWarn("unknown building id %d at %d,%d", anchor.buildingId, anchor.tx, anchor.ty);
@@ -59,7 +59,10 @@ void BuildBuilding(const FmpTile& anchor, const Footprint& footprint, const Tile
     }
     const Vec3 centre((footprint.minX + footprint.maxX + 1) * kTileSize * 0.5f, anchor.height,
                       (footprint.minY + footprint.maxY + 1) * kTileSize * 0.5f);
-    const float yaw = anchor.rotation * (kPi / 2.f);
+    // the map counts quarter turns clockwise (seen from above), RotateY counter-clockwise
+    const float yaw = -anchor.rotation * (kPi / 2.f);
+    const int buildingId = (int)buildings.size();
+    const size_t firstObject = out.size();
 
     LevelObject body;
     body.kind = LevelObjectKind::Building;
@@ -80,6 +83,22 @@ void BuildBuilding(const FmpTile& anchor, const Footprint& footprint, const Tile
     }
 
     GenerateTops({anchor, *building, centre, yaw}, catalog, out);
+    for (size_t i = firstObject; i < out.size(); ++i) out[i].render.buildingId = buildingId;
+
+    LevelBuilding info;
+    info.id = buildingId;
+    info.name = building->name;
+    if (info.name.empty()) {   // buildings.ini rarely sets Name: use the model's file name
+        const size_t slash = building->model.find_last_of("/\\"), dot = building->model.find_last_of('.');
+        info.name = building->model.substr(slash + 1, dot - slash - 1);
+    }
+    info.model = building->model;
+    info.centre = centre;
+    info.yaw = yaw;
+    info.tilesX = footprint.maxX - footprint.minX + 1;
+    info.tilesZ = footprint.maxY - footprint.minY + 1;
+    info.world = body.render.world;
+    buildings.push_back(info);
 }
 
 }  // namespace
@@ -93,15 +112,16 @@ void ApplyObjectType(const TileObjectDef& def, StaticObject& object) {
     }
 }
 
-std::vector<LevelObject> BuildCity(const FmpMap& map, const TileCatalog& catalog) {
+std::vector<LevelObject> BuildCity(const FmpMap& map, const TileCatalog& catalog, std::vector<LevelBuilding>& buildings) {
     std::vector<LevelObject> objects;
+    buildings.clear();
     const std::unordered_map<int, Footprint> footprints = CollectFootprints(map);
     for (const FmpTile& tile : map.tiles) {
         if (!tile.IsBuilding()) {
             BuildStreetTile(tile, catalog, objects);
         } else if (tile.IsBuildingAnchor()) {
             auto it = footprints.find(tile.ty * map.width + tile.tx);
-            if (it != footprints.end()) BuildBuilding(tile, it->second, catalog, objects);
+            if (it != footprints.end()) BuildBuilding(tile, it->second, catalog, objects, buildings);
         }
     }
     return objects;

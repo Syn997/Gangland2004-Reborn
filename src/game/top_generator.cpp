@@ -51,6 +51,7 @@ LevelObject TopPart(const std::string& model, const std::string& layer, const Ma
     part.render.model = model;
     part.render.layers = {layer};
     part.render.world = world;
+    part.render.generatedTop = true;
     return part;
 }
 

@@ -129,7 +129,7 @@ void App::Shutdown() {
 
 GameContext App::Context() {
     return GameContext{mLevel, *mRenderer, mCamera, mRenderSettings, mClock, *mUi, mScenario, mWindow,
-                       mOptions.AutomatedTest()};
+                       mOptions.AutomatedTest(), [this] { mReturnToMenuRequested = true; }};
 }
 
 // ------------------------------------------------------------------------------------------ scenarios
@@ -194,6 +194,7 @@ void App::ReturnToMenu() {
 
 void App::UpdateMusic() {
     if (mScreen != Screen::InGame && mScreen != Screen::Paused) return;
+    if (mMode && mMode->OwnsMusic()) return;
     const std::string music = !mScenario.music.empty() ? mScenario.music : mLevel.Music(IsNight(mClock.hour));
     if (!music.empty()) GetAudio().PlayMusic(music);
 }
@@ -283,7 +284,7 @@ void App::HandleEvent(const SDL_Event& e) {
 
 // ------------------------------------------------------------------------------------------ frame
 
-void App::Frame(float dt) {
+void App::Frame(float dt, bool draw) {
     mTime += dt;
     int drawableW, drawableH, windowW, windowH;
     SDL_GL_GetDrawableSize(mWindow, &drawableW, &drawableH);
@@ -299,6 +300,17 @@ void App::Frame(float dt) {
         GameContext ctx = Context();
         mMode->Update(ctx, dt);
         UpdateMusic();
+    }
+    if (mReturnToMenuRequested) {   // a mode may not destroy itself during its own update
+        mReturnToMenuRequested = false;
+        ReturnToMenu();
+    }
+
+    // automated tests skip drawing in-game frames they do not capture (software GL is slow)
+    if (!draw && mScreen == Screen::InGame) {
+        mClicked = false;
+        mWheel = 0;
+        return;
     }
 
     // --- draw the world
@@ -360,12 +372,22 @@ void App::SaveScreenshot(const std::string& path) {
     LogInfo("screenshot: %s", path.c_str());
 }
 
+/// "out.bmp" -> "out_007.bmp" for --shot-every sequences.
+std::string App::SequenceFramePath(int index) const {
+    const fs::path shot = fs::u8path(mOptions.shotPath);
+    char suffix[16];
+    std::snprintf(suffix, sizeof(suffix), "_%03d", index);
+    return (shot.parent_path() / (shot.stem().u8string() + suffix + shot.extension().u8string())).u8string();
+}
+
 int App::RunAutomatedTest() {
     // fixed 30 fps steps; the injected clicks are spread evenly over the run
     const int steps = std::max(1, (int)(mOptions.shotSeconds / kTestStep));
     const size_t clickCount = mOptions.shotClicks.size();
     const int clickEvery = clickCount ? std::max(1, steps / (int)(clickCount + 1)) : 0;
     size_t nextClick = 0;
+    const int frameEvery = mOptions.shotEvery > 0 ? std::max(1, (int)(mOptions.shotEvery / kTestStep)) : 0;
+    int frameNumber = 0;
 
     for (int step = 0; step < steps + 2; ++step) {
         if (clickEvery && step > 0 && step % clickEvery == 0 && nextClick < clickCount) {
@@ -389,7 +411,9 @@ int App::RunAutomatedTest() {
                 }
             }
         }
-        Frame(kTestStep);
+        const bool capture = frameEvery && step % frameEvery == 0;
+        Frame(kTestStep, capture || step >= steps);   // the last frames feed the final screenshot
+        if (capture) SaveScreenshot(SequenceFramePath(frameNumber++));
     }
     SaveScreenshot(mOptions.shotPath);
     return 0;

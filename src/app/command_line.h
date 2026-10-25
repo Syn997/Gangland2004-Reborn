@@ -11,12 +11,16 @@
 //      --fullscreen
 //      --list                   print all levels and exit
 //      --lua-test               load every original Lua script and exit
+//      --dump-nav <out.bmp>     with --level or --scenario: save the walk grid as an image and exit
+//                               (white = pavement, grey = road, black = blocked; 1 pixel = 1 m)
+//      --list-buildings         with --level or --scenario: print every building (id, name, position)
 //
 //  Automated tests (used to check every build; renders off-screen at fixed 30 fps):
 //      --shot <out.bmp>         run, save a screenshot, exit
 //      --screen main|scenarios|freeroam|options|loading     which menu to capture
 //      --seconds <s>            simulated time before the screenshot
 //      --click x,y              inject a left click on the 1024x768 canvas (repeatable)
+//      --shot-every <s>         also save numbered frames (out_000.bmp ...) every s simulated seconds
 // =====================================================================================================
 #pragma once
 
@@ -37,10 +41,13 @@ struct AppOptions {
     int width = 1600, height = 900;
     bool fullscreen = false;
     bool listLevels = false, luaTest = false;
+    std::string dumpNavPath;
+    bool listBuildings = false;
 
     // automated test run
     std::string shotPath, shotScreen;
     float shotSeconds = 0.f;
+    float shotEvery = 0.f;         // > 0: frame sequence
     std::vector<std::string> shotClicks;
 
     bool AutomatedTest() const { return !shotPath.empty(); }

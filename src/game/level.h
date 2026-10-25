@@ -32,6 +32,17 @@ struct LevelObject {
     StaticObject render;
 };
 
+/// One building of the city (its id is the index in Level::Buildings()).
+struct LevelBuilding {
+    int id = -1;
+    std::string name;                  // buildings.ini Name, e.g. "Restaurant"
+    std::string model;
+    Vec3 centre;                       // footprint centre, ground height
+    float yaw = 0;                     // radians, quarter turns
+    int tilesX = 0, tilesZ = 0;        // footprint size in tiles (world axes)
+    Mat4 world = Mat4::Identity();     // model -> world
+};
+
 class Level {
 public:
     bool Load(const std::string& levelIniPath);
@@ -42,6 +53,10 @@ public:
     const FmpMap& Map() const { return mMap; }
     const TileCatalog& Catalog() const { return mCatalog; }
     const std::vector<LevelObject>& Objects() const { return mObjects; }
+    const std::vector<LevelBuilding>& Buildings() const { return mBuildings; }
+    /// A walkable spot 1.5 m in front of a building's door ("door closed" layer, else the "path"
+    /// walkway, else the front wall's centre). False for an unknown id.
+    bool BuildingEntrance(int buildingId, Vec3& outside) const;
     /// The objects in the form the renderer takes.
     std::vector<StaticObject> RenderObjects() const;
 
@@ -59,6 +74,7 @@ private:
     TileCatalog mCatalog;
     DaylightCurve mDaylight;
     std::vector<LevelObject> mObjects;
+    std::vector<LevelBuilding> mBuildings;
     float mStartHour = 12.f;
 };
 

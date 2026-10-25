@@ -7,6 +7,10 @@
 //                            the "path" layer footprint of every accessory (lamps, benches ...)
 //    road tiles (5 m)        Cost 4 or 2; cars route over these
 //
+//  Buildings are closed (blocked) unless a game mode opens one with OpenBuilding(): then the floor
+//  inside its walls becomes walkable, its furniture ("collision N" layers) stays blocked and a corridor
+//  is cut through the door ("door closed" layer).
+//
 //  Paths: A* over the walk grid (8 neighbours, no corner cutting) followed by string pulling, so
 //  units walk straight lines instead of grid steps. Cars use a breadth-first search over road tiles.
 // =====================================================================================================
@@ -24,6 +28,7 @@
 namespace reborn {
 
 class Level;
+struct LevelBuilding;
 
 /// A road tile position (column, row).
 using TileCoord = std::pair<int, int>;
@@ -41,6 +46,11 @@ public:
     bool WalkableAt(const Vec3& p) const { return Walkable(CellOf(p.x), CellOf(p.z)); }
     /// The whole segment is walkable with 0.3 m clearance.
     bool LineWalkable(const Vec3& a, const Vec3& b) const;
+    /// Nothing blocks a shot from a to b: no wall, building or furniture cell between them
+    /// (the first and last 0.6 m are ignored, a shooter may stand right behind a table).
+    bool LineOfSight(const Vec3& a, const Vec3& b) const;
+    /// Makes the inside of a building walkable (see the header comment). False if the model has no interior.
+    bool OpenBuilding(const LevelBuilding& building);
     Vec3 NearestWalkable(const Vec3& p, float maxRadius = 8.f) const;
     /// A random walkable point within `radius` (returns `centre` if none was found).
     Vec3 RandomWalkable(Random& random, const Vec3& centre, float radius) const;

@@ -33,6 +33,7 @@ enum class GroundCost : int {
 
 struct TileObjectDef {
     std::string type = "default";   // default, street, alpha, additive, dropshadow, water, shop, tree ...
+    std::string name;               // display name (buildings.ini Name)
     std::string model;              // virtual path of the .mmo
     int mirror = 0;
     int cost = (int)GroundCost::Blocked;

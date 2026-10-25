@@ -1,0 +1,94 @@
+// =====================================================================================================
+//  script/mission_script.h - Missions written in Lua 5.0
+// =====================================================================================================
+//  A mission is a plain Lua script. It runs as a coroutine next to the game: it can wait for seconds,
+//  for a dialog to be closed or for any condition, without freezing the game. The functions are
+//  named after the original game's mission API where one exists (splashscreen, setobjective,
+//  onscreenmessage, localize, wait ...), so the original scripts can be supported step by step.
+//
+//      splashscreen(levelsetting("Startup", "SplashImage"), levelsetting("Startup", "SplashText"),
+//                   levelsetting("Startup", "SplashMusic"), levelsetting("Startup", "SplashHeadline"))
+//      setobjective("vincenzo", "Go and see your uncle Vincenzo")
+//      waituntil(function() return distance(players()[1], vincenzo) < 4 end)
+//      completeobjective("vincenzo")
+//
+//  The full function list with arguments is in docs/modding.md ("Mission scripts"); the Lua side of
+//  the runtime (wait, waituntil, the scheduler) is kPrelude in mission_script.cpp.
+//
+//  The script talks to the game only through MissionHost, so any game mode can run missions.
+// =====================================================================================================
+#pragma once
+
+#include "script/lua_vm.h"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace reborn {
+
+/// What a mission can ask the game to do. Implemented by modes/mission_mode.cpp.
+class MissionHost {
+public:
+    virtual ~MissionHost() = default;
+
+    // --- presentation (splash and dialog are "modal": scripts wait until the player closes them)
+    virtual void ShowSplash(const std::string& image, const std::string& headline, const std::string& text,
+                            const std::string& music) = 0;
+    virtual void ShowDialog(const std::string& speaker, const std::string& text, const std::string& portrait) = 0;
+    virtual bool ModalOpen() const = 0;
+    virtual void ShowMessage(const std::string& text, float seconds) = 0;
+    enum class ObjectiveState { Open, Done, Failed };
+    virtual void SetObjective(const std::string& id, const std::string& text, ObjectiveState state) = 0;
+    virtual void SetTimer(float seconds) = 0;   // <= 0 hides the timer
+    virtual float TimeLeft() const = 0;
+    virtual void SetMarker(bool visible, float x, float z) = 0;
+    virtual void SetCamera(float x, float z, float yaw, float pitch, float distance) = 0;
+    virtual void PlayMusic(const std::string& path) = 0;
+    virtual void PlaySound(const std::string& path) = 0;
+
+    // --- units (ids are World agent ids; 0 = none)
+    virtual int Spawn(const std::string& type, const std::string& team, float x, float z, float facingDegrees,
+                      const std::string& weapon, const std::string& name) = 0;
+    virtual std::vector<int> PlayerUnits() = 0;   // alive player units
+    virtual bool IsAlive(int id) = 0;
+    virtual bool Position(int id, float& x, float& z) = 0;
+    virtual void MoveTo(int id, float x, float z, bool run) = 0;
+    virtual void Attack(int id, int targetId) = 0;
+    virtual void JoinPlayer(int id) = 0;          // the unit becomes one of yours
+    virtual int EnemiesKilled() = 0;
+    virtual int CountNear(float x, float z, float radius, const std::string& team) = 0;
+
+    // --- city
+    virtual bool OpenBuilding(int buildingId) = 0;
+    virtual bool BuildingEntrance(int buildingId, float& x, float& z) = 0;   // in front of the door
+    /// A value from the level ini of the original game, e.g. ("Startup", "SplashText").
+    virtual std::string LevelSetting(const std::string& section, const std::string& key) = 0;
+
+    // --- flow
+    virtual void EndMission(bool won, const std::string& text) = 0;
+    virtual float MissionTime() const = 0;        // seconds, stops while a modal is open
+    virtual bool AutomatedTest() const = 0;
+};
+
+class MissionScript {
+public:
+    explicit MissionScript(MissionHost& host);
+    ~MissionScript();
+
+    /// Runs a script file (disk path, or a virtual path from the game / mods) as a new coroutine.
+    bool Start(const std::string& path);
+    /// Resumes every running coroutine once. Returns the number still running.
+    int Update();
+    bool Running() const { return mRunning > 0; }
+
+private:
+    bool LoadSource(const std::string& path, std::string& source) const;
+    void RegisterFunctions();
+
+    MissionHost& mHost;
+    LuaVm mVm;
+    int mRunning = 0;
+};
+
+}  // namespace reborn

@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <set>
 
 namespace reborn {
@@ -61,10 +62,16 @@ struct UploadedClip {
     GLuint frameBuffer = 0;
     std::vector<float> keyTimes;
     uint32_t lastFrameNumber = 1;
+    std::shared_ptr<std::vector<Vec3>> socketFrames;   // see CharacterAnimation::socketFrames
 };
 
-/// Builds the GPU buffer of one .vta file: frames x vertices x {position, normal}.
-bool UploadAnimation(const VtaAnimation& vta, const MmoLayer& rest, const CloneMap& clones, UploadedClip& out) {
+constexpr size_t kSocketVerticesPerFrame = 6;   // 2 hands x 3 corners
+
+/// Builds the GPU buffer of one .vta file: frames x vertices x {position, normal}. Also keeps the
+/// positions of `socketVertices` (up to 6) per frame on the CPU for attaching weapons.
+bool UploadAnimation(const VtaAnimation& vta, const MmoLayer& rest, const CloneMap& clones,
+                     const std::vector<uint16_t>& socketVertices, UploadedClip& out) {
+    if (!socketVertices.empty()) out.socketFrames = std::make_shared<std::vector<Vec3>>();
     const size_t vertexCount = rest.vertices.size();
     std::vector<float> interleaved;
     interleaved.reserve(vta.frames.size() * vertexCount * 6);
@@ -83,6 +90,12 @@ bool UploadAnimation(const VtaAnimation& vta, const MmoLayer& rest, const CloneM
             interleaved.insert(interleaved.end(), &normals[i * 3], &normals[i * 3] + 3);
         }
         out.keyTimes.push_back(frame.time);
+        if (out.socketFrames) {
+            for (size_t i = 0; i < kSocketVerticesPerFrame; ++i) {
+                const uint16_t v = socketVertices[std::min(i, socketVertices.size() - 1)];
+                out.socketFrames->push_back({positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]});
+            }
+        }
     }
     out.lastFrameNumber = vta.frames.empty() ? 1 : std::max(1u, vta.frames.back().number);
     glGenBuffers(1, &out.frameBuffer);
@@ -280,6 +293,9 @@ bool CharacterType::Load(const std::string& id, const std::string& displayName, 
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(uint32_t), indices.data(), GL_STATIC_DRAW);
     glBindVertexArray(0);
 
+    FindSockets(mmo);
+    mDefaultWeapon = ToUpper(Trim(ini.Get("general", "weaponfire")));
+    LoadStats();
     LoadAnimations(ini, ini.Get("general", "animpath"), rest, clones);
     LogInfo("Character %s: %zu vertices, %zu animations", id.c_str(), mMesh.vertexCount, mAnimations.size());
     return !mAnimations.empty();
@@ -300,12 +316,25 @@ bool CharacterType::LoadAnimations(const IniFile& ini, const std::string& animPa
         anim.fps = s.GetFloat("fps", 25.f);
         anim.startFrame = s.GetInt("startframe", 0);
 
+        anim.weapon = ToUpper(Trim(s.Get("weapon")));
+        anim.sockets = s.GetInt("sockets", 1);
+        // "attackframes = 1;15;" -> seconds
+        for (const std::string& frame : SplitList(s.Get("attackframes"), ';'))
+            anim.attackTimes.push_back(std::max(0.f, (float)std::atof(frame.c_str())) / std::max(1.f, anim.fps));
+        if (s.Has("bloodframe")) {
+            anim.bloodTime = s.GetFloat("bloodframe", 0) / std::max(1.f, anim.fps);
+            anim.bloodX = s.GetFloat("bloodx", 0);
+            anim.bloodZ = s.GetFloat("bloodz", 0);
+        }
+
         auto clip = byFile.find(anim.file);
         if (clip == byFile.end()) {
             VtaAnimation vta;
             UploadedClip uploaded;
+            std::vector<uint16_t> socketVertices;
+            for (const HandSocket& h : mSockets) socketVertices.insert(socketVertices.end(), {h.corner, h.arm, h.up});
             if (!GetVfs().Read(anim.file, bytes) || !vta.Parse(bytes.data(), bytes.size())) continue;
-            if (!UploadAnimation(vta, rest, clones, uploaded)) {
+            if (!UploadAnimation(vta, rest, clones, socketVertices, uploaded)) {
                 LogWarn("animation %s does not match %s", anim.file.c_str(), mId.c_str());
                 continue;
             }
@@ -315,9 +344,110 @@ bool CharacterType::LoadAnimations(const IniFile& ini, const std::string& animPa
         anim.gpu.keyTimes = clip->second.keyTimes;
         anim.gpu.looping = s.GetInt("looping", 1) != 0;
         anim.gpu.duration = clip->second.lastFrameNumber / std::max(1.f, anim.fps);
+        anim.socketFrames = clip->second.socketFrames;
         mAnimations[s.name] = std::move(anim);
     }
     return !mAnimations.empty();
+}
+
+const CharacterAnimation* CharacterType::FindAnimation(const std::string& state) const {
+    auto it = mAnimations.find(ToLower(state));
+    return it == mAnimations.end() ? nullptr : &it->second;
+}
+
+void CharacterType::LoadStats() {
+    // the property file is named after the type, sometimes without underscores (FBI_AGENT -> fbiagent.ini)
+    std::string noUnderscores = ToLower(mId);
+    noUnderscores.erase(std::remove(noUnderscores.begin(), noUnderscores.end(), '_'), noUnderscores.end());
+    // a few types use a differently named property file
+    std::string alias;
+    if (mId == "COP") alias = "streetcop";
+    IniFile ini;
+    for (const std::string& name : {ToLower(mId), noUnderscores, ToLower(mName), alias}) {
+        if (name.empty()) continue;
+        if (!ini.Load("data/text/characterproperties/" + name + ".ini")) continue;
+        constexpr float kCentimetres = 0.01f;
+        mStats.hitPoints = ini.GetFloat("properties", "hitpoints", mStats.hitPoints);
+        mStats.walkSpeed = ini.GetFloat("properties", "walkspeed", mStats.walkSpeed / kCentimetres) * kCentimetres;
+        mStats.runSpeed = ini.GetFloat("properties", "runspeed", mStats.runSpeed / kCentimetres) * kCentimetres;
+        mStats.visualRange = ini.GetFloat("properties", "visualrange", mStats.visualRange);
+        mStats.woundedBelow = ini.GetFloat("properties", "deterioationlimit", mStats.woundedBelow);   // sic
+        mStats.accuracy = ini.GetFloat("levels", "accuracy1", mStats.accuracy);
+        mStats.damageTaken = ini.GetFloat("levels", "armor1", mStats.damageTaken);
+        return;
+    }
+    LogWarn("no character properties for %s (defaults used)", mId.c_str());
+}
+
+void CharacterType::FindSockets(const MmoModel& model) {
+    const MmoLayer& rest = model.layers[0];
+    for (const MmoFace& face : rest.faces) {
+        if (face.material >= model.materials.size() ||
+            ToLower(model.materials[face.material].name).find("socket") == std::string::npos)
+            continue;
+        if (mSockets.size() == 2) break;
+        Vec3 p[3];
+        for (int k = 0; k < 3; ++k) {
+            const float* v = rest.vertices[face.index[k]].pos;
+            p[k] = Vec3(v[0], v[1], v[2]);
+        }
+        // the corner is the vertex with the most perpendicular edges; the longer edge runs along the arm
+        int corner = 0;
+        float bestCos = 2;
+        for (int k = 0; k < 3; ++k) {
+            const Vec3 e1 = Normalize(p[(k + 1) % 3] - p[k]), e2 = Normalize(p[(k + 2) % 3] - p[k]);
+            const float c = std::fabs(Dot(e1, e2));
+            if (c < bestCos) {
+                bestCos = c;
+                corner = k;
+            }
+        }
+        int arm = (corner + 1) % 3, up = (corner + 2) % 3;
+        if (Length(p[arm] - p[corner]) < Length(p[up] - p[corner])) std::swap(arm, up);
+
+        HandSocket socket;
+        socket.corner = face.index[corner];
+        socket.arm = face.index[arm];
+        socket.up = face.index[up];
+        const Vec3 forward = Cross(p[arm] - p[corner], p[up] - p[corner]);
+        socket.forwardSign = forward.z < 0 ? 1.f : -1.f;   // characters face -Z
+        socket.rightHand = (p[0].x + p[1].x + p[2].x) > 0;
+        mSockets.push_back(socket);
+    }
+}
+
+bool CharacterType::HandTransform(const CharacterAnimation& anim, float animTime, bool rightHand, Mat4& out) const {
+    if (!anim.socketFrames || anim.socketFrames->empty()) return false;
+    size_t socketIndex = mSockets.size();
+    for (size_t i = 0; i < mSockets.size(); ++i)
+        if (mSockets[i].rightHand == rightHand) socketIndex = i;
+    if (socketIndex == mSockets.size()) socketIndex = 0;
+    if (mSockets.empty()) return false;
+
+    const std::vector<Vec3>& frames = *anim.socketFrames;
+    const MorphSample sample = SampleMorph(anim.gpu, animTime);
+    auto corner = [&](int k) {   // k: 0 corner, 1 arm, 2 up
+        const size_t offset = socketIndex * 3 + k;
+        const Vec3 a = frames[sample.frameA * kSocketVerticesPerFrame + offset];
+        const Vec3 b = frames[sample.frameB * kSocketVerticesPerFrame + offset];
+        return a + (b - a) * sample.lerp;
+    };
+    const Vec3 c = corner(0), arm = corner(1), up = corner(2);
+    const Vec3 forward = Normalize(Cross(arm - c, up - c)) * mSockets[socketIndex].forwardSign;
+    const Vec3 y = Normalize(up - c);
+    const Vec3 z = forward * -1.f;                 // weapon models point their barrel along -Z
+    const Vec3 x = Normalize(Cross(y, z));
+    const Vec3 yOrtho = Cross(z, x);
+    const Vec3 origin = (c + arm + up) * (1.f / 3.f);
+
+    out = Mat4::Identity();
+    const Vec3 columns[4] = {x, yOrtho, z, origin};
+    for (int col = 0; col < 4; ++col) {
+        out.m[col * 4 + 0] = columns[col].x;
+        out.m[col * 4 + 1] = columns[col].y;
+        out.m[col * 4 + 2] = columns[col].z;
+    }
+    return true;
 }
 
 }  // namespace reborn

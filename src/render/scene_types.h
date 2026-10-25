@@ -37,6 +37,8 @@ struct StaticObject {
     Mat4 world = Mat4::Identity();
     BlendMode blend = BlendMode::Opaque;
     Visibility visibility = Visibility::Always;
+    int buildingId = -1;               // objects of one building share this id (see Renderer::SetOpenBuildings)
+    bool generatedTop = false;         // upper floors / roof / window drapes of a building
 };
 
 /// A model drawn with its own transform for one frame.
@@ -72,6 +74,14 @@ struct MorphAnimation {
     float duration = 1.f;              // seconds
     bool looping = true;
 };
+
+/// The two key frames around a moment of an animation and how far between them it is.
+struct MorphSample {
+    size_t frameA = 0, frameB = 0;
+    float lerp = 0;   // 0 = frame A, 1 = frame B
+};
+/// Used by the renderer (vertex positions) and the game (weapon sockets), so both agree exactly.
+MorphSample SampleMorph(const MorphAnimation& animation, float animTime);
 
 struct CharacterDraw {
     const MorphMesh* mesh = nullptr;

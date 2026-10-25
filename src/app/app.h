@@ -54,9 +54,10 @@ private:
     void UpdateCameraFromInput(float dt);
     void HandleEvent(const SDL_Event& event);
     void HandleKey(SDL_Keycode key);
-    void Frame(float dt);
+    void Frame(float dt, bool draw = true);
     int RunAutomatedTest();
     void SaveScreenshot(const std::string& path);
+    std::string SequenceFramePath(int index) const;
     GameContext Context();
 
     // --- app_screens.cpp
@@ -96,6 +97,7 @@ private:
     int mMouseX = 0, mMouseY = 0;
     bool mMouseDown = false, mClicked = false, mRotating = false;
     float mWheel = 0;
+    bool mReturnToMenuRequested = false;   // set by a game mode, handled after its update
 };
 
 }  // namespace reborn

@@ -49,6 +49,9 @@ public:
 
     bool Init();
     void SetStaticScene(const std::vector<StaticObject>& objects);
+    /// Buildings shown open, like the original when units are inside: interior and open door visible,
+    /// ceiling, upper floors and roof hidden. Ids are StaticObject::buildingId.
+    void SetOpenBuildings(const std::vector<int>& buildingIds);
     void Draw(const RtsCamera& camera, int width, int height, const RenderSettings& settings,
               const Lighting& lighting);
 
@@ -65,6 +68,7 @@ private:
         Mat4 world;
         BlendMode blend = BlendMode::Opaque;
         Visibility visibility = Visibility::Always;
+        float emissive = 0;                         // interiors of open buildings have their own lamps
     };
 
     void BuildItems(const RenderSettings& settings);
@@ -85,6 +89,7 @@ private:
     std::unique_ptr<ModelCache> mModels;
 
     std::vector<StaticObject> mScene;
+    std::vector<int> mOpenBuildings;
     std::vector<Item> mItems;
     bool mItemsShowInteriors = false, mItemsShowHelpers = false;
 

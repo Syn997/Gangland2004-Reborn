@@ -19,6 +19,7 @@ constexpr float kOpaqueAlphaRef = 0.45f;    // alpha-tested cut-outs (fences, le
 constexpr float kBlendedAlphaRef = 0.02f;
 constexpr float kLitWindowGlow = 0.85f;     // emissive strength of night-only opaque objects
 constexpr float kCharacterAmbientBoost = 1.15f;
+constexpr float kInteriorLight = 0.35f;       // open buildings: the room is lit from inside
 
 /// "wall7" -> true, *number = 7
 bool IsWallVariant(const std::string& layerName, int* number) {
@@ -38,8 +39,9 @@ bool IsWaterLayer(const std::string& layerName) { return StartsWith(layerName, "
 ///       - helper layers (collision, path ...) unless showHelpers
 ///       - the open door and shop light, which the original shows only during gameplay events
 ///       - "inside"/"ceiling" (interior boxes) unless showInteriors
+///   * an open building shows its interior and open door, but no ceiling, closed door or outer floor
 std::vector<const GpuLayer*> SelectLayers(const GpuModel& model, const StaticObject& object,
-                                          const RenderSettings& settings) {
+                                          const RenderSettings& settings, bool open) {
     std::vector<const GpuLayer*> result;
     if (!object.layers.empty()) {
         for (const std::string& name : object.layers)
@@ -60,6 +62,14 @@ std::vector<const GpuLayer*> SelectLayers(const GpuModel& model, const StaticObj
         if (IsWallVariant(name, &number)) {
             if (number == wall) result.push_back(&layer);
             continue;
+        }
+        if (open) {
+            // "ground" lies in the same plane as the interior floor (they would z-fight)
+            if (name == "ceiling" || name == "door closed" || name == "lightfromshop" || name == "ground") continue;
+            if (name == "door open" || name == "inside") {
+                result.push_back(&layer);
+                continue;
+            }
         }
         if (!settings.showHelperLayers && IsHelperLayer(name)) continue;
         if (name == "door open" || name == "lightfromshop") continue;
@@ -121,7 +131,16 @@ bool Renderer::Init() {
 
 void Renderer::SetStaticScene(const std::vector<StaticObject>& objects) {
     mScene = objects;
+    mOpenBuildings.clear();
     BuildItems(RenderSettings{});
+}
+
+void Renderer::SetOpenBuildings(const std::vector<int>& buildingIds) {
+    mOpenBuildings = buildingIds;
+    RenderSettings settings;
+    settings.showInteriors = mItemsShowInteriors;
+    settings.showHelperLayers = mItemsShowHelpers;
+    BuildItems(settings);
 }
 
 void Renderer::BuildItems(const RenderSettings& settings) {
@@ -130,6 +149,9 @@ void Renderer::BuildItems(const RenderSettings& settings) {
     mItemsShowHelpers = settings.showHelperLayers;
 
     for (const StaticObject& object : mScene) {
+        const bool open = object.buildingId >= 0 &&
+                          std::find(mOpenBuildings.begin(), mOpenBuildings.end(), object.buildingId) != mOpenBuildings.end();
+        if (open && object.generatedTop) continue;   // upper floors and roof are lifted off
         const GpuModel* model = mModels->Get(object.model);
         if (!model) continue;
         Item item;
@@ -137,9 +159,14 @@ void Renderer::BuildItems(const RenderSettings& settings) {
         item.world = object.world;
         item.blend = object.blend;
         item.visibility = object.visibility;
-        for (const GpuLayer* layer : SelectLayers(*model, object, settings))
-            (IsWaterLayer(layer->name) ? item.waterLayers : item.layers).push_back(layer);
+        Item interior = item;   // an open building's interior is drawn as its own, self-lit item
+        interior.emissive = kInteriorLight;
+        for (const GpuLayer* layer : SelectLayers(*model, object, settings, open)) {
+            if (open && layer->name == "inside") interior.layers.push_back(layer);
+            else (IsWaterLayer(layer->name) ? item.waterLayers : item.layers).push_back(layer);
+        }
         if (!item.layers.empty() || !item.waterLayers.empty()) mItems.push_back(std::move(item));
+        if (!interior.layers.empty()) mItems.push_back(std::move(interior));
     }
     LogInfo("Renderer: %zu objects, %zu models, %zu textures", mItems.size(), mModels->Count(), mTextures->Count());
 }
@@ -152,7 +179,7 @@ void Renderer::DrawStaticItems(ShaderProgram& program, BlendMode blend, bool nig
         program.Set("uModel", item.world);
         if (!shadowPass) {
             const bool litWindow = item.visibility == Visibility::NightOnly && blend == BlendMode::Opaque;
-            program.Set("uEmissive", litWindow ? kLitWindowGlow : 0.f);
+            program.Set("uEmissive", litWindow ? kLitWindowGlow : item.emissive);
         }
         glBindVertexArray(item.model->vao);
         for (const GpuLayer* layer : item.layers)
@@ -209,25 +236,11 @@ void Renderer::DrawCharacters(ShaderProgram& program, bool shadowPass) {
         if (!c.mesh || !c.animation || !c.textures || !c.animation->frameBuffer || c.animation->keyTimes.empty())
             continue;
         const MorphAnimation& anim = *c.animation;
-        const std::vector<float>& times = anim.keyTimes;
-
-        // normalised time within the animation, then the two key frames around it
-        float t = c.animTime / std::max(0.01f, anim.duration);
-        t = anim.looping ? t - std::floor(t) : std::clamp(t, 0.f, 1.f);
-        size_t frameA = 0, frameB = 0;
-        float lerp = 0;
-        const size_t frameCount = times.size();
-        if (frameCount > 1) {
-            frameA = frameCount - 1;
-            for (size_t i = 0; i + 1 < frameCount; ++i)
-                if (t >= times[i] && t < times[i + 1]) { frameA = i; break; }
-            frameB = frameA + 1 < frameCount ? frameA + 1 : (anim.looping ? 0 : frameA);
-            const float ta = times[frameA], tb = frameB > frameA ? times[frameB] : 1.f;
-            lerp = tb > ta ? (t - ta) / (tb - ta) : 0.f;
-        }
+        const MorphSample sample = SampleMorph(anim, c.animTime);
+        const size_t frameA = sample.frameA, frameB = sample.frameB;
 
         program.Set("uModel", Mat4::Translate(c.position) * Mat4::RotateY(c.yaw));
-        program.Set("uLerp", std::clamp(lerp, 0.f, 1.f));
+        program.Set("uLerp", sample.lerp);
         if (!shadowPass) program.Set("uEmissive", c.highlight);
 
         // point attributes 0/1 at frame A and 3/4 at frame B inside the animation buffer

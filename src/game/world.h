@@ -4,6 +4,13 @@
 //  * Agents walk along NavGrid paths (walk 1.55 m/s, run 4.3 m/s), keep a little distance from each
 //    other and pick their animation (idle / walk / run) from what they are doing. Civilians without
 //    orders stroll to random places on the pavement now and then.
+//  * Agents can board a car (Board): they walk to its door and disappear inside; Unload lets them
+//    out beside it. A player car only drives with somebody inside.
+//  * Combat (world_combat.cpp): armed agents of hostile teams attack what they can see within their
+//    VisualRange and weapon range. An attack plays the weapon's attack animation; at its attack
+//    frames a shot is fired (hit chance from weapon and character accuracy, distance and line of
+//    sight). Empty magazines are reloaded, wounded agents switch to their "_DETERIORATED" animations,
+//    agents behind furniture crouch ("_SITTING"), the dead fall and bleed. Civilians flee from gunfire.
 //  * Cars follow chains of road tiles on the right-hand lane, steer with the bicycle model of
 //    game/vehicles.h and brake for people and cars ahead. Traffic cars pick a new destination when
 //    they arrive (or when stuck for a while).
@@ -25,6 +32,8 @@ namespace reborn {
 
 class CharacterType;
 class Level;
+struct CharacterAnimation;
+struct WeaponDef;
 class ModelCache;
 class Renderer;
 
@@ -41,11 +50,25 @@ struct Agent {
     bool poor = false;              // poor clothing set
     bool alive = true;
     bool selected = false;
+    int vehicleId = 0;              // car the agent sits in (0 = on foot)
+    int boardingVehicleId = 0;      // car the agent walks to in order to get in
 
     // animation
     std::string animation = "idle";
     float animationTime = 0;        // seconds
     bool oneShotPlaying = false;    // PlayOnce() animation running; movement does not override it
+
+    // combat (see world_combat.cpp)
+    float health = 100, maxHealth = 100;
+    const WeaponDef* weapon = nullptr;   // null: unarmed
+    int ammo = 0;                        // shots left in the magazine
+    int targetId = 0;                    // agent being attacked (0 = none)
+    bool orderedAttack = false;          // the target was chosen by the player
+    bool reloading = false;
+    size_t nextAttackTime = 0;           // index into the attack animation's attackTimes
+    float muzzleFlash = 0;               // seconds the muzzle flash is still shown
+    float deadTime = 0;                  // seconds since death
+    bool fleeing = false;                // civilians running from gunfire
 
     // movement
     std::vector<Vec3> path;
@@ -55,6 +78,9 @@ struct Agent {
     float wanderTimer = 0;          // civilians: seconds until they think about strolling again
 
     bool IsMoving() const { return pathIndex < path.size(); }
+    bool InVehicle() const { return vehicleId != 0; }
+    bool Wounded() const;
+    bool Armed() const { return weapon != nullptr; }
     Vec3 Facing() const { return {-std::sin(yaw), 0, -std::cos(yaw)}; }
 };
 
@@ -67,12 +93,19 @@ struct Car {
     bool parked = false;
     bool selected = false;
     float stuckTime = 0;
+    bool reversing = false;         // backing up during a three-point turn
+    float blockedByCarTime = 0;     // seconds waiting for another car (jam detection)
+    float ignoreCarsTime = 0;       // > 0: squeezing past a jam
+    float reverseTime = 0;
     float cruiseSpeed = 6.5f;       // m/s
+    std::vector<int> passengers;    // agent ids inside
+    int seats = 4;
+
+    bool HasDriver() const { return traffic || !passengers.empty(); }
 };
 
 struct WorldTuning {
-    float walkSpeed = 1.55f;        // m/s
-    float runSpeed = 4.3f;
+    float damageScale = 1.f;        // scenario knob for the pace of fights
     float personalSpace = 0.6f;     // metres agents keep between each other
     float laneOffset = 1.3f;        // metres right of the road centre
     float wanderRadius = 35.f;
@@ -100,11 +133,23 @@ public:
     void MoveTo(Agent& agent, const Vec3& target, bool run);
     void DriveTo(Car& car, const Vec3& target);
     void PlayOnce(Agent& agent, const std::string& animation);
+    /// Attack an agent until it is dead (player orders set `ordered`, so the unit chases its target).
+    void Attack(Agent& attacker, Agent& target, bool ordered);
+    void GiveWeapon(Agent& agent, const std::string& weaponId);
+    /// Makes a building's inside walkable (see NavGrid::OpenBuilding).
+    bool OpenBuilding(const LevelBuilding& building);
+    /// Sends the agent to the car's door; it gets in on arrival (if a seat is free).
+    void Board(Agent& agent, Car& car);
+    /// Lets everybody out on the kerb side of the car.
+    void Unload(Car& car);
+    /// Where people get in and out (driver's side, next to the car).
+    Vec3 DoorPosition(const Car& car) const;
 
     // --- queries
     Agent* AgentAt(const Vec3& groundPoint, float radius = 0.9f);
     Car* CarAt(const Vec3& groundPoint);
     Agent* FindAgent(int id);
+    Car* FindCar(int id);
     std::deque<Agent>& Agents() { return mAgents; }
     std::deque<Car>& Cars() { return mCars; }
     const NavGrid& Nav() const { return mNav; }
@@ -112,18 +157,57 @@ public:
 
     /// Called when an agent reaches the end of its path (hook for game modes).
     std::function<void(Agent&)> onArrive;
+    /// Called when an agent got into a car.
+    std::function<void(Agent&, Car&)> onBoard;
+    /// Called when an agent dies (killer may be null).
+    std::function<void(Agent& victim, Agent* killer)> onDeath;
+
+    /// Blood pools left by the dead (drawn by AppendDraws).
+    struct BloodPool {
+        Vec3 position;
+        float yaw = 0;
+        float age = 0;
+    };
 
 private:
     void UpdateAgent(Agent& agent, float dt);
     void UpdateAgentAnimation(Agent& agent, float dt);
+    // combat (world_combat.cpp)
+    void UpdateCombat(Agent& agent, float dt);
+    Agent* FindVisibleEnemy(const Agent& agent);
+    bool AreEnemies(const Agent& a, const Agent& b) const;
+    void FireShot(Agent& shooter, Agent& target);
+    void Damage(Agent& victim, float amount, Agent* attacker);
+    void Kill(Agent& victim, Agent* killer);
+    void ScareCivilians(const Vec3& noise, float radius);
+    /// Enemies that hear a shot go after the shooter, even without seeing him.
+    void AlertEnemies(const Agent& shooter, float radius);
+    /// Picks the variant of an animation that fits the agent: "_SITTING" behind cover, "_DETERIORATED"
+    /// when wounded, falling back to the plain state.
+    std::string AnimationVariant(const Agent& agent, const std::string& state, bool crouch) const;
+    std::string AttackAnimation(const Agent& agent, bool crouch, bool reload) const;
+    bool BehindCover(const Agent& agent, const Agent& target) const;
+    void AppendWeaponDraw(Renderer& renderer, const Agent& agent);
+    void TryEnterVehicle(Agent& agent);
     void UpdateCar(Car& car, float dt);
     void PlanTrafficRoute(Car& car);
-    bool IsPathBlockedAhead(const Car& car) const;
+    /// Something in the car's way (behind it when `reverse`); `pedestrian` is set if a person blocks.
+    struct Obstacle {
+        bool blocked = false;
+        bool blockedByCar = false;
+        Agent* pedestrian = nullptr;
+    };
+    Obstacle FindObstacle(const Car& car, bool reverse);
+    /// True if `point` lies in the strip the car is about to drive through.
+    bool CarPathHits(const Car& car, bool reverse, const Vec3& point, float clearance) const;
+    bool CarPathHitsCar(const Car& car, bool reverse, const Car& other) const;
+    void StepAside(Agent& pedestrian, const Car& car);
 
     NavGrid mNav;
     WorldTuning mTuning;
     std::deque<Agent> mAgents;
     std::deque<Car> mCars;
+    std::vector<BloodPool> mBlood;
     int mNextId = 1;
     Random mRandom;
 };

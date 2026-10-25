@@ -1,0 +1,125 @@
+// =====================================================================================================
+//  modes/tactical_mode.h - Type = movement: your gang in the living city (select, move, drive, fight)
+// =====================================================================================================
+//  Controls (like the original):
+//      left click / drag a box     select units (Shift adds)       left click a car: select it
+//      right click                 walk there / drive there         double right click (or Ctrl): run
+//      right click an enemy        attack him
+//      right click your car        the selected units get in (the car then drives where you click)
+//      X                           everybody out of the selected car
+//      Space                       centre the camera on the selection
+//
+//  Scenario sections:
+//      [Units]
+//      Player        = HERO,HENCHMAN,HENCHMAN     your units (character type ids)
+//      PlayerWeapons = TOMMYGUN,HANDGUN,...       optional, per unit (default: the character's own)
+//      PlayerStart   = 222,150                    world x,z (units stand three abreast)
+//      PlayerFacing  = 90                         degrees, 0 = north (-z), 90 = west ...
+//      PlayerCar     = towncar,236,140,0          type,x,z,yaw in degrees (optional, parked)
+//      Enemy1        = HOODLUM,80,46,90[,WEAPON]  type,x,z,facing[,weapon]; Enemy2, Enemy3 ...
+//      Civilians     = 70
+//      CivilianTypes = CIVILIAN_FEMALE,...        optional (default: World::DefaultCivilianTypes)
+//      Traffic       = 8
+//      TrafficTypes  = chrysler,yellowcab,...     optional (default: World::DefaultTrafficTypes)
+//      Seed          = 7                          same seed = same city
+//
+//      [City]
+//      OpenBuildings = 37                         shown open and walkable (ids: --list-buildings)
+//
+//      [Combat]
+//      DamageScale   = 1                          > 1 makes fights shorter
+//
+//      [Test]                                     only for automated test runs (--shot)
+//      MoveTo = x,z     Run = 0|1                 1. the gang walks (or runs) there
+//      Board  = 1                                 2. ... then gets into the player car
+//      DriveTo = x,z                              3. ... which then drives there
+//      Unload = 1                                 4. ... and everybody gets out on arrival
+//      FollowCamera = 1                           the camera follows the gang / their car
+//
+//  Derived modes (modes/shootout_mode.cpp, modes/mission_mode.cpp) reuse all of this and add their own script.
+// =====================================================================================================
+#pragma once
+
+#include "app/game_mode.h"
+#include "game/world.h"
+
+#include <string>
+#include <vector>
+
+namespace reborn {
+
+class IniFile;
+
+class TacticalMode : public GameMode {
+public:
+    bool Start(GameContext& ctx) override;
+    void Update(GameContext& ctx, float dt) override;
+    bool HandleEvent(GameContext& ctx, const SDL_Event& event) override;
+    void DrawHud(GameContext& ctx) override;
+    std::string HelpLine() const override;
+
+protected:
+    /// Derived modes can lock the player out (cinematics).
+    virtual bool PlayerInputEnabled() const { return true; }
+    /// Simulation speed (1 = normal); derived modes use it for slow motion.
+    virtual float TimeScale() const { return 1.f; }
+
+    void Say(const std::string& message);
+    Car* PlayerCar();
+    /// Average position of the selected units (or of all player units), or the selected car.
+    bool SelectionCentre(Vec3& centre, bool allPlayerUnits = false);
+    /// "Player2" / "Enemy1" -> the agent spawned for that entry (null if unknown or not spawned).
+    Agent* UnitByName(const std::string& name);
+    void DrawHealthBars(GameContext& ctx);
+
+    /// Opens one more building (walkable + drawn open) during play.
+    bool OpenBuildingNow(GameContext& ctx, int buildingId);
+
+    World mWorld;
+    float mTime = 0;
+    std::vector<int> mPlayerIds, mEnemyIds;   // in the order of the scenario file
+    std::vector<int> mOpenBuildings;
+
+private:
+    // setup
+    void SpawnPlayerUnits(const IniFile& ini);
+    void SpawnEnemies(const IniFile& ini);
+    void SpawnPlayerCar(GameContext& ctx, const IniFile& ini);
+    void OpenBuildings(GameContext& ctx, const IniFile& ini);
+
+    // automated test sequence: walk -> board -> drive -> unload
+    void StartTestSequence(const IniFile& ini);
+    void UpdateTestSequence(GameContext& ctx);
+
+    // selection and orders
+    bool IsDragBox() const;
+    void ClearSelection();
+    void ClickSelect(GameContext& ctx, int windowX, int windowY, bool addToSelection);
+    void BoxSelect(GameContext& ctx);
+    void GiveOrder(GameContext& ctx, int windowX, int windowY, bool run);
+    Agent* AgentUnderCursor(GameContext& ctx, int windowX, int windowY);
+    void UnloadSelectedCars();
+    void DrawSelectionBox(GameContext& ctx);
+    void DrawSelectionPanel(GameContext& ctx);
+
+    enum class TestStep { Walk, Board, Drive, Done };
+    struct TestSequence {
+        bool active = false, hasMove = false, run = false, board = false, hasDrive = false, unload = false;
+        bool follow = false;
+        Vec3 moveTo, driveTo;
+        TestStep step = TestStep::Walk;
+    };
+    TestSequence mTest;
+
+    Vec3 mMarker;
+    float mMarkerTime = -10;
+    Vec3 mMarkerTint{0.4f, 1.f, 0.4f};
+    bool mDragging = false;
+    int mDragStartX = 0, mDragStartY = 0, mDragEndX = 0, mDragEndY = 0;
+    int mRightDownX = 0, mRightDownY = 0;
+    Uint32 mLastRightClick = 0;
+    std::string mMessage;
+    float mMessageTime = -10;
+};
+
+}  // namespace reborn
