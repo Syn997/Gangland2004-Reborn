@@ -23,6 +23,7 @@
 #include "game/nav_grid.h"
 #include "game/vehicles.h"
 
+#include <algorithm>
 #include <deque>
 #include <functional>
 #include <string>
@@ -55,6 +56,7 @@ struct Agent {
 
     // animation
     std::string animation = "idle";
+    std::string idleState = "idle";  // what the agent does standing still ("in_office": the boss at work)
     float animationTime = 0;        // seconds
     bool oneShotPlaying = false;    // PlayOnce() animation running; movement does not override it
 
@@ -106,6 +108,8 @@ struct Car {
 
 struct WorldTuning {
     float damageScale = 1.f;        // scenario knob for the pace of fights
+    float playerDamageTaken = 1.f;  // difficulty: damage the player's units take
+    float enemyDamageTaken = 1.f;   // difficulty: damage enemies take
     float personalSpace = 0.6f;     // metres agents keep between each other
     float laneOffset = 1.3f;        // metres right of the road centre
     float wanderRadius = 35.f;
@@ -151,9 +155,15 @@ public:
     Agent* FindAgent(int id);
     Car* FindCar(int id);
     std::deque<Agent>& Agents() { return mAgents; }
+    const std::deque<Agent>& Agents() const { return mAgents; }
     std::deque<Car>& Cars() { return mCars; }
     const NavGrid& Nav() const { return mNav; }
     WorldTuning& Tuning() { return mTuning; }
+
+    // --- saved games: objects keep their ids, so missions can refer to them after loading
+    int NextId() const { return mNextId; }
+    /// New objects get ids from here on (set before spawning when restoring a saved game).
+    void SetNextId(int id) { mNextId = std::max(mNextId, id); }
 
     /// Called when an agent reaches the end of its path (hook for game modes).
     std::function<void(Agent&)> onArrive;

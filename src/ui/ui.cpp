@@ -11,9 +11,15 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <sstream>
 #include <vector>
+
+namespace fs = std::filesystem;
 
 namespace reborn {
 
@@ -129,6 +135,32 @@ const UiImage* Ui::Image(const std::string& path) {
     return mImages.emplace(key, std::move(image)).first->second.get();
 }
 
+const UiImage* Ui::ImageFile(const std::string& diskPath) {
+    const std::string key = "file:" + diskPath;
+    auto it = mImages.find(key);
+    if (it != mImages.end()) return it->second.get();
+
+    std::unique_ptr<UiImage> image;
+    std::ifstream in(fs::u8path(diskPath), std::ios::binary);
+    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::vector<uint8_t> rgba;
+    int width = 0, height = 0;
+    if (!bytes.empty() && DecodeImage(bytes, rgba, width, height)) {
+        image = std::make_unique<UiImage>();
+        image->width = width;
+        image->height = height;
+        image->texture = UploadRgba(rgba.data(), width, height);
+    }
+    return mImages.emplace(key, std::move(image)).first->second.get();
+}
+
+void Ui::ForgetFile(const std::string& diskPath) {
+    auto it = mImages.find("file:" + diskPath);
+    if (it == mImages.end()) return;
+    if (it->second) glDeleteTextures(1, &it->second->texture);
+    mImages.erase(it);
+}
+
 const UiImage* Ui::ImageMasked(const std::string& colorPath, const std::string& maskPath) {
     const std::string key = Vfs::Normalize(colorPath) + "|" + Vfs::Normalize(maskPath);
     auto it = mImages.find(key);
@@ -206,6 +238,7 @@ void Ui::Begin(int drawableWidth, int drawableHeight, const UiInput& input) {
     mMouseY = ToCanvasY((float)input.mouseY);
     mMouseDown = input.mouseDown;
     mClicked = input.clicked;
+    mInputBlocked = false;
 
     glViewport(0, 0, drawableWidth, drawableHeight);
     glDisable(GL_DEPTH_TEST);
@@ -338,6 +371,79 @@ bool Ui::ListItem(const std::string& label, float x, float y, float w, float h, 
         Text(font, label, x + 10, y + (h - font->size * 1.15f) * 0.5f, color);
     }
     return hover && mClicked;
+}
+
+int Ui::Selector(const std::string& label, const std::string& value, float x, float y, float w, float h,
+                 bool enabled) {
+    const bool hover = enabled && Hover(x, y, w, h);
+    Rect(x, y, w, h, hover ? UiColor{1, 1, 1, 0.09f} : UiColor{0, 0, 0, 0.35f});
+    const UiFont* font = Font(mTheme.widgetFont, mTheme.widgetFontSize);
+    const float textY = y + (h - (font ? font->size : 0) * 1.15f) * 0.5f;
+    const UiColor labelColor = enabled ? UiColor{0.92f, 0.9f, 0.86f, 1} : UiColor{0.6f, 0.6f, 0.6f, 0.7f};
+    Text(font, label, x + 16, textY, labelColor);
+
+    // "<  value  >" in the right half
+    const float arrowW = h * 0.38f, valueLeft = x + w * 0.52f, valueRight = x + w - 10;
+    const float centre = (valueLeft + arrowW + valueRight - arrowW) * 0.5f;
+    const bool hoverLeft = enabled && Hover(valueLeft, y, arrowW + 8, h);
+    const bool hoverRight = enabled && Hover(valueRight - arrowW - 8, y, arrowW + 8, h);
+    const UiColor arrowColor = enabled ? UiColor{} : UiColor{1, 1, 1, 0.3f};
+    Draw(Image(mTheme.arrowLeft), valueLeft, y + h * 0.12f, arrowW, h * 0.76f,
+         hoverLeft ? UiColor{1, 0.85f, 0.4f, 1} : arrowColor);
+    Draw(Image(mTheme.arrowRight), valueRight - arrowW, y + h * 0.12f, arrowW, h * 0.76f,
+         hoverRight ? UiColor{1, 0.85f, 0.4f, 1} : arrowColor);
+    TextCentered(font, value, centre, textY, enabled ? UiColor{1, 0.82f, 0.38f, 1} : UiColor{0.6f, 0.6f, 0.6f, 0.7f});
+
+    if (!hover || !mClicked) return 0;
+    return hoverLeft ? -1 : 1;
+}
+
+bool Ui::Slider(const std::string& label, float& value, float x, float y, float w, float h) {
+    const bool hover = Hover(x, y, w, h);
+    Rect(x, y, w, h, hover ? UiColor{1, 1, 1, 0.09f} : UiColor{0, 0, 0, 0.35f});
+    const UiFont* font = Font(mTheme.widgetFont, mTheme.widgetFontSize);
+    const float textY = y + (h - (font ? font->size : 0) * 1.15f) * 0.5f;
+    Text(font, label, x + 16, textY, {0.92f, 0.9f, 0.86f, 1});
+
+    const float barX = x + w * 0.52f, barW = w * 0.48f - 70, barY = y + h * 0.5f - 3;
+    Rect(barX, barY, barW, 6, {1, 1, 1, 0.18f});
+    Rect(barX, barY, barW * value, 6, {0.95f, 0.55f, 0.15f, 1});
+    Rect(barX + barW * value - 5, barY - 7, 10, 20, {1, 0.85f, 0.45f, 1});
+    char percent[16];
+    std::snprintf(percent, sizeof(percent), "%d%%", (int)std::lround(value * 100));
+    Text(font, percent, x + w - 58, textY, {1, 0.82f, 0.38f, 1});
+
+    // drag: starts with a click on the bar, continues while the button is held
+    const bool onBar = Hover(barX - 8, y, barW + 16, h);
+    if (Clicked() && onBar) mDragLabel = label;
+    if (!mMouseDown) {
+        if (mDragLabel == label) mDragLabel.clear();
+        return false;
+    }
+    if (mDragLabel != label) return false;
+    const float newValue = std::clamp((mMouseX - barX) / barW, 0.f, 1.f);
+    const bool changed = std::fabs(newValue - value) > 0.001f;
+    value = newValue;
+    return changed;
+}
+
+void Ui::TextField(const std::string& text, float x, float y, float w, float h, bool focused, bool caretVisible) {
+    Draw(Image(mTheme.inputField), x, y, w, h, focused ? UiColor{} : UiColor{0.8f, 0.8f, 0.8f, 1});
+    const UiFont* font = Font(mTheme.widgetFont, mTheme.widgetFontSize);
+    const float textY = y + (h - (font ? font->size : 0) * 1.15f) * 0.5f;
+    Text(font, text, x + 14, textY, {1, 1, 1, 1});
+    if (focused && caretVisible) Rect(x + 15 + TextWidth(font, text), textY + 2, 2, h * 0.55f, {1, 0.85f, 0.4f, 1});
+}
+
+void Ui::Panel(float x, float y, float w, float h, const std::string& heading) {
+    Rect(x, y, w, h, {0.02f, 0.04f, 0.07f, 0.93f});
+    const UiColor edge{0.1f, 0.75f, 0.95f, 0.85f};   // the cyan border of the original dialogs
+    Rect(x, y, w, 2, edge);
+    Rect(x, y + h - 2, w, 2, edge);
+    Rect(x, y, 2, h, edge);
+    Rect(x + w - 2, y, 2, h, edge);
+    if (!heading.empty())
+        Text(Font("impact", 23), heading, x + 16, y + 10, {0.35f, 0.9f, 1.f, 1});
 }
 
 }  // namespace reborn

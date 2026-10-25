@@ -1,0 +1,204 @@
+// app/settings.cpp - see settings.h
+#include "app/settings.h"
+
+#include "core/ini_file.h"
+#include "core/log.h"
+#include "core/strings.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+namespace fs = std::filesystem;
+
+namespace reborn {
+
+namespace {
+
+DisplayMode ParseDisplayMode(const std::string& text) {
+    const std::string t = ToLower(text);
+    if (t == "borderless") return DisplayMode::Borderless;
+    if (t == "fullscreen") return DisplayMode::Fullscreen;
+    return DisplayMode::Windowed;
+}
+
+VSyncMode ParseVSync(const std::string& text) {
+    const std::string t = ToLower(text);
+    if (t == "off" || t == "0") return VSyncMode::Off;
+    if (t == "adaptive") return VSyncMode::Adaptive;
+    return VSyncMode::On;
+}
+
+}  // namespace
+
+// ------------------------------------------------------------------------------------------ file
+
+bool Settings::Load(const std::string& diskPath) {
+    std::ifstream in(fs::u8path(diskPath), std::ios::binary);
+    if (!in) return false;
+    std::stringstream text;
+    text << in.rdbuf();
+    IniFile ini;
+    ini.Parse(text.str());
+
+    displayMode = ParseDisplayMode(ini.Get("display", "mode", DisplayModeName(displayMode)));
+    resolution.width = std::max(640, ini.GetInt("display", "width", resolution.width));
+    resolution.height = std::max(480, ini.GetInt("display", "height", resolution.height));
+    vsync = ParseVSync(ini.Get("display", "vsync", "on"));
+    frameLimit = std::clamp(ini.GetInt("display", "framelimit", frameLimit), 0, 1000);
+    showFps = ini.GetInt("display", "showfps", showFps) != 0;
+    shadows = ini.GetInt("graphics", "shadows", shadows) != 0;
+    cutAway = ini.GetInt("graphics", "cutaway", cutAway) != 0;
+    musicVolume = std::clamp(ini.GetFloat("audio", "music", musicVolume), 0.f, 1.f);
+    effectsVolume = std::clamp(ini.GetFloat("audio", "effects", effectsVolume), 0.f, 1.f);
+    return true;
+}
+
+bool Settings::Save(const std::string& diskPath) const {
+    std::ofstream out(fs::u8path(diskPath), std::ios::binary);
+    if (!out) {
+        LogWarn("settings: cannot write %s", diskPath.c_str());
+        return false;
+    }
+    std::string mode = DisplayModeName(displayMode);
+    std::string sync = VSyncName(vsync);
+    out << "; Gangland Reborn settings (written by the game, safe to edit)\n"
+        << "[Display]\n"
+        << "Mode = " << ToLower(mode) << "\n"
+        << "Width = " << resolution.width << "\n"
+        << "Height = " << resolution.height << "\n"
+        << "VSync = " << ToLower(sync) << "\n"
+        << "FrameLimit = " << frameLimit << "\n"
+        << "ShowFps = " << (showFps ? 1 : 0) << "\n\n"
+        << "[Graphics]\n"
+        << "Shadows = " << (shadows ? 1 : 0) << "\n"
+        << "CutAway = " << (cutAway ? 1 : 0) << "\n\n"
+        << "[Audio]\n"
+        << "Music = " << musicVolume << "\n"
+        << "Effects = " << effectsVolume << "\n";
+    return true;
+}
+
+// ------------------------------------------------------------------------------------------ names
+
+const char* DisplayModeName(DisplayMode mode) {
+    switch (mode) {
+    case DisplayMode::Borderless: return "Borderless";
+    case DisplayMode::Fullscreen: return "Fullscreen";
+    default: return "Windowed";
+    }
+}
+
+const char* VSyncName(VSyncMode mode) {
+    switch (mode) {
+    case VSyncMode::Off: return "Off";
+    case VSyncMode::Adaptive: return "Adaptive";
+    default: return "On";
+    }
+}
+
+std::string FrameLimitName(int fps) {
+    return fps <= 0 ? "Unlimited" : std::to_string(fps) + " FPS";
+}
+
+const std::vector<int>& FrameLimitChoices() {
+    static const std::vector<int> choices = {0, 30, 60, 75, 90, 120, 144, 165, 240};
+    return choices;
+}
+
+std::vector<Resolution> AvailableResolutions(SDL_Window* window) {
+    std::vector<Resolution> list;
+    const int display = window ? std::max(0, SDL_GetWindowDisplayIndex(window)) : 0;
+    const int count = SDL_GetNumDisplayModes(display);
+    for (int i = 0; i < count; ++i) {
+        SDL_DisplayMode mode;
+        if (SDL_GetDisplayMode(display, i, &mode) != 0 || mode.w < 800 || mode.h < 600) continue;
+        const Resolution r{mode.w, mode.h};
+        if (std::find(list.begin(), list.end(), r) == list.end()) list.push_back(r);
+    }
+    if (list.empty())   // no display information (e.g. a virtual display): the common sizes
+        list = {{3840, 2160}, {2560, 1440}, {1920, 1080}, {1600, 900}, {1366, 768}, {1280, 720}, {1024, 768}};
+    std::sort(list.begin(), list.end(), [](const Resolution& a, const Resolution& b) {
+        return a.width * a.height > b.width * b.height;
+    });
+    return list;
+}
+
+// ------------------------------------------------------------------------------------------ apply
+
+bool ApplyDisplayMode(SDL_Window* window, DisplayMode mode, const Resolution& resolution) {
+    if (!window) return false;
+    int result = 0;
+    switch (mode) {
+    case DisplayMode::Windowed:
+        result = SDL_SetWindowFullscreen(window, 0);
+        SDL_SetWindowBordered(window, SDL_TRUE);
+        SDL_SetWindowSize(window, resolution.width, resolution.height);
+        SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+        break;
+    case DisplayMode::Borderless:
+        result = SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN_DESKTOP);
+        break;
+    case DisplayMode::Fullscreen: {
+        // exclusive mode at the closest display mode to the chosen resolution
+        SDL_DisplayMode wanted{}, closest{};
+        wanted.w = resolution.width;
+        wanted.h = resolution.height;
+        const int display = std::max(0, SDL_GetWindowDisplayIndex(window));
+        if (SDL_GetClosestDisplayMode(display, &wanted, &closest)) SDL_SetWindowDisplayMode(window, &closest);
+        result = SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN);
+        break;
+    }
+    }
+    if (result != 0) LogWarn("display mode %s: %s", DisplayModeName(mode), SDL_GetError());
+    else LogInfo("display: %s %dx%d", DisplayModeName(mode), resolution.width, resolution.height);
+    return result == 0;
+}
+
+VSyncMode ApplyVSync(VSyncMode mode) {
+    if (mode == VSyncMode::Adaptive) {
+        if (SDL_GL_SetSwapInterval(-1) == 0) return VSyncMode::Adaptive;
+        LogInfo("adaptive vsync not supported by the driver, using vsync on");
+        mode = VSyncMode::On;
+    }
+    if (SDL_GL_SetSwapInterval(mode == VSyncMode::On ? 1 : 0) != 0) {
+        if (mode != VSyncMode::Off) LogWarn("vsync: %s", SDL_GetError());   // some drivers cannot switch it
+        return VSyncMode::Off;
+    }
+    return mode;
+}
+
+// ------------------------------------------------------------------------------------------ timing
+
+void FrameLimiter::Wait(int fps) {
+    const Uint64 frequency = SDL_GetPerformanceFrequency();
+    Uint64 now = SDL_GetPerformanceCounter();
+    if (fps <= 0) {
+        mNext = now;
+        return;
+    }
+    const Uint64 frame = frequency / (Uint64)fps;
+    if (mNext == 0 || now > mNext + frame * 4) mNext = now;   // first frame, or far behind: resync
+    mNext += frame;
+    // sleep while more than ~2 ms remain, then spin the rest
+    while (now + frequency / 500 < mNext) {
+        SDL_Delay(1);
+        now = SDL_GetPerformanceCounter();
+    }
+    while (SDL_GetPerformanceCounter() < mNext) {
+    }
+}
+
+void FpsCounter::Tick(float dt) {
+    mAccumulated += dt;
+    ++mFrames;
+    if (mAccumulated >= 0.5f) {
+        mFps = mFrames / mAccumulated;
+        mAccumulated = 0;
+        mFrames = 0;
+    }
+}
+
+}  // namespace reborn

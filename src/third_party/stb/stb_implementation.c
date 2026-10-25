@@ -11,6 +11,7 @@
 #define STBI_NO_STDIO          /* all files come through the virtual file system */
 #define STBI_ONLY_PNG
 #define STBI_ONLY_TGA
+#define STBI_ONLY_BMP          /* save game thumbnails */
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
 

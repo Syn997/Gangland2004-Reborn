@@ -36,11 +36,17 @@
 //      Unload = 1                                 4. ... and everybody gets out on arrival
 //      FollowCamera = 1                           the camera follows the gang / their car
 //
+//      [Features] / [Family]                      the original's family layer (see game/family.h)
+//
+//  Saved games store the gang, enemies, allies, the player's cars and the opened buildings (WriteSave);
+//  Start() rebuilds them from ctx.restore instead of the [Units] section.
+//
 //  Derived modes (modes/shootout_mode.cpp, modes/mission_mode.cpp) reuse all of this and add their own script.
 // =====================================================================================================
 #pragma once
 
 #include "app/game_mode.h"
+#include "game/family.h"
 #include "game/world.h"
 
 #include <string>
@@ -58,6 +64,13 @@ public:
     void DrawHud(GameContext& ctx) override;
     std::string HelpLine() const override;
 
+    // saved games: player units, enemies, allies and the player's cars (civilians and traffic are
+    // spawned fresh), opened buildings; see game/save_game.h
+    bool CanSave(std::string& reason) const override;
+    void WriteSave(SaveWriter& out) override;
+    float PlayTime() const override { return mTime; }
+    void AppendViewers(std::vector<Vec3>& out) const override;
+
 protected:
     /// Derived modes can lock the player out (cinematics).
     virtual bool PlayerInputEnabled() const { return true; }
@@ -72,10 +85,15 @@ protected:
     Agent* UnitByName(const std::string& name);
     void DrawHealthBars(GameContext& ctx);
 
-    /// Opens one more building (walkable + drawn open) during play.
+    /// Makes one more building walkable inside during play (it is drawn open while your units are in it).
     bool OpenBuildingNow(GameContext& ctx, int buildingId);
 
+    /// The original's family layer (money, leaders ...), switched on by the scenario's [Features].
+    void DrawFamilyHud(GameContext& ctx);
+
     World mWorld;
+    GameFeatures mFeatures;
+    Family mFamily;               // the player's family (valid when mFeatures.family)
     float mTime = 0;
     std::vector<int> mPlayerIds, mEnemyIds;   // in the order of the scenario file
     std::vector<int> mOpenBuildings;
@@ -86,6 +104,7 @@ private:
     void SpawnEnemies(const IniFile& ini);
     void SpawnPlayerCar(GameContext& ctx, const IniFile& ini);
     void OpenBuildings(GameContext& ctx, const IniFile& ini);
+    void RestoreUnits(GameContext& ctx, const IniFile& save);
 
     // automated test sequence: walk -> board -> drive -> unload
     void StartTestSequence(const IniFile& ini);

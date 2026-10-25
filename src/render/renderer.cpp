@@ -19,7 +19,6 @@ constexpr float kOpaqueAlphaRef = 0.45f;    // alpha-tested cut-outs (fences, le
 constexpr float kBlendedAlphaRef = 0.02f;
 constexpr float kLitWindowGlow = 0.85f;     // emissive strength of night-only opaque objects
 constexpr float kCharacterAmbientBoost = 1.15f;
-constexpr float kInteriorLight = 0.35f;       // open buildings: the room is lit from inside
 
 /// "wall7" -> true, *number = 7
 bool IsWallVariant(const std::string& layerName, int* number) {
@@ -32,20 +31,39 @@ bool IsWallVariant(const std::string& layerName, int* number) {
 
 bool IsWaterLayer(const std::string& layerName) { return StartsWith(layerName, "water"); }
 
-/// Picks the layers of a static object that should be drawn.
+/// One layer of a static object and the building part it belongs to.
+struct SelectedLayer {
+    const GpuLayer* layer;
+    Renderer::Part part;
+};
+
+/// Layers of a building model that belong to its interior (the original merges "workzone" and
+/// "operate" into "inside" when it loads a building; they hold counters, bars, gaming tables ...).
+bool IsInteriorLayer(const std::string& name) {
+    return name == "inside" || name == "workzone" || name == "operate" || name == "mirror" ||
+           name == "animated object" || name == "door open";
+}
+
+/// Layers the original never draws: "ground" is the building's floor plate for the ground map, the
+/// shadow layers are projected shadows that Reborn replaces with real ones. Some models spell the
+/// shadow box "outside shadows".
+bool IsNeverDrawn(const std::string& name) {
+    return name == "ground" || StartsWith(name, "outside shadow") || name == "misc dropshadow";
+}
+
+/// Picks the layers of a static object that should be drawn, and the part of the building each is.
 ///   * explicit layer list (building tops, window drapes): exactly those
 ///   * otherwise all layers, except
 ///       - facades: only the requested "wall<N>" (or the lowest N if that one does not exist)
 ///       - helper layers (collision, path ...) unless showHelpers
-///       - the open door and shop light, which the original shows only during gameplay events
-///       - "inside"/"ceiling" (interior boxes) unless showInteriors
-///   * an open building shows its interior and open door, but no ceiling, closed door or outer floor
-std::vector<const GpuLayer*> SelectLayers(const GpuModel& model, const StaticObject& object,
-                                          const RenderSettings& settings, bool open) {
-    std::vector<const GpuLayer*> result;
+///       - the layers the original never draws (IsNeverDrawn)
+std::vector<SelectedLayer> SelectLayers(const GpuModel& model, const StaticObject& object, bool showHelpers) {
+    using Part = Renderer::Part;
+    std::vector<SelectedLayer> result;
+    const Part topOrAlways = object.generatedTop ? Part::Top : Part::Always;
     if (!object.layers.empty()) {
         for (const std::string& name : object.layers)
-            if (const GpuLayer* layer = model.Layer(name)) result.push_back(layer);
+            if (const GpuLayer* layer = model.Layer(name)) result.push_back({layer, topOrAlways});
         return result;
     }
 
@@ -60,21 +78,28 @@ std::vector<const GpuLayer*> SelectLayers(const GpuModel& model, const StaticObj
     for (const GpuLayer& layer : model.layers) {
         const std::string& name = layer.name;
         if (IsWallVariant(name, &number)) {
-            if (number == wall) result.push_back(&layer);
+            if (number == wall) result.push_back({&layer, topOrAlways});
             continue;
         }
-        if (open) {
-            // "ground" lies in the same plane as the interior floor (they would z-fight)
-            if (name == "ceiling" || name == "door closed" || name == "lightfromshop" || name == "ground") continue;
-            if (name == "door open" || name == "inside") {
-                result.push_back(&layer);
+        if (IsNeverDrawn(name)) continue;
+        if (object.buildingId >= 0) {   // building parts (checked before the helper words: "workzone", "door")
+            if (name == "workzone physics" || name == "operate physics") continue;
+            if (IsInteriorLayer(name)) {
+                result.push_back({&layer, Part::Interior});
+                continue;
+            }
+            if (name == "ceiling") {
+                result.push_back({&layer, Part::Ceiling});
+                continue;
+            }
+            if (name == "door closed") {
+                result.push_back({&layer, Part::ClosedDoor});
                 continue;
             }
         }
-        if (!settings.showHelperLayers && IsHelperLayer(name)) continue;
-        if (name == "door open" || name == "lightfromshop") continue;
-        if (!settings.showInteriors && (name == "inside" || name == "ceiling")) continue;
-        result.push_back(&layer);
+        if (!showHelpers && IsHelperLayer(name)) continue;
+        if (name == "lightfromshop") continue;   // the light in front of a shop: its own night item
+        result.push_back({&layer, topOrAlways});
     }
     return result;
 }
@@ -131,55 +156,91 @@ bool Renderer::Init() {
 
 void Renderer::SetStaticScene(const std::vector<StaticObject>& objects) {
     mScene = objects;
-    mOpenBuildings.clear();
+    mBuildingViews.clear();
     BuildItems(RenderSettings{});
-}
-
-void Renderer::SetOpenBuildings(const std::vector<int>& buildingIds) {
-    mOpenBuildings = buildingIds;
-    RenderSettings settings;
-    settings.showInteriors = mItemsShowInteriors;
-    settings.showHelperLayers = mItemsShowHelpers;
-    BuildItems(settings);
 }
 
 void Renderer::BuildItems(const RenderSettings& settings) {
     mItems.clear();
-    mItemsShowInteriors = settings.showInteriors;
+    mBuildingHasLid.clear();
     mItemsShowHelpers = settings.showHelperLayers;
 
     for (const StaticObject& object : mScene) {
-        const bool open = object.buildingId >= 0 &&
-                          std::find(mOpenBuildings.begin(), mOpenBuildings.end(), object.buildingId) != mOpenBuildings.end();
-        if (open && object.generatedTop) continue;   // upper floors and roof are lifted off
         const GpuModel* model = mModels->Get(object.model);
         if (!model) continue;
-        Item item;
-        item.model = model;
-        item.world = object.world;
-        item.blend = object.blend;
-        item.visibility = object.visibility;
-        Item interior = item;   // an open building's interior is drawn as its own, self-lit item
-        interior.emissive = kInteriorLight;
-        for (const GpuLayer* layer : SelectLayers(*model, object, settings, open)) {
-            if (open && layer->name == "inside") interior.layers.push_back(layer);
-            else (IsWaterLayer(layer->name) ? item.waterLayers : item.layers).push_back(layer);
+        Item base;
+        base.model = model;
+        base.world = object.world;
+        base.blend = object.blend;
+        base.visibility = object.visibility;
+        base.building = object.buildingId;
+
+        // one item per part, so a building can switch parts on and off every frame
+        Item parts[5];
+        for (int i = 0; i < 5; ++i) {
+            parts[i] = base;
+            parts[i].part = (Part)i;
+            // the original draws interiors without normals, i.e. unlit at their full texture colour
+            parts[i].receivesShadows = (Part)i != Part::Interior;
+            parts[i].emissive = (Part)i == Part::Interior ? 1.f : 0.f;
         }
-        if (!item.layers.empty() || !item.waterLayers.empty()) mItems.push_back(std::move(item));
-        if (!interior.layers.empty()) mItems.push_back(std::move(interior));
+        for (const SelectedLayer& selected : SelectLayers(*model, object, settings.showHelperLayers)) {
+            Item& item = parts[(int)selected.part];
+            (IsWaterLayer(selected.layer->name) ? item.waterLayers : item.layers).push_back(selected.layer);
+        }
+        if (object.buildingId >= 0 && !parts[(int)Part::Ceiling].layers.empty()) {
+            if ((int)mBuildingHasLid.size() <= object.buildingId) mBuildingHasLid.resize(object.buildingId + 1, false);
+            mBuildingHasLid[object.buildingId] = true;
+        }
+        for (Item& item : parts)
+            if (!item.layers.empty() || !item.waterLayers.empty()) mItems.push_back(std::move(item));
+
+        // the light a shop throws onto the pavement at night (original: additive, 0x1e5a5a5a)
+        if (object.buildingId >= 0)
+            if (const GpuLayer* light = model->Layer("lightfromshop")) {
+                Item glow = base;
+                glow.layers = {light};
+                glow.blend = BlendMode::Additive;
+                glow.visibility = Visibility::NightOnly;
+                glow.receivesShadows = false;
+                mItems.push_back(std::move(glow));
+            }
     }
     LogInfo("Renderer: %zu objects, %zu models, %zu textures", mItems.size(), mModels->Count(), mTextures->Count());
+}
+
+bool Renderer::PartVisible(const Item& item) const {
+    if (item.part == Part::Always) return true;
+    BuildingView view = BuildingView::Closed;
+    if (mOpenAll) view = BuildingView::Open;
+    else if (item.building >= 0 && item.building < (int)mBuildingViews.size()) view = mBuildingViews[item.building];
+    // a building without a ceiling lid cannot be cut away (the sky would show through): drawn whole
+    if (view == BuildingView::CutAway &&
+        (item.building >= (int)mBuildingHasLid.size() || !mBuildingHasLid[item.building]))
+        view = BuildingView::Closed;
+    switch (item.part) {
+    case Part::Top: return view == BuildingView::Closed;
+    case Part::Interior: return view == BuildingView::Open;
+    case Part::Ceiling: return view == BuildingView::CutAway;
+    case Part::ClosedDoor: return view != BuildingView::Open;
+    default: return true;
+    }
 }
 
 // ---------------------------------------------------------------------------------------- drawing helpers
 
 void Renderer::DrawStaticItems(ShaderProgram& program, BlendMode blend, bool night, bool shadowPass) {
+    bool receivingShadows = true;
     for (const Item& item : mItems) {
-        if (item.blend != blend || !IsVisible(item.visibility, night)) continue;
+        if (item.blend != blend || !IsVisible(item.visibility, night) || !PartVisible(item)) continue;
         program.Set("uModel", item.world);
         if (!shadowPass) {
             const bool litWindow = item.visibility == Visibility::NightOnly && blend == BlendMode::Opaque;
             program.Set("uEmissive", litWindow ? kLitWindowGlow : item.emissive);
+            if (item.receivesShadows != receivingShadows) {   // interiors: lit evenly, like the original
+                receivingShadows = item.receivesShadows;
+                program.Set("uUseShadows", receivingShadows && mShadowsThisFrame ? 1.f : 0.f);
+            }
         }
         glBindVertexArray(item.model->vao);
         for (const GpuLayer* layer : item.layers)
@@ -190,12 +251,13 @@ void Renderer::DrawStaticItems(ShaderProgram& program, BlendMode blend, bool nig
                 ++mDrawCalls;
             }
     }
+    if (!shadowPass && !receivingShadows) program.Set("uUseShadows", mShadowsThisFrame ? 1.f : 0.f);
 }
 
 void Renderer::DrawWater(ShaderProgram& program, bool night) {
     program.Set("uEmissive", 0.f);
     for (const Item& item : mItems) {
-        if (item.waterLayers.empty() || !IsVisible(item.visibility, night)) continue;
+        if (item.waterLayers.empty() || !IsVisible(item.visibility, night) || !PartVisible(item)) continue;
         program.Set("uModel", item.world);
         glBindVertexArray(item.model->vao);
         for (const GpuLayer* layer : item.waterLayers) {
@@ -321,14 +383,15 @@ void Renderer::RenderShadowMap(const Mat4& shadowViewProj, bool night) {
 
 void Renderer::Draw(const RtsCamera& camera, int width, int height, const RenderSettings& settings,
                     const Lighting& light) {
-    if (settings.showInteriors != mItemsShowInteriors || settings.showHelperLayers != mItemsShowHelpers)
-        BuildItems(settings);
+    if (settings.showHelperLayers != mItemsShowHelpers) BuildItems(settings);
+    mOpenAll = settings.openAllBuildings;
     mDrawCalls = 0;
     const bool night = light.night;
 
     // 1. shadow map, fitted around what the camera looks at
     Mat4 shadowViewProj = Mat4::Identity();
     const bool useShadows = settings.shadows && mShadowFramebuffer;
+    mShadowsThisFrame = useShadows;
     if (useShadows) {
         const float radius = std::max(60.f, camera.distance * 2.2f);
         const Vec3 centre = camera.target;

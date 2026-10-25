@@ -57,6 +57,18 @@ public:
     /// A walkable spot 1.5 m in front of a building's door ("door closed" layer, else the "path"
     /// walkway, else the front wall's centre). False for an unknown id.
     bool BuildingEntrance(int buildingId, Vec3& outside) const;
+    /// Where somebody working in the building stands: the centre of its "operate" layer (the original's
+    /// work point, e.g. the boss's place in his office), else of its "workzone". False if it has neither.
+    bool BuildingWorkPoint(int buildingId, Vec3& point) const;
+    /// The same for a whole business: "operate" in either part first, then "workzone".
+    bool BusinessWorkPoint(int buildingId, Vec3& point, int* partWithPoint = nullptr) const;
+    /// The original's building coordinates (Lua building.buildingtoworld): metres from the back left
+    /// corner of the whole business, y towards the front door. A "_front" model counts its "_back"
+    /// partner behind it, so (5, 5) of a 2x4 safehouse is the middle of the back room (the office) and
+    /// (5, 23) is 3 m in front of its door.
+    bool BuildingToWorld(int buildingId, float x, float y, Vec3& out) const;
+    /// The other half of a two-part business ("..._front" <-> "..._back"), or -1.
+    int BuildingPartner(int buildingId) const;
     /// The objects in the form the renderer takes.
     std::vector<StaticObject> RenderObjects() const;
 

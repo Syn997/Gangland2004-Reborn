@@ -7,8 +7,10 @@
 //      --level <n | path>       start free roam on level n (see --list) or a level ini
 //      --hour <0-24>            override the start time
 //      --cam x,z,yaw,pitch,dist override the start camera
-//      --size WxH               window size (default 1600x900)
-//      --fullscreen
+//      --load <file.sav>        continue a saved game
+//      --profile <name>         play as this profile (created if it does not exist)
+//      --size WxH               window size for this run (default: Reborn/settings.ini)
+//      --fullscreen             borderless fullscreen for this run
 //      --list                   print all levels and exit
 //      --lua-test               load every original Lua script and exit
 //      --dump-nav <out.bmp>     with --level or --scenario: save the walk grid as an image and exit
@@ -17,10 +19,13 @@
 //
 //  Automated tests (used to check every build; renders off-screen at fixed 30 fps):
 //      --shot <out.bmp>         run, save a screenshot, exit
-//      --screen main|scenarios|freeroam|options|loading     which menu to capture
+//      --screen main|player|newprofile|campaign|load|settings|scenarios|freeroam|loading
+//                               which menu to capture
 //      --seconds <s>            simulated time before the screenshot
-//      --click x,y              inject a left click on the 1024x768 canvas (repeatable)
+//      --click x,y[@s]          inject a left click on the 1024x768 canvas (repeatable; at s seconds,
+//                               or spread evenly over the run)
 //      --shot-every <s>         also save numbered frames (out_000.bmp ...) every s simulated seconds
+//      --key <s>:<key>          press a key at s simulated seconds (SDL key names: F5, Escape ...)
 // =====================================================================================================
 #pragma once
 
@@ -33,13 +38,16 @@ namespace reborn {
 
 struct AppOptions {
     std::string gameRoot;          // Gangland installation
-    std::string rebornRoot;        // folder of the executable (scenarios/, mods/, reborn.log)
+    std::string rebornRoot;        // folder of the executable (scenarios/, mods/, savefiles/, settings.ini)
     std::string startScenario, startLevel;
     float hour = -1.f;
     bool hasCamera = false;
     CameraStart camera;
     int width = 1600, height = 900;
+    bool hasSize = false;
     bool fullscreen = false;
+    std::string loadSave;          // --load
+    std::string profile;           // --profile
     bool listLevels = false, luaTest = false;
     std::string dumpNavPath;
     bool listBuildings = false;
@@ -49,6 +57,7 @@ struct AppOptions {
     float shotSeconds = 0.f;
     float shotEvery = 0.f;         // > 0: frame sequence
     std::vector<std::string> shotClicks;
+    std::vector<std::string> shotKeys;   // "seconds:KeyName"
 
     bool AutomatedTest() const { return !shotPath.empty(); }
 };

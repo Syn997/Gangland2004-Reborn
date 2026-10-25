@@ -1,10 +1,12 @@
 # Gangland Reborn
 
-A from-scratch engine for **Gangland** (MediaMobsters, 2004), built in C++ with SDL2, OpenGL 3.3 and the original Lua 5.0.
-It reads the game's original files at runtime. **No game content is included; you need your own Gangland install.**
+A new engine for **Gangland** (MediaMobsters, 2004), written from scratch in C++17 with SDL2, OpenGL 3.3 and the original Lua 5.0.
 
-The engine is rebuilt, not copied: every format was worked out (with
-Ghidra) and documented in `docs/formats.md`. All code here was then written fresh from those notes.
+Reborn contains **no game content**. It reads the files of an installed copy of Gangland (the archives in `Data/*.lfm`, the music, the levels, the Lua scripts) and will not start without them. You need your own copy of the game.
+
+| Main menu | Little Italy at night | Character & car gallery |
+|---|---|---|
+| original artwork, *Reborn* title | lit windows, haze, moon light | every character type and car |
 
 # Unofficial fan project
 
@@ -18,71 +20,201 @@ Gangland Reborn does not distribute the original game's archives, executable, sc
 
 ## Status
 
-Milestone 1 city viewer · main menu + scenarios · Milestone 2 buildings, characters and cars (see scenarios in the main menu).
+| Milestone | Content | State |
+|---|---|---|
+| 1 | Archives, models, textures, tile maps, city rendering, Lua 5.0 loads all original scripts | done |
+| 2 | Main menu, test scenarios, generated upper floors and roofs, characters, cars | done |
+| 3 | Character and car movement: path finding, traffic, getting in and out of cars | done |
+| 4 | Weapons and combat: shooting, cover, wounds, death; open building interiors; cinematic shoot-out scenario | done |
+| 5 | Missions in Lua 5.0 (objectives, splash screens, boss dialogs, timers); the first campaign mission "Meeting Vincenzo" as a scenario | done |
+| 6 | Player profiles and the campaign (16 original chapters, chapter 1 playable); settings (window / borderless / fullscreen, VSync, frame limit); saving and loading during missions | done |
+| 6.1 | Buildings like the original: closed, cut away in front of the camera, opened when your units walk in, with complete interiors | done |
+| 7.1 | The family (money, ammunition, leader bar, resource bar) switched on per scenario; Vincenzo in his office on the phone with his household, like the original's setup | done |
+| 7.2-7.5 | Businesses and income, recruiting and weapons, the boss's phone and side jobs, spouse and children, boss mode | next |
 
-### Milestone 1 — City viewer
+## How it was made
 
-| Works | Notes |
-|---|---|
-| All 12 `Data/*.lfm` archives, including the encrypted ones | lua, text, maps, characters, locale |
-| MMO models, DXT textures | all 1,070 models load |
-| Level loading from the original level `.ini` + `.fmp` tile maps | 52 levels: all Conquests, Challenges, multiplayer maps, plus your `Custom/` maps |
-| Streets, ground tiles, accessories, buildings, wall attachments (signs) | from `maps/tileobjects/*.ini` |
-| Upper floors, windows and roofs | approximated from the TopGenerator data; exact rules still being reverse-engineered |
-| Day/night cycle | uses the game's own `DaylightValues` colour tables |
-| Sun/moon shadows, lit windows at night, searchlights, animated water | |
-| Original Lua 5.0 scripts | all 167 compiled scripts load (`--lua-test`); running them comes in Milestone 3 |
+1. **Reverse engineering, clean room.** `gangland.exe` was analysed with Ghidra. The results are written down as **file format notes** ([docs/formats.md](docs/formats.md)): archive layout and cipher, models, tile maps, animations, fonts, building generator rules. No original code was copied. The engine is written from those notes.
+2. **Data driven, like the original.** Almost everything in Gangland is configured by its own `.ini` files and Lua scripts. Reborn reads the same files, so the game's data still decides how the city looks and behaves.
+3. **Moddable.** The original game had no mod support. Reborn reads every file through a layered virtual file system, so a mod in `Reborn/mods/<Name>/` can replace or add any game file without touching the installation ([docs/modding.md](docs/modding.md)).
 
-Known issues: a few objects render as black quads (likely blended shadow decals); upper-floor and roof placement is approximated; no characters or vehicles yet.
-
-Next milestones: **2** characters + VTA animation, **3** Lua game API running the original missions, **4** gameplay (AI, combat, economy).
-
-## Run it
-
-1. The folder should sit inside your Gangland installation, e.g. `G:\gangland\GangLand\Reborn\`.
-2. Start `GanglandReborn.exe`. It finds the game's `Data` folder on its own.
-   To point it somewhere else, use `GanglandReborn.exe --game "D:\Games\Gangland"`.
-
-| Control | Action |
-|---|---|
-| WASD / arrow keys / mouse at screen edge | scroll |
-| Mouse wheel, `+` / `-` | zoom |
-| Right or middle mouse drag, Q / E, R / F | rotate / tilt |
-| Shift | faster scrolling |
-| PageUp / PageDown | next / previous level |
-| T | run time of day (press again to speed up, up to 8×, then stop) |
-| N / B | one hour forward / back |
-| F2 / F3 / F4 | shadows / building interiors / gameplay helper layers |
-| F12 | screenshot |
-| Esc | quit |
-
-Command line: `--level <number | data/maps/...ini>`, `--hour <0-24>`, `--list` (prints all levels),
-`--lua-test`, `--size 1920x1080`, `--shot file.bmp` (render one frame and exit).
-
-A log is written to `reborn.log` next to the exe.
-
-## Build it yourself (Windows, Visual Studio 2022)
+## Repository layout
 
 ```
+Reborn/
+├── CMakeLists.txt          root build file (just adds src/)
+├── CMakePresets.json       ready-made configurations (Visual Studio, MinGW, Linux)
+├── README.md
+├── docs/
+│   ├── architecture.md     modules and how a frame is made
+│   ├── formats.md          the original file formats (reverse-engineering notes)
+│   └── modding.md          how mods work
+├── campaign.ini            which campaign chapters Reborn can play (chapter -> mission scenario)
+├── scenarios/              test scenarios shown in the menu (*.ini), missions/ holds their Lua scripts
+├── mods/                   empty; mods go here
+└── src/                    the engine - everything needed to compile is in here
+    ├── CMakeLists.txt
+    ├── main.cpp
+    ├── app/                window, main loop, menus, game-mode registry, command line
+    ├── modes/              game modes: viewer, gallery, tactical (movement + combat), shoot-out cinematic
+    ├── game/               levels, city builder, building tops, characters, weapons, vehicles, navigation, world
+    ├── render/             OpenGL loader, shaders, texture/model caches, lighting, renderer
+    ├── ui/                 2D drawing, fonts and widgets on a 1024x768 canvas
+    ├── audio/              music streaming and sound effects
+    ├── script/             Lua 5.0 host
+    ├── formats/            binary decoders (MMO, DDS, FMP, VTA, MMF) - no engine dependencies
+    ├── core/               logging, strings, maths, ini reader, LFM archives, virtual file system, mods
+    └── third_party/        SDL2 2.30, Lua 5.0 (patched), stb_image, stb_vorbis
+```
+
+## Building
+
+Requirements: **CMake 3.20+** and a C++17 compiler. SDL2, Lua and stb are included in `src/third_party`, so nothing has to be downloaded. OpenGL is loaded at run time, so no GL SDK is needed either.
+
+The result is a single executable, `GanglandReborn(.exe)`, with no DLLs beside it. A post-build step copies `scenarios/` and `campaign.ini` next to it.
+
+### Windows - Visual Studio 2022
+
+```powershell
+cmake --preset vs2022
+cmake --build --preset vs2022-release
+```
+
+Or open the folder in Visual Studio ("Open a local folder") and pick the `vs2022` preset. Without presets:
+
+```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release
 ```
-CMake downloads SDL2 automatically (or set `SDL2_DIR` to an SDL2 devel package). Copy the resulting `GanglandReborn.exe` and `SDL2.dll` into this folder.
-Linux works too: `cmake -S . -B build && cmake --build build`.
 
-## Layout
+The exe is in `build\src\Release\`.
 
-```
-src/core/      vfs (mods > loose files > .lfm archives), lfm archive reader, ini, log, math
-src/formats/   mmo (models), dds (textures), fmp (tile maps)
-src/game/      level (level ini + tile map -> world), tileobjects (catalogues)
-src/render/    OpenGL loader, resource caches, renderer (shadows, day/night, water), RTS camera
-src/script/    Lua 5.0 host (runs the original compiled scripts)
-third_party/   Lua 5.0 (MIT) with two small patches, see REBORN_PATCHES.md
-docs/          formats.md, architecture.md, modding.md
-mods/          your overrides (see docs/modding.md)
+### Windows - MinGW / llvm-mingw
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
 ```
 
-## Licences
-Engine code: written for this project. Lua 5.0 © Tecgraf/PUC-Rio (MIT). SDL2 © Sam Lantinga (zlib), see `third_party/SDL2-LICENSE.txt`.
-Gangland and all its content © MediaMobsters; you need an original copy.
+### Linux
+
+You need the OpenGL/X11/Wayland development headers that SDL2 builds against, e.g. on Debian/Ubuntu:
+
+```sh
+sudo apt install build-essential cmake ninja-build libgl-dev libx11-dev libxext-dev libxrandr-dev \
+                 libxcursor-dev libxi-dev libxss-dev libwayland-dev libxkbcommon-dev libasound2-dev libpulse-dev
+cmake --preset linux-release
+cmake --build --preset linux-release
+```
+
+To use the SDL2 installed on the system instead of the bundled copy, add `-DREBORN_USE_SYSTEM_SDL2=ON`.
+
+### Building only `src/`
+
+`src/` is self-contained and can be configured on its own: `cmake -S src -B build`.
+
+## Installing and running
+
+Put the build into a `Reborn` folder **inside** your Gangland installation, next to `Data`:
+
+```
+G:\gangland\GangLand\
+├── Data\                    original game files (required)
+├── gangland.exe
+└── Reborn\
+    ├── GanglandReborn.exe
+    ├── campaign.ini
+    ├── scenarios\
+    ├── mods\
+    ├── settings.ini         created by the game (display, frame rate, graphics, audio)
+    └── savefiles\           created by the game: one folder per player profile with its saves
+```
+
+Reborn never writes into the original installation; everything it creates stays in its own folder.
+
+### Playing
+
+* **Single player** opens the player selection (the original profile screen): pick or create a profile (name, portrait, difficulty). **Campaign** shows the 16 original Conquest chapters with their pictures and story texts; chapter 1, *Meeting Vincenzo*, can be played, the others say "coming soon". Completed chapters are kept in the profile.
+* **Saving:** Esc → *Save game* (new save or overwrite, with a picture of the moment), **F5** quick save, **F9** quick load. Missions also autosave when a new objective begins. *Load game* (main menu and pause menu) lists every save with its picture; *Continue* loads the newest one of the current player.
+* **Settings:** display mode (windowed, borderless fullscreen, exclusive fullscreen), resolution, VSync (off / on / adaptive), frame limit (unlimited, 30 ... 240 FPS), FPS counter, shadows, building cut-away, music and effects volume. A new display mode has to be confirmed within 15 seconds or it switches back.
+
+`cmake --install build --prefix "G:/gangland/GangLand/Reborn"` creates exactly that. Then start `GanglandReborn.exe`. It finds the game by searching upwards from its own folder. Use `--game <folder>` if it lives elsewhere.
+
+Every run writes `reborn.log` next to the exe. Check it first when something goes wrong.
+
+### Controls
+
+| Key | Action |
+|---|---|
+| W A S D / arrows / screen edge | scroll |
+| mouse wheel | zoom |
+| right or middle drag, Q / E, R / F | rotate, tilt |
+| T | time speed (off, 1, 2, 4, 8 hours per second) |
+| N / B | one hour later / earlier |
+| F2 / F3 / F4 | shadows / open every building (debug) / helper layers |
+| F5 / F9 | quick save / quick load |
+| F12 | screenshot |
+| Esc | pause menu (resume, save, load, settings, restart, main menu) |
+
+The scenarios add their own controls; the bottom bar lists them. In the movement and shoot-out scenarios: left click or drag to select, right click to walk (double: run), right click an enemy to attack, right click your car to get in, X to get out.
+
+### Command line
+
+```
+--game <folder>            Gangland installation
+--scenario <file.ini>      start a scenario directly
+--level <n | path>         free roam on level n (see --list)
+--hour <0-24>              start time
+--cam x,z,yaw,pitch,dist   start camera
+--load <file.sav>          continue a saved game
+--profile <name>           play as this profile (created if missing)
+--size WxH, --fullscreen   window size / borderless fullscreen for this run (settings.ini is the default)
+--list                     list all levels
+--lua-test                 load every original Lua script and report
+--dump-nav out.bmp         with --level/--scenario: save the walkable grid as an image (1 px = 1 m)
+--list-buildings           with --level/--scenario: list every building (id, name, position, rotation)
+--shot out.bmp [--screen main|player|newprofile|campaign|load|settings|scenarios|freeroam|loading]
+               [--seconds S] [--click x,y[@S]] [--key S:F5]
+                           automated test: render off-screen, save a screenshot, exit
+--shot-every S             with --shot: also save numbered frames every S simulated seconds
+```
+
+## Scenarios
+
+A scenario is a small ini file in `scenarios/` (or in a mod's `scenarios/`). It names a level and a game mode:
+
+```ini
+[Scenario]
+Name        = Little Italy by night
+Description = Free camera over the first conquest map at 22:00.
+Type        = viewer          ; viewer | gallery | movement | shootout | mission
+Level       = data/maps/conquest/little_italy/con1/little_italy.ini
+Hour        = 22
+Camera      = 222,150,0.0,0.85,40
+```
+
+New game modes are a single `.cpp` file in `src/modes/` that registers itself; see [docs/architecture.md](docs/architecture.md).
+
+A campaign chapter becomes playable when `campaign.ini` assigns a mission scenario to its level:
+
+```ini
+[Mission1]
+Level    = data/maps/Conquest/little_italy/con1/little_italy.ini
+Scenario = scenarios/10_meeting_vincenzo.ini
+```
+
+## Code conventions
+
+* C++17, namespace `reborn`, one class or topic per file, file names in `snake_case`.
+* Types and functions `PascalCase`, members `mCamelCase`, constants `kCamelCase`.
+* Every file starts with a header comment that says what it is for. Headers document the public API.
+* Format with the included `.clang-format`.
+* No warnings with `-Wall -Wextra` or MSVC `/W4`.
+
+## Licenses
+
+* Reborn engine code: chosen by the repository owner.
+* SDL2: zlib license (`src/third_party/SDL2/LICENSE.txt`).
+* Lua 5.0: MIT license (`src/third_party/lua-5.0/lua.h`), with local patches described in `REBORN_PATCHES.md`.
+* stb: public domain / MIT.
+* Gangland and all its content belong to their respective owners. This repository contains none of it.

@@ -112,6 +112,11 @@ public:
         return mScripted ? "" : TacticalMode::HelpLine();
     }
     bool CameraControlsEnabled() const override { return !mScripted; }
+    /// The cinematic has no saved-game support (it would start over); the scenario is only a few minutes.
+    bool CanSave(std::string& reason) const override {
+        reason = "Cinematic scenarios cannot be saved.";
+        return false;
+    }
 
 protected:
     bool PlayerInputEnabled() const override { return !mScripted; }

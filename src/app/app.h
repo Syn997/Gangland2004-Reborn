@@ -1,26 +1,40 @@
 // =====================================================================================================
 //  app/app.h - The application: window, main loop and the screen state machine
 // =====================================================================================================
-//                    +-----------+
-//       start ------>| MainMenu  |<--------------------------------+
-//                    +-----------+                                 |
-//                     |    |    \                                  |
-//              Scenarios FreeRoam Options                          |
-//                     |    |                                       |
-//                     v    v                                       |
-//                    +-----------+  level loaded  +--------+  Esc  +--------+
-//                    |  Loading  |--------------->| InGame |<----->| Paused |
-//                    +-----------+  (click)       +--------+       +--------+
+//                     +-----------+
+//        start ------>| MainMenu  |<---------------------------------------------+
+//                     +-----------+                                              |
+//          Continue /  |  |  |  |  \  Settings (also from Paused)                |
+//     Single player  v   |  |  |   +--> Settings                                 |
+//  +--------------+      |  |  +------> Scenarios / FreeRoam ----+               |
+//  | PlayerSelect |<-----+  +---------> LoadGame (also Paused) --+ |               |
+//  +--------------+                                             | |               |
+//     | CreateProfile                                           v v               |
+//     v                                         +-----------+  loaded  +--------+ |  Esc  +--------+
+//  +----------+  Play mission ----------------->|  Loading  |--------->| InGame |<------->| Paused |
+//  | Campaign |                                 +-----------+          +--------+         +--------+
+//  +----------+                                                                   SaveGame <-+
 //
-//  Menus are drawn in app_screens.cpp, everything else lives in app.cpp. Gameplay inside a level is
-//  delegated to the scenario's GameMode (app/game_mode.h).
+//  Files:
+//      app.cpp                 window, main loop, loading, input
+//      app_screens.cpp         main menu, scenario lists, loading screen, HUD, pause menu, confirmations
+//      app_player_screens.cpp  player (profile) selection, new profile, campaign
+//      app_settings_screen.cpp settings (display, frame rate, graphics, audio)
+//      app_save_screens.cpp    saving and loading games, the save / load screens
+//
+//  Gameplay inside a level is delegated to the scenario's GameMode (app/game_mode.h).
 // =====================================================================================================
 #pragma once
 
 #include "app/command_line.h"
 #include "app/game_mode.h"
+#include "app/settings.h"
 #include "core/mod_manager.h"
+#include "game/building_visibility.h"
+#include "game/campaign.h"
 #include "game/level.h"
+#include "game/profiles.h"
+#include "game/save_game.h"
 #include "game/scenario.h"
 #include "render/camera.h"
 #include "render/renderer.h"
@@ -28,6 +42,7 @@
 
 #include <SDL.h>
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -36,7 +51,10 @@ namespace reborn {
 
 class App {
 public:
-    enum class Screen { MainMenu, Scenarios, FreeRoam, Options, Loading, InGame, Paused };
+    enum class Screen {
+        MainMenu, PlayerSelect, CreateProfile, Campaign, LoadGame, SaveGame,
+        Scenarios, FreeRoam, Settings, Loading, InGame, Paused
+    };
 
     bool Init(const AppOptions& options, const ModManager& mods);
     int Run();
@@ -45,38 +63,83 @@ public:
 private:
     // --- app.cpp
     bool CreateWindowAndContext();
+    void LoadSettings();
+    void ApplySettings(bool display);
+    void SaveSettings();
     void CollectScenarios(const ModManager& mods);
     void HandleStartupOptions();
     void StartScenario(const Scenario& scenario);
     bool FinishLoading();
     void ReturnToMenu();
     void UpdateMusic();
+    void UpdateBuildingViews();
     void UpdateCameraFromInput(float dt);
     void HandleEvent(const SDL_Event& event);
     void HandleKey(SDL_Keycode key);
+    void HandleTextInput(const SDL_Event& event);
+    void GoTo(Screen screen);
+    void GoBack();
+    bool WorldVisible() const;
     void Frame(float dt, bool draw = true);
     int RunAutomatedTest();
     void SaveScreenshot(const std::string& path);
     std::string SequenceFramePath(int index) const;
     GameContext Context();
+    void Toast(const std::string& text);
 
     // --- app_screens.cpp
     void DrawMenuBackground(float dim);
     void DrawLogo(float y, float width);
     void DrawMainMenu();
     void DrawScenarioList(bool freeRoam);
-    void DrawOptions();
     void DrawLoading();
     void DrawHud();
     void DrawPause();
+    void DrawToastAndFps();
+    void DrawConfirm();
+    /// Asks a yes/no question on top of the current screen; `onYes` runs on YES.
+    void Confirm(const std::string& question, std::function<void()> onYes, std::function<void()> onNo = {});
+
+    // --- app_player_screens.cpp
+    Profile* ActiveProfile();
+    void SelectProfile(const std::string& name);
+    void DrawPlayerSelect();
+    void DrawProfileCard(const Profile* profile, int number, float x, float y, bool selected);
+    void DrawCreateProfile();
+    void CreateProfileFromInput();
+    void DrawCampaign();
+    void StartCampaignMission(const CampaignMission& mission);
+    void ReportMissionResult(bool won);
+
+    // --- app_settings_screen.cpp
+    void DrawSettings();
+    void ChangeDisplay(DisplayMode mode, const Resolution& resolution);
+
+    // --- app_save_screens.cpp
+    std::string SaveDirectory();
+    void RefreshSaves(bool onlyActiveProfile);
+    void RequestSave(const std::string& kind, const std::string& overwritePath = "");
+    void PerformPendingSave();
+    void CaptureThumbnail();
+    bool WriteThumbnail(const std::string& path) const;
+    bool LoadSavedGame(const std::string& path);
+    void QuickLoad();
+    void DrawLoadGame();
+    void DrawSaveGame();
+    void DrawSaveDetails(const SaveInfo* save, float x, float y, float w);
 
     AppOptions mOptions;
+    Settings mSettings;
+    VSyncMode mActiveVSync = VSyncMode::On;
+    FrameLimiter mLimiter;
+    FpsCounter mFps;
     SDL_Window* mWindow = nullptr;
     SDL_GLContext mGlContext = nullptr;
     // GPU owners; created after and released before the GL context (see Init / Shutdown)
     std::unique_ptr<Ui> mUi;
     std::unique_ptr<Renderer> mRenderer;
     Level mLevel;
+    BuildingVisibility mBuildingViews;   // closed / cut away / open, every frame
     RtsCamera mCamera;
     RenderSettings mRenderSettings;
     GameClock mClock;
@@ -87,11 +150,42 @@ private:
     std::vector<Scenario> mLevels;      // free roam: one per level of the game
     size_t mActiveMods = 0;
 
+    // players and the campaign
+    ProfileStore mProfiles;
+    Campaign mCampaign;
+    std::string mProfileName;           // active profile ("" = none)
+    std::string mCampaignMissionId;     // the running chapter ("" = not a campaign game)
+    int mSelectedArea = 0, mSelectedMission = 0;
+    std::string mNameInput, mCreateError;
+    int mPortraitChoice = 0;
+    Difficulty mNewDifficulty = Difficulty::Normal;
+
+    // saved games
+    std::vector<SaveInfo> mSaves;
+    int mSaveSelected = 0;
+    std::string mPendingSaveKind, mPendingSavePath;   // done after the world of this frame is drawn
+    std::vector<uint8_t> mThumbnail;                  // RGB, kThumbnailWidth x kThumbnailHeight
+    IniFile mRestoreData;                             // the save being loaded
+    bool mRestorePending = false;
+
+    // screens
     Screen mScreen = Screen::MainMenu;
+    Screen mBackScreen = Screen::MainMenu;            // where Settings / LoadGame return to
     int mSelected = 0, mScroll = 0;
-    bool mLevelLoaded = false, mRunning = true, mFullscreen = false;
+    bool mLevelLoaded = false, mRunning = true;
     float mTime = 0.f, mLoadingTime = 0.f;
     std::string mStatus;                // error line on the main menu
+    std::string mToast;
+    float mToastTime = -10;
+
+    // confirmation overlay (yes / no)
+    std::string mConfirmText;
+    std::function<void()> mConfirmYes, mConfirmNo;
+    // display changes wait for "keep" (and are reverted automatically otherwise)
+    bool mDisplayPending = false;
+    float mDisplayPendingTime = 0;
+    DisplayMode mPreviousDisplayMode = DisplayMode::Windowed;
+    Resolution mPreviousResolution;
 
     // input of the current frame (window pixels)
     int mMouseX = 0, mMouseY = 0;

@@ -321,6 +321,7 @@ void World::UpdateAgentAnimation(Agent& a, float dt) {
         return;
     }
     std::string state = a.IsMoving() ? (a.running ? "run" : "walk") : "idle";
+    if (state == "idle" && a.idleState != "idle" && a.type->HasAnimation(a.idleState) && !a.targetId) state = a.idleState;
     if (state == "run" && !a.type->HasAnimation("run")) state = "walk";
     const std::string wanted = AnimationVariant(a, state, false);   // limps when wounded
     if (wanted != a.animation) {

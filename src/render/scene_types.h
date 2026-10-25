@@ -29,6 +29,12 @@ enum class BlendMode { Opaque, Alpha, Additive };
 /// When an object is visible. Lit windows exist only at night, their daytime drapes only by day.
 enum class Visibility { Always, DayOnly, NightOnly };
 
+/// How a building is shown this frame (decided by game/building_visibility.h, like the original):
+///   Closed   the whole building: walls, upper floors, roof
+///   CutAway  between the camera and what it looks at: ground floor only, closed by its ceiling lid
+///   Open     one of your units is inside: ground floor walls and the interior (no lid, door open)
+enum class BuildingView : uint8_t { Closed, CutAway, Open };
+
 /// Something placed in the level. The renderer resolves the model and picks the layers once.
 struct StaticObject {
     std::string model;                 // virtual path of the .mmo
@@ -37,8 +43,8 @@ struct StaticObject {
     Mat4 world = Mat4::Identity();
     BlendMode blend = BlendMode::Opaque;
     Visibility visibility = Visibility::Always;
-    int buildingId = -1;               // objects of one building share this id (see Renderer::SetOpenBuildings)
-    bool generatedTop = false;         // upper floors / roof / window drapes of a building
+    int buildingId = -1;               // objects of one building share this id (see Renderer::SetBuildingViews)
+    bool generatedTop = false;         // upper floors / roof / window drapes / upper wall signs of a building
 };
 
 /// A model drawn with its own transform for one frame.

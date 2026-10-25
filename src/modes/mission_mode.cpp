@@ -18,6 +18,10 @@
 //      end screen      MISSION COMPLETE / MISSION FAILED, then back to the menu
 //
 //  If the whole gang dies the mission is lost even when the script does not check for it.
+//
+//  Saved games: the world (TacticalMode) plus objectives, timer, marker, kill count, mission time and
+//  the script's stage and `state` table. Saving is refused while a splash screen, dialog or a stage's
+//  setup is running.
 // =====================================================================================================
 #include "modes/tactical_mode.h"
 
@@ -27,6 +31,7 @@
 #include "core/strings.h"
 #include "game/character_library.h"
 #include "game/level.h"
+#include "game/save_game.h"
 #include "game/scenario.h"
 #include "modes/view_helpers.h"
 #include "render/camera.h"
@@ -67,6 +72,7 @@ public:
         };
 
         mScript = std::make_unique<MissionScript>(*this);
+        if (ctx.restore) RestoreMission(*ctx.restore);
         const IniFile& ini = ctx.scenario.ini;
         const std::string script = ResolvePath(ctx, ini.Get("mission", "script"));
         if (script.empty() || !mScript->Start(script)) {
@@ -118,6 +124,50 @@ public:
     }
     bool CameraControlsEnabled() const override { return mModal.kind == Modal::None; }
     bool OwnsMusic() const override { return !mMusic.empty(); }
+
+    // ======================================================================================== saving
+
+    bool CanSave(std::string& reason) const override {
+        if (mEnded) {
+            reason = "The mission is over.";
+            return false;
+        }
+        if (mModal.kind != Modal::None || !mScript->CanSave()) {
+            reason = "You cannot save during a cutscene.";
+            return false;
+        }
+        return TacticalMode::CanSave(reason);
+    }
+
+    void WriteSave(SaveWriter& out) override {
+        TacticalMode::WriteSave(out);
+        std::string stage, state;
+        mScript->SaveState(stage, state);
+        out.Section("Mission");
+        out.Set("Stage", stage);
+        out.Set("State", HexEncode(state));   // Lua source text, kept away from the ini parser
+        out.Set("Time", mMissionTime);
+        out.Set("Timer", mTimer);
+        out.Set("Kills", mKills);
+        out.Set("Marker", mMarkerVisible);
+        out.Set("MarkerX", mMarkerPosition.x);
+        out.Set("MarkerZ", mMarkerPosition.z);
+        out.Set("CurrentObjective", mCurrentObjective);
+        out.Set("Objectives", (int)mObjectives.size());
+        for (size_t i = 0; i < mObjectives.size(); ++i) {
+            const std::string key = "Objective" + std::to_string(i + 1);
+            out.Set(key + "Id", mObjectives[i].id);
+            out.Set(key + "Text", mObjectives[i].text);
+            out.Set(key + "State", (int)mObjectives[i].state);
+        }
+    }
+
+    std::string SaveTitle() const override {
+        for (auto it = mObjectives.rbegin(); it != mObjectives.rend(); ++it)
+            if (it->state == ObjectiveState::Open && it->id == mCurrentObjective) return it->text;
+        return "";
+    }
+    float PlayTime() const override { return mMissionTime; }
 
     // ======================================================================================== MissionHost
 
@@ -233,12 +283,68 @@ public:
         LogInfo("mission %s after %.0f s: %s", won ? "won" : "lost", mMissionTime, text.c_str());
         mEnded = true;
         mWon = won;
+        if (mContext && mContext->reportResult) mContext->reportResult(won);
         OpenModal(Modal::End, "", "", text.empty() ? (won ? "Well done." : "Better luck next time.") : text);
     }
+    // --- family
+    void AddMoney(int amount) override { mFamily.money += amount; }
+    int Money() override { return mFamily.money; }
+    void SetFamilyBoss(int id) override {
+        mFamily.bossId = id;
+        mFamily.bossIsNpc = true;
+    }
+    bool BuildingToWorld(int buildingId, float x, float y, float& worldX, float& worldZ) override {
+        Vec3 p;
+        if (!mLevel->BuildingToWorld(buildingId, x, y, p)) return false;
+        worldX = p.x;
+        worldZ = p.z;
+        return true;
+    }
+    bool InOffice(int id, int buildingId) override {
+        // the original sends the character to the building's work point (job type 7, "in office")
+        Agent* a = mWorld.FindAgent(id);
+        Vec3 point;
+        int office = buildingId;
+        if (!a || !mLevel->BusinessWorkPoint(buildingId, point, &office)) return false;
+        OpenBuildingNow(*mContext, buildingId);   // the whole business must be walkable
+        const int partner = mLevel->BuildingPartner(buildingId);
+        if (partner >= 0) OpenBuildingNow(*mContext, partner);
+        buildingId = office;
+        // the work point is the middle of the object he works at (the telephone stand in the office):
+        // he stands in front of it, on the room's side, facing it
+        const Vec3 centre = mLevel->Buildings()[buildingId].centre;
+        Vec3 toRoom(centre.x - point.x, 0, centre.z - point.z);
+        const float length = std::max(0.001f, Length(toRoom));
+        toRoom = toRoom * (1.f / length);
+        constexpr float kInFront = 0.75f;
+        a->path.clear();
+        a->pathIndex = 0;
+        a->position = Vec3(point.x + toRoom.x * kInFront, a->position.y, point.z + toRoom.z * kInFront);
+        a->yaw = std::atan2(toRoom.x, toRoom.z);   // facing = -toRoom (towards the stand)
+        a->idleState = "in_office";
+        return true;
+    }
+    void SetDirection(int id, const std::string& direction) override {
+        Agent* a = mWorld.FindAgent(id);
+        if (!a) return;
+        const std::string d = ToUpper(direction);
+        a->yaw = d == "WEST" ? kPi * 0.5f : d == "EAST" ? -kPi * 0.5f : d == "SOUTH" ? kPi : 0.f;   // NORTH = -Z
+    }
+    void SetPosition(int id, float x, float z) override {
+        if (Agent* a = mWorld.FindAgent(id)) {
+            a->path.clear();
+            a->pathIndex = 0;
+            a->position = Vec3(x, a->position.y, z);
+        }
+    }
+
     std::string LevelSetting(const std::string& section, const std::string& key) override {
         return mLevel->Info().Get(section, key);
     }
     float MissionTime() const override { return mMissionTime; }
+    void RequestSave(const std::string& kind) override {
+        if (mContext && mContext->requestSave) mContext->requestSave(kind);
+    }
     bool AutomatedTest() const override { return mTestRun; }
 
 protected:
@@ -266,6 +372,27 @@ private:
         mContext = &ctx;
         mLevel = &ctx.level;
         mCamera = &ctx.camera;
+    }
+
+    /// Mission state from a saved game (the world itself is restored by TacticalMode::Start).
+    void RestoreMission(const IniFile& save) {
+        const IniFile::Section* m = save.Find("mission");
+        if (!m) return;
+        mMissionTime = m->GetFloat("time");
+        mTimer = m->GetFloat("timer");
+        mTimerWasShown = mTimer > 0;
+        mKills = m->GetInt("kills");
+        mMarkerVisible = m->GetInt("marker") != 0;
+        mMarkerPosition = Vec3(m->GetFloat("markerx"), 0, m->GetFloat("markerz"));
+        mCurrentObjective = SaveValue(*m, "currentobjective");
+        const int count = m->GetInt("objectives");
+        for (int i = 1; i <= count; ++i) {
+            const std::string key = "objective" + std::to_string(i);
+            mObjectives.push_back({SaveValue(*m, key + "id"), SaveValue(*m, key + "text"),
+                                   (ObjectiveState)std::clamp(m->GetInt(key + "state"), 0, 2)});
+        }
+        mScript->PrepareResume(SaveValue(*m, "stage"), HexDecode(m->Get("state")));
+        LogInfo("mission resumed at stage '%s' (%.0f s)", SaveValue(*m, "stage").c_str(), mMissionTime);
     }
 
     std::string ResolvePath(GameContext& ctx, const std::string& path) const {

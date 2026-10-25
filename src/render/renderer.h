@@ -12,8 +12,20 @@
 //      3. blended       water -> alpha objects -> alpha dynamics      (depth test on, depth write off)
 //      4. additive      light cones, glows, selection rings           (night-only objects included)
 //
-//  Static objects come from SetStaticScene(); their layers are chosen once (see SelectLayers in
-//  renderer.cpp) and re-chosen when a setting that affects them changes.
+//  Static objects come from SetStaticScene(); their layers are sorted once into parts (see
+//  SelectLayers in renderer.cpp). Buildings switch between closed, cut away and open every frame
+//  (SetBuildingViews) without rebuilding anything:
+//
+//      part          drawn when the building is      layers
+//      always        any                             facade "wall<N>", windows, signs ...
+//      top           Closed                          generated upper floors, roof, upper wall signs
+//      interior      Open                            "inside", "workzone", "operate", "mirror",
+//                                                    "animated object", "door open"
+//      ceiling       CutAway                         "ceiling" (the lid over the ground floor)
+//      closed door   Closed / CutAway                "door closed"
+//
+//  Like the original, interiors are drawn unlit (it uploads them without normals: full texture colour,
+//  no sun shadows), and the "ground" and "outside shadow" layers are never drawn.
 // =====================================================================================================
 #pragma once
 
@@ -32,7 +44,7 @@ namespace reborn {
 struct RenderSettings {
     bool shadows = true;
     bool showHelperLayers = false;   // collision, paths, shadow volumes ... (debugging, F4)
-    bool showInteriors = false;      // the original opens a building only when units are inside (F3)
+    bool openAllBuildings = false;   // debugging (F3): every building shown open
     float time = 0.f;                // seconds since the level started; animates water
 };
 
@@ -49,9 +61,9 @@ public:
 
     bool Init();
     void SetStaticScene(const std::vector<StaticObject>& objects);
-    /// Buildings shown open, like the original when units are inside: interior and open door visible,
-    /// ceiling, upper floors and roof hidden. Ids are StaticObject::buildingId.
-    void SetOpenBuildings(const std::vector<int>& buildingIds);
+    /// How each building is shown, indexed by StaticObject::buildingId (missing = Closed). Cheap: call
+    /// it every frame.
+    void SetBuildingViews(const std::vector<BuildingView>& views) { mBuildingViews = views; }
     void Draw(const RtsCamera& camera, int width, int height, const RenderSettings& settings,
               const Lighting& lighting);
 
@@ -59,8 +71,11 @@ public:
     ModelCache& Models() { return *mModels; }
     size_t DrawCalls() const { return mDrawCalls; }
 
+    /// Which part of a building an item is (see the table at the top).
+    enum class Part : uint8_t { Always, Top, Interior, Ceiling, ClosedDoor };
+
 private:
-    // A static object with its model resolved and its layers chosen.
+    // A static object with its model resolved and its layers chosen (one item per part and blend mode).
     struct Item {
         const GpuModel* model = nullptr;
         std::vector<const GpuLayer*> layers;        // everything except water
@@ -68,8 +83,12 @@ private:
         Mat4 world;
         BlendMode blend = BlendMode::Opaque;
         Visibility visibility = Visibility::Always;
-        float emissive = 0;                         // interiors of open buildings have their own lamps
+        float emissive = 0;
+        int building = -1;                          // StaticObject::buildingId
+        Part part = Part::Always;
+        bool receivesShadows = true;                // false for interiors (see above)
     };
+    bool PartVisible(const Item& item) const;
 
     void BuildItems(const RenderSettings& settings);
     void RenderShadowMap(const Mat4& shadowViewProj, bool night);
@@ -89,9 +108,12 @@ private:
     std::unique_ptr<ModelCache> mModels;
 
     std::vector<StaticObject> mScene;
-    std::vector<int> mOpenBuildings;
+    std::vector<BuildingView> mBuildingViews;
+    std::vector<bool> mBuildingHasLid;   // per building: it has a "ceiling" (needed to be cut away)
     std::vector<Item> mItems;
-    bool mItemsShowInteriors = false, mItemsShowHelpers = false;
+    bool mItemsShowHelpers = false;
+    bool mOpenAll = false;            // RenderSettings::openAllBuildings of the current frame
+    bool mShadowsThisFrame = false;
 
     ShaderProgram mWorldProgram, mCharacterProgram, mShadowProgram, mCharacterShadowProgram;
     GLuint mShadowFramebuffer = 0, mShadowTexture = 0;

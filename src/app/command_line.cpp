@@ -17,7 +17,7 @@ AppOptions ParseCommandLine(int argc, char** argv) {
         else if (arg == "--level") o.startLevel = value();
         else if (arg == "--hour") o.hour = (float)std::atof(value().c_str());
         else if (arg == "--cam") o.hasCamera = ParseCameraStart(value(), o.camera);
-        else if (arg == "--size") std::sscanf(value().c_str(), "%dx%d", &o.width, &o.height);
+        else if (arg == "--size") o.hasSize = std::sscanf(value().c_str(), "%dx%d", &o.width, &o.height) == 2;
         else if (arg == "--fullscreen") o.fullscreen = true;
         else if (arg == "--list") o.listLevels = true;
         else if (arg == "--lua-test") o.luaTest = true;
@@ -28,6 +28,9 @@ AppOptions ParseCommandLine(int argc, char** argv) {
         else if (arg == "--screen") o.shotScreen = value();
         else if (arg == "--seconds") o.shotSeconds = (float)std::atof(value().c_str());
         else if (arg == "--click") o.shotClicks.push_back(value());
+        else if (arg == "--key") o.shotKeys.push_back(value());
+        else if (arg == "--load") o.loadSave = value();
+        else if (arg == "--profile") o.profile = value();
         else std::fprintf(stderr, "unknown option ignored: %s\n", arg.c_str());
     }
     return o;

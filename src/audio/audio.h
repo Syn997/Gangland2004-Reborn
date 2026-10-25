@@ -34,6 +34,10 @@ public:
     void SetMusicVolume(float volume);
     float MusicVolume() const { return mMusicVolume; }
 
+    /// Volume of all sound effects (0..1), applied when a sound starts.
+    void SetSoundVolume(float volume);
+    float SoundVolume() const { return mSoundVolume; }
+
     /// Fire-and-forget sound effect; pan from -1 (left) to 1 (right).
     void PlaySound(const std::string& vfsPath, float volume = 1.f, float pan = 0.f);
 
@@ -57,6 +61,7 @@ private:
     std::unique_ptr<MusicStream> mMusic;
     std::string mMusicPath;
     float mMusicVolume = 0.7f;
+    float mSoundVolume = 1.f;
     std::vector<Voice> mVoices;
     std::unordered_map<std::string, std::unique_ptr<Clip>> mClips;   // null entry = known missing
 };

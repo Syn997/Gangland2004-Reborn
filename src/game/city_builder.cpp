@@ -79,6 +79,10 @@ void BuildBuilding(const FmpTile& anchor, const Footprint& footprint, const Tile
         attachment.render.model = def->model;
         std::copy(a.matrix, a.matrix + 16, attachment.render.world.m);
         ApplyObjectType(*def, attachment.render);
+        // signs above the ground floor belong to the upper floors: hidden with them when the
+        // building is cut away or open (the original draws only ground floor accessories then)
+        const float height = attachment.render.world.m[13] - anchor.height;
+        attachment.render.generatedTop = anchor.topOffset > 0 && height > anchor.topOffset - 0.25f;
         out.push_back(std::move(attachment));
     }
 

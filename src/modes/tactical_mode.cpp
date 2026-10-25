@@ -7,6 +7,8 @@
 #include "core/strings.h"
 #include "game/character_library.h"
 #include "game/level.h"
+#include "game/profiles.h"
+#include "game/save_game.h"
 #include "game/scenario.h"
 #include "game/weapons.h"
 #include "modes/view_helpers.h"
@@ -39,6 +41,20 @@ bool ParseXZ(const std::string& text, Vec3& out) {
     return true;
 }
 
+const char* TeamName(Team team) {
+    switch (team) {
+    case Team::Player: return "player";
+    case Team::Enemy: return "enemy";
+    case Team::Ally: return "ally";
+    default: return "civilian";
+    }
+}
+
+Team ParseTeam(const std::string& text) {
+    const std::string t = ToLower(text);
+    return t == "player" ? Team::Player : t == "enemy" ? Team::Enemy : t == "ally" ? Team::Ally : Team::Civilian;
+}
+
 std::vector<std::string> ListOrDefault(const std::string& value, const std::vector<std::string>& fallback) {
     std::vector<std::string> list = SplitList(value);
     return list.empty() ? fallback : list;
@@ -54,7 +70,23 @@ bool TacticalMode::Start(GameContext& ctx) {
     const IniFile& ini = ctx.scenario.ini;
     mWorld.Init(ctx.level);
     OpenBuildings(ctx, ini);
-    mWorld.Tuning().damageScale = ini.GetFloat("combat", "damagescale", 1.f);
+    mFeatures = GameFeatures::FromScenario(ini);
+    if (mFeatures.family) {
+        mFamily.InitFromScenario(ini);
+        if (ctx.restore) mFamily.Read(*ctx.restore);
+    }
+    WorldTuning& tuning = mWorld.Tuning();
+    tuning.damageScale = ini.GetFloat("combat", "damagescale", 1.f);
+    const Difficulty difficulty = (Difficulty)std::clamp(ctx.difficulty, 0, 2);
+    tuning.playerDamageTaken = PlayerDamageTaken(difficulty);
+    tuning.enemyDamageTaken = EnemyDamageTaken(difficulty);
+
+    if (ctx.restore) {   // a saved game: buildings opened during play, and ids above the saved ones
+        for (const std::string& idText : SplitList(ctx.restore->Get("world", "openbuildings")))
+            OpenBuildingNow(ctx, std::atoi(idText.c_str()));
+        mWorld.SetNextId(ctx.restore->GetInt("world", "nextid", 1));
+        mTime = ctx.restore->GetFloat("world", "time", 0);
+    }
 
     const uint32_t seed = (uint32_t)ini.GetInt("units", "seed", 7);
     const float poorPercentage = ctx.level.Info().GetFloat("environment", "poorpercentage", 20.f);
@@ -62,9 +94,13 @@ bool TacticalMode::Start(GameContext& ctx) {
                           ListOrDefault(ini.Get("units", "civiliantypes"), World::DefaultCivilianTypes()));
     mWorld.SpawnTraffic(ini.GetInt("units", "traffic", 6), seed + 1, ctx.renderer.Models(),
                         ListOrDefault(ini.Get("units", "traffictypes"), World::DefaultTrafficTypes()));
-    SpawnPlayerUnits(ini);
-    SpawnEnemies(ini);
-    SpawnPlayerCar(ctx, ini);
+    if (ctx.restore) {
+        RestoreUnits(ctx, *ctx.restore);
+    } else {
+        SpawnPlayerUnits(ini);
+        SpawnEnemies(ini);
+        SpawnPlayerCar(ctx, ini);
+    }
 
     mWorld.onBoard = [this](Agent& agent, Car& car) {
         if (agent.team != Team::Player) return;
@@ -74,8 +110,106 @@ bool TacticalMode::Start(GameContext& ctx) {
     mWorld.onDeath = [this](Agent& victim, Agent*) {
         if (victim.team == Team::Player) Say(victim.name + " is down!");
     };
-    if (ctx.automatedTest) StartTestSequence(ini);
+    if (ctx.automatedTest && !ctx.restore) StartTestSequence(ini);
     return true;
+}
+
+// ================================================================================================ saving
+
+bool TacticalMode::CanSave(std::string& reason) const {
+    if (!PlayerInputEnabled()) {
+        reason = "You cannot save right now.";
+        return false;
+    }
+    return true;
+}
+
+void TacticalMode::WriteSave(SaveWriter& out) {
+    if (mFeatures.family) mFamily.Write(out);
+    out.Section("World");
+    out.Set("NextId", mWorld.NextId());
+    out.Set("Time", mTime);
+    std::string open;
+    for (int id : mOpenBuildings) open += (open.empty() ? "" : ",") + std::to_string(id);
+    out.Set("OpenBuildings", open);
+
+    // the gang first (in order: the first one leads), then everybody else who matters
+    std::vector<const Agent*> units;
+    for (int id : mPlayerIds)
+        if (const Agent* a = mWorld.FindAgent(id)) units.push_back(a);
+    for (const Agent& a : mWorld.Agents())
+        if (a.team != Team::Civilian && std::find(units.begin(), units.end(), &a) == units.end()) units.push_back(&a);
+    int n = 0;
+    for (const Agent* a : units) {
+        if (!a->alive) continue;
+        out.Section("Unit" + std::to_string(++n));
+        out.Set("Id", a->id);
+        out.Set("Type", a->type->Id());
+        out.Set("Team", TeamName(a->team));
+        out.Set("Name", a->name);
+        out.Set("X", a->position.x);
+        out.Set("Z", a->position.z);
+        out.Set("Yaw", a->yaw);
+        out.Set("Health", a->health);
+        out.Set("Weapon", a->weapon ? a->weapon->id : std::string());
+        out.Set("Ammo", a->ammo);
+        out.Set("Vehicle", a->vehicleId);
+        out.Set("Skin", a->skin);
+        out.Set("Selected", a->selected);
+        out.Set("Idle", a->idleState);
+        const bool gang = std::find(mPlayerIds.begin(), mPlayerIds.end(), a->id) != mPlayerIds.end();
+        const bool enemy = std::find(mEnemyIds.begin(), mEnemyIds.end(), a->id) != mEnemyIds.end();
+        out.Set("List", gang ? "player" : enemy ? "enemy" : "");
+    }
+    n = 0;
+    for (const Car& car : mWorld.Cars()) {
+        if (car.traffic) continue;
+        out.Section("Car" + std::to_string(++n));
+        out.Set("Id", car.id);
+        out.Set("Type", car.vehicle.type->id);
+        out.Set("X", car.vehicle.position.x);
+        out.Set("Z", car.vehicle.position.z);
+        out.Set("Yaw", car.vehicle.yaw);
+        out.Set("Parked", car.parked);
+        out.Set("Selected", car.selected);
+        std::string passengers;
+        for (int id : car.passengers) passengers += (passengers.empty() ? "" : ",") + std::to_string(id);
+        out.Set("Passengers", passengers);
+    }
+}
+
+void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
+    for (const IniFile::Section& section : save.Sections()) {
+        if (StartsWith(section.name, "unit")) {
+            const Vec3 position(section.GetFloat("x"), 0, section.GetFloat("z"));
+            Agent* a = mWorld.Spawn(SaveValue(section, "type"), ParseTeam(SaveValue(section, "team")), position,
+                                    section.GetFloat("yaw"));
+            if (!a) continue;
+            a->id = section.GetInt("id", a->id);
+            a->name = SaveValue(section, "name", a->name);
+            a->health = std::min(a->maxHealth, section.GetFloat("health", a->health));
+            mWorld.GiveWeapon(*a, SaveValue(section, "weapon"));
+            a->ammo = section.GetInt("ammo", a->ammo);
+            a->vehicleId = section.GetInt("vehicle", 0);
+            a->skin = section.GetInt("skin", a->skin);
+            a->selected = section.GetInt("selected", 0) != 0;
+            a->idleState = SaveValue(section, "idle", "idle");
+            const std::string list = SaveValue(section, "list");
+            if (list == "player") mPlayerIds.push_back(a->id);
+            if (list == "enemy") mEnemyIds.push_back(a->id);
+        } else if (StartsWith(section.name, "car")) {
+            const Vec3 position(section.GetFloat("x"), 0, section.GetFloat("z"));
+            Car* car = mWorld.SpawnCar(SaveValue(section, "type"), position, section.GetFloat("yaw"), false,
+                                       ctx.renderer.Models());
+            if (!car) continue;
+            car->id = section.GetInt("id", car->id);
+            car->parked = section.GetInt("parked", 1) != 0;
+            car->selected = section.GetInt("selected", 0) != 0;
+            for (const std::string& id : SplitList(SaveValue(section, "passengers")))
+                car->passengers.push_back(std::atoi(id.c_str()));
+        }
+    }
+    LogInfo("restored %zu gang members, %zu enemies", mPlayerIds.size(), mEnemyIds.size());
 }
 
 void TacticalMode::OpenBuildings(GameContext& ctx, const IniFile& ini) {
@@ -92,8 +226,12 @@ bool TacticalMode::OpenBuildingNow(GameContext& ctx, int buildingId) {
     if (std::find(mOpenBuildings.begin(), mOpenBuildings.end(), buildingId) != mOpenBuildings.end()) return true;
     if (!mWorld.OpenBuilding(buildings[buildingId])) return false;
     mOpenBuildings.push_back(buildingId);
-    ctx.renderer.SetOpenBuildings(mOpenBuildings);
     return true;
+}
+
+void TacticalMode::AppendViewers(std::vector<Vec3>& out) const {
+    for (const Agent& a : mWorld.Agents())
+        if (a.team == Team::Player && a.alive && !a.InVehicle()) out.push_back(a.position);
 }
 
 void TacticalMode::SpawnPlayerUnits(const IniFile& ini) {
@@ -223,6 +361,7 @@ void TacticalMode::DrawHud(GameContext& ctx) {
     DrawHealthBars(ctx);
     if (mDragging && IsDragBox()) DrawSelectionBox(ctx);
     if (PlayerInputEnabled()) DrawSelectionPanel(ctx);
+    if (mFeatures.family) DrawFamilyHud(ctx);
 
     const long civilians = std::count_if(mWorld.Agents().begin(), mWorld.Agents().end(),
                                          [](const Agent& a) { return a.team == Team::Civilian; });
@@ -233,6 +372,46 @@ void TacticalMode::DrawHud(GameContext& ctx) {
     const float age = mTime - mMessageTime;
     if (age < kMessageSeconds)
         ui.TextCentered(font, mMessage, 512, 80, {1, 0.9f, 0.5f, 1.f - std::max(0.f, age - (kMessageSeconds - 1))});
+}
+
+// The family's resource bar (money with the original's spinning coin) and leader bar (the boss and the
+// capos with their health; the original's frames from data/user_interface/leaderbar/).
+void TacticalMode::DrawFamilyHud(GameContext& ctx) {
+    Ui& ui = ctx.ui;
+    const float right = ui.VisibleLeft() + ui.VisibleWidth();
+
+    // --- resource bar: money (top right, under the clock)
+    char money[32];
+    std::snprintf(money, sizeof(money), "$ %d", mFamily.money);
+    const UiFont* font = ui.Font("impact", 23);
+    const float moneyW = ui.TextWidth(font, money) + 46;
+    ui.Rect(right - moneyW - 10, 32, moneyW, 30, {0, 0, 0, 0.55f});
+    if (const UiImage* coins = ui.Image("data/user_interface/leaderbar/coinanim.png")) {
+        const int frame = (int)(mTime * 12) % 16;   // 16 frames of 16 x 16 in a row
+        ui.Draw(coins, right - moneyW - 4, 39, 16, 16, {}, frame / 16.f, 0, (frame + 1) / 16.f, 1);
+    }
+    ui.Text(font, money, right - moneyW + 18, 34, {1, 0.85f, 0.35f, 1});
+
+    // --- leader bar (right edge): the boss, then the player's leaders
+    std::vector<const Agent*> leaders;
+    if (const Agent* boss = mWorld.FindAgent(mFamily.bossId); boss && boss->alive) leaders.push_back(boss);
+    if (!mPlayerIds.empty())
+        if (const Agent* capo = mWorld.FindAgent(mPlayerIds.front()); capo && capo->alive) leaders.push_back(capo);
+    const float slot = 84, x = right - slot - 8;
+    float y = 72;
+    const UiFont* name = ui.Font("impact", 15);
+    for (const Agent* a : leaders) {
+        const bool isBoss = a->id == mFamily.bossId;
+        ui.Draw(ui.Image("data/user_interface/leaderbar/boss_background.png"), x, y, slot, slot);
+        if (a->selected) ui.Draw(ui.Image("data/user_interface/leaderbar/boss_selected.png"), x, y, slot, slot);
+        ui.TextCentered(name, isBoss ? "BOSS" : "CAPO", x + slot * 0.5f, y + 12, {0.35f, 0.9f, 1, 1});
+        ui.TextCentered(name, a->name, x + slot * 0.5f, y + 34, {1, 0.85f, 0.4f, 1});
+        // health in the black strip at the bottom of the frame
+        const float h = std::clamp(a->health / std::max(1.f, a->maxHealth), 0.f, 1.f);
+        ui.Rect(x + 10, y + slot - 16, (slot - 20) * h, 5, {0.2f + 0.8f * (1 - h), 0.9f * h, 0.15f, 1});
+        if (ui.Hover(x, y, slot, slot) && ui.Clicked()) ctx.camera.target = a->position;   // look at him
+        y += slot + 6;
+    }
 }
 
 void TacticalMode::DrawHealthBars(GameContext& ctx) {

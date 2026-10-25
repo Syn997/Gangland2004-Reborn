@@ -56,6 +56,9 @@ struct UiInput {
 
 /// Asset paths of the widget look (all from the original game).
 struct UiTheme {
+    std::string arrowLeft = "data/user_interface/preplay/arrowleft.png";
+    std::string arrowRight = "data/user_interface/preplay/arrowright.png";
+    std::string inputField = "data/user_interface/preplay/profileview/inputfield.png";
     std::string buttonNormal = "data/user_interface/preplay/main_button_normal.png";
     std::string buttonHover = "data/user_interface/preplay/main_button_over.png";
     std::string buttonPressed = "data/user_interface/preplay/main_button_clicked.png";
@@ -85,6 +88,10 @@ public:
     /// Colour from one image, alpha from the brightness of another (the game's logo + glow mask).
     const UiImage* ImageMasked(const std::string& colorPath, const std::string& maskPath);
     UiFont* Font(const std::string& face, int size);
+    /// An image from a file on disk (save game thumbnails); ForgetFile() drops the cached copy after
+    /// the file was rewritten or deleted.
+    const UiImage* ImageFile(const std::string& diskPath);
+    void ForgetFile(const std::string& diskPath);
 
     // --- drawing (canvas units)
     void SetAdditive(bool additive);
@@ -103,13 +110,26 @@ public:
     // --- widgets
     bool Button(const std::string& label, float x, float y, float w, float h, bool enabled = true);
     bool ListItem(const std::string& label, float x, float y, float w, float h, bool selected);
+    /// A settings row: label on the left, "< value >" on the right. Returns -1 / +1 when an arrow (or the
+    /// row itself, = +1) was clicked, 0 otherwise.
+    int Selector(const std::string& label, const std::string& value, float x, float y, float w, float h,
+                 bool enabled = true);
+    /// A settings row with a 0..1 slider; drags change `value`. Returns true while it changes.
+    bool Slider(const std::string& label, float& value, float x, float y, float w, float h);
+    /// A text input box (the text itself is edited by the caller from SDL text events).
+    void TextField(const std::string& text, float x, float y, float w, float h, bool focused, bool caretVisible);
+    /// A framed panel with an optional heading (the original rounded dialog frame look).
+    void Panel(float x, float y, float w, float h, const std::string& heading = "");
 
     // --- input in canvas units
     float MouseX() const { return mMouseX; }
     float MouseY() const { return mMouseY; }
     bool Hover(float x, float y, float w, float h) const {
-        return mMouseX >= x && mMouseX < x + w && mMouseY >= y && mMouseY < y + h;
+        return !mInputBlocked && mMouseX >= x && mMouseX < x + w && mMouseY >= y && mMouseY < y + h;
     }
+    bool Clicked() const { return mClicked && !mInputBlocked; }
+    /// While blocked, widgets ignore the mouse (screens under a confirmation box).
+    void BlockInput(bool blocked) { mInputBlocked = blocked; }
 
     // --- canvas placement inside the window
     float Scale() const { return mScale; }
@@ -135,10 +155,12 @@ private:
     ShaderProgram mProgram;
     GLuint mVao = 0, mVbo = 0, mWhite = 0;
     std::unordered_map<std::string, std::unique_ptr<UiImage>> mImages;
+    std::string mDragLabel;   // the slider being dragged (identified by its label)
     std::unordered_map<std::string, std::unique_ptr<UiFont>> mFonts;
     float mScale = 1, mOffsetX = 0, mOffsetY = 0;
     float mMouseX = 0, mMouseY = 0;
     bool mMouseDown = false, mClicked = false;
+    bool mInputBlocked = false;
 };
 
 }  // namespace reborn

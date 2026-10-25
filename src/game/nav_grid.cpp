@@ -191,8 +191,10 @@ bool NavGrid::OpenBuilding(const LevelBuilding& building) {
     const MmoLayer* door = model.FindLayer("door closed");
     if (!door) door = model.FindLayer("door open");
     if (door) {
+        // at least 1.6 m wide: narrower than the 1 m walk cells, a door would not open the grid at all
         const Box d = boundsOf(*door, 0);
-        doors.push_back({d.minX + 0.2f, d.maxX - 0.2f, d.minZ - 1.5f, d.maxZ + 1.0f});
+        const float centre = (d.minX + d.maxX) * 0.5f, half = std::max(0.8f, (d.maxX - d.minX) * 0.5f - 0.2f);
+        doors.push_back({centre - half, centre + half, d.minZ - 1.5f, d.maxZ + 1.0f});
     } else {
         const Box inside = boundsOf(*floor, 0);
         doors.push_back({-0.9f, 0.9f, inside.minZ - 1.5f, inside.minZ + 1.0f});

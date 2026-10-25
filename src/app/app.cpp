@@ -3,12 +3,14 @@
 
 #include "audio/audio.h"
 #include "core/log.h"
+#include "core/strings.h"
 #include "core/vfs.h"
 #include "game/character_library.h"
 #include "render/gl_api.h"
 #include "render/lighting.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -23,6 +25,7 @@ namespace {
 const char* const kMenuMusic = "data/streams/theme.ogg";
 const char* const kWindowTitle = "Gangland Reborn";
 constexpr float kTestStep = 1.f / 30.f;   // automated tests run at a fixed 30 fps
+constexpr size_t kMaxNameInput = ProfileStore::kMaxNameLength;
 }  // namespace
 
 // ------------------------------------------------------------------------------------------ setup
@@ -40,15 +43,14 @@ bool App::CreateWindowAndContext() {
     }
     Uint32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
     if (test) flags |= SDL_WINDOW_HIDDEN;
-    else if (mFullscreen) flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+    const int width = test ? mOptions.width : mSettings.resolution.width;
+    const int height = test ? mOptions.height : mSettings.resolution.height;
 
-    mWindow = SDL_CreateWindow(kWindowTitle, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, mOptions.width,
-                               mOptions.height, flags);
+    mWindow = SDL_CreateWindow(kWindowTitle, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
     if (!mWindow) {   // retry without multisampling
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 0);
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 0);
-        mWindow = SDL_CreateWindow(kWindowTitle, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, mOptions.width,
-                                   mOptions.height, flags);
+        mWindow = SDL_CreateWindow(kWindowTitle, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
     }
     if (!mWindow) {
         LogError("window: %s", SDL_GetError());
@@ -59,9 +61,28 @@ bool App::CreateWindowAndContext() {
         LogError("OpenGL 3.3 context failed: %s", SDL_GetError());
         return false;
     }
-    SDL_GL_SetSwapInterval(1);
     LogInfo("OpenGL: %s / %s", (const char*)glGetString(GL_VERSION), (const char*)glGetString(GL_RENDERER));
     return true;
+}
+
+void App::LoadSettings() {
+    const std::string path = (fs::u8path(mOptions.rebornRoot) / "settings.ini").u8string();
+    if (!mSettings.Load(path)) LogInfo("settings: defaults (no %s yet)", path.c_str());
+    // the command line wins for this run (and is not written back)
+    if (mOptions.hasSize) mSettings.resolution = {mOptions.width, mOptions.height};
+    if (mOptions.fullscreen) mSettings.displayMode = DisplayMode::Borderless;
+}
+
+void App::SaveSettings() {
+    mSettings.Save((fs::u8path(mOptions.rebornRoot) / "settings.ini").u8string());
+}
+
+void App::ApplySettings(bool display) {
+    if (display && !mOptions.AutomatedTest()) ApplyDisplayMode(mWindow, mSettings.displayMode, mSettings.resolution);
+    mActiveVSync = mOptions.AutomatedTest() ? ApplyVSync(VSyncMode::Off) : ApplyVSync(mSettings.vsync);
+    mRenderSettings.shadows = mSettings.shadows;
+    GetAudio().SetMusicVolume(mSettings.musicVolume);
+    GetAudio().SetSoundVolume(mSettings.effectsVolume);
 }
 
 void App::CollectScenarios(const ModManager& mods) {
@@ -78,7 +99,7 @@ void App::CollectScenarios(const ModManager& mods) {
 
 bool App::Init(const AppOptions& options, const ModManager& mods) {
     mOptions = options;
-    mFullscreen = options.fullscreen;
+    LoadSettings();
     if (!CreateWindowAndContext()) return false;
     mRenderer = std::make_unique<Renderer>();
     mUi = std::make_unique<Ui>();
@@ -87,16 +108,30 @@ bool App::Init(const AppOptions& options, const ModManager& mods) {
         GetAudio().Init();
         SDL_ShowCursor(SDL_DISABLE);   // the game's own cursor is drawn instead
     }
+    ApplySettings(mSettings.displayMode != DisplayMode::Windowed);
     GetCharacters().Init();
     CollectScenarios(mods);
+    mProfiles.Open((fs::u8path(mOptions.rebornRoot) / "savefiles").u8string());
+    mProfileName = mProfiles.LastUsed();
+    mCampaign.Load(mOptions.rebornRoot);
+    RefreshSaves(true);
     HandleStartupOptions();
-    if (mScreen == Screen::MainMenu || mScreen == Screen::Scenarios) GetAudio().PlayMusic(kMenuMusic);
+    if (mScreen != Screen::Loading) GetAudio().PlayMusic(kMenuMusic);
     return true;
 }
 
 void App::HandleStartupOptions() {
     const AppOptions& o = mOptions;
-    if (!o.startScenario.empty()) {
+    if (!o.profile.empty()) {
+        if (!mProfiles.Find(o.profile)) {
+            std::string error;
+            if (!mProfiles.Create(o.profile, "mario", Difficulty::Normal, error)) LogError("profile: %s", error.c_str());
+        }
+        SelectProfile(o.profile);
+    }
+    if (!o.loadSave.empty()) {
+        if (!LoadSavedGame(o.loadSave)) LogError("could not load %s", o.loadSave.c_str());
+    } else if (!o.startScenario.empty()) {
         Scenario s;
         if (LoadScenarioFile(o.startScenario, "command line", s)) StartScenario(s);
         else LogError("scenario not found: %s", o.startScenario.c_str());
@@ -106,11 +141,19 @@ void App::HandleStartupOptions() {
                                                  : MakeFreeRoamScenario(o.startLevel);
         StartScenario(s);
     } else if (o.shotScreen == "scenarios") {
-        mScreen = Screen::Scenarios;
+        GoTo(Screen::Scenarios);
     } else if (o.shotScreen == "freeroam") {
-        mScreen = Screen::FreeRoam;
-    } else if (o.shotScreen == "options") {
-        mScreen = Screen::Options;
+        GoTo(Screen::FreeRoam);
+    } else if (o.shotScreen == "settings" || o.shotScreen == "options") {
+        GoTo(Screen::Settings);
+    } else if (o.shotScreen == "player") {
+        GoTo(Screen::PlayerSelect);
+    } else if (o.shotScreen == "newprofile") {
+        GoTo(Screen::CreateProfile);
+    } else if (o.shotScreen == "campaign") {
+        GoTo(Screen::Campaign);
+    } else if (o.shotScreen == "load") {
+        GoTo(Screen::LoadGame);
     }
 }
 
@@ -128,8 +171,26 @@ void App::Shutdown() {
 }
 
 GameContext App::Context() {
-    return GameContext{mLevel, *mRenderer, mCamera, mRenderSettings, mClock, *mUi, mScenario, mWindow,
-                       mOptions.AutomatedTest(), [this] { mReturnToMenuRequested = true; }};
+    GameContext ctx{mLevel,
+                    *mRenderer,
+                    mCamera,
+                    mRenderSettings,
+                    mClock,
+                    *mUi,
+                    mScenario,
+                    mWindow,
+                    mOptions.AutomatedTest(),
+                    [this] { mReturnToMenuRequested = true; },
+                    [this](const std::string& kind) { RequestSave(kind); },
+                    [this](bool won) { ReportMissionResult(won); }};
+    if (const Profile* profile = ActiveProfile()) ctx.difficulty = (int)profile->difficulty;
+    return ctx;
+}
+
+void App::Toast(const std::string& text) {
+    mToast = text;
+    mToastTime = mTime;
+    LogInfo("%s", text.c_str());
 }
 
 // ------------------------------------------------------------------------------------------ scenarios
@@ -140,6 +201,10 @@ void App::StartScenario(const Scenario& scenario) {
     mScreen = Screen::Loading;
     mLevelLoaded = false;
     mLoadingTime = 0;
+    if (Profile* profile = ActiveProfile()) {
+        profile->lastPlayed = NowText();
+        mProfiles.Save(*profile);
+    }
     // the loading screen plays the level's splash music while the level loads
     IniFile ini;
     if (ini.Load(scenario.level)) {
@@ -154,9 +219,11 @@ bool App::FinishLoading() {
     if (!mLevel.Load(mScenario.level)) {
         mStatus = "Could not load " + mScenario.level;
         mScreen = Screen::MainMenu;
+        mRestorePending = false;
         return false;
     }
     mRenderer->SetStaticScene(mLevel.RenderObjects());
+    mBuildingViews.Init(mLevel);
     mRenderer->dynamics.clear();
     mRenderer->characters.clear();
     mRenderSettings.time = 0;
@@ -181,15 +248,34 @@ bool App::FinishLoading() {
 
     mMode = GameModeRegistry::Create(mScenario.type);
     GameContext ctx = Context();
+    if (mRestorePending) ctx.restore = &mRestoreData;
     if (!mMode->Start(ctx)) LogWarn("scenario start reported problems: %s", mScenario.name.c_str());
+
+    if (mRestorePending) {   // time of day and camera as they were saved
+        mRestorePending = false;
+        mClock.hour = mRestoreData.GetFloat("save", "hour", mClock.hour);
+        mClock.speed = mRestoreData.GetFloat("save", "clockspeed", mClock.speed);
+        CameraStart camera;
+        if (ParseCameraStart(mRestoreData.Get("save", "camera"), camera)) applyCamera(camera);
+        Toast("Game loaded");
+    }
     mLevelLoaded = true;
     return true;
 }
 
 void App::ReturnToMenu() {
     mMode.reset();
-    mScreen = Screen::MainMenu;
+    mLevelLoaded = false;
+    mCampaignMissionId.clear();
+    GoTo(Screen::MainMenu);
     GetAudio().PlayMusic(kMenuMusic);
+}
+
+void App::UpdateBuildingViews() {
+    std::vector<Vec3> viewers;
+    if (mMode) mMode->AppendViewers(viewers);
+    mBuildingViews.Update(mCamera, viewers, mSettings.cutAway);
+    mRenderer->SetBuildingViews(mBuildingViews.Views());
 }
 
 void App::UpdateMusic() {
@@ -197,6 +283,72 @@ void App::UpdateMusic() {
     if (mMode && mMode->OwnsMusic()) return;
     const std::string music = !mScenario.music.empty() ? mScenario.music : mLevel.Music(IsNight(mClock.hour));
     if (!music.empty()) GetAudio().PlayMusic(music);
+}
+
+// ------------------------------------------------------------------------------------------ navigation
+
+void App::GoTo(Screen screen) {
+    // screens opened from the pause menu return there, the rest to the main menu
+    if (screen == Screen::Settings || screen == Screen::LoadGame)
+        mBackScreen = (mScreen == Screen::Paused || mScreen == Screen::SaveGame) ? Screen::Paused : mScreen;
+    if (screen == Screen::LoadGame) RefreshSaves(false);
+    if (screen == Screen::MainMenu || screen == Screen::PlayerSelect) RefreshSaves(true);   // the player's saves
+    if (screen == Screen::SaveGame) RefreshSaves(true);
+    if (screen == Screen::CreateProfile) {
+        mNameInput.clear();
+        mCreateError.clear();
+        mPortraitChoice = 0;
+        mNewDifficulty = Difficulty::Normal;
+        SDL_StartTextInput();
+    } else if (mScreen == Screen::CreateProfile) {
+        SDL_StopTextInput();
+    }
+    if (screen == Screen::Scenarios || screen == Screen::FreeRoam) mSelected = mScroll = 0;
+    if (screen == Screen::Campaign) {   // open the district of the first chapter not completed yet
+        const Profile* profile = ActiveProfile();
+        const std::vector<std::string> areas = mCampaign.Areas();
+        mSelectedMission = 0;
+        for (const CampaignMission& m : mCampaign.Missions())
+            if (profile && !profile->HasCompleted(m.id) && m.Available()) {
+                mSelectedMission = m.number - 1;
+                break;
+            }
+        mSelectedArea = 0;
+        if (mSelectedMission < (int)mCampaign.Missions().size())
+            for (size_t i = 0; i < areas.size(); ++i)
+                if (areas[i] == mCampaign.Missions()[mSelectedMission].area) mSelectedArea = (int)i;
+    }
+    mScreen = screen;
+}
+
+void App::GoBack() {
+    switch (mScreen) {
+    case Screen::CreateProfile:
+    case Screen::Campaign: GoTo(Screen::PlayerSelect); break;
+    case Screen::Settings:
+        SaveSettings();
+        GoTo(mBackScreen);
+        break;
+    case Screen::LoadGame: GoTo(mBackScreen); break;
+    case Screen::SaveGame: GoTo(Screen::Paused); break;
+    case Screen::Paused: mScreen = Screen::InGame; break;
+    case Screen::InGame: mScreen = Screen::Paused; break;
+    case Screen::MainMenu:
+    case Screen::Loading: break;
+    default: GoTo(Screen::MainMenu); break;
+    }
+}
+
+bool App::WorldVisible() const {
+    if (!mLevelLoaded || !mMode) return false;
+    switch (mScreen) {
+    case Screen::InGame:
+    case Screen::Paused:
+    case Screen::SaveGame: return true;
+    case Screen::Settings:
+    case Screen::LoadGame: return mBackScreen == Screen::Paused;
+    default: return false;
+    }
 }
 
 // ------------------------------------------------------------------------------------------ input
@@ -232,19 +384,35 @@ void App::UpdateCameraFromInput(float dt) {
 
 void App::HandleKey(SDL_Keycode key) {
     const bool inGame = mScreen == Screen::InGame;
+    if (!mConfirmText.empty()) {   // a question is open: Enter = yes, Esc = no
+        if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+            auto yes = mConfirmYes;
+            mConfirmText.clear();
+            if (yes) yes();
+        } else if (key == SDLK_ESCAPE) {
+            auto no = mConfirmNo;
+            mConfirmText.clear();
+            if (no) no();
+        }
+        return;
+    }
+    if (mScreen == Screen::CreateProfile) {
+        if (key == SDLK_BACKSPACE && !mNameInput.empty()) mNameInput.pop_back();
+        if (key == SDLK_RETURN || key == SDLK_KP_ENTER) CreateProfileFromInput();
+        if (key == SDLK_ESCAPE) GoBack();
+        return;
+    }
     switch (key) {
-    case SDLK_ESCAPE:
-        if (inGame) mScreen = Screen::Paused;
-        else if (mScreen == Screen::Paused) mScreen = Screen::InGame;
-        else if (mScreen != Screen::MainMenu && mScreen != Screen::Loading) mScreen = Screen::MainMenu;
-        break;
+    case SDLK_ESCAPE: GoBack(); break;
+    case SDLK_F5: if (inGame) RequestSave("quicksave"); break;
+    case SDLK_F9: if (inGame || mScreen == Screen::Paused) QuickLoad(); break;
     case SDLK_t:   // time speed: off -> 1 -> 2 -> 4 -> 8 -> off (game hours per second)
         if (inGame) mClock.speed = mClock.speed == 0.f ? 1.f : (mClock.speed < 8.f ? mClock.speed * 2.f : 0.f);
         break;
     case SDLK_n: if (inGame) mClock.hour = WrapHour(mClock.hour + 1.f); break;
     case SDLK_b: if (inGame) mClock.hour = WrapHour(mClock.hour - 1.f); break;
-    case SDLK_F2: mRenderSettings.shadows = !mRenderSettings.shadows; break;
-    case SDLK_F3: mRenderSettings.showInteriors = !mRenderSettings.showInteriors; break;
+    case SDLK_F2: mRenderSettings.shadows = mSettings.shadows = !mSettings.shadows; break;
+    case SDLK_F3: mRenderSettings.openAllBuildings = !mRenderSettings.openAllBuildings; break;
     case SDLK_F4: mRenderSettings.showHelperLayers = !mRenderSettings.showHelperLayers; break;
     case SDLK_F12: {
         char name[64];
@@ -253,6 +421,15 @@ void App::HandleKey(SDL_Keycode key) {
         break;
     }
     default: break;
+    }
+}
+
+void App::HandleTextInput(const SDL_Event& e) {
+    if (mScreen != Screen::CreateProfile) return;
+    for (const char* c = e.text.text; *c; ++c) {
+        const unsigned char ch = (unsigned char)*c;
+        const bool allowed = std::isalnum(ch) || ch == ' ' || ch == '-' || ch == '_';
+        if (allowed && mNameInput.size() < kMaxNameInput) mNameInput += (char)ch;
     }
 }
 
@@ -278,6 +455,7 @@ void App::HandleEvent(const SDL_Event& e) {
         break;
     case SDL_MOUSEWHEEL: mWheel += (float)e.wheel.y; break;
     case SDL_KEYDOWN: HandleKey(e.key.keysym.sym); break;
+    case SDL_TEXTINPUT: HandleTextInput(e); break;
     default: break;
     }
 }
@@ -286,6 +464,7 @@ void App::HandleEvent(const SDL_Event& e) {
 
 void App::Frame(float dt, bool draw) {
     mTime += dt;
+    mFps.Tick(dt);
     int drawableW, drawableH, windowW, windowH;
     SDL_GL_GetDrawableSize(mWindow, &drawableW, &drawableH);
     SDL_GetWindowSize(mWindow, &windowW, &windowH);
@@ -305,9 +484,17 @@ void App::Frame(float dt, bool draw) {
         mReturnToMenuRequested = false;
         ReturnToMenu();
     }
+    // a display change reverts by itself unless confirmed
+    if (mDisplayPending && mTime - mDisplayPendingTime > 15.f) {
+        mConfirmText.clear();
+        mDisplayPending = false;
+        ChangeDisplay(mPreviousDisplayMode, mPreviousResolution);
+        mDisplayPending = false;
+    }
 
     // automated tests skip drawing in-game frames they do not capture (software GL is slow)
-    if (!draw && mScreen == Screen::InGame) {
+    const bool saving = !mPendingSaveKind.empty();
+    if (!draw && !saving && mScreen == Screen::InGame) {
         mClicked = false;
         mWheel = 0;
         return;
@@ -316,9 +503,16 @@ void App::Frame(float dt, bool draw) {
     // --- draw the world
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    if (mScreen == Screen::InGame || mScreen == Screen::Paused) {
+    if (WorldVisible()) {
+        UpdateBuildingViews();
         const Lighting light = ComputeLighting(mLevel.DaylightAt(mClock.hour), mClock.hour);
         mRenderer->Draw(mCamera, drawableW, drawableH, mRenderSettings, light);
+        if (saving) {   // the thumbnail shows the world without menus
+            CaptureThumbnail();
+            PerformPendingSave();
+        }
+    } else if (saving) {
+        PerformPendingSave();
     }
 
     // --- draw the 2D layer (the mouse is converted from window to drawable pixels)
@@ -328,11 +522,18 @@ void App::Frame(float dt, bool draw) {
     input.mouseDown = mMouseDown;
     input.clicked = mClicked;
     mUi->Begin(drawableW, drawableH, input);
+    const bool confirming = !mConfirmText.empty();
+    mUi->BlockInput(confirming);
     switch (mScreen) {
     case Screen::MainMenu: DrawMainMenu(); break;
+    case Screen::PlayerSelect: DrawPlayerSelect(); break;
+    case Screen::CreateProfile: DrawCreateProfile(); break;
+    case Screen::Campaign: DrawCampaign(); break;
     case Screen::Scenarios: DrawScenarioList(false); break;
     case Screen::FreeRoam: DrawScenarioList(true); break;
-    case Screen::Options: DrawOptions(); break;
+    case Screen::Settings: DrawSettings(); break;
+    case Screen::LoadGame: DrawLoadGame(); break;
+    case Screen::SaveGame: DrawSaveGame(); break;
     case Screen::Loading: {
         DrawLoading();
         mLoadingTime += dt;
@@ -350,6 +551,9 @@ void App::Frame(float dt, bool draw) {
         DrawPause();
         break;
     }
+    mUi->BlockInput(false);
+    if (confirming) DrawConfirm();
+    DrawToastAndFps();
     if (!mOptions.AutomatedTest() || mScreen != Screen::InGame) mUi->DrawCursor();
     mUi->End();
 
@@ -381,18 +585,43 @@ std::string App::SequenceFramePath(int index) const {
 }
 
 int App::RunAutomatedTest() {
-    // fixed 30 fps steps; the injected clicks are spread evenly over the run
+    // fixed 30 fps steps; the injected clicks are spread evenly over the run, keys at their times
     const int steps = std::max(1, (int)(mOptions.shotSeconds / kTestStep));
+    // clicks without a time ("x,y") are spread evenly over the run, "x,y@seconds" happen at that time
+    std::vector<std::pair<int, std::string>> clicks;
     const size_t clickCount = mOptions.shotClicks.size();
-    const int clickEvery = clickCount ? std::max(1, steps / (int)(clickCount + 1)) : 0;
-    size_t nextClick = 0;
+    for (size_t i = 0; i < clickCount; ++i) {
+        const std::string& c = mOptions.shotClicks[i];
+        const size_t at = c.find('@');
+        const int step = at != std::string::npos ? (int)(std::atof(c.c_str() + at + 1) / kTestStep)
+                                                 : (int)((i + 1) * steps / (clickCount + 1));
+        clicks.push_back({std::max(1, step), c.substr(0, at)});
+    }
     const int frameEvery = mOptions.shotEvery > 0 ? std::max(1, (int)(mOptions.shotEvery / kTestStep)) : 0;
     int frameNumber = 0;
+    struct TimedKey {
+        int step;
+        SDL_Keycode key;
+    };
+    std::vector<TimedKey> keys;
+    for (const std::string& k : mOptions.shotKeys) {
+        const size_t colon = k.find(':');
+        if (colon == std::string::npos) continue;
+        const SDL_Keycode code = SDL_GetKeyFromName(k.substr(colon + 1).c_str());
+        if (code != SDLK_UNKNOWN) keys.push_back({(int)(std::atof(k.c_str()) / kTestStep), code});
+    }
 
     for (int step = 0; step < steps + 2; ++step) {
-        if (clickEvery && step > 0 && step % clickEvery == 0 && nextClick < clickCount) {
+        for (const TimedKey& k : keys)
+            if (k.step == step) {
+                SDL_Event e{};
+                e.type = SDL_KEYDOWN;
+                e.key.keysym.sym = k.key;
+                HandleEvent(e);
+            }
+        for (const auto& click : clicks) {
             float cx, cy;
-            if (std::sscanf(mOptions.shotClicks[nextClick++].c_str(), "%f,%f", &cx, &cy) == 2) {
+            if (click.first == step && std::sscanf(click.second.c_str(), "%f,%f", &cx, &cy) == 2) {
                 // canvas -> window pixels (hidden test windows have drawable == window size)
                 int w, h;
                 SDL_GL_GetDrawableSize(mWindow, &w, &h);
@@ -430,8 +659,10 @@ int App::Run() {
         const float dt = std::min(0.1f, (float)(now - previous) / (float)SDL_GetPerformanceFrequency());
         previous = now;
         Frame(dt);
+        mLimiter.Wait(mSettings.frameLimit);   // before the swap, so vsync and the limit work together
         SDL_GL_SwapWindow(mWindow);
     }
+    SaveSettings();
     return 0;
 }
 

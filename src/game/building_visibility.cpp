@@ -1,0 +1,120 @@
+// game/building_visibility.cpp - see building_visibility.h
+#include "game/building_visibility.h"
+
+#include "core/log.h"
+#include "core/vfs.h"
+#include "formats/mmo_model.h"
+#include "game/level.h"
+#include "render/camera.h"
+
+#include <algorithm>
+#include <cmath>
+#include <unordered_map>
+
+namespace reborn {
+
+namespace {
+
+// values from the original's building pass
+constexpr float kFarCamera = 18.f;       // a camera at least this far from its target ...
+constexpr float kPullTowardsCamera = 4.f;   // ... cuts in front of a point this much closer to it
+constexpr float kNearCameraPoint = 14.f;    // closer cameras cut in front of a point this far ahead
+constexpr float kRoomMargin = 0.3f;         // a unit in the doorway already counts as inside
+
+}  // namespace
+
+void BuildingVisibility::Init(const Level& level) {
+    const std::vector<LevelBuilding>& buildings = level.Buildings();
+    mRooms.assign(buildings.size(), Room{});
+    mViews.assign(buildings.size(), BuildingView::Closed);
+
+    // the room box in model space, once per model
+    struct Box {
+        bool valid = false;
+        float minX = 0, maxX = 0, minZ = 0, maxZ = 0;
+    };
+    std::unordered_map<std::string, Box> boxes;
+    for (size_t i = 0; i < buildings.size(); ++i) {
+        const LevelBuilding& b = buildings[i];
+        mRooms[i].centre = b.centre;
+        auto it = boxes.find(b.model);
+        if (it == boxes.end()) {
+            Box box;
+            std::vector<uint8_t> bytes;
+            MmoModel model;
+            if (GetVfs().Read(b.model, bytes) && model.Parse(bytes.data(), bytes.size())) {
+                const MmoLayer* room = model.FindLayer("inside physics");
+                if (!room) room = model.FindLayer("inside");
+                if (room && !room->vertices.empty()) {
+                    box = {true, 1e9f, -1e9f, 1e9f, -1e9f};
+                    for (const MmoVertex& v : room->vertices) {
+                        box.minX = std::min(box.minX, v.pos[0]);
+                        box.maxX = std::max(box.maxX, v.pos[0]);
+                        box.minZ = std::min(box.minZ, v.pos[2]);
+                        box.maxZ = std::max(box.maxZ, v.pos[2]);
+                    }
+                }
+            }
+            it = boxes.emplace(b.model, box).first;
+        }
+        mRooms[i].partner = level.BuildingPartner((int)i);
+        const Box& box = it->second;
+        if (!box.valid) continue;
+        // model box -> world box (the buildings are turned in quarter steps, so it stays a box)
+        const Vec3 a = b.world.TransformPoint(Vec3(box.minX, 0, box.minZ));
+        const Vec3 c = b.world.TransformPoint(Vec3(box.maxX, 0, box.maxZ));
+        Room& r = mRooms[i];
+        r.hasRoom = true;
+        r.minX = std::min(a.x, c.x) - kRoomMargin;
+        r.maxX = std::max(a.x, c.x) + kRoomMargin;
+        r.minZ = std::min(a.z, c.z) - kRoomMargin;
+        r.maxZ = std::max(a.z, c.z) + kRoomMargin;
+    }
+    const long withRoom = std::count_if(mRooms.begin(), mRooms.end(), [](const Room& r) { return r.hasRoom; });
+    LogInfo("BuildingVisibility: %zu buildings, %ld with a room", mRooms.size(), withRoom);
+}
+
+int BuildingVisibility::BuildingAt(const Vec3& p) const {
+    for (size_t i = 0; i < mRooms.size(); ++i) {
+        const Room& r = mRooms[i];
+        if (r.hasRoom && p.x >= r.minX && p.x <= r.maxX && p.z >= r.minZ && p.z <= r.maxZ) return (int)i;
+    }
+    return -1;
+}
+
+void BuildingVisibility::Update(const RtsCamera& camera, const std::vector<Vec3>& viewers, bool cutAway) {
+    std::fill(mViews.begin(), mViews.end(), BuildingView::Closed);
+
+    if (cutAway) {
+        // the cutting point: the camera's ground target pulled towards the camera
+        const Vec3 eye = camera.Eye();
+        Vec3 toTarget(camera.target.x - eye.x, 0, camera.target.z - eye.z);
+        const float length = std::sqrt(toTarget.x * toTarget.x + toTarget.z * toTarget.z);
+        if (length > 0.001f) {
+            const Vec3 direction(toTarget.x / length, 0, toTarget.z / length);
+            const Vec3 cut = length >= kFarCamera
+                                 ? Vec3(camera.target.x - direction.x * kPullTowardsCamera, 0,
+                                        camera.target.z - direction.z * kPullTowardsCamera)
+                                 : Vec3(eye.x + direction.x * kNearCameraPoint, 0, eye.z + direction.z * kNearCameraPoint);
+            // everything whose centre is on the camera's side of the line through `cut`
+            for (size_t i = 0; i < mRooms.size(); ++i) {
+                const Vec3& c = mRooms[i].centre;
+                const float side = -(direction.x * (c.x - cut.x) + direction.z * (c.z - cut.z));
+                if (side > 0) mViews[i] = BuildingView::CutAway;
+            }
+        }
+    }
+    for (const Vec3& p : viewers) {
+        const int building = BuildingAt(p);
+        if (building >= 0) mViews[building] = BuildingView::Open;
+    }
+    // both halves of a business take the "most open" state of the two (Open > CutAway > Closed)
+    for (size_t i = 0; i < mRooms.size(); ++i) {
+        const int partner = mRooms[i].partner;
+        if (partner < 0 || partner < (int)i) continue;
+        const BuildingView shared = std::max(mViews[i], mViews[partner]);
+        mViews[i] = mViews[partner] = shared;
+    }
+}
+
+}  // namespace reborn

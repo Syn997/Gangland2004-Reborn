@@ -15,6 +15,18 @@
 //  The full function list with arguments is in docs/modding.md ("Mission scripts"); the Lua side of
 //  the runtime (wait, waituntil, the scheduler) is kPrelude in mission_script.cpp.
 //
+//  Missions made of stages can be saved at any time between stages' setups:
+//
+//      stage("soldier", {
+//          setup = function() state.soldier = spawn(...); setobjective(...) end,   -- once
+//          run   = function() waituntil(function() return not isalive(state.soldier) end) end,
+//          autosave = true,
+//      })
+//      play()
+//
+//  A saved game keeps the stage name and the `state` table; after loading, the world is restored by
+//  the game mode and only `run` of the saved stage is called again.
+//
 //  The script talks to the game only through MissionHost, so any game mode can run missions.
 // =====================================================================================================
 #pragma once
@@ -65,9 +77,24 @@ public:
     /// A value from the level ini of the original game, e.g. ("Startup", "SplashText").
     virtual std::string LevelSetting(const std::string& section, const std::string& key) = 0;
 
+    // --- family (the original's family.* / building.* / charactercmd.* commands)
+    virtual void AddMoney(int amount) = 0;
+    virtual int Money() = 0;
+    /// Makes the unit the family's boss (an NPC boss such as Vincenzo).
+    virtual void SetFamilyBoss(int id) = 0;
+    /// The original's building coordinates (see Level::BuildingToWorld).
+    virtual bool BuildingToWorld(int buildingId, float x, float y, float& worldX, float& worldZ) = 0;
+    /// The unit works in the building's office: stands at its work point playing "in_office".
+    virtual bool InOffice(int id, int buildingId) = 0;
+    /// "NORTH" | "SOUTH" | "EAST" | "WEST" (the original's directions).
+    virtual void SetDirection(int id, const std::string& direction) = 0;
+    virtual void SetPosition(int id, float x, float z) = 0;
+
     // --- flow
     virtual void EndMission(bool won, const std::string& text) = 0;
     virtual float MissionTime() const = 0;        // seconds, stops while a modal is open
+    /// Saves the game after this frame ("autosave" from the script's stages).
+    virtual void RequestSave(const std::string& kind) = 0;
     virtual bool AutomatedTest() const = 0;
 };
 
@@ -82,7 +109,17 @@ public:
     int Update();
     bool Running() const { return mRunning > 0; }
 
+    // --- saved games (the script's stages and its `state` table, see kPrelude)
+    /// False while a stage's setup runs.
+    bool CanSave();
+    /// The running stage and the `state` table as Lua source text.
+    bool SaveState(std::string& stage, std::string& state);
+    /// Before Start(): continue at `stage` (its setup is skipped) with the saved `state`.
+    bool PrepareResume(const std::string& stage, const std::string& state);
+
 private:
+    /// Calls a global Lua function with `arguments` values from the stack; leaves `results` on it.
+    bool CallGlobal(const char* name, int arguments, int results);
     bool LoadSource(const std::string& path, std::string& source) const;
     void RegisterFunctions();
 

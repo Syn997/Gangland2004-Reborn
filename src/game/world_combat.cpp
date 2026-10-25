@@ -197,7 +197,10 @@ void World::FireShot(Agent& shooter, Agent& target) {
 
 void World::Damage(Agent& victim, float amount, Agent* attacker) {
     if (!victim.alive) return;
-    victim.health -= amount * victim.type->Stats().damageTaken / 100.f * mTuning.damageScale;
+    const float difficulty = victim.team == Team::Player ? mTuning.playerDamageTaken
+                             : victim.team == Team::Enemy ? mTuning.enemyDamageTaken
+                                                          : 1.f;
+    victim.health -= amount * victim.type->Stats().damageTaken / 100.f * mTuning.damageScale * difficulty;
     // fight back when hit out of the blue
     if (attacker && victim.Armed() && victim.team != Team::Civilian && !victim.targetId) victim.targetId = attacker->id;
     if (victim.health <= 0) Kill(victim, attacker);

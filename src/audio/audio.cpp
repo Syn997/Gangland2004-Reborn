@@ -163,8 +163,13 @@ const Audio::Clip* Audio::LoadClip(const std::string& path) {
     return mClips.emplace(key, std::move(clip)).first->second.get();
 }
 
+void Audio::SetSoundVolume(float volume) {
+    mSoundVolume = std::clamp(volume, 0.f, 1.f);
+}
+
 void Audio::PlaySound(const std::string& path, float volume, float pan) {
     if (!mDevice) return;
+    volume *= mSoundVolume;
     const Clip* clip = LoadClip(path);
     if (!clip) return;
     pan = std::clamp(pan, -1.f, 1.f);

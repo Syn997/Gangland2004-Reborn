@@ -57,7 +57,8 @@ if(WIN32)
 endif()
 
 # ---------------------------------------------------------------------------------------------- run layout
-# The exe expects scenarios/ (and optionally mods/) next to it. Copy the repository's scenarios
+# The exe expects scenarios/ and campaign.ini (and optionally mods/) next to it; it creates
+# savefiles/ and settings.ini there itself. Copy the repository's scenarios
 # into the build folder so the build can be started directly (with --game <Gangland folder>).
 set(REBORN_DATA_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/.. CACHE PATH "Folder that holds scenarios/ and mods/")
 if(EXISTS ${REBORN_DATA_ROOT}/scenarios)
@@ -65,11 +66,18 @@ if(EXISTS ${REBORN_DATA_ROOT}/scenarios)
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${REBORN_DATA_ROOT}/scenarios $<TARGET_FILE_DIR:GanglandReborn>/scenarios
         COMMENT "Copying scenarios next to the executable")
 endif()
+if(EXISTS ${REBORN_DATA_ROOT}/campaign.ini)
+    add_custom_command(TARGET GanglandReborn POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${REBORN_DATA_ROOT}/campaign.ini $<TARGET_FILE_DIR:GanglandReborn>/campaign.ini)
+endif()
 
 # `cmake --install build --prefix <Gangland>/Reborn` produces the folder players use.
 install(TARGETS GanglandReborn RUNTIME DESTINATION .)
 if(EXISTS ${REBORN_DATA_ROOT}/scenarios)
     install(DIRECTORY ${REBORN_DATA_ROOT}/scenarios DESTINATION .)
+endif()
+if(EXISTS ${REBORN_DATA_ROOT}/campaign.ini)
+    install(FILES ${REBORN_DATA_ROOT}/campaign.ini DESTINATION .)
 endif()
 if(EXISTS ${REBORN_DATA_ROOT}/mods)
     install(DIRECTORY ${REBORN_DATA_ROOT}/mods DESTINATION .)

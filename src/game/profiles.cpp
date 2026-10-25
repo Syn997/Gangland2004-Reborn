@@ -1,0 +1,197 @@
+// game/profiles.cpp - see profiles.h
+#include "game/profiles.h"
+
+#include "core/ini_file.h"
+#include "core/log.h"
+#include "core/strings.h"
+
+#include <algorithm>
+#include <cctype>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+namespace fs = std::filesystem;
+
+namespace reborn {
+
+namespace {
+
+const char* const kProfileFile = "profile.ini";
+const char* const kIndexFile = "profiles.ini";
+
+bool ReadIni(const fs::path& path, IniFile& ini) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    std::stringstream text;
+    text << in.rdbuf();
+    ini.Parse(text.str());
+    return true;
+}
+
+Difficulty ParseDifficulty(const std::string& text) {
+    const std::string t = ToLower(text);
+    if (t == "easy") return Difficulty::Easy;
+    if (t == "hard") return Difficulty::Hard;
+    return Difficulty::Normal;
+}
+
+std::string FormatNow(const char* format) {
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &now);
+#else
+    localtime_r(&now, &local);
+#endif
+    char text[32];
+    std::strftime(text, sizeof(text), format, &local);
+    return text;
+}
+
+}  // namespace
+
+// ------------------------------------------------------------------------------------------ helpers
+
+const char* DifficultyName(Difficulty difficulty) {
+    switch (difficulty) {
+    case Difficulty::Easy: return "Easy";
+    case Difficulty::Hard: return "Hard";
+    default: return "Normal";
+    }
+}
+
+float PlayerDamageTaken(Difficulty difficulty) {
+    return difficulty == Difficulty::Easy ? 0.6f : difficulty == Difficulty::Hard ? 1.35f : 1.f;
+}
+
+float EnemyDamageTaken(Difficulty difficulty) {
+    return difficulty == Difficulty::Easy ? 1.25f : difficulty == Difficulty::Hard ? 0.85f : 1.f;
+}
+
+bool Profile::HasCompleted(const std::string& missionId) const {
+    return std::find(completed.begin(), completed.end(), ToLower(missionId)) != completed.end();
+}
+
+const std::vector<std::string>& ProfilePortraits() {
+    static const std::vector<std::string> portraits = {"mario", "angelo", "romano", "sonny"};
+    return portraits;
+}
+
+std::string PortraitImage(const std::string& portrait) {
+    return "data/user_interface/preplay/profileview/pic_" + ToLower(portrait) + ".png";
+}
+
+std::string NowText() { return FormatNow("%Y-%m-%d %H:%M:%S"); }
+std::string NowFileStamp() { return FormatNow("%Y%m%d_%H%M%S"); }
+
+// ------------------------------------------------------------------------------------------ store
+
+bool ProfileStore::ValidName(const std::string& name) {
+    if (Trim(name).empty() || name.size() > kMaxNameLength) return false;
+    for (unsigned char c : name)
+        if (!std::isalnum(c) && c != ' ' && c != '-' && c != '_') return false;
+    return name.front() != ' ' && name.back() != ' ';
+}
+
+void ProfileStore::Open(const std::string& directory) {
+    mDirectory = directory;
+    mProfiles.clear();
+    std::error_code ec;
+    fs::create_directories(fs::u8path(directory), ec);
+    for (const auto& entry : fs::directory_iterator(fs::u8path(directory), ec)) {
+        if (!entry.is_directory(ec)) continue;
+        Profile p;
+        if (LoadProfile(entry.path().u8string(), p)) mProfiles.push_back(std::move(p));
+    }
+    // most recently played first
+    std::sort(mProfiles.begin(), mProfiles.end(),
+              [](const Profile& a, const Profile& b) { return a.lastPlayed > b.lastPlayed; });
+    IniFile index;
+    if (ReadIni(fs::u8path(directory) / kIndexFile, index)) mLastUsed = index.Get("profiles", "last");
+    if (!Find(mLastUsed)) mLastUsed = mProfiles.empty() ? "" : mProfiles.front().name;
+    LogInfo("Profiles: %zu in %s", mProfiles.size(), directory.c_str());
+}
+
+bool ProfileStore::LoadProfile(const std::string& folder, Profile& p) const {
+    IniFile ini;
+    if (!ReadIni(fs::u8path(folder) / kProfileFile, ini)) return false;
+    p.folder = folder;
+    p.name = ini.Get("profile", "name", fs::u8path(folder).filename().u8string());
+    p.portrait = ToLower(ini.Get("profile", "portrait", "mario"));
+    p.difficulty = ParseDifficulty(ini.Get("profile", "difficulty", "normal"));
+    p.created = ini.Get("profile", "created");
+    p.lastPlayed = ini.Get("profile", "lastplayed", p.created);
+    for (const std::string& id : SplitList(ini.Get("campaign", "completed"))) p.completed.push_back(ToLower(id));
+    return true;
+}
+
+Profile* ProfileStore::Find(const std::string& name) {
+    for (Profile& p : mProfiles)
+        if (ToLower(p.name) == ToLower(name)) return &p;
+    return nullptr;
+}
+
+Profile* ProfileStore::Create(const std::string& rawName, const std::string& portrait, Difficulty difficulty,
+                              std::string& error) {
+    const std::string name = Trim(rawName);
+    if (!ValidName(name)) {
+        error = name.empty() ? "Please enter a name." : "Use letters, digits, space, - or _ (16 at most).";
+        return nullptr;
+    }
+    if (Find(name)) {
+        error = "A profile called " + name + " already exists.";
+        return nullptr;
+    }
+    Profile p;
+    p.name = name;
+    p.portrait = portrait;
+    p.difficulty = difficulty;
+    p.created = p.lastPlayed = NowText();
+    p.folder = (fs::u8path(mDirectory) / fs::u8path(name)).u8string();
+    std::error_code ec;
+    fs::create_directories(fs::u8path(p.folder), ec);
+    if (!Save(p)) {
+        error = "Could not write " + p.folder;
+        return nullptr;
+    }
+    mProfiles.insert(mProfiles.begin(), p);
+    SetLastUsed(name);
+    return &mProfiles.front();
+}
+
+bool ProfileStore::Delete(const std::string& name) {
+    auto it = std::find_if(mProfiles.begin(), mProfiles.end(),
+                           [&](const Profile& p) { return ToLower(p.name) == ToLower(name); });
+    if (it == mProfiles.end()) return false;
+    std::error_code ec;
+    fs::remove_all(fs::u8path(it->folder), ec);
+    mProfiles.erase(it);
+    if (ToLower(mLastUsed) == ToLower(name)) SetLastUsed(mProfiles.empty() ? "" : mProfiles.front().name);
+    return !ec;
+}
+
+bool ProfileStore::Save(const Profile& p) const {
+    std::ofstream out(fs::u8path(p.folder) / kProfileFile, std::ios::binary);
+    if (!out) return false;
+    std::string completed;
+    for (const std::string& id : p.completed) completed += (completed.empty() ? "" : ", ") + id;
+    out << "[Profile]\n"
+        << "Name = " << p.name << "\n"
+        << "Portrait = " << p.portrait << "\n"
+        << "Difficulty = " << ToLower(DifficultyName(p.difficulty)) << "\n"
+        << "Created = " << p.created << "\n"
+        << "LastPlayed = " << p.lastPlayed << "\n\n"
+        << "[Campaign]\n"
+        << "Completed = " << completed << "\n";
+    return true;
+}
+
+void ProfileStore::SetLastUsed(const std::string& name) {
+    mLastUsed = name;
+    std::ofstream out(fs::u8path(mDirectory) / kIndexFile, std::ios::binary);
+    if (out) out << "[Profiles]\nLast = " << name << "\n";
+}
+
+}  // namespace reborn

@@ -15,6 +15,8 @@
 // =====================================================================================================
 #pragma once
 
+#include "core/math_types.h"
+
 #include <SDL.h>
 
 #include <functional>
@@ -24,8 +26,10 @@
 
 namespace reborn {
 
+class IniFile;
 class Level;
 class Renderer;
+class SaveWriter;
 class Ui;
 struct RenderSettings;
 struct RtsCamera;
@@ -49,6 +53,13 @@ struct GameContext {
     SDL_Window* window;
     bool automatedTest;   // started with --shot: apply the scenario's [Test] section, no real input
     std::function<void()> returnToMenu;   // ends the scenario (e.g. after a mission is over)
+    /// Asks the App to save the game ("autosave", "quicksave" ...); done after the current frame.
+    std::function<void(const std::string& kind)> requestSave;
+    /// Tells the App how a mission ended (campaign progress of the profile).
+    std::function<void(bool won)> reportResult;
+    /// Only during Start(): the saved game being loaded (null for a fresh start).
+    const IniFile* restore = nullptr;
+    int difficulty = 1;   // 0 easy, 1 normal, 2 hard (from the player's profile)
 };
 
 class GameMode {
@@ -72,6 +83,22 @@ public:
     virtual bool CameraControlsEnabled() const { return true; }
     /// True while the mode plays its own music (the App then leaves the level's music alone).
     virtual bool OwnsMusic() const { return false; }
+    /// Where the player's units are: a building one of them stands in is shown open
+    /// (game/building_visibility.h).
+    virtual void AppendViewers(std::vector<Vec3>& out) const { (void)out; }
+
+    // --- saving (see game/save_game.h). A mode that can be saved restores itself in Start() from
+    //     ctx.restore, which holds everything it wrote in WriteSave().
+    /// Whether the game can be saved right now; `reason` is shown to the player if not.
+    virtual bool CanSave(std::string& reason) const {
+        reason = "This scenario cannot be saved.";
+        return false;
+    }
+    virtual void WriteSave(SaveWriter& out) { (void)out; }
+    /// A short description of the moment for the save list (e.g. the current objective).
+    virtual std::string SaveTitle() const { return ""; }
+    /// Seconds of play, shown in the save list.
+    virtual float PlayTime() const { return 0; }
 };
 
 class GameModeRegistry {
