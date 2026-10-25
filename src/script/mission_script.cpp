@@ -4,7 +4,10 @@
 #include "core/log.h"
 #include "core/strings.h"
 #include "core/vfs.h"
+#include "game/economy.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -368,6 +371,139 @@ int LuaSetPosition(lua_State* L) {
     HostOf(L)->SetPosition(luaL_checkint(L, 1), (float)luaL_checknumber(L, 2), (float)luaL_checknumber(L, 3));
     return 0;
 }
+int LuaFamilySetName(lua_State* L) {
+    // family.setname([player,] name)
+    const int player = lua_gettop(L) >= 2 ? luaL_checkint(L, 1) : 0;
+    HostOf(L)->SetFamilyName(player, luaL_checkstring(L, lua_gettop(L) >= 2 ? 2 : 1));
+    return 0;
+}
+
+// --- businesses (milestone 7.2). Players are numbers: 0 is you, 1.. are rival families.
+Business* BusinessArg(lua_State* L, int index) {
+    Economy* economy = HostOf(L)->GetEconomy();
+    return economy ? economy->OfBuilding(luaL_checkint(L, index)) : nullptr;
+}
+int PlayerArg(lua_State* L, int index) {
+    return lua_isnumber(L, index) ? (int)lua_tonumber(L, index) : kPlayerFamily;
+}
+int PushFamily(lua_State* L, int family) {
+    if (family == kNoFamily) return 0;
+    lua_pushnumber(L, family);
+    return 1;
+}
+int LuaBuildingBuy(lua_State* L) {
+    // buildingcmd.buildingbuy(building [, player]) - the family owns it (free, like the original's setups)
+    Business* b = BusinessArg(L, 1);
+    if (b) HostOf(L)->GetEconomy()->SetOwner(*b, PlayerArg(L, 2));
+    lua_pushboolean(L, b != nullptr);
+    return 1;
+}
+int LuaStartExtortion(lua_State* L) {
+    // buildingcmd.startextortion(building, player, share percent)
+    Business* b = BusinessArg(L, 1);
+    if (b) HostOf(L)->GetEconomy()->StartExtortion(*b, PlayerArg(L, 2), (int)luaL_optnumber(L, 3, 25));
+    lua_pushboolean(L, b != nullptr);
+    return 1;
+}
+int LuaStopExtortion(lua_State* L) {
+    if (Business* b = BusinessArg(L, 1)) HostOf(L)->GetEconomy()->StopExtortion(*b);
+    return 0;
+}
+int LuaGetOwner(lua_State* L) {
+    const Business* b = BusinessArg(L, 1);
+    return b ? PushFamily(L, b->owner) : 0;
+}
+int LuaGetExtortioner(lua_State* L) {
+    const Business* b = BusinessArg(L, 1);
+    return b ? PushFamily(L, b->extortioner) : 0;
+}
+int LuaGetRevenue(lua_State* L) {
+    const Business* b = BusinessArg(L, 1);
+    lua_pushnumber(L, b ? b->earnedPeriod : 0);
+    return 1;
+}
+int LuaGetBusinessKind(lua_State* L) {
+    const Business* b = BusinessArg(L, 1);
+    if (!b) return 0;
+    lua_pushstring(L, BusinessKindName(b->kind));
+    return 1;
+}
+int LuaCanBeOwned(lua_State* L) {
+    const Business* b = BusinessArg(L, 1);
+    lua_pushboolean(L, b && b->CanBeOwned());
+    return 1;
+}
+int LuaBusinessName(lua_State* L) {
+    const Business* b = BusinessArg(L, 1);
+    if (!b) return 0;
+    lua_pushstring(L, b->Name().c_str());
+    return 1;
+}
+int LuaFindBusinesses(lua_State* L) {
+    // building.findbusinesses(kind, x, z [, radius]) -> front building ids, nearest first ("ANY": all kinds)
+    lua_newtable(L);
+    Economy* economy = HostOf(L)->GetEconomy();
+    if (!economy) return 1;
+    const std::string kind = ToUpper(luaL_checkstring(L, 1));
+    const Vec3 centre((float)luaL_checknumber(L, 2), 0, (float)luaL_checknumber(L, 3));
+    const float radius = (float)luaL_optnumber(L, 4, 1e9);
+    std::vector<std::pair<float, int>> found;
+    for (const Business& b : economy->Businesses()) {
+        if (kind != "ANY" && kind != BusinessKindName(b.kind)) continue;
+        const float d = DistanceXZ(b.entrance, centre);
+        if (d <= radius) found.emplace_back(d, b.front);
+    }
+    std::sort(found.begin(), found.end());
+    for (size_t i = 0; i < found.size(); ++i) {
+        lua_pushnumber(L, found[i].second);
+        lua_rawseti(L, -2, (int)i + 1);
+    }
+    return 1;
+}
+int PushBuildings(lua_State* L, bool owned) {
+    lua_newtable(L);
+    Economy* economy = HostOf(L)->GetEconomy();
+    if (!economy) return 1;
+    const int player = PlayerArg(L, 1);
+    int index = 1;
+    for (const Business& b : economy->Businesses())
+        if ((owned ? b.owner : b.extortioner) == player) {
+            lua_pushnumber(L, b.front);
+            lua_rawseti(L, -2, index++);
+        }
+    return 1;
+}
+int LuaOwnedBuildings(lua_State* L) { return PushBuildings(L, true); }
+int LuaExtortedBuildings(lua_State* L) { return PushBuildings(L, false); }
+int LuaSetFeature(lua_State* L) {
+    // reborn.setfeature(name, on) - e.g. reborn.setfeature("phone", true) once you are the boss
+    lua_pushboolean(L, HostOf(L)->SetFeature(luaL_checkstring(L, 1), lua_isnoneornil(L, 2) || lua_toboolean(L, 2)));
+    return 1;
+}
+int LuaHasFeature(lua_State* L) {
+    lua_pushboolean(L, HostOf(L)->HasFeature(luaL_checkstring(L, 1)));
+    return 1;
+}
+int LuaGetStoreManager(lua_State* L) {
+    // building.getstoremanager(building) -> the store manager's unit id (nil if none / dead)
+    const Business* b = BusinessArg(L, 1);
+    if (!b || !b->storeManagerId || !HostOf(L)->IsAlive(b->storeManagerId)) return 0;
+    lua_pushnumber(L, b->storeManagerId);
+    return 1;
+}
+int LuaGetCounter(lua_State* L) {
+    // building.getcounter(building) -> x, z where a customer stands at the store manager's counter
+    const Business* b = BusinessArg(L, 1);
+    if (!b || !b->hasCounter) return 0;
+    lua_pushnumber(L, b->customerSpot.x);
+    lua_pushnumber(L, b->customerSpot.z);
+    return 2;
+}
+int LuaShowBusiness(lua_State* L) {
+    // reborn.showbusiness(building [, dialog])
+    HostOf(L)->ShowBusiness(luaL_checkint(L, 1), lua_toboolean(L, 2) != 0);
+    return 0;
+}
 int LuaLog(lua_State* L) {
     LogInfo("mission: %s", luaL_checkstring(L, 1));
     return 0;
@@ -424,6 +560,17 @@ void MissionScript::RegisterFunctions() {
         {"family", "setboss", LuaFamilySetBoss},     {"building", "buildingtoworld", LuaBuildingToWorld},
         {"charactercmd", "inoffice", LuaInOffice},   {"charactercmd", "setdirection", LuaSetDirection},
         {"charactercmd", "setposition", LuaSetPosition},
+        {"family", "setname", LuaFamilySetName},
+        {"family", "getownedbuildings", LuaOwnedBuildings}, {"family", "getextortedbuildings", LuaExtortedBuildings},
+        {"buildingcmd", "buildingbuy", LuaBuildingBuy},  {"buildingcmd", "startextortion", LuaStartExtortion},
+        {"buildingcmd", "stopextortion", LuaStopExtortion},
+        {"building", "getowner", LuaGetOwner},           {"building", "getextortioner", LuaGetExtortioner},
+        {"building", "getrevenue", LuaGetRevenue},       {"building", "getbusinesskind", LuaGetBusinessKind},
+        {"building", "canbeowned", LuaCanBeOwned},       {"building", "getname", LuaBusinessName},
+        {"building", "findbusinesses", LuaFindBusinesses},
+        {"reborn", "setfeature", LuaSetFeature},         {"reborn", "feature", LuaHasFeature},
+        {"reborn", "showbusiness", LuaShowBusiness},     {"building", "getstoremanager", LuaGetStoreManager},
+        {"building", "getcounter", LuaGetCounter},
     };
     for (const auto& f : kNamespaced) {
         lua_pushstring(L, f.table);

@@ -14,6 +14,7 @@
 #pragma once
 
 #include "core/ini_file.h"
+#include "game/business_catalog.h"
 #include "formats/fmp_map.h"
 #include "game/daylight_curve.h"
 #include "game/tile_catalog.h"
@@ -37,6 +38,7 @@ struct LevelBuilding {
     int id = -1;
     std::string name;                  // buildings.ini Name, e.g. "Restaurant"
     std::string model;
+    int tileId = -1;                   // buildings.ini section (businessproperties TileID...)
     Vec3 centre;                       // footprint centre, ground height
     float yaw = 0;                     // radians, quarter turns
     int tilesX = 0, tilesZ = 0;        // footprint size in tiles (world axes)
@@ -67,8 +69,13 @@ public:
     /// partner behind it, so (5, 5) of a 2x4 safehouse is the middle of the back room (the office) and
     /// (5, 23) is 3 m in front of its door.
     bool BuildingToWorld(int buildingId, float x, float y, Vec3& out) const;
-    /// The other half of a two-part business ("..._front" <-> "..._back"), or -1.
+    /// The other half of a two-part business, or -1: the [FRONT] and [BACK] parts of one businessproperties
+    /// file standing back to back (a restaurant and its speak-easy), else "..._front" <-> "..._back".
     int BuildingPartner(int buildingId) const;
+    /// data/text/businessproperties (which business each building is; see game/business_catalog.h).
+    const BusinessCatalog& Businesses() const { return mBusinesses; }
+    /// True if the point lies on the building's footprint (x/z only).
+    bool InsideBuilding(int buildingId, const Vec3& point, float margin = 0.f) const;
     /// The objects in the form the renderer takes.
     std::vector<StaticObject> RenderObjects() const;
 
@@ -80,6 +87,8 @@ public:
     float DepthMetres() const { return mMap.height * kTileSize; }
 
 private:
+    int FindPartner(int buildingId) const;
+
     std::string mPath, mName, mDayMusic, mNightMusic;
     IniFile mIni;
     FmpMap mMap;
@@ -87,6 +96,8 @@ private:
     DaylightCurve mDaylight;
     std::vector<LevelObject> mObjects;
     std::vector<LevelBuilding> mBuildings;
+    std::vector<int> mPartners;
+    BusinessCatalog mBusinesses;
     float mStartHour = 12.f;
 };
 

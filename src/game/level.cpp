@@ -8,6 +8,7 @@
 #include "game/city_builder.h"
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 
 namespace reborn {
@@ -61,6 +62,16 @@ bool Level::Load(const std::string& levelIniPath) {
         mDaylight.Load(kDefaultDaylight);
 
     mObjects = BuildCity(mMap, mCatalog, mBuildings);
+    mBusinesses.Load();
+    mPartners.assign(mBuildings.size(), -1);
+    for (const LevelBuilding& b : mBuildings)
+        if (mPartners[b.id] < 0) {
+            const int partner = FindPartner(b.id);
+            if (partner >= 0 && mPartners[partner] < 0) {
+                mPartners[b.id] = partner;
+                mPartners[partner] = b.id;
+            }
+        }
     LogInfo("Level built: %zu objects", mObjects.size());
     return true;
 }
@@ -122,20 +133,40 @@ bool Level::BuildingWorkPoint(int buildingId, Vec3& point) const {
 }
 
 int Level::BuildingPartner(int buildingId) const {
-    if (buildingId < 0 || buildingId >= (int)mBuildings.size()) return -1;
+    if (buildingId < 0 || buildingId >= (int)mPartners.size()) return -1;
+    return mPartners[buildingId];
+}
+
+int Level::FindPartner(int buildingId) const {
     const LevelBuilding& b = mBuildings[buildingId];
+    // the two halves stand back to back: touching footprints, side by side along one world axis
+    // (the map's rotations differ between the halves of corner businesses, so the axis is not used)
+    auto touching = [&](const LevelBuilding& other) {
+        const float dx = std::fabs(other.centre.x - b.centre.x), dz = std::fabs(other.centre.z - b.centre.z);
+        const float sumX = (b.tilesX + other.tilesX) * kTileSize * 0.5f, sumZ = (b.tilesZ + other.tilesZ) * kTileSize * 0.5f;
+        return (std::fabs(dx - sumX) < 1.f && dz < 1.f) || (std::fabs(dz - sumZ) < 1.f && dx < 1.f);
+    };
+    // 1. the business files: a [FRONT] and the [BACK] of its file (backs are shared by several files)
+    if (const BusinessPart* part = mBusinesses.PartForTile(b.tileId)) {
+        for (const LevelBuilding& other : mBuildings) {
+            if (other.id == b.id || mPartners[other.id] >= 0 || !touching(other)) continue;
+            const BusinessPart* otherPart = mBusinesses.PartForTile(other.tileId);
+            if (!otherPart || otherPart->front == part->front) continue;
+            const LevelBuilding& frontBuilding = part->front ? b : other;
+            const LevelBuilding& backBuilding = part->front ? other : b;
+            const BusinessDef* def = mBusinesses.DefOf(part->front ? part : otherPart);
+            if (def && BusinessCatalog::HasTile(def->back, backBuilding.tileId) && frontBuilding.id != backBuilding.id)
+                return other.id;
+        }
+    }
+    // 2. model names ("..._front" and "..._back")
     const std::string model = ToLower(b.model);
     const bool front = model.find("_front") != std::string::npos, back = model.find("_back") != std::string::npos;
     if (!front && !back) return -1;
-    // the partner stands directly behind the front (or in front of the back), one footprint away
-    const float depth = std::max(b.tilesX, b.tilesZ) * kTileSize;
-    const Vec3 forward = b.world.TransformPoint(Vec3(0, 0, -1)) - b.world.TransformPoint(Vec3(0, 0, 0));
-    const Vec3 expected = b.centre + forward * (front ? -depth : depth);
     for (const LevelBuilding& other : mBuildings) {
-        if (other.id == b.id) continue;
-        const std::string otherModel = ToLower(other.model);
-        if (otherModel.find(front ? "_back" : "_front") == std::string::npos) continue;
-        if (DistanceXZ(other.centre, expected) < 1.f) return other.id;
+        if (other.id == b.id || mPartners[other.id] >= 0) continue;
+        if (ToLower(other.model).find(front ? "_back" : "_front") == std::string::npos) continue;
+        if (touching(other)) return other.id;
     }
     return -1;
 }
@@ -144,9 +175,11 @@ bool Level::BuildingToWorld(int buildingId, float x, float y, Vec3& out) const {
     if (buildingId < 0 || buildingId >= (int)mBuildings.size()) return false;
     // work in the frame of the business's front part
     int frontId = buildingId;
-    if (ToLower(mBuildings[buildingId].model).find("_back") != std::string::npos) {
-        const int partner = BuildingPartner(buildingId);
-        if (partner >= 0) frontId = partner;
+    const int partner = BuildingPartner(buildingId);
+    if (partner >= 0) {
+        const BusinessPart* part = mBusinesses.PartForTile(mBuildings[buildingId].tileId);
+        const bool isBack = part ? !part->front : ToLower(mBuildings[buildingId].model).find("_back") != std::string::npos;
+        if (isBack) frontId = partner;
     }
     const LevelBuilding& front = mBuildings[frontId];
     const float width = std::min(front.tilesX, front.tilesZ) * kTileSize;   // 2x2 part: 10 x 10 m
@@ -157,6 +190,13 @@ bool Level::BuildingToWorld(int buildingId, float x, float y, Vec3& out) const {
     const float modelZ = -partDepth * 0.5f + depth - y;
     out = front.world.TransformPoint(Vec3(modelX, 0, modelZ));
     return true;
+}
+
+bool Level::InsideBuilding(int buildingId, const Vec3& point, float margin) const {
+    if (buildingId < 0 || buildingId >= (int)mBuildings.size()) return false;
+    const LevelBuilding& b = mBuildings[buildingId];   // footprints are axis aligned (quarter turns)
+    const float halfX = b.tilesX * kTileSize * 0.5f + margin, halfZ = b.tilesZ * kTileSize * 0.5f + margin;
+    return std::fabs(point.x - b.centre.x) <= halfX && std::fabs(point.z - b.centre.z) <= halfZ;
 }
 
 std::vector<StaticObject> Level::RenderObjects() const {

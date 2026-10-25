@@ -78,6 +78,7 @@ struct Agent {
     bool running = false;
     float speed = 0;                // m/s this frame
     float wanderTimer = 0;          // civilians: seconds until they think about strolling again
+    bool stationary = false;        // civilians with something to do (store managers, customers): no strolling
 
     bool IsMoving() const { return pathIndex < path.size(); }
     bool InVehicle() const { return vehicleId != 0; }

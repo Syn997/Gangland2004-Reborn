@@ -97,6 +97,7 @@ void BuildBuilding(const FmpTile& anchor, const Footprint& footprint, const Tile
         info.name = building->model.substr(slash + 1, dot - slash - 1);
     }
     info.model = building->model;
+    info.tileId = anchor.buildingId;
     info.centre = centre;
     info.yaw = yaw;
     info.tilesX = footprint.maxX - footprint.minX + 1;

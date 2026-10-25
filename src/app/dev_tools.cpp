@@ -5,6 +5,7 @@
 #include "core/strings.h"
 #include "core/vfs.h"
 #include "formats/mmo_model.h"
+#include "game/business_catalog.h"
 #include "game/level.h"
 #include "game/nav_grid.h"
 #include "game/scenario.h"
@@ -44,14 +45,17 @@ int ListBuildings(const AppOptions& options) {
         LogError("--list-buildings needs --level or --scenario");
         return 1;
     }
+    BusinessCatalog businesses;
+    businesses.Load();
     for (const LevelBuilding& b : level.Buildings()) {
+        const BusinessPart* part = businesses.PartForTile(b.tileId);
         std::vector<uint8_t> bytes;
         MmoModel model;
         const bool interior = GetVfs().Read(b.model, bytes) && model.Parse(bytes.data(), bytes.size()) &&
                               model.FindLayer("inside") != nullptr;
-        LogInfo("building %3d  %-40s centre %6.1f,%6.1f  turned %3d deg  %dx%d tiles  %s", b.id, b.name.c_str(),
+        LogInfo("building %3d  %-40s centre %6.1f,%6.1f  turned %3d deg  %dx%d tiles  %-8s %-24s partner %d", b.id, b.name.c_str(),
                 b.centre.x, b.centre.z, (int)std::lround(b.yaw * 180.f / kPi), b.tilesX, b.tilesZ,
-                interior ? "interior" : "");
+                interior ? "interior" : "", part ? part->type.c_str() : "", level.BuildingPartner(b.id));
     }
     return 0;
 }

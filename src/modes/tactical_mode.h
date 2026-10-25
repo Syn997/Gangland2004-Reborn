@@ -37,6 +37,9 @@
 //      FollowCamera = 1                           the camera follows the gang / their car
 //
 //      [Features] / [Family]                      the original's family layer (see game/family.h)
+//      [Features] Economy = 1                     businesses, customers and income (game/economy.h):
+//                                                 left click a building: its business panel; right click a
+//                                                 store manager with your men: EXTORT / TAKE OVER dialog
 //
 //  Saved games store the gang, enemies, allies, the player's cars and the opened buildings (WriteSave);
 //  Start() rebuilds them from ctx.restore instead of the [Units] section.
@@ -46,6 +49,7 @@
 #pragma once
 
 #include "app/game_mode.h"
+#include "game/economy.h"
 #include "game/family.h"
 #include "game/world.h"
 
@@ -90,10 +94,18 @@ protected:
 
     /// The original's family layer (money, leaders ...), switched on by the scenario's [Features].
     void DrawFamilyHud(GameContext& ctx);
+    /// Switches one of the systems on or off during play (Lua reborn.setfeature; saved with the game).
+    bool SetFeature(GameContext& ctx, const std::string& name, bool on);
+    bool HasFeature(const std::string& name) const;
+    /// The economy, or null while it is switched off.
+    Economy* ActiveEconomy() { return mFeatures.economy && mEconomy.Ready() ? &mEconomy : nullptr; }
+    /// Shows a business's panel; with `dealUnits` also the store manager's dialog for these units.
+    void OpenBusinessPanel(int business, const std::vector<int>* dealUnits);
 
     World mWorld;
     GameFeatures mFeatures;
     Family mFamily;               // the player's family (valid when mFeatures.family)
+    Economy mEconomy;             // valid when mFeatures.economy
     float mTime = 0;
     std::vector<int> mPlayerIds, mEnemyIds;   // in the order of the scenario file
     std::vector<int> mOpenBuildings;
@@ -120,6 +132,30 @@ private:
     void UnloadSelectedCars();
     void DrawSelectionBox(GameContext& ctx);
     void DrawSelectionPanel(GameContext& ctx);
+
+    // economy (game/economy.h): business panel, store manager dialog, money popping up
+    void StartEconomy(GameContext& ctx, const IniFile* save);
+    void UpdateEconomy(GameContext& ctx, float dt);
+    void DrawBusinessPanel(GameContext& ctx);
+    void DrawDealDialog(GameContext& ctx);
+    void DrawMoneyPops(GameContext& ctx);
+    /// True if the mouse (window pixels) is over one of the economy's panels.
+    bool OverEconomyPanel(GameContext& ctx, int windowX, int windowY) const;
+
+    struct MoneyPop {
+        Vec3 position;
+        std::string text;
+        float born = 0;
+        bool big = false;
+    };
+    std::vector<MoneyPop> mMoneyPops;
+    float mWorldTime = 0;                    // simulated seconds (stands still while TimeScale is 0)
+    int mInfoBusiness = -1;                  // business shown in the panel
+    int mDealBusiness = -1;                  // store manager dialog open for this business
+    int mPendingDeal = -1;                   // the selected units walk to this business's store manager
+    std::vector<int> mDealUnits;
+    struct Rect { float x = 0, y = 0, w = 0, h = 0; };
+    Rect mInfoRect, mDealRect;               // canvas rectangles of the panels drawn last frame
 
     enum class TestStep { Walk, Board, Drive, Done };
     struct TestSequence {

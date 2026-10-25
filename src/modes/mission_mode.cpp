@@ -338,6 +338,19 @@ public:
         }
     }
 
+    void SetFamilyName(int player, const std::string& name) override {
+        if (player == kPlayerFamily) mFamily.name = name;
+        if (mEconomy.Ready()) mEconomy.SetFamilyName(player, name);
+    }
+    bool SetFeature(const std::string& name, bool on) override { return TacticalMode::SetFeature(*mContext, name, on); }
+    bool HasFeature(const std::string& name) override { return TacticalMode::HasFeature(name); }
+    Economy* GetEconomy() override { return ActiveEconomy(); }
+    void ShowBusiness(int buildingId, bool deal) override {
+        const Business* b = ActiveEconomy() ? mEconomy.OfBuilding(buildingId) : nullptr;
+        const std::vector<int> units = PlayerUnits();
+        OpenBusinessPanel(b ? b->index : -1, deal ? &units : nullptr);
+    }
+
     std::string LevelSetting(const std::string& section, const std::string& key) override {
         return mLevel->Info().Get(section, key);
     }

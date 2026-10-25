@@ -275,7 +275,7 @@ void World::UpdateAgent(Agent& a, float dt) {
             const float wantedYaw = CharacterYawFor(direction.x, direction.z);
             a.yaw += AngleDifference(a.yaw, wantedYaw) * std::min(1.f, dt * 10.f);   // turn smoothly
         }
-    } else if (a.team == Team::Civilian && !a.oneShotPlaying && !a.fleeing) {
+    } else if (a.team == Team::Civilian && !a.oneShotPlaying && !a.fleeing && !a.stationary) {
         a.wanderTimer -= dt;
         if (a.wanderTimer <= 0) {
             a.wanderTimer = mRandom.Range(4, 14);

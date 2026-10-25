@@ -30,7 +30,9 @@ Gangland Reborn does not distribute the original game's archives, executable, sc
 | 6 | Player profiles and the campaign (16 original chapters, chapter 1 playable); settings (window / borderless / fullscreen, VSync, frame limit); saving and loading during missions | done |
 | 6.1 | Buildings like the original: closed, cut away in front of the camera, opened when your units walk in, with complete interiors | done |
 | 7.1 | The family (money, ammunition, leader bar, resource bar) switched on per scenario; Vincenzo in his office on the phone with his household, like the original's setup | done |
-| 7.2-7.5 | Businesses and income, recruiting and weapons, the boss's phone and side jobs, spouse and children, boss mode | next |
+| 7.2 | Businesses like the original: customers who walk in and spend, store managers to extort (25%) or buy out (partner, 50%), money collected by your men, business panel; rival families own businesses | done |
+| 7.3-7.5 | Recruiting and weapons, the boss's phone and side jobs, spouse and children, boss mode | next |
+| 8-9 | Free mode: the whole original game with rival bot families, random boss missions, win conditions (none / defeat all bosses / endless); full test and trailer | planned |
 
 ## How it was made
 

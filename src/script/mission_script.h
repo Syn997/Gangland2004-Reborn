@@ -39,6 +39,8 @@
 
 namespace reborn {
 
+class Economy;
+
 /// What a mission can ask the game to do. Implemented by modes/mission_mode.cpp.
 class MissionHost {
 public:
@@ -89,6 +91,16 @@ public:
     /// "NORTH" | "SOUTH" | "EAST" | "WEST" (the original's directions).
     virtual void SetDirection(int id, const std::string& direction) = 0;
     virtual void SetPosition(int id, float x, float z) = 0;
+    /// The family's name in panels (player 0: yours, 1..: rival families).
+    virtual void SetFamilyName(int player, const std::string& name) = 0;
+
+    // --- the original's systems, switched on per scenario ([Features]) or by the script
+    virtual bool SetFeature(const std::string& name, bool on) = 0;
+    virtual bool HasFeature(const std::string& name) = 0;
+    /// Businesses and income (null while [Features] Economy is off); building.* / buildingcmd.* use it.
+    virtual Economy* GetEconomy() = 0;
+    /// Opens the business panel (and with `deal` the store manager's dialog) - tutorials and tests.
+    virtual void ShowBusiness(int buildingId, bool deal) = 0;
 
     // --- flow
     virtual void EndMission(bool won, const std::string& text) = 0;

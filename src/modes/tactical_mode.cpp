@@ -28,6 +28,10 @@ namespace {
 
 const char* const kMoveMarkerModel = "data/models/general/cursor/cursor_move.mmo";
 const char* const kOrderSound = "data/sound/ui/click.wav";
+const char* const kCollectSound = "data/sound/fx/reward.wav";
+const char* const kDealBackground = "data/user_interface/dialogs/dialog_npc_background.png";
+constexpr float kDealDistance = 2.6f;    // a unit this close to the store manager starts talking
+constexpr float kDealLeaveDistance = 6.f;
 constexpr Uint32 kDoubleClickMs = 350;
 constexpr int kDragThresholdPixels = 8;
 constexpr float kMarkerSeconds = 1.2f;
@@ -55,6 +59,30 @@ Team ParseTeam(const std::string& text) {
     return t == "player" ? Team::Player : t == "enemy" ? Team::Enemy : t == "ally" ? Team::Ally : Team::Civilian;
 }
 
+/// 10000 -> "$10,000"
+std::string Dollars(int amount) {
+    std::string digits = std::to_string(std::abs(amount));
+    for (int i = (int)digits.size() - 3; i > 0; i -= 3) digits.insert((size_t)i, ",");
+    return (amount < 0 ? "-$" : "$") + digits;
+}
+
+std::string KindLabel(BusinessKind kind) {
+    switch (kind) {
+    case BusinessKind::Safehouse: return "Safehouse";
+    case BusinessKind::Restaurant: return "Restaurant";
+    case BusinessKind::Factory: return "Factory";
+    case BusinessKind::Church: return "Church";
+    case BusinessKind::Residential: return "Residential";
+    case BusinessKind::ArmsDealer: return "Arms dealer";
+    case BusinessKind::Demolished: return "Demolished";
+    case BusinessKind::PoliceStation: return "Police station";
+    case BusinessKind::Bank: return "Bank";
+    case BusinessKind::Museum: return "Museum";
+    case BusinessKind::Parking: return "Parking";
+    default: return "Business";
+    }
+}
+
 std::vector<std::string> ListOrDefault(const std::string& value, const std::vector<std::string>& fallback) {
     std::vector<std::string> list = SplitList(value);
     return list.empty() ? fallback : list;
@@ -71,6 +99,8 @@ bool TacticalMode::Start(GameContext& ctx) {
     mWorld.Init(ctx.level);
     OpenBuildings(ctx, ini);
     mFeatures = GameFeatures::FromScenario(ini);
+    // a saved game remembers which systems the mission had switched on by then
+    if (ctx.restore && ctx.restore->Find("features")) mFeatures = GameFeatures::FromScenario(*ctx.restore);
     if (mFeatures.family) {
         mFamily.InitFromScenario(ini);
         if (ctx.restore) mFamily.Read(*ctx.restore);
@@ -86,7 +116,9 @@ bool TacticalMode::Start(GameContext& ctx) {
             OpenBuildingNow(ctx, std::atoi(idText.c_str()));
         mWorld.SetNextId(ctx.restore->GetInt("world", "nextid", 1));
         mTime = ctx.restore->GetFloat("world", "time", 0);
+        mWorldTime = ctx.restore->GetFloat("world", "worldtime", mTime);
     }
+    if (mFeatures.economy) StartEconomy(ctx, ctx.restore);
 
     const uint32_t seed = (uint32_t)ini.GetInt("units", "seed", 7);
     const float poorPercentage = ctx.level.Info().GetFloat("environment", "poorpercentage", 20.f);
@@ -125,10 +157,18 @@ bool TacticalMode::CanSave(std::string& reason) const {
 }
 
 void TacticalMode::WriteSave(SaveWriter& out) {
+    out.Section("Features");
+    out.Set("Family", mFeatures.family);
+    out.Set("Economy", mFeatures.economy);
+    out.Set("Recruiting", mFeatures.recruiting);
+    out.Set("Phone", mFeatures.phone);
+    out.Set("Dynasty", mFeatures.dynasty);
     if (mFeatures.family) mFamily.Write(out);
+    if (mEconomy.Ready()) mEconomy.Write(out);
     out.Section("World");
     out.Set("NextId", mWorld.NextId());
     out.Set("Time", mTime);
+    out.Set("WorldTime", mWorldTime);
     std::string open;
     for (int id : mOpenBuildings) open += (open.empty() ? "" : ",") + std::to_string(id);
     out.Set("OpenBuildings", open);
@@ -277,7 +317,9 @@ void TacticalMode::SpawnPlayerCar(GameContext& ctx, const IniFile& ini) {
 
 void TacticalMode::Update(GameContext& ctx, float dt) {
     mTime += dt;
+    mWorldTime += dt * TimeScale();
     mWorld.Update(dt * TimeScale());
+    if (ActiveEconomy()) UpdateEconomy(ctx, dt * TimeScale());
     if (mTest.active) UpdateTestSequence(ctx);
     Renderer& renderer = ctx.renderer;
     mWorld.AppendDraws(renderer, IsNight(ctx.clock.hour), mTime);
@@ -301,6 +343,7 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
     if (!PlayerInputEnabled()) return false;
     switch (e.type) {
     case SDL_MOUSEBUTTONDOWN:
+        if (OverEconomyPanel(ctx, e.button.x, e.button.y)) return false;   // the panel's buttons get it
         if (e.button.button == SDL_BUTTON_LEFT) {
             mDragging = true;
             mDragStartX = mDragEndX = e.button.x;
@@ -362,9 +405,16 @@ void TacticalMode::DrawHud(GameContext& ctx) {
     if (mDragging && IsDragBox()) DrawSelectionBox(ctx);
     if (PlayerInputEnabled()) DrawSelectionPanel(ctx);
     if (mFeatures.family) DrawFamilyHud(ctx);
+    mInfoRect = mDealRect = Rect{};
+    if (ActiveEconomy()) {
+        DrawMoneyPops(ctx);
+        if (mDealBusiness < 0 || !PlayerInputEnabled()) DrawBusinessPanel(ctx);   // the dialog shows it all
+        if (PlayerInputEnabled()) DrawDealDialog(ctx);
+    }
 
-    const long civilians = std::count_if(mWorld.Agents().begin(), mWorld.Agents().end(),
-                                         [](const Agent& a) { return a.team == Team::Civilian; });
+    const long civilians = std::count_if(mWorld.Agents().begin(), mWorld.Agents().end(), [this](const Agent& a) {
+        return a.team == Team::Civilian && !(mEconomy.Ready() && mEconomy.ManagedBy(a.id));
+    });
     char info[96];
     std::snprintf(info, sizeof(info), "%ld civilians  -  %zu cars", civilians, mWorld.Cars().size());
     ui.Text(small, info, 12, 36, {0.85f, 0.85f, 0.85f, 0.9f});
@@ -521,14 +571,23 @@ void TacticalMode::ClickSelect(GameContext& ctx, int windowX, int windowY, bool 
     Vec3 ground;
     if (!PickGround(ctx, windowX, windowY, ground)) return;
     if (!addToSelection) ClearSelection();
+    Economy* economy = ActiveEconomy();
     if (Agent* agent = AgentUnderCursor(ctx, windowX, windowY)) {
         agent->selected = true;
         Say(agent->name + (agent->team == Team::Player ? "" : "  (not your unit)"));
+        if (economy)
+            if (const Business* b = economy->ManagedBy(agent->id)) mInfoBusiness = b->index;
         return;
     }
     if (Car* car = mWorld.CarAt(ground)) {
         car->selected = true;
         Say("Vehicle: " + car->vehicle.type->id + " - right click a street to drive there");
+        return;
+    }
+    // a click on a business shows what it is worth
+    if (economy) {
+        const Business* b = economy->At(ground);
+        mInfoBusiness = b ? b->index : -1;
     }
 }
 
@@ -553,10 +612,12 @@ void TacticalMode::BoxSelect(GameContext& ctx) {
 void TacticalMode::GiveOrder(GameContext& ctx, int windowX, int windowY, bool run) {
     Vec3 target;
     if (!PickGround(ctx, windowX, windowY, target)) return;
+    if (OverEconomyPanel(ctx, windowX, windowY)) return;
     std::vector<Agent*> units;
     for (Agent& a : mWorld.Agents())
         if (a.selected && a.team == Team::Player && a.alive) units.push_back(&a);
     GetAudio().PlaySound(kOrderSound, 0.5f);
+    mPendingDeal = -1;   // any new order ends a walk to a store manager
 
     // right click on an enemy: attack
     Agent* clicked = AgentUnderCursor(ctx, windowX, windowY);
@@ -568,6 +629,26 @@ void TacticalMode::GiveOrder(GameContext& ctx, int windowX, int windowY, bool ru
         Say("Attack " + clicked->name + "!");
         return;
     }
+
+    // right click on a store manager: go and talk to him (the EXTORT / TAKE OVER dialog)
+    if (Economy* economy = ActiveEconomy(); economy && clicked && !units.empty())
+        if (const Business* b = economy->ManagedBy(clicked->id)) {
+            mDealUnits.clear();
+            for (size_t i = 0; i < units.size(); ++i) {
+                units[i]->targetId = 0;
+                // in front of his counter, on the customers' side
+                const float angle = i * 2.39996f, radius = i == 0 ? 0.f : 0.9f * std::sqrt((float)i);
+                mWorld.MoveTo(*units[i], b->customerSpot + Vec3(std::cos(angle) * radius, 0, std::sin(angle) * radius), run);
+                mDealUnits.push_back(units[i]->id);
+            }
+            mPendingDeal = b->index;
+            mInfoBusiness = b->index;
+            mMarker = clicked->position;
+            mMarkerTime = mTime;
+            mMarkerTint = Vec3(1.f, 0.85f, 0.3f);
+            Say("Go and talk to the store manager");
+            return;
+        }
 
     // right click on your own car: get in
     Car* clickedCar = mWorld.CarAt(target);
@@ -611,6 +692,266 @@ void TacticalMode::UnloadSelectedCars() {
             if (Agent* a = mWorld.FindAgent(id)) a->selected = true;
         Say("Everybody out");
     }
+}
+
+// ================================================================================================ features
+
+bool TacticalMode::HasFeature(const std::string& nameIn) const {
+    const std::string name = ToLower(Trim(nameIn));
+    return name == "family" ? mFeatures.family : name == "economy" ? mFeatures.economy
+           : name == "recruiting" ? mFeatures.recruiting : name == "phone" ? mFeatures.phone
+           : name == "dynasty" ? mFeatures.dynasty : false;
+}
+
+bool TacticalMode::SetFeature(GameContext& ctx, const std::string& nameIn, bool on) {
+    const std::string name = ToLower(Trim(nameIn));
+    bool* flag = name == "family" ? &mFeatures.family : name == "economy" ? &mFeatures.economy
+                 : name == "recruiting" ? &mFeatures.recruiting : name == "phone" ? &mFeatures.phone
+                 : name == "dynasty" ? &mFeatures.dynasty : nullptr;
+    if (!flag) {
+        LogWarn("setfeature: unknown feature '%s'", nameIn.c_str());
+        return false;
+    }
+    *flag = on;
+    if (on && !mFeatures.family) {   // every system builds on the family
+        mFeatures.family = true;
+        mFamily.InitFromScenario(ctx.scenario.ini);
+    }
+    if (mFeatures.economy && !mEconomy.Ready()) StartEconomy(ctx, nullptr);
+    LogInfo("feature %s %s", name.c_str(), on ? "on" : "off");
+    return true;
+}
+
+// ================================================================================================ economy
+
+void TacticalMode::StartEconomy(GameContext& ctx, const IniFile* save) {
+    mEconomy.Init(ctx.level, mWorld, (uint32_t)ctx.scenario.ini.GetInt("units", "seed", 7) + 11);
+    for (int id : mEconomy.BuildingsToOpen()) OpenBuildingNow(ctx, id);
+    mEconomy.SetFamilyName(kPlayerFamily, mFamily.name);
+    mEconomy.onCollect = [this](int family, int amount) {
+        if (family == kPlayerFamily) mFamily.money += amount;
+    };
+    if (save) mEconomy.Read(*save);
+}
+
+void TacticalMode::UpdateEconomy(GameContext& ctx, float dt) {
+    (void)ctx;
+    const float before = mWorldTime - dt;
+    mEconomy.Update(dt, mWorldTime);
+    if ((int)(before / 30.f) != (int)(mWorldTime / 30.f)) {   // a line in the log every 30 s (tests read it)
+        int owned = 0, extorted = 0, ours = 0, made = 0;
+        for (const Business& b : mEconomy.Businesses()) {
+            owned += b.owner == kPlayerFamily;
+            extorted += b.extortioner == kPlayerFamily;
+            if (b.owner == kPlayerFamily || b.extortioner == kPlayerFamily) {
+                ours += mEconomy.Customers(b.index);
+                made += b.earnedTotal;
+            }
+        }
+        LogInfo("economy: %d customers (%d in your businesses), family money %d, %d owned, %d extorted, made %d",
+                mEconomy.CustomersTotal(), ours, mFamily.money, owned, extorted, made);
+    }
+    for (const EconomyEvent& e : mEconomy.TakeEvents()) {
+        if (e.family != kPlayerFamily) continue;
+        const bool big = e.kind == EconomyEvent::Kind::Collected;
+        mMoneyPops.push_back({e.position + Vec3(0, big ? 2.4f : 2.0f, 0), "+" + Dollars(e.amount), mTime, big});
+        if (big) {
+            GetAudio().PlaySound(kCollectSound, 0.7f);
+            Say("Collected " + Dollars(e.amount));
+        }
+    }
+    mMoneyPops.erase(std::remove_if(mMoneyPops.begin(), mMoneyPops.end(),
+                                    [&](const MoneyPop& p) { return mTime - p.born > (p.big ? 2.5f : 1.4f); }),
+                     mMoneyPops.end());
+
+    std::vector<Business>& businesses = mEconomy.Businesses();
+    auto manager = [&](int business) -> Agent* {
+        if (business < 0 || business >= (int)businesses.size()) return nullptr;
+        Agent* m = mWorld.FindAgent(businesses[business].storeManagerId);
+        return m && m->alive ? m : nullptr;
+    };
+    // near the store manager: next to him, or at his counter (he usually stands behind a bar)
+    auto unitsNear = [&](const Agent& m, float radius) {
+        const Vec3 spot = businesses[mPendingDeal >= 0 ? mPendingDeal : mDealBusiness].customerSpot;
+        for (int id : mDealUnits)
+            if (const Agent* a = mWorld.FindAgent(id); a && a->alive && !a->InVehicle() &&
+                (DistanceXZ(a->position, m.position) < radius || DistanceXZ(a->position, spot) < radius - 1.f))
+                return true;
+        return false;
+    };
+    // the men walk to the store manager; the dialog opens when one of them is there
+    if (mPendingDeal >= 0) {
+        Agent* m = manager(mPendingDeal);
+        if (!m) {
+            mPendingDeal = -1;
+        } else if (unitsNear(*m, kDealDistance)) {
+            mDealBusiness = mPendingDeal;
+            mPendingDeal = -1;
+            for (int id : mDealUnits)
+                if (Agent* a = mWorld.FindAgent(id); a && DistanceXZ(a->position, m->position) < kDealDistance + 2.f) {
+                    a->path.clear();
+                    a->pathIndex = 0;
+                }
+        } else if (std::none_of(mDealUnits.begin(), mDealUnits.end(), [&](int id) {
+                       const Agent* a = mWorld.FindAgent(id);
+                       return a && a->alive && a->IsMoving();
+                   })) {
+            mPendingDeal = -1;
+            Say("Can't get to the store manager");
+        }
+    }
+    if (mDealBusiness >= 0) {
+        Agent* m = manager(mDealBusiness);
+        if (!m || !unitsNear(*m, kDealLeaveDistance)) mDealBusiness = -1;   // he is gone, or so are we
+    }
+}
+
+void TacticalMode::OpenBusinessPanel(int business, const std::vector<int>* dealUnits) {
+    mInfoBusiness = business;
+    if (dealUnits && business >= 0) {
+        mDealBusiness = business;
+        mDealUnits = *dealUnits;
+    }
+}
+
+bool TacticalMode::OverEconomyPanel(GameContext& ctx, int windowX, int windowY) const {
+    if (!mFeatures.economy) return false;
+    float x, y;
+    WindowToCanvas(ctx, windowX, windowY, x, y);
+    for (const Rect& r : {mInfoRect, mDealRect})
+        if (r.w > 0 && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return true;
+    return false;
+}
+
+void TacticalMode::DrawMoneyPops(GameContext& ctx) {
+    Ui& ui = ctx.ui;
+    for (const MoneyPop& p : mMoneyPops) {
+        const float age = mTime - p.born, life = p.big ? 2.5f : 1.4f;
+        float x, y;
+        if (!ProjectToCanvas(ctx, p.position + Vec3(0, age * (p.big ? 0.8f : 1.2f), 0), x, y)) continue;
+        const float alpha = std::clamp((life - age) / 0.5f, 0.f, 1.f);
+        const UiFont* font = ui.Font("impact", p.big ? 26 : 18);
+        ui.TextCentered(font, p.text, x + 1.5f, y + 1.5f, {0, 0, 0, alpha * 0.7f});
+        ui.TextCentered(font, p.text, x, y, p.big ? UiColor{0.45f, 1.f, 0.4f, alpha} : UiColor{1.f, 0.85f, 0.3f, alpha});
+    }
+}
+
+void TacticalMode::DrawBusinessPanel(GameContext& ctx) {
+    std::vector<Business>& businesses = mEconomy.Businesses();
+    if (mInfoBusiness < 0 || mInfoBusiness >= (int)businesses.size()) return;
+    const Business& b = businesses[mInfoBusiness];
+    Ui& ui = ctx.ui;
+    const float w = 360, h = 262;
+    const float x = ui.VisibleLeft() + ui.VisibleWidth() - w - 12, y = 268;
+    mInfoRect = {x, y, w, h};
+    ui.Panel(x, y, w, h, b.Name());
+    const UiFont* font = ui.Font("palatinolinotype", 19);
+    const UiFont* small = ui.Font("impact", 16);
+    const UiColor label{0.6f, 0.8f, 0.9f, 1}, value{0.95f, 0.93f, 0.88f, 1}, gold{1, 0.82f, 0.35f, 1};
+    float row = y + 46;
+    auto line = [&](const std::string& name, const std::string& text, UiColor color) {
+        ui.Text(font, name, x + 16, row, label, 0.9f);
+        ui.Text(font, text, x + 168, row, color, 0.9f);
+        row += 23;
+    };
+    line("Kind", KindLabel(b.kind), value);
+    if (b.MakesMoney()) {
+        std::string spend = Dollars(b.frontPart->baseRevenue);
+        if (b.backPart && b.backPart->baseRevenue > 0) spend += " / " + Dollars(b.backPart->baseRevenue) + " back";
+        line("Customers spend", spend, value);
+    } else {
+        line("Customers", "none - makes no money", value);
+    }
+    line("Owner", b.owner == kNoFamily ? "nobody" : mEconomy.FamilyName(b.owner), b.owner == kPlayerFamily ? gold : value);
+    line("Extorted by",
+         b.extortioner == kNoFamily ? "nobody" : mEconomy.FamilyName(b.extortioner) + " (" + std::to_string(b.extortShare) + "%)",
+         b.extortioner == kPlayerFamily ? gold : value);
+    line("Take over", b.CanBeOwned() ? Dollars(b.Cost()) : "not possible", value);
+    line("Made (10 min)", Dollars(b.earnedPeriod) + "   (" + std::to_string(mEconomy.Customers(b.index)) + " customers)", value);
+    const int waiting = (b.owner == kPlayerFamily ? b.ownerTill : 0) + (b.extortioner == kPlayerFamily ? b.extortTill : 0);
+    if (b.owner == kPlayerFamily || b.extortioner == kPlayerFamily)
+        line("To collect", Dollars(waiting) + (waiting > 0 ? "  - send a man in" : ""), gold);
+    const std::string hint = b.hasCounter ? "Right click the store manager with your men to deal with him"
+                                          : "Nobody here to deal with";
+    ui.Text(small, hint, x + 16, y + h - 30, {0.85f, 0.85f, 0.85f, 0.8f});
+    // close (x) in the corner
+    const float cx = x + w - 30, cy = y + 8;
+    const bool hover = ui.Hover(cx, cy, 22, 22);
+    ui.TextCentered(ui.Font("impact", 21), "X", cx + 11, cy, hover ? gold : value);
+    if (hover && ui.Clicked()) mInfoBusiness = -1;
+}
+
+void TacticalMode::DrawDealDialog(GameContext& ctx) {
+    std::vector<Business>& businesses = mEconomy.Businesses();
+    if (mDealBusiness < 0 || mDealBusiness >= (int)businesses.size()) return;
+    Business& b = businesses[mDealBusiness];
+    Ui& ui = ctx.ui;
+    // the original store manager dialog (512 x 256 artwork): picture on the left, the two offers as
+    // cards, the red "never mind" bar at the bottom. Coordinates are in the artwork's pixels.
+    const float scale = 1.5f, w = 512 * scale, h = 256 * scale;
+    const float x = (Ui::kCanvasWidth - w) * 0.5f, y = Ui::kCanvasHeight - h - 30;
+    mDealRect = {x, y, w, h};
+    auto px = [&](float v) { return x + v * scale; };
+    auto py = [&](float v) { return y + v * scale; };
+    ui.Draw(ui.Image(kDealBackground), x, y, w, h);
+    const UiFont* title = ui.Font("impact", 22);
+    ui.TextCentered(title, b.frontPart->name.empty() ? "Store Manager" : b.frontPart->name, px(102), py(30), {1, 0.82f, 0.38f, 1});
+    ui.TextCentered(title, "Store Manager", px(102), py(200), {0.95f, 0.95f, 0.95f, 1});
+
+    // the two cards; the 256 x 256 card images hold the card in their upper left 148 x 188 pixels
+    const DealState extort = mEconomy.CanExtort(b, kPlayerFamily);
+    const DealState takeOver = mEconomy.CanTakeOver(b, kPlayerFamily, mFamily.money);
+    const char* extortImage = extort == DealState::Possible      ? "dialog_npc_extort.png"
+                              : extort == DealState::AlreadyDone ? "dialog_npc_alreadyextorted.png"
+                                                                 : "dialog_npc_notpossibleextort.png";
+    const char* takeOverImage = b.kind == BusinessKind::ArmsDealer    ? "dialog_npc_adtakeover.png"
+                                : b.kind == BusinessKind::Residential ? "dialog_npc_retakeover.png"
+                                                                      : "dialog_npc_takeover.png";
+    const std::string folder = "data/user_interface/dialogs/";
+    auto card = [&](const char* image, float cardX, bool enabled, const std::string& caption) {
+        const float cx = px(cardX), cy = py(20), cw = 146 * scale, ch = 186 * scale;
+        const bool hover = enabled && ui.Hover(cx, cy, cw, ch);
+        const float shade = enabled ? (hover ? 1.f : 0.88f) : 0.45f;
+        ui.Draw(ui.Image(folder + image), cx, cy, cw, ch, {shade, shade, shade, 1}, 0, 0, 148.f / 256.f, 188.f / 256.f);
+        if (!caption.empty()) {
+            ui.Rect(cx + 8, cy + ch - 34, cw - 16, 26, {0, 0, 0, 0.7f});
+            ui.TextCentered(ui.Font("impact", 20), caption, cx + cw * 0.5f, cy + ch - 33, {1, 0.85f, 0.35f, 1});
+        }
+        if (hover) {
+            const UiColor edge{1, 0.85f, 0.35f, 1};
+            ui.Rect(cx, cy, cw, 2, edge);
+            ui.Rect(cx, cy + ch - 2, cw, 2, edge);
+            ui.Rect(cx, cy, 2, ch, edge);
+            ui.Rect(cx + cw - 2, cy, 2, ch, edge);
+        }
+        return hover && ui.Clicked();
+    };
+    const std::string extortCaption = extort == DealState::Possible ? "25% of the takings" : "";
+    std::string takeOverCaption = takeOver == DealState::AlreadyDone ? "YOURS"
+                                  : takeOver == DealState::NotPossible ? "NOT POSSIBLE"
+                                                                       : Dollars(b.Cost());
+    if (takeOver == DealState::TooExpensive) takeOverCaption += " - too much";
+    if (card(extortImage, 196, extort == DealState::Possible, extortCaption)) {
+        mEconomy.StartExtortion(b, kPlayerFamily, 25);
+        GetAudio().PlaySound(kOrderSound, 0.6f);
+        Say("\"Alright, alright! 25% - you'll get it.\"  " + b.Name() + " pays you now");
+        mDealBusiness = -1;
+        return;
+    }
+    if (card(takeOverImage, 350, takeOver == DealState::Possible, takeOverCaption)) {
+        mFamily.money -= b.Cost();
+        mEconomy.SetOwner(b, kPlayerFamily);
+        GetAudio().PlaySound(kCollectSound, 0.6f);
+        Say("You are a partner in the " + b.Name() + " now (50%)");
+        mDealBusiness = -1;
+        return;
+    }
+    // "Never mind, I'm leaving!"
+    const float bx = px(231), by = py(214), bw = 216 * scale, bh = 26 * scale;
+    const bool hover = ui.Hover(bx, by, bw, bh);
+    ui.TextCentered(ui.Font("palatinolinotype", 22), "Never mind, I'm leaving!", bx + bw * 0.5f, by + 7,
+                    hover ? UiColor{1, 0.9f, 0.5f, 1} : UiColor{1, 1, 1, 1});
+    if (hover && ui.Clicked()) mDealBusiness = -1;
 }
 
 // ================================================================================================ helpers
