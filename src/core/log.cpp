@@ -1,12 +1,29 @@
+// core/log.cpp - see log.h
 #include "core/log.h"
+
 #include <cstdarg>
 #include <cstdio>
 #include <mutex>
 
-namespace gl {
+namespace reborn {
 
-static FILE* gLogFile = nullptr;
-static std::mutex gLogMutex;
+namespace {
+FILE* gLogFile = nullptr;
+std::mutex gLogMutex;
+
+void Write(const char* prefix, const char* fmt, va_list args) {
+    char message[4096];
+    vsnprintf(message, sizeof(message), fmt, args);
+
+    std::lock_guard<std::mutex> lock(gLogMutex);
+    fprintf(stdout, "%s%s\n", prefix, message);
+    fflush(stdout);
+    if (gLogFile) {
+        fprintf(gLogFile, "%s%s\n", prefix, message);
+        fflush(gLogFile);
+    }
+}
+}  // namespace
 
 void LogOpen(const std::string& path) {
     std::lock_guard<std::mutex> lock(gLogMutex);
@@ -14,20 +31,8 @@ void LogOpen(const std::string& path) {
     gLogFile = fopen(path.c_str(), "w");
 }
 
-static void Write(const char* tag, const char* fmt, va_list ap) {
-    char buf[4096];
-    vsnprintf(buf, sizeof(buf), fmt, ap);
-    std::lock_guard<std::mutex> lock(gLogMutex);
-    fprintf(stdout, "%s%s\n", tag, buf);
-    fflush(stdout);
-    if (gLogFile) {
-        fprintf(gLogFile, "%s%s\n", tag, buf);
-        fflush(gLogFile);
-    }
-}
+void LogInfo(const char* fmt, ...)  { va_list a; va_start(a, fmt); Write("", fmt, a);          va_end(a); }
+void LogWarn(const char* fmt, ...)  { va_list a; va_start(a, fmt); Write("WARNING: ", fmt, a); va_end(a); }
+void LogError(const char* fmt, ...) { va_list a; va_start(a, fmt); Write("ERROR: ", fmt, a);   va_end(a); }
 
-void LogInfo(const char* fmt, ...)  { va_list ap; va_start(ap, fmt); Write("", fmt, ap); va_end(ap); }
-void LogWarn(const char* fmt, ...)  { va_list ap; va_start(ap, fmt); Write("WARNING: ", fmt, ap); va_end(ap); }
-void LogError(const char* fmt, ...) { va_list ap; va_start(ap, fmt); Write("ERROR: ", fmt, ap); va_end(ap); }
-
-} // namespace gl
+}  // namespace reborn

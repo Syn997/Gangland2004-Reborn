@@ -1,160 +1,201 @@
+// game/vehicles.cpp - see vehicles.h
 #include "game/vehicles.h"
-#include "core/ini.h"
+
+#include "core/ini_file.h"
 #include "core/log.h"
+#include "core/strings.h"
 #include "core/vfs.h"
-#include "formats/mmo.h"
+#include "formats/mmo_model.h"
+#include "render/model_cache.h"
+
+#include <algorithm>
 #include <cmath>
 
-namespace gl
-{
+namespace reborn {
 
-    VehicleLibrary &GetVehicles()
-    {
-        static VehicleLibrary v;
-        return v;
-    }
+namespace {
 
-    std::vector<std::string> VehicleLibrary::Ids()
-    {
-        return {"chrysler", "towncar", "yellowcab", "policecruiser", "mini", "viper", "truck_01", "humvee"};
-    }
+const char* const kVehiclePropertiesDir = "data/text/vehicleproperties/";
 
-    static Vec3 LayerCentre(const MmoModel &m, const std::string &layer, float *radius)
-    {
-        const MmoLayer *L = m.FindLayer(layer);
-        if (!L || L->verts.empty())
-            return {};
-        float mn[3] = {1e9f, 1e9f, 1e9f}, mx[3] = {-1e9f, -1e9f, -1e9f};
-        for (auto &v : L->verts)
-            for (int k = 0; k < 3; ++k)
-            {
-                mn[k] = std::fmin(mn[k], v.pos[k]);
-                mx[k] = std::fmax(mx[k], v.pos[k]);
-            }
-        if (radius)
-            *radius = (mx[1] - mn[1]) * 0.5f;
-        return {(mn[0] + mx[0]) * 0.5f, (mn[1] + mx[1]) * 0.5f, (mn[2] + mx[2]) * 0.5f};
-    }
-
-    VehicleType *VehicleLibrary::Get(const std::string &id, ModelCache &models)
-    {
-        auto it = mTypes.find(id);
-        if (it != mTypes.end())
-            return it->second.get();
-        auto t = std::make_unique<VehicleType>();
-        t->id = id;
-        Ini ini;
-        if (ini.Load("data/text/vehicleproperties/" + id + ".ini"))
-        {
-            t->model = ini.Get("visual", "objectfile");
-            t->maxSpeed = ini.GetFloat("engine", "maxenginespeed", 9);
-            t->minSpeed = ini.GetFloat("engine", "minenginespeed", -4.5f);
-            t->accel = ini.GetFloat("engine", "engineacceleration", 7);
-            t->slowDown = ini.GetFloat("engine", "engineslowdown", 3.5f);
-            t->maxSteer = ini.GetFloat("steering", "maxsteerangle", 60);
-            t->turnSpeed = ini.GetFloat("steering", "turnspeed", 50);
+/// Centre of a layer's bounding box; `radius` receives half its height (wheel radius).
+Vec3 LayerCentre(const MmoModel& model, const std::string& layerName, float* radius) {
+    const MmoLayer* layer = model.FindLayer(layerName);
+    if (!layer || layer->vertices.empty()) return {};
+    float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+    for (const MmoVertex& v : layer->vertices)
+        for (int k = 0; k < 3; ++k) {
+            lo[k] = std::min(lo[k], v.pos[k]);
+            hi[k] = std::max(hi[k], v.pos[k]);
         }
-        if (t->model.empty())
-            t->model = "data/models/vehicles/" + id + ".mmo";
-        t->gpu = models.Get(t->model);
-        std::vector<uint8_t> buf;
-        MmoModel m;
-        if (GetVfs().Read(t->model, buf) && m.Parse(buf.data(), buf.size()))
-        {
-            t->frontLeftPivot = LayerCentre(m, "frontwheelleft", &t->wheelRadius);
-            t->frontRightPivot = LayerCentre(m, "frontwheelright", nullptr);
-            t->rearPivot = LayerCentre(m, "rearwheels", nullptr);
-            t->halfLength = std::fmax(std::fabs(m.bmin[0]), std::fabs(m.bmax[0]));
-            if (const MmoLayer *c = m.FindLayer("collisioncar"))
-            {
-                float mn = 1e9f, mx = -1e9f;
-                for (auto &v : c->verts)
-                {
-                    mn = std::fmin(mn, v.pos[2]);
-                    mx = std::fmax(mx, v.pos[2]);
-                }
-                t->halfWidth = (mx - mn) * 0.5f;
-            }
+    if (radius) *radius = (hi[1] - lo[1]) * 0.5f;
+    return {(lo[0] + hi[0]) * 0.5f, (lo[1] + hi[1]) * 0.5f, (lo[2] + hi[2]) * 0.5f};
+}
+
+}  // namespace
+
+VehicleLibrary& GetVehicles() {
+    static VehicleLibrary library;
+    return library;
+}
+
+namespace {
+
+const char* const kVehicleModelDir = "data/models/vehicles/";
+
+std::string FileStem(const std::string& path) {
+    const size_t slash = path.find_last_of('/');
+    std::string file = slash == std::string::npos ? path : path.substr(slash + 1);
+    const size_t dot = file.find_last_of('.');
+    return dot == std::string::npos ? file : file.substr(0, dot);
+}
+
+/// Vehicle types: every property ini with a model ("police" -> policecruiser.mmo), plus vehicle
+/// models no ini refers to (they drive with default properties). Lower-case id -> property ini
+/// path ("" = defaults) and model path.
+struct VehicleIndexEntry {
+    std::string propertiesIni, model;
+};
+
+std::map<std::string, VehicleIndexEntry> BuildVehicleIndex() {
+    std::map<std::string, VehicleIndexEntry> index;
+    std::map<std::string, std::string> idByModel;
+    for (const std::string& path : GetVfs().List(kVehiclePropertiesDir)) {
+        if (!EndsWith(path, ".ini")) continue;
+        IniFile ini;
+        if (!ini.Load(path)) continue;
+        const std::string model = Vfs::Normalize(ini.Get("visual", "objectfile"));
+        if (model.empty() || !GetVfs().Exists(model)) continue;   // descriptor.ini is a template
+        const std::string id = FileStem(path);
+        index[id] = {path, model};
+        idByModel[model] = id;
+    }
+    for (const std::string& model : GetVfs().List(kVehicleModelDir))
+        if (EndsWith(model, ".mmo") && !idByModel.count(model)) index[FileStem(model)] = {"", model};
+    return index;
+}
+
+const std::map<std::string, VehicleIndexEntry>& VehicleIndex() {
+    static const std::map<std::string, VehicleIndexEntry> index = BuildVehicleIndex();
+    return index;
+}
+
+/// Accepts a type id ("police") or a model name ("policecruiser").
+const VehicleIndexEntry* FindVehicle(const std::string& id) {
+    const auto& index = VehicleIndex();
+    auto it = index.find(id);
+    if (it != index.end()) return &it->second;
+    for (const auto& entry : index)
+        if (FileStem(entry.second.model) == id) return &entry.second;
+    return nullptr;
+}
+
+}  // namespace
+
+std::vector<std::string> VehicleLibrary::AvailableIds() {
+    std::vector<std::string> ids;
+    for (const auto& entry : VehicleIndex()) ids.push_back(entry.first);
+    return ids;
+}
+
+VehicleType* VehicleLibrary::Get(const std::string& idIn, ModelCache& models) {
+    const std::string id = ToLower(idIn);
+    auto it = mTypes.find(id);
+    if (it != mTypes.end()) return it->second.get();
+
+    std::unique_ptr<VehicleType> type;
+    if (const VehicleIndexEntry* entry = FindVehicle(id)) {
+        type = std::make_unique<VehicleType>();
+        type->id = id;
+        type->model = entry->model;
+        IniFile ini;
+        if (!entry->propertiesIni.empty() && ini.Load(entry->propertiesIni)) {
+            type->maxSpeed = ini.GetFloat("engine", "maxenginespeed", type->maxSpeed);
+            type->minSpeed = ini.GetFloat("engine", "minenginespeed", type->minSpeed);
+            type->acceleration = ini.GetFloat("engine", "engineacceleration", type->acceleration);
+            type->slowDown = ini.GetFloat("engine", "engineslowdown", type->slowDown);
+            type->maxSteerAngle = ini.GetFloat("steering", "maxsteerangle", type->maxSteerAngle);
+            type->turnSpeed = ini.GetFloat("steering", "turnspeed", type->turnSpeed);
         }
-        if (!t->gpu)
-        {
+        type->gpu = models.Get(type->model);
+        MeasureModel(*type);
+        if (!type->gpu) {
             LogWarn("vehicle %s has no model", id.c_str());
+            type.reset();
         }
-        VehicleType *r = t.get();
-        mTypes[id] = std::move(t);
-        return r;
+    } else {
+        LogWarn("unknown vehicle type %s", id.c_str());
     }
+    return mTypes.emplace(id, std::move(type)).first->second.get();
+}
 
-    void Vehicle::Integrate(float dt)
-    {
-        if (!type)
-            return;
-        // simple bicycle model: yaw rate from steering angle and speed
-        float wheelBase = std::fmax(1.f, type->frontLeftPivot.x - type->rearPivot.x);
-        float steerRad = steer * kPi / 180.f;
-        yaw += speed * std::tan(steerRad) / wheelBase * dt;
-        pos += Forward() * (speed * dt);
-        wheelSpin -= speed / std::fmax(0.1f, type->wheelRadius) * dt;
+void VehicleLibrary::MeasureModel(VehicleType& type) {
+    // wheel pivots and size are measured from the model's layers
+    std::vector<uint8_t> bytes;
+    MmoModel mmo;
+    if (!GetVfs().Read(type.model, bytes) || !mmo.Parse(bytes.data(), bytes.size())) return;
+    type.frontLeftPivot = LayerCentre(mmo, "frontwheelleft", &type.wheelRadius);
+    type.frontRightPivot = LayerCentre(mmo, "frontwheelright", nullptr);
+    type.rearPivot = LayerCentre(mmo, "rearwheels", nullptr);
+    type.halfLength = std::max(std::fabs(mmo.boundsMin[0]), std::fabs(mmo.boundsMax[0]));
+    if (const MmoLayer* footprint = mmo.FindLayer("collisioncar")) {
+        float lo = 1e9f, hi = -1e9f;
+        for (const MmoVertex& v : footprint->vertices) {
+            lo = std::min(lo, v.pos[2]);
+            hi = std::max(hi, v.pos[2]);
+        }
+        type.halfWidth = (hi - lo) * 0.5f;
     }
+}
 
-    void Vehicle::AppendDraws(Renderer &r, bool night) const
-    {
-        if (!type || !type->gpu)
-            return;
-        const GpuModel *g = type->gpu;
-        Mat4 body = Mat4::Translate(pos) * Mat4::RotateY(yaw);
-        DynamicDraw d;
-        d.model = g;
-        d.world = body;
-        d.tint = tint;
-        if (auto *L = g->Layer(night ? "night" : "day"))
-            d.layers.push_back(L);
-        else if (auto *L2 = g->Layer("day"))
-            d.layers.push_back(L2);
-        r.dynamics.push_back(d);
-        auto wheel = [&](const char *layer, const Vec3 &pivot, float steerDeg)
-        {
-            const GpuLayer *L = g->Layer(layer);
-            if (!L)
-                return;
-            // rotate around the axle (Z axis) through the wheel centre, plus steering around Y
-            Mat4 spin = Mat4::Identity();
-            float c = std::cos(wheelSpin), s = std::sin(wheelSpin);
-            spin.m[0] = c;
-            spin.m[1] = s;
-            spin.m[4] = -s;
-            spin.m[5] = c;
-            DynamicDraw w;
-            w.model = g;
-            w.layers = {L};
-            w.world = body * Mat4::Translate(pivot) * Mat4::RotateY(steerDeg * kPi / 180.f) * spin * Mat4::Translate(pivot * -1.f);
-            r.dynamics.push_back(w);
-        };
-        wheel("frontwheelleft", type->frontLeftPivot, steer);
-        wheel("frontwheelright", type->frontRightPivot, steer);
-        wheel("rearwheels", type->rearPivot, 0);
-        if (night || lightsOn)
-        {
-            if (auto *L = g->Layer("light"))
-            {
-                DynamicDraw l;
-                l.model = g;
-                l.layers = {L};
-                l.world = body;
-                l.blend = 2;
-                r.dynamics.push_back(l);
-            }
-            if (auto *L = g->Layer("lightcar"))
-            {
-                DynamicDraw l;
-                l.model = g;
-                l.layers = {L};
-                l.world = body;
-                l.blend = 2;
-                l.emissive = 1;
-                r.dynamics.push_back(l);
-            }
+void Vehicle::Integrate(float dt) {
+    if (!type) return;
+    const float wheelBase = std::max(1.f, type->frontLeftPivot.x - type->rearPivot.x);
+    yaw += speed * std::tan(steerAngle * kPi / 180.f) / wheelBase * dt;
+    position += Forward() * (speed * dt);
+    wheelSpin -= speed / std::max(0.1f, type->wheelRadius) * dt;
+}
+
+void Vehicle::AppendDraws(std::vector<DynamicDraw>& out, bool night) const {
+    if (!type || !type->gpu) return;
+    const GpuModel* model = type->gpu;
+    const Mat4 body = World();
+
+    DynamicDraw bodyDraw;
+    bodyDraw.model = model;
+    bodyDraw.world = body;
+    bodyDraw.tint = tint;
+    if (const GpuLayer* layer = model->Layer(night ? "night" : "day")) bodyDraw.layers.push_back(layer);
+    else if (const GpuLayer* day = model->Layer("day")) bodyDraw.layers.push_back(day);
+    out.push_back(bodyDraw);
+
+    // wheels: spin around the axle (Z) through the wheel centre, front wheels also steer (Y)
+    auto wheel = [&](const char* layerName, const Vec3& pivot, float steerDegrees) {
+        const GpuLayer* layer = model->Layer(layerName);
+        if (!layer) return;
+        DynamicDraw w;
+        w.model = model;
+        w.layers = {layer};
+        w.world = body * Mat4::Translate(pivot) * Mat4::RotateY(steerDegrees * kPi / 180.f) *
+                  Mat4::RotateZ(wheelSpin) * Mat4::Translate(pivot * -1.f);
+        out.push_back(w);
+    };
+    wheel("frontwheelleft", type->frontLeftPivot, steerAngle);
+    wheel("frontwheelright", type->frontRightPivot, steerAngle);
+    wheel("rearwheels", type->rearPivot, 0);
+
+    if (night || lightsOn) {
+        for (const char* lightLayer : {"light", "lightcar"}) {
+            const GpuLayer* layer = model->Layer(lightLayer);
+            if (!layer) continue;
+            DynamicDraw light;
+            light.model = model;
+            light.layers = {layer};
+            light.world = body;
+            light.blend = BlendMode::Additive;
+            light.emissive = std::string(lightLayer) == "lightcar" ? 1.f : 0.f;
+            out.push_back(light);
         }
     }
+}
 
-} // namespace gl
+}  // namespace reborn

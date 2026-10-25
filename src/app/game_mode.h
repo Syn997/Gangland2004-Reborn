@@ -1,0 +1,91 @@
+// =====================================================================================================
+//  app/game_mode.h - Gameplay that runs inside a loaded level, chosen by a scenario's Type=
+// =====================================================================================================
+//  The App owns window, level, camera and renderer. A GameMode adds simulation, input and HUD on top.
+//  Modes register themselves under a name, so adding one means adding one .cpp file:
+//
+//      class SniperMode : public GameMode {
+//      public:
+//          bool Start(GameContext& ctx) override { ... read ctx.scenario.ini ... }
+//          void Update(GameContext& ctx, float dt) override { ... }
+//      };
+//      REBORN_REGISTER_GAME_MODE("sniper", SniperMode);
+//
+//  and a scenario with Type = sniper. Existing modes are in src/modes/.
+// =====================================================================================================
+#pragma once
+
+#include <SDL.h>
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace reborn {
+
+class Level;
+class Renderer;
+class Ui;
+struct RenderSettings;
+struct RtsCamera;
+struct Scenario;
+
+/// In-game time of day.
+struct GameClock {
+    float hour = 12.f;    // 0..24
+    float speed = 0.f;    // game hours per real second
+};
+
+/// Everything a game mode may use. Valid from Start() until the mode is destroyed.
+struct GameContext {
+    Level& level;
+    Renderer& renderer;
+    RtsCamera& camera;
+    RenderSettings& renderSettings;
+    GameClock& clock;
+    Ui& ui;
+    const Scenario& scenario;
+    SDL_Window* window;
+    bool automatedTest;   // started with --shot: apply the scenario's [Test] section, no real input
+};
+
+class GameMode {
+public:
+    virtual ~GameMode() = default;
+
+    /// Called once after the level has loaded. Returning false only logs a warning.
+    virtual bool Start(GameContext& ctx) { (void)ctx; return true; }
+    /// Called every frame before drawing; fill ctx.renderer.characters / dynamics here
+    /// (the App empties both lists right before calling this).
+    virtual void Update(GameContext& ctx, float dt) { (void)ctx; (void)dt; }
+    /// 2D overlay on the 1024 x 768 canvas, after the App's top and bottom bars.
+    virtual void DrawHud(GameContext& ctx) { (void)ctx; }
+    /// Return true to consume the event (the App then ignores it).
+    virtual bool HandleEvent(GameContext& ctx, const SDL_Event& event) { (void)ctx; (void)event; return false; }
+    /// Shown in the bottom bar.
+    virtual std::string HelpLine() const {
+        return "WASD scroll  -  wheel zoom  -  right drag rotate  -  T time  -  F12 screenshot  -  Esc menu";
+    }
+    /// False hands the keyboard camera controls to the mode.
+    virtual bool CameraControlsEnabled() const { return true; }
+};
+
+class GameModeRegistry {
+public:
+    using Factory = std::function<std::unique_ptr<GameMode>()>;
+
+    static void Register(const std::string& name, Factory factory);
+    /// The mode registered under `name`, or the viewer if there is none.
+    static std::unique_ptr<GameMode> Create(const std::string& name);
+    static std::vector<std::string> Names();
+};
+
+/// Registers a GameMode class under a scenario type name at program start.
+#define REBORN_REGISTER_GAME_MODE(name, ModeClass)                                                    \
+    static const bool ModeClass##Registered = [] {                                                    \
+        ::reborn::GameModeRegistry::Register(name, [] { return std::make_unique<ModeClass>(); });     \
+        return true;                                                                                  \
+    }()
+
+}  // namespace reborn

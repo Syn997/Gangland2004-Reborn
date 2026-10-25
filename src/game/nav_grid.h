@@ -1,0 +1,82 @@
+// =====================================================================================================
+//  game/nav_grid.h - Where people can walk and cars can drive, derived from the original map data
+// =====================================================================================================
+//  Two layers:
+//    walk grid (1 m cells)   walkable = ground tile Cost 1 (pavement), 2 (crossing) or 4 (road),
+//                            minus buildings, water, tiles marked with a red cross in the editor, and
+//                            the "path" layer footprint of every accessory (lamps, benches ...)
+//    road tiles (5 m)        Cost 4 or 2; cars route over these
+//
+//  Paths: A* over the walk grid (8 neighbours, no corner cutting) followed by string pulling, so
+//  units walk straight lines instead of grid steps. Cars use a breadth-first search over road tiles.
+// =====================================================================================================
+#pragma once
+
+#include "core/math_types.h"
+#include "core/random.h"
+#include "formats/fmp_map.h"
+
+#include <cmath>
+#include <cstdint>
+#include <utility>
+#include <vector>
+
+namespace reborn {
+
+class Level;
+
+/// A road tile position (column, row).
+using TileCoord = std::pair<int, int>;
+
+class NavGrid {
+public:
+    static constexpr float kCellSize = 1.0f;   // metres
+
+    void Build(const Level& level);
+
+    // --- walk grid
+    int CellsX() const { return mCellsX; }
+    int CellsZ() const { return mCellsZ; }
+    bool Walkable(int cellX, int cellZ) const { return InGrid(cellX, cellZ) && mWalkable[cellZ * mCellsX + cellX]; }
+    bool WalkableAt(const Vec3& p) const { return Walkable(CellOf(p.x), CellOf(p.z)); }
+    /// The whole segment is walkable with 0.3 m clearance.
+    bool LineWalkable(const Vec3& a, const Vec3& b) const;
+    Vec3 NearestWalkable(const Vec3& p, float maxRadius = 8.f) const;
+    /// A random walkable point within `radius` (returns `centre` if none was found).
+    Vec3 RandomWalkable(Random& random, const Vec3& centre, float radius) const;
+    /// Waypoints from `from` to (the walkable point nearest) `to`; empty if unreachable.
+    std::vector<Vec3> FindPath(const Vec3& from, const Vec3& to, int maxExpandedNodes = 60000) const;
+    float HeightAt(const Vec3& p) const;
+
+    // --- road tiles
+    int TilesX() const { return mTilesX; }
+    int TilesZ() const { return mTilesZ; }
+    bool Road(int tileX, int tileZ) const;
+    bool RoadAt(const Vec3& p) const;
+    const std::vector<TileCoord>& RoadTiles() const { return mRoadTiles; }
+    /// Shortest chain of 4-connected road tiles, both ends included; empty if not connected.
+    std::vector<TileCoord> RoadPath(TileCoord from, TileCoord to) const;
+
+private:
+    static int CellOf(float metres) { return (int)std::floor(metres / kCellSize); }
+    bool InGrid(int cellX, int cellZ) const { return cellX >= 0 && cellZ >= 0 && cellX < mCellsX && cellZ < mCellsZ; }
+    void MarkGroundTiles(const Level& level);
+    void BlockAccessoryFootprints(const Level& level);
+
+    int mCellsX = 0, mCellsZ = 0, mTilesX = 0, mTilesZ = 0;
+    std::vector<uint8_t> mWalkable;      // per cell
+    std::vector<uint8_t> mRoad;          // per tile
+    std::vector<float> mTileHeight;      // per tile
+    std::vector<TileCoord> mRoadTiles;
+};
+
+/// Tile coordinate containing a world position.
+inline TileCoord TileOf(const Vec3& p) {
+    return {(int)std::floor(p.x / kTileSize), (int)std::floor(p.z / kTileSize)};
+}
+/// World position of a tile's centre (ground level).
+inline Vec3 TileCentre(TileCoord t) {
+    return {(t.first + 0.5f) * kTileSize, 0, (t.second + 0.5f) * kTileSize};
+}
+
+}  // namespace reborn

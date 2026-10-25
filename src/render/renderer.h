@@ -1,73 +1,97 @@
-// Gangland Reborn - world renderer (forward lighting, sun shadow map, day/night)
+// =====================================================================================================
+//  render/renderer.h - Draws the city, vehicles and characters with sun shadows and day/night
+// =====================================================================================================
+//  Per frame:
+//      renderer.dynamics.clear();   renderer.characters.clear();
+//      ... the game mode fills dynamics / characters ...
+//      renderer.Draw(camera, width, height, settings, ComputeLighting(sky, hour));
+//
+//  Passes inside Draw():
+//      1. shadow map    sun's view, opaque geometry only (alpha-tested), 4096^2, fitted around the camera
+//      2. opaque        static objects, dynamics, characters
+//      3. blended       water -> alpha objects -> alpha dynamics      (depth test on, depth write off)
+//      4. additive      light cones, glows, selection rings           (night-only objects included)
+//
+//  Static objects come from SetStaticScene(); their layers are chosen once (see SelectLayers in
+//  renderer.cpp) and re-chosen when a setting that affects them changes.
+// =====================================================================================================
 #pragma once
-#include "game/characters.h"
-#include "game/level.h"
+
 #include "render/camera.h"
-#include "render/resources.h"
+#include "render/lighting.h"
+#include "render/model_cache.h"
+#include "render/scene_types.h"
+#include "render/shader.h"
+#include "render/texture_cache.h"
+
 #include <memory>
 #include <vector>
 
-namespace gl
-{
+namespace reborn {
 
-    struct RenderSettings
-    {
-        float hour = 12.f;
-        bool shadows = true;
-        bool showHelpers = false;
-        bool showInteriors = false; // the original only opens buildings when units are inside
-        float time = 0.f;           // seconds, drives water animation
+struct RenderSettings {
+    bool shadows = true;
+    bool showHelperLayers = false;   // collision, paths, shadow volumes ... (debugging, F4)
+    bool showInteriors = false;      // the original opens a building only when units are inside (F3)
+    float time = 0.f;                // seconds since the level started; animates water
+};
+
+class Renderer {
+public:
+    // Filled by the game every frame, cleared by the game.
+    std::vector<DynamicDraw> dynamics;
+    std::vector<CharacterDraw> characters;
+
+    Renderer() = default;
+    ~Renderer();
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
+
+    bool Init();
+    void SetStaticScene(const std::vector<StaticObject>& objects);
+    void Draw(const RtsCamera& camera, int width, int height, const RenderSettings& settings,
+              const Lighting& lighting);
+
+    TextureCache& Textures() { return *mTextures; }
+    ModelCache& Models() { return *mModels; }
+    size_t DrawCalls() const { return mDrawCalls; }
+
+private:
+    // A static object with its model resolved and its layers chosen.
+    struct Item {
+        const GpuModel* model = nullptr;
+        std::vector<const GpuLayer*> layers;        // everything except water
+        std::vector<const GpuLayer*> waterLayers;   // drawn in the water pass
+        Mat4 world;
+        BlendMode blend = BlendMode::Opaque;
+        Visibility visibility = Visibility::Always;
     };
 
-    // A model drawn with its own transform this frame (vehicles, props, weapons).
-    struct DynamicDraw
-    {
-        const GpuModel *model = nullptr;
-        std::vector<const GpuLayer *> layers;
-        Mat4 world = Mat4::Identity();
-        int blend = 0; // 0 opaque, 1 alpha, 2 additive
-        float emissive = 0;
-        Vec3 tint{1, 1, 1};
-    };
+    void BuildItems(const RenderSettings& settings);
+    void RenderShadowMap(const Mat4& shadowViewProj, bool night);
+    void ApplyFrameUniforms(ShaderProgram& program, const Mat4& viewProj, const Mat4& shadowViewProj,
+                            const Vec3& eye, const Lighting& lighting, bool useShadows, float time,
+                            float ambientScale);
+    void DrawStaticItems(ShaderProgram& program, BlendMode blend, bool night, bool shadowPass);
+    void DrawWater(ShaderProgram& program, bool night);
+    void DrawDynamics(ShaderProgram& program, BlendMode blend, bool shadowPass);
+    void DrawCharacters(ShaderProgram& program, bool shadowPass);
 
-    class Renderer
-    {
-    public:
-        // filled by the game mode every frame
-        std::vector<CharacterDraw> characters;
-        std::vector<DynamicDraw> dynamics;
+    static bool IsVisible(Visibility v, bool night) {
+        return v == Visibility::Always || (v == Visibility::NightOnly) == night;
+    }
 
-        bool Init();
-        void SetLevel(const Level *level); // resolves models/textures for all instances
-        void Draw(const RtsCamera &cam, int width, int height, const RenderSettings &s);
-        size_t DrawCalls() const { return mDrawCalls; }
-        TextureCache &Textures() { return *mTex; }
-        ModelCache &Models() { return *mModels; }
+    std::unique_ptr<TextureCache> mTextures;
+    std::unique_ptr<ModelCache> mModels;
 
-    private:
-        struct Item
-        {
-            const GpuModel *model;
-            std::vector<const GpuLayer *> layers;
-            Mat4 world;
-            bool nightOnly, dayOnly;
-            int blend;
-            Vec3 centre;
-        };
-        void BuildItems(const RenderSettings &s);
-        void DrawItems(bool shadowPass, bool night, GLint locModel, GLint locColor, bool alphaPass);
+    std::vector<StaticObject> mScene;
+    std::vector<Item> mItems;
+    bool mItemsShowInteriors = false, mItemsShowHelpers = false;
 
-        std::unique_ptr<TextureCache> mTex;
-        std::unique_ptr<ModelCache> mModels;
-        const Level *mLevel = nullptr;
-        std::vector<Item> mItems;
-        bool mItemsInteriors = true, mItemsHelpers = false;
-        void DrawCharacters(bool shadowPass, GLuint prog);
-        void DrawDynamics(bool shadowPass, bool night, GLuint prog, int blend);
-        GLuint mProg = 0, mShadowProg = 0, mCharProg = 0, mCharShadowProg = 0;
-        GLuint mShadowFbo = 0, mShadowTex = 0;
-        int mShadowSize = 4096;
-        size_t mDrawCalls = 0;
-    };
+    ShaderProgram mWorldProgram, mCharacterProgram, mShadowProgram, mCharacterShadowProgram;
+    GLuint mShadowFramebuffer = 0, mShadowTexture = 0;
+    static constexpr int kShadowMapSize = 4096;
+    size_t mDrawCalls = 0;
+};
 
-} // namespace gl
+}  // namespace reborn

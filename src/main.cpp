@@ -1,135 +1,111 @@
-// Gangland Reborn
+// =====================================================================================================
+//  Gangland Reborn - a new engine for Gangland (2004) that runs on the original game files
+// =====================================================================================================
+//  Start-up order:
+//      1. parse the command line                       app/command_line.h
+//      2. find the Gangland installation               (the folder that has Data/models.lfm)
+//      3. mount its archives and loose files           core/vfs.h
+//      4. mount the mods from Reborn/mods/             core/mod_manager.h
+//      5. open the window and run the menus / game     app/app.h
 //
-// Usage: GanglandReborn [--game <Gangland folder>] [--scenario <file.ini>] [--level <n | data/maps/...ini>]
-//                       [--hour <0-24>] [--fullscreen] [--size WxH] [--list] [--lua-test]
-// Test helpers: --shot out.bmp [--screen main|scenarios|freeroam|options|loading] [--seconds S] [--click x,y]...
-// Place the Reborn folder inside your Gangland installation (e.g. G:\gangland\GangLand\Reborn);
-// the original game files are required.
+//  Put the Reborn folder inside the installation (e.g. G:\gangland\GangLand\Reborn). Without the
+//  original files nothing runs: Reborn ships no game content.
+// =====================================================================================================
 #include "app/app.h"
+#include "app/command_line.h"
 #include "core/log.h"
+#include "core/mod_manager.h"
 #include "core/vfs.h"
 #include "game/level.h"
 #include "script/lua_vm.h"
+
 #include <SDL.h>
+
 #include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <vector>
 
-using namespace gl;
 namespace fs = std::filesystem;
+using namespace reborn;
 
-static std::string FindGameRoot(const std::string &arg)
-{
-    if (!arg.empty())
-        return arg;
-    std::vector<fs::path> candidates;
-    if (char *base = SDL_GetBasePath())
-    {
-        candidates.push_back(fs::path(base));
+namespace {
+
+/// The executable's folder; scenarios/, mods/ and reborn.log live next to it.
+std::string ExecutableFolder() {
+    std::string folder = fs::current_path().u8string();
+    if (char* base = SDL_GetBasePath()) {
+        folder = base;
         SDL_free(base);
     }
-    candidates.push_back(fs::current_path());
-    for (auto c : candidates)
-    {
-        for (int up = 0; up < 4 && !c.empty(); ++up)
-        {
-            std::error_code ec;
-            for (auto &e : fs::directory_iterator(c, ec))
-            {
-                if (Vfs::Normalize(e.path().filename().string()) != "data" || !e.is_directory(ec))
-                    continue;
-                for (auto &f : fs::directory_iterator(e.path(), ec))
-                    if (Vfs::Normalize(f.path().filename().string()) == "models.lfm")
-                        return c.string();
-            }
-            c = c.parent_path();
-        }
+    return folder;
+}
+
+/// True if `folder` contains Data/models.lfm (any spelling).
+bool IsGanglandInstallation(const fs::path& folder) {
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(folder, ec)) {
+        if (!entry.is_directory(ec) || Vfs::Normalize(entry.path().filename().u8string()) != "data") continue;
+        for (const auto& file : fs::directory_iterator(entry.path(), ec))
+            if (Vfs::Normalize(file.path().filename().u8string()) == "models.lfm") return true;
+    }
+    return false;
+}
+
+/// --game if given, otherwise the exe folder or the working directory and up to three parents.
+std::string FindGameRoot(const std::string& explicitRoot, const std::string& exeFolder) {
+    if (!explicitRoot.empty()) return explicitRoot;
+    for (fs::path folder : {fs::u8path(exeFolder), fs::current_path()}) {
+        for (int up = 0; up < 4 && !folder.empty(); ++up, folder = folder.parent_path())
+            if (IsGanglandInstallation(folder)) return folder.u8string();
     }
     return {};
 }
 
-int main(int argc, char **argv)
-{
-    AppOptions o;
-    std::string gameArg;
-    bool luaTest = false, listOnly = false;
-    for (int i = 1; i < argc; ++i)
-    {
-        std::string a = argv[i];
-        auto next = [&]() -> std::string
-        { return i + 1 < argc ? argv[++i] : ""; };
-        if (a == "--game")
-            gameArg = next();
-        else if (a == "--level")
-            o.startLevel = next();
-        else if (a == "--scenario")
-            o.startScenario = next();
-        else if (a == "--hour")
-            o.hour = (float)atof(next().c_str());
-        else if (a == "--shot")
-            o.shotPath = next();
-        else if (a == "--screen")
-            o.shotScreen = next();
-        else if (a == "--seconds")
-            o.shotSeconds = (float)atof(next().c_str());
-        else if (a == "--click")
-            o.shotClicks.push_back(next());
-        else if (a == "--size")
-            sscanf(next().c_str(), "%dx%d", &o.width, &o.height);
-        else if (a == "--fullscreen")
-            o.fullscreen = true;
-        else if (a == "--lua-test")
-            luaTest = true;
-        else if (a == "--list")
-            listOnly = true;
-        else if (a == "--cam")
-            o.haveCam = sscanf(next().c_str(), "%f,%f,%f,%f,%f", &o.cam[0], &o.cam[1], &o.cam[2], &o.cam[3], &o.cam[4]) == 5;
-    }
-    if (SDL_Init(SDL_INIT_VIDEO) != 0)
-    {
-        fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
+void ReportMissingGame(bool showDialog) {
+    const char* message =
+        "Gangland game files not found.\n\n"
+        "Put the Reborn folder inside your Gangland installation (next to the 'Data' folder), "
+        "or start with --game <path>.\nThe original game files are required.";
+    LogError("%s", message);
+    if (showDialog) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Gangland Reborn", message, nullptr);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    AppOptions options = ParseCommandLine(argc, argv);
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+        std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
     }
-    if (char *base = SDL_GetBasePath())
-    {
-        o.rebornRoot = base;
-        SDL_free(base);
-    }
-    else
-        o.rebornRoot = fs::current_path().string();
-    LogOpen((fs::path(o.rebornRoot) / "reborn.log").string());
+    options.rebornRoot = ExecutableFolder();
+    LogOpen((fs::u8path(options.rebornRoot) / "reborn.log").u8string());
     LogInfo("Gangland Reborn");
 
-    o.gameRoot = FindGameRoot(gameArg);
-    if (o.gameRoot.empty() || !GetVfs().Mount(o.gameRoot, (fs::path(o.rebornRoot) / "mods").string()))
-    {
-        const char *msg = "Gangland game files not found.\n\nPut the Reborn folder inside your Gangland installation "
-                          "(next to the 'Data' folder), or start with --game <path>.\nThe original game files are required.";
-        LogError("%s", msg);
-        if (o.shotPath.empty())
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Gangland Reborn", msg, nullptr);
-        return 1;
-    }
-    LogInfo("Game folder: %s", o.gameRoot.c_str());
-    if (luaTest)
-        return LuaSelfTest() == 0 ? 0 : 2;
-    if (listOnly)
-    {
-        auto levels = ListLevels();
-        for (size_t i = 0; i < levels.size(); ++i)
-            LogInfo("%2zu  %s", i, levels[i].c_str());
-        return 0;
-    }
-    App app;
-    if (!app.Init(o))
-    {
-        app.Shutdown();
+    options.gameRoot = FindGameRoot(options.gameRoot, options.rebornRoot);
+    if (options.gameRoot.empty() || !GetVfs().MountGame(options.gameRoot)) {
+        ReportMissingGame(!options.AutomatedTest());
         SDL_Quit();
         return 1;
     }
-    int rc = app.Run();
+    LogInfo("Game folder: %s", options.gameRoot.c_str());
+
+    ModManager mods;
+    mods.Discover((fs::u8path(options.rebornRoot) / "mods").u8string());
+    mods.MountAll();
+
+    if (options.luaTest) return LuaSelfTest() == 0 ? 0 : 2;
+    if (options.listLevels) {
+        const std::vector<std::string> levels = ListLevels();
+        for (size_t i = 0; i < levels.size(); ++i) LogInfo("%2zu  %s", i, levels[i].c_str());
+        return 0;
+    }
+
+    App app;
+    const bool started = app.Init(options, mods);
+    const int exitCode = started ? app.Run() : 1;
     app.Shutdown();
     SDL_Quit();
-    return rc;
+    return exitCode;
 }

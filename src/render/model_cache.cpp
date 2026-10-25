@@ -1,0 +1,96 @@
+// render/model_cache.cpp - see model_cache.h
+#include "render/model_cache.h"
+
+#include "core/log.h"
+#include "core/vfs.h"
+#include "formats/mmo_model.h"
+
+#include <algorithm>
+#include <cstddef>
+
+namespace reborn {
+
+ModelCache::~ModelCache() {
+    for (auto& entry : mModels) {
+        GpuModel* m = entry.second.get();
+        if (!m) continue;
+        glDeleteBuffers(1, &m->vbo);
+        glDeleteBuffers(1, &m->ibo);
+        glDeleteVertexArrays(1, &m->vao);
+    }
+}
+
+const GpuModel* ModelCache::Get(const std::string& path) {
+    const std::string key = Vfs::Normalize(path);
+    auto it = mModels.find(key);
+    if (it == mModels.end()) it = mModels.emplace(key, Load(key)).first;
+    return it->second.get();
+}
+
+std::unique_ptr<GpuModel> ModelCache::Load(const std::string& vfsPath) {
+    std::vector<uint8_t> bytes;
+    MmoModel mmo;
+    std::string error;
+    if (!GetVfs().Read(vfsPath, bytes) || !mmo.Parse(bytes.data(), bytes.size(), &error)) {
+        LogWarn("model not loaded: %s %s", vfsPath.c_str(), error.c_str());
+        return nullptr;
+    }
+
+    auto model = std::make_unique<GpuModel>();
+    std::copy(mmo.boundsMin, mmo.boundsMin + 3, model->boundsMin);
+    std::copy(mmo.boundsMax, mmo.boundsMax + 3, model->boundsMax);
+
+    // All layers go into one vertex buffer; within a layer, faces are grouped by material.
+    std::vector<MmoVertex> vertices;
+    std::vector<uint32_t> indices;
+    for (const MmoLayer& layer : mmo.layers) {
+        GpuLayer gpuLayer;
+        gpuLayer.name = layer.name;
+        const uint32_t baseVertex = (uint32_t)vertices.size();
+        vertices.insert(vertices.end(), layer.vertices.begin(), layer.vertices.end());
+
+        std::vector<const MmoFace*> faces;
+        faces.reserve(layer.faces.size());
+        for (const MmoFace& f : layer.faces) faces.push_back(&f);
+        std::stable_sort(faces.begin(), faces.end(),
+                         [](const MmoFace* a, const MmoFace* b) { return a->material < b->material; });
+
+        for (size_t i = 0; i < faces.size();) {
+            const uint32_t material = faces[i]->material;
+            DrawBatch batch;
+            batch.firstIndex = (uint32_t)indices.size();
+            for (; i < faces.size() && faces[i]->material == material; ++i)
+                for (uint16_t index : faces[i]->index) indices.push_back(baseVertex + index);
+            batch.indexCount = (uint32_t)indices.size() - batch.firstIndex;
+
+            if (material < mmo.materials.size()) {
+                const MmoMaterial& m = mmo.materials[material];
+                batch.texture = mTextures.Get(m.texture);
+                std::copy(m.diffuse, m.diffuse + 3, batch.color);
+            } else {
+                batch.texture = mTextures.White();
+            }
+            gpuLayer.batches.push_back(batch);
+        }
+        model->layers.push_back(std::move(gpuLayer));
+    }
+
+    glGenVertexArrays(1, &model->vao);
+    glBindVertexArray(model->vao);
+    glGenBuffers(1, &model->vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, model->vbo);
+    glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(MmoVertex), vertices.data(), GL_STATIC_DRAW);
+    glGenBuffers(1, &model->ibo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, model->ibo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(uint32_t), indices.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(MmoVertex), (const void*)offsetof(MmoVertex, pos));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(MmoVertex), (const void*)offsetof(MmoVertex, normal));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(MmoVertex), (const void*)offsetof(MmoVertex, uv));
+    glBindVertexArray(0);
+    return model;
+}
+
+}  // namespace reborn

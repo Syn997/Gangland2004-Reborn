@@ -1,73 +1,68 @@
-// Gangland Reborn - a playable level built from the original level ini + tile map
+// =====================================================================================================
+//  game/level.h - A level of the original game, loaded from its level ini and tile map
+// =====================================================================================================
+//  A level ini (e.g. data/maps/conquest/little_italy/con1/little_italy.ini) names everything:
+//      [Maps]        TileMap = ....fmp
+//      [TileObjects] GroundArea / StreetAccessoriesArea = district catalogues
+//      [Environment] StartHour, DaylightValues, PoorPercentage
+//      [Sound]       DayMusic / NightMusic
+//      [Lobby]       Area, Name, Image          (menus)
+//      [Startup]     SplashImage, SplashHeadline, SplashText, SplashMusic   (loading screen)
+//
+//  Load() parses all of that and lets the CityBuilder turn the tile map into placed objects.
+// =====================================================================================================
 #pragma once
-#include "core/ini.h"
-#include "core/mathx.h"
-#include "formats/fmp.h"
-#include "game/tileobjects.h"
+
+#include "core/ini_file.h"
+#include "formats/fmp_map.h"
+#include "game/daylight_curve.h"
+#include "game/tile_catalog.h"
+#include "render/scene_types.h"
+
 #include <string>
 #include <vector>
 
-namespace gl
-{
+namespace reborn {
 
-    // Something the renderer should draw: a model, which of its layers, where.
-    struct LevelInstance
-    {
-        std::string model;               // vfs path
-        std::vector<std::string> layers; // explicit layer names; empty = all visible layers
-        int wallVariant = -1;            // building facade: keep only "wall<N>" (-1 = first found)
-        Mat4 world = Mat4::Identity();
-        enum Kind
-        {
-            Ground,
-            Accessory,
-            Building,
-            BuildingTop
-        } kind = Accessory;
-        bool nightOnly = false, dayOnly = false;
-        enum Blend
-        {
-            Opaque,
-            Alpha,
-            Additive
-        } blend = Opaque; // from the tile object's Type
-    };
+/// What a placed object is; gameplay systems use it (e.g. accessories block walking).
+enum class LevelObjectKind { Ground, Accessory, Building, BuildingTop };
 
-    struct DaylightKey
-    {
-        float hour;
-        Vec3 color;
-    };
+struct LevelObject {
+    LevelObjectKind kind = LevelObjectKind::Accessory;
+    StaticObject render;
+};
 
-    class Level
-    {
-    public:
-        bool Load(const std::string &levelIni);
-        const std::string &Name() const { return mName; }
-        const Ini &Info() const { return mIni; }
-        const std::string &Path() const { return mPath; }
-        const FmpMap &Map() const { return mMap; }
-        const std::vector<LevelInstance> &Instances() const { return mInstances; }
-        float StartHour() const { return mStartHour; }
-        Vec3 DaylightAt(float hour) const;
-        float CameraBorder() const { return mCameraBorder; }
-        std::string Music(bool night) const { return night ? mNightMusic : mDayMusic; }
+class Level {
+public:
+    bool Load(const std::string& levelIniPath);
 
-    private:
-        void BuildStreetTile(const FmpTile &t);
-        void BuildBuilding(const FmpTile &anchor);
-        void BuildTops(const FmpTile &anchor, const TileObjectDef &b, const Vec3 &centre, float yaw, int sx, int sy);
+    const std::string& Path() const { return mPath; }
+    const std::string& Name() const { return mName; }
+    const IniFile& Info() const { return mIni; }
+    const FmpMap& Map() const { return mMap; }
+    const TileCatalog& Catalog() const { return mCatalog; }
+    const std::vector<LevelObject>& Objects() const { return mObjects; }
+    /// The objects in the form the renderer takes.
+    std::vector<StaticObject> RenderObjects() const;
 
-        std::string mPath, mName, mDayMusic, mNightMusic;
-        Ini mIni;
-        FmpMap mMap;
-        TileObjectCatalog mCatalog;
-        std::vector<LevelInstance> mInstances;
-        std::vector<DaylightKey> mDaylight;
-        float mStartHour = 12.f, mCameraBorder = 15.f;
-    };
+    float StartHour() const { return mStartHour; }
+    Vec3 DaylightAt(float hour) const { return mDaylight.At(hour); }
+    std::string Music(bool night) const { return night ? mNightMusic : mDayMusic; }
 
-    // Levels listed in maps/singleplayer.ini and maps/multiplayer.ini, plus Custom/*/map.ini
-    std::vector<std::string> ListLevels();
+    float WidthMetres() const { return mMap.width * kTileSize; }
+    float DepthMetres() const { return mMap.height * kTileSize; }
 
-} // namespace gl
+private:
+    std::string mPath, mName, mDayMusic, mNightMusic;
+    IniFile mIni;
+    FmpMap mMap;
+    TileCatalog mCatalog;
+    DaylightCurve mDaylight;
+    std::vector<LevelObject> mObjects;
+    float mStartHour = 12.f;
+};
+
+/// Every level of the game: maps/singleplayer.ini and maps/multiplayer.ini, plus custom/*/map.ini.
+std::vector<std::string> ListLevels();
+
+}  // namespace reborn

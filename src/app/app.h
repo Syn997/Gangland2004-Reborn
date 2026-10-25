@@ -1,101 +1,101 @@
-// Gangland Reborn - application: window, state machine (menus, loading, in-game)
+// =====================================================================================================
+//  app/app.h - The application: window, main loop and the screen state machine
+// =====================================================================================================
+//                    +-----------+
+//       start ------>| MainMenu  |<--------------------------------+
+//                    +-----------+                                 |
+//                     |    |    \                                  |
+//              Scenarios FreeRoam Options                          |
+//                     |    |                                       |
+//                     v    v                                       |
+//                    +-----------+  level loaded  +--------+  Esc  +--------+
+//                    |  Loading  |--------------->| InGame |<----->| Paused |
+//                    +-----------+  (click)       +--------+       +--------+
+//
+//  Menus are drawn in app_screens.cpp, everything else lives in app.cpp. Gameplay inside a level is
+//  delegated to the scenario's GameMode (app/game_mode.h).
+// =====================================================================================================
 #pragma once
-#include "app/gamemode.h"
+
+#include "app/command_line.h"
+#include "app/game_mode.h"
+#include "core/mod_manager.h"
 #include "game/level.h"
 #include "game/scenario.h"
 #include "render/camera.h"
 #include "render/renderer.h"
 #include "ui/ui.h"
+
 #include <SDL.h>
+
 #include <memory>
 #include <string>
 #include <vector>
 
-namespace gl
-{
+namespace reborn {
 
-    // scenario-type specific gameplay (viewer, movement, shootout, mission)
+class App {
+public:
+    enum class Screen { MainMenu, Scenarios, FreeRoam, Options, Loading, InGame, Paused };
 
-    struct AppOptions
-    {
-        std::string gameRoot, rebornRoot;
-        std::string startScenario, startLevel, shotPath, shotScreen;
-        float hour = -1.f;
-        int width = 1600, height = 900;
-        bool fullscreen = false;
-        int shotFrames = 1;
-        float shotSeconds = 0.f;             // simulated seconds before the screenshot (fixed 1/30 s steps)
-        std::vector<std::string> shotClicks; // "x,y" virtual-canvas clicks to inject (testing)
-        bool haveCam = false;
-        float cam[5] = {};
-    };
+    bool Init(const AppOptions& options, const ModManager& mods);
+    int Run();
+    void Shutdown();
 
-    class App
-    {
-    public:
-        enum class Screen
-        {
-            MainMenu,
-            Scenarios,
-            FreeRoam,
-            Options,
-            Loading,
-            InGame,
-            Paused
-        };
+private:
+    // --- app.cpp
+    bool CreateWindowAndContext();
+    void CollectScenarios(const ModManager& mods);
+    void HandleStartupOptions();
+    void StartScenario(const Scenario& scenario);
+    bool FinishLoading();
+    void ReturnToMenu();
+    void UpdateMusic();
+    void UpdateCameraFromInput(float dt);
+    void HandleEvent(const SDL_Event& event);
+    void HandleKey(SDL_Keycode key);
+    void Frame(float dt);
+    int RunAutomatedTest();
+    void SaveScreenshot(const std::string& path);
+    GameContext Context();
 
-        bool Init(const AppOptions &o);
-        int Run();
-        void Shutdown();
+    // --- app_screens.cpp
+    void DrawMenuBackground(float dim);
+    void DrawLogo(float y, float width);
+    void DrawMainMenu();
+    void DrawScenarioList(bool freeRoam);
+    void DrawOptions();
+    void DrawLoading();
+    void DrawHud();
+    void DrawPause();
 
-        // used by game modes
-        Level &CurrentLevel() { return mLevel; }
-        Renderer &GetRenderer() { return mRenderer; }
-        RtsCamera &Camera() { return mCam; }
-        RenderSettings &Settings() { return mRs; }
-        Ui &GetUi() { return mUi; }
-        const Scenario &CurrentScenario() const { return mScenario; }
-        SDL_Window *Window() { return mWin; }
-        void ReturnToMenu();
-        bool ScreenshotMode() const { return !mOpt.shotPath.empty(); }
+    AppOptions mOptions;
+    SDL_Window* mWindow = nullptr;
+    SDL_GLContext mGlContext = nullptr;
+    // GPU owners; created after and released before the GL context (see Init / Shutdown)
+    std::unique_ptr<Ui> mUi;
+    std::unique_ptr<Renderer> mRenderer;
+    Level mLevel;
+    RtsCamera mCamera;
+    RenderSettings mRenderSettings;
+    GameClock mClock;
+    Scenario mScenario;
+    std::unique_ptr<GameMode> mMode;
 
-    private:
-        void Frame(float dt);
-        void DrawMainMenu();
-        void DrawScenarioList(bool freeRoam);
-        void DrawOptions();
-        void DrawLoading();
-        void DrawHud();
-        void DrawPause();
-        void DrawMenuBackground(float dim = 0.f);
-        void StartScenario(const Scenario &s);
-        bool FinishLoading();
-        void UpdateMusic();
-        void SaveScreenshot(const std::string &path);
+    std::vector<Scenario> mScenarios;   // Reborn/scenarios + mods
+    std::vector<Scenario> mLevels;      // free roam: one per level of the game
+    size_t mActiveMods = 0;
 
-        AppOptions mOpt;
-        SDL_Window *mWin = nullptr;
-        SDL_GLContext mCtx = nullptr;
-        Ui mUi;
-        Renderer mRenderer;
-        Level mLevel;
-        RtsCamera mCam;
-        RenderSettings mRs;
-        Scenario mScenario;
-        std::unique_ptr<GameMode> mMode;
-        std::vector<Scenario> mScenarios;
-        std::vector<Scenario> mLevels; // free roam: one pseudo-scenario per level
-        int mSelected = 0, mScroll = 0;
-        Screen mScreen = Screen::MainMenu;
-        bool mLoaded = false, mRunning = true, mFullscreen = false;
-        float mMusicVolume = 0.7f, mTime = 0.f, mLoadTimer = 0.f;
-        int mMouseX = 0, mMouseY = 0;
-        bool mMouseDown = false, mClicked = false, mRightClicked = false, mRotating = false;
-        float mWheel = 0;
-        float mTimeSpeed = 0.f;
-        std::string mStatus;
-    };
+    Screen mScreen = Screen::MainMenu;
+    int mSelected = 0, mScroll = 0;
+    bool mLevelLoaded = false, mRunning = true, mFullscreen = false;
+    float mTime = 0.f, mLoadingTime = 0.f;
+    std::string mStatus;                // error line on the main menu
 
-    App &GetApp();
+    // input of the current frame (window pixels)
+    int mMouseX = 0, mMouseY = 0;
+    bool mMouseDown = false, mClicked = false, mRotating = false;
+    float mWheel = 0;
+};
 
-} // namespace gl
+}  // namespace reborn

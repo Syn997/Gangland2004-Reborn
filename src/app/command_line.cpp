@@ -1,0 +1,33 @@
+// app/command_line.cpp - see command_line.h
+#include "app/command_line.h"
+
+#include <cstdio>
+#include <cstdlib>
+
+namespace reborn {
+
+AppOptions ParseCommandLine(int argc, char** argv) {
+    AppOptions o;
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        auto value = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
+
+        if (arg == "--game") o.gameRoot = value();
+        else if (arg == "--scenario") o.startScenario = value();
+        else if (arg == "--level") o.startLevel = value();
+        else if (arg == "--hour") o.hour = (float)std::atof(value().c_str());
+        else if (arg == "--cam") o.hasCamera = ParseCameraStart(value(), o.camera);
+        else if (arg == "--size") std::sscanf(value().c_str(), "%dx%d", &o.width, &o.height);
+        else if (arg == "--fullscreen") o.fullscreen = true;
+        else if (arg == "--list") o.listLevels = true;
+        else if (arg == "--lua-test") o.luaTest = true;
+        else if (arg == "--shot") o.shotPath = value();
+        else if (arg == "--screen") o.shotScreen = value();
+        else if (arg == "--seconds") o.shotSeconds = (float)std::atof(value().c_str());
+        else if (arg == "--click") o.shotClicks.push_back(value());
+        else std::fprintf(stderr, "unknown option ignored: %s\n", arg.c_str());
+    }
+    return o;
+}
+
+}  // namespace reborn

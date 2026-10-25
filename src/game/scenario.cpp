@@ -1,5 +1,9 @@
+// game/scenario.cpp - see scenario.h
 #include "game/scenario.h"
+
 #include "core/log.h"
+#include "core/strings.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
@@ -8,49 +12,69 @@
 
 namespace fs = std::filesystem;
 
-namespace gl
-{
+namespace reborn {
 
-    bool LoadScenarioFile(const std::string &path, Scenario &s)
-    {
-        std::ifstream in(path, std::ios::binary);
-        if (!in)
-            return false;
-        std::stringstream ss;
-        ss << in.rdbuf();
-        s.ini.Parse(ss.str());
-        s.file = path;
-        s.name = s.ini.Get("scenario", "name", fs::path(path).stem().string());
-        s.description = s.ini.Get("scenario", "description");
-        s.type = ToLower(s.ini.Get("scenario", "type", "viewer"));
-        s.level = s.ini.Get("scenario", "level");
-        s.music = s.ini.Get("scenario", "music");
-        s.order = s.ini.GetInt("scenario", "order", 100);
-        s.hour = s.ini.GetFloat("scenario", "hour", -1.f);
-        s.timeSpeed = s.ini.GetFloat("scenario", "timespeed", 0.f);
-        std::string cam = s.ini.Get("scenario", "camera");
-        s.hasCamera = !cam.empty() && sscanf(cam.c_str(), "%f,%f,%f,%f,%f", &s.camera[0], &s.camera[1], &s.camera[2], &s.camera[3], &s.camera[4]) == 5;
-        return !s.level.empty();
+bool ParseCameraStart(const std::string& text, CameraStart& c) {
+    float v[5];
+    if (ParseFloats(text, v, 5) != 5) return false;
+    c = {v[0], v[1], v[2], v[3], v[4]};
+    return true;
+}
+
+bool LoadScenarioFile(const std::string& diskPath, const std::string& source, Scenario& s) {
+    std::ifstream in(fs::u8path(diskPath), std::ios::binary);
+    if (!in) return false;
+    std::stringstream text;
+    text << in.rdbuf();
+    s.ini.Parse(text.str());
+
+    s.file = diskPath;
+    s.source = source;
+    s.name = s.ini.Get("scenario", "name", fs::u8path(diskPath).stem().u8string());
+    s.description = s.ini.Get("scenario", "description");
+    s.type = ToLower(s.ini.Get("scenario", "type", "viewer"));
+    s.level = s.ini.Get("scenario", "level");
+    s.music = s.ini.Get("scenario", "music");
+    s.order = s.ini.GetInt("scenario", "order", 100);
+    s.hour = s.ini.GetFloat("scenario", "hour", -1.f);
+    s.timeSpeed = s.ini.GetFloat("scenario", "timespeed", 0.f);
+    s.hasCamera = ParseCameraStart(s.ini.Get("scenario", "camera"), s.camera);
+    return !s.level.empty();
+}
+
+Scenario MakeFreeRoamScenario(const std::string& levelIniPath) {
+    Scenario s;
+    s.level = levelIniPath;
+    s.source = "Gangland";
+    s.type = "viewer";
+    IniFile ini;
+    if (ini.Load(levelIniPath)) {
+        const std::string type = ini.Get("lobby", "type");
+        s.name = ini.Get("lobby", "area") + " - " + ini.Get("lobby", "name");
+        s.description = (type.empty() ? std::string() : type + ". ") + ini.Get("startup", "splashtext");
+    } else {
+        s.name = levelIniPath;
     }
+    return s;
+}
 
-    std::vector<Scenario> LoadScenarios(const std::string &dir)
-    {
-        std::vector<Scenario> out;
-        std::error_code ec;
-        for (auto &e : fs::directory_iterator(dir, ec))
-        {
-            if (e.path().extension() != ".ini")
-                continue;
-            Scenario s;
-            if (LoadScenarioFile(e.path().string(), s))
-                out.push_back(std::move(s));
-            else
-                LogWarn("scenario ignored (no Level=): %s", e.path().string().c_str());
-        }
-        std::sort(out.begin(), out.end(), [](const Scenario &a, const Scenario &b)
-                  { return a.order != b.order ? a.order < b.order : a.name < b.name; });
-        LogInfo("Scenarios: %zu found in %s", out.size(), dir.c_str());
-        return out;
+std::vector<Scenario> LoadScenarioDirectory(const std::string& directory, const std::string& source) {
+    std::vector<Scenario> result;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(fs::u8path(directory), ec)) {
+        if (ToLower(entry.path().extension().u8string()) != ".ini") continue;
+        Scenario s;
+        if (LoadScenarioFile(entry.path().u8string(), source, s)) result.push_back(std::move(s));
+        else LogWarn("scenario ignored (no Level=): %s", entry.path().u8string().c_str());
     }
+    if (!result.empty()) LogInfo("Scenarios: %zu from %s", result.size(), source.c_str());
+    return result;
+}
 
-} // namespace gl
+void SortScenarios(std::vector<Scenario>& scenarios) {
+    std::stable_sort(scenarios.begin(), scenarios.end(), [](const Scenario& a, const Scenario& b) {
+        return a.order != b.order ? a.order < b.order : a.name < b.name;
+    });
+}
+
+}  // namespace reborn

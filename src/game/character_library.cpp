@@ -1,0 +1,323 @@
+// game/character_library.cpp - see character_library.h
+#include "game/character_library.h"
+
+#include "core/ini_file.h"
+#include "core/log.h"
+#include "core/strings.h"
+#include "core/vfs.h"
+#include "formats/mmo_model.h"
+#include "formats/vta_animation.h"
+#include "render/gl_api.h"
+#include "render/texture_cache.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <set>
+
+namespace reborn {
+
+namespace {
+
+const char* const kCharacterIndex = "data/characters/characters.ini";
+const char* const kGenericCharacterDir = "data/characters/general/";
+
+/// Townsfolk that are not listed in characters.ini.
+const char* const kGenericCharacters[] = {"civilian_female", "civilian_male", "cop", "hoodlum", "hoodlum_leader",
+                                          "newspaper_boy", "construction_worker", "fbi_agent", "mayor",
+                                          "heavy_store_manager"};
+
+/// Face normals summed per vertex, then averaged over clone groups (like the original loader:
+/// vertices that share a position share a smooth normal).
+void ComputeMorphNormals(const MmoLayer& rest, const CloneMap& clones, const std::vector<float>& positions,
+                         std::vector<float>& normals) {
+    std::fill(normals.begin(), normals.end(), 0.f);
+    for (const MmoFace& f : rest.faces) {
+        const float* a = &positions[f.index[0] * 3];
+        const float* b = &positions[f.index[1] * 3];
+        const float* c = &positions[f.index[2] * 3];
+        const float e1[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+        const float e2[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+        const float n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+        for (uint16_t index : f.index)
+            for (int k = 0; k < 3; ++k) normals[index * 3 + k] += n[k];
+    }
+    size_t first = 0;
+    for (uint8_t count : clones.counts) {
+        float sum[3] = {0, 0, 0};
+        for (int c = 0; c < count; ++c)
+            for (int k = 0; k < 3; ++k) sum[k] += normals[(first + c) * 3 + k];
+        const float length = std::sqrt(sum[0] * sum[0] + sum[1] * sum[1] + sum[2] * sum[2]);
+        if (length > 1e-12f)
+            for (float& v : sum) v /= length;
+        for (int c = 0; c < count; ++c)
+            for (int k = 0; k < 3; ++k) normals[(first + c) * 3 + k] = sum[k];
+        first += count;
+    }
+}
+
+/// GPU data of one .vta file, shared by every state that plays it.
+struct UploadedClip {
+    GLuint frameBuffer = 0;
+    std::vector<float> keyTimes;
+    uint32_t lastFrameNumber = 1;
+};
+
+/// Builds the GPU buffer of one .vta file: frames x vertices x {position, normal}.
+bool UploadAnimation(const VtaAnimation& vta, const MmoLayer& rest, const CloneMap& clones, UploadedClip& out) {
+    const size_t vertexCount = rest.vertices.size();
+    std::vector<float> interleaved;
+    interleaved.reserve(vta.frames.size() * vertexCount * 6);
+    std::vector<float> positions(vertexCount * 3), normals(vertexCount * 3);
+
+    for (const VtaFrame& frame : vta.frames) {
+        if (frame.positions.size() != clones.counts.size() * 3) return false;
+        // expand unique positions to model vertices
+        size_t vertex = 0;
+        for (size_t unique = 0; unique < clones.counts.size(); ++unique)
+            for (int c = 0; c < clones.counts[unique]; ++c, ++vertex)
+                for (int k = 0; k < 3; ++k) positions[vertex * 3 + k] = frame.positions[unique * 3 + k];
+        ComputeMorphNormals(rest, clones, positions, normals);
+        for (size_t i = 0; i < vertexCount; ++i) {
+            interleaved.insert(interleaved.end(), &positions[i * 3], &positions[i * 3] + 3);
+            interleaved.insert(interleaved.end(), &normals[i * 3], &normals[i * 3] + 3);
+        }
+        out.keyTimes.push_back(frame.time);
+    }
+    out.lastFrameNumber = vta.frames.empty() ? 1 : std::max(1u, vta.frames.back().number);
+    glGenBuffers(1, &out.frameBuffer);
+    glBindBuffer(GL_ARRAY_BUFFER, out.frameBuffer);
+    glBufferData(GL_ARRAY_BUFFER, interleaved.size() * sizeof(float), interleaved.data(), GL_STATIC_DRAW);
+    return true;
+}
+
+}  // namespace
+
+// ------------------------------------------------------------------------------------------- library
+
+CharacterLibrary& GetCharacters() {
+    static CharacterLibrary library;
+    return library;
+}
+
+bool CharacterLibrary::Init() {
+    if (!mIndex.empty()) return true;
+    IniFile ini;
+    if (!ini.Load(kCharacterIndex)) return false;
+    for (const IniFile::Section& s : ini.Sections()) {
+        const std::string path = s.Get("path");
+        if (s.name.empty() || path.empty()) continue;
+        mIndex[ToUpper(s.name)] = {s.Get("name", s.name), Vfs::Normalize(path)};
+    }
+    for (const char* generic : kGenericCharacters) {
+        const std::string id = ToUpper(generic);
+        if (!mIndex.count(id)) mIndex[id] = {generic, std::string(kGenericCharacterDir) + generic + "/"};
+    }
+    LogInfo("Characters: %zu types indexed", mIndex.size());
+    return true;
+}
+
+std::vector<std::string> CharacterLibrary::Ids() const {
+    std::vector<std::string> ids;
+    for (const auto& entry : mIndex) ids.push_back(entry.first);
+    return ids;
+}
+
+CharacterType* CharacterLibrary::Get(const std::string& idIn) {
+    const std::string id = ToUpper(idIn);
+    auto it = mTypes.find(id);
+    if (it != mTypes.end()) return it->second.get();
+
+    std::unique_ptr<CharacterType> type;
+    auto entry = mIndex.find(id);
+    if (entry == mIndex.end()) {
+        LogWarn("unknown character type %s", id.c_str());
+    } else {
+        type = std::make_unique<CharacterType>();
+        if (!type->Load(id, entry->second.name, entry->second.directory)) {
+            LogWarn("character %s failed to load", id.c_str());
+            type.reset();
+        }
+    }
+    return mTypes.emplace(id, std::move(type)).first->second.get();
+}
+
+void CharacterLibrary::Clear() {
+    mTypes.clear();
+}
+
+// ------------------------------------------------------------------------------------------- type
+
+CharacterType::~CharacterType() {
+    std::set<GLuint> buffers;   // animations may share a buffer
+    for (auto& entry : mAnimations)
+        if (entry.second.gpu.frameBuffer) buffers.insert(entry.second.gpu.frameBuffer);
+    for (GLuint buffer : buffers) glDeleteBuffers(1, &buffer);
+    if (mMesh.uvBuffer) glDeleteBuffers(1, &mMesh.uvBuffer);
+    if (mMesh.indexBuffer) glDeleteBuffers(1, &mMesh.indexBuffer);
+    if (mMesh.vao) glDeleteVertexArrays(1, &mMesh.vao);
+}
+
+const CharacterAnimation* CharacterType::Animation(const std::string& state) const {
+    auto it = mAnimations.find(ToLower(state));
+    if (it != mAnimations.end()) return &it->second;
+    for (const char* fallback : {"idle", "walk"}) {
+        it = mAnimations.find(fallback);
+        if (it != mAnimations.end()) return &it->second;
+    }
+    return mAnimations.empty() ? nullptr : &mAnimations.begin()->second;
+}
+
+std::vector<std::string> CharacterType::AnimationNames() const {
+    std::vector<std::string> names;
+    for (const auto& entry : mAnimations) names.push_back(entry.first);
+    return names;
+}
+
+std::string CharacterType::SkinTexturePath(int material, int variant, bool poor) const {
+    const std::string& texture = mMaterialTextures[material];
+    if (texture.empty()) return texture;
+    const size_t dot = texture.find_last_of('.');
+    const std::string stem = dot == std::string::npos ? texture : texture.substr(0, dot);
+
+    // clothing variants: "<name>_.tga" ships as "<name>_00_.dds" ... and "<name>_poor_00_.dds" ...
+    if (!stem.empty() && stem.back() == '_') {
+        const std::string base = stem.substr(0, stem.size() - 1);
+        const std::string prefix = poor ? base + "_poor" : base;
+        const int count = poor ? mNumPoorTextures : mNumTextures;
+        if (variant >= 0 && count > 0) {
+            char suffix[16];
+            std::snprintf(suffix, sizeof(suffix), "_%02d_", variant % count);
+            const std::string candidate = prefix + suffix + ".dds";
+            if (GetVfs().Exists(candidate)) return candidate;
+        }
+        if (poor && GetVfs().Exists(prefix + "_.dds")) return prefix + "_.dds";
+    }
+    return texture;
+}
+
+const std::vector<const Texture*>& CharacterType::SkinTextures(int variant, bool poor, TextureCache& textures) {
+    const int key = variant * 2 + (poor ? 1 : 0);
+    auto it = mSkins.find(key);
+    if (it != mSkins.end()) return it->second;
+
+    std::vector<const Texture*> skin(mMaterialTextures.size(), nullptr);
+    for (size_t m = 0; m < skin.size(); ++m)
+        if (!mMaterialHidden[m]) skin[m] = textures.Get(SkinTexturePath((int)m, variant, poor));
+    return mSkins.emplace(key, std::move(skin)).first->second;
+}
+
+bool CharacterType::Load(const std::string& id, const std::string& displayName, const std::string& directory) {
+    mId = id;
+    mName = displayName;
+    mDirectory = directory;
+
+    IniFile ini;
+    if (!ini.Load(directory + "character.ini")) {
+        LogWarn("no character.ini in %s", directory.c_str());
+        return false;
+    }
+    const std::string objectFile = ini.Get("general", "objectfile");
+    std::string cloneFile = ini.Get("general", "explodefile");
+    mNumTextures = ini.GetInt("general", "numtextures", 1);
+    mNumPoorTextures = ini.GetInt("general", "numpoortextures", 0);
+    if (cloneFile.empty() || !GetVfs().Exists(cloneFile)) {   // default: model name with .mmc
+        const size_t dot = objectFile.find_last_of('.');
+        cloneFile = (dot == std::string::npos ? objectFile : objectFile.substr(0, dot)) + ".mmc";
+    }
+
+    std::vector<uint8_t> bytes;
+    MmoModel mmo;
+    if (!GetVfs().Read(objectFile, bytes) || !mmo.Parse(bytes.data(), bytes.size()) || mmo.layers.empty()) {
+        LogWarn("character model %s", objectFile.c_str());
+        return false;
+    }
+    CloneMap clones;
+    if (!GetVfs().Read(cloneFile, bytes) || !clones.Parse(bytes.data(), bytes.size())) {
+        LogWarn("clone file %s", cloneFile.c_str());
+        return false;
+    }
+    const MmoLayer& rest = mmo.layers[0];
+    if (clones.ExpandedCount() != rest.vertices.size()) {
+        LogWarn("clone/vertex mismatch for %s", id.c_str());
+        return false;
+    }
+    mHeight = mmo.boundsMax[1];
+
+    for (const MmoMaterial& m : mmo.materials) {
+        mMaterialTextures.push_back(m.texture);
+        mMaterialHidden.push_back(m.texture.empty() || ToLower(m.name).find("socket") != std::string::npos);
+    }
+
+    // --- static mesh: uvs and triangles grouped by material
+    std::vector<const MmoFace*> faces;
+    for (const MmoFace& f : rest.faces) faces.push_back(&f);
+    std::stable_sort(faces.begin(), faces.end(), [](const MmoFace* a, const MmoFace* b) { return a->material < b->material; });
+    std::vector<uint32_t> indices;
+    for (size_t i = 0; i < faces.size();) {
+        const uint32_t material = faces[i]->material;
+        MorphBatch batch{(uint32_t)indices.size(), 0, (int)material};
+        for (; i < faces.size() && faces[i]->material == material; ++i)
+            for (uint16_t index : faces[i]->index) indices.push_back(index);
+        batch.indexCount = (uint32_t)indices.size() - batch.firstIndex;
+        mMesh.batches.push_back(batch);
+    }
+    mMesh.vertexCount = rest.vertices.size();
+    std::vector<float> uvs(mMesh.vertexCount * 2);
+    for (size_t i = 0; i < mMesh.vertexCount; ++i) {
+        uvs[i * 2] = rest.vertices[i].uv[0];
+        uvs[i * 2 + 1] = rest.vertices[i].uv[1];
+    }
+    glGenVertexArrays(1, &mMesh.vao);
+    glBindVertexArray(mMesh.vao);
+    glGenBuffers(1, &mMesh.uvBuffer);
+    glBindBuffer(GL_ARRAY_BUFFER, mMesh.uvBuffer);
+    glBufferData(GL_ARRAY_BUFFER, uvs.size() * sizeof(float), uvs.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (const void*)0);
+    glGenBuffers(1, &mMesh.indexBuffer);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mMesh.indexBuffer);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(uint32_t), indices.data(), GL_STATIC_DRAW);
+    glBindVertexArray(0);
+
+    LoadAnimations(ini, ini.Get("general", "animpath"), rest, clones);
+    LogInfo("Character %s: %zu vertices, %zu animations", id.c_str(), mMesh.vertexCount, mAnimations.size());
+    return !mAnimations.empty();
+}
+
+bool CharacterType::LoadAnimations(const IniFile& ini, const std::string& animPath, const MmoLayer& rest,
+                                   const CloneMap& clones) {
+    std::map<std::string, UploadedClip> byFile;
+    std::vector<uint8_t> bytes;
+    for (const IniFile::Section& s : ini.Sections()) {
+        if (s.name.empty() || s.name == "general") continue;
+        const std::string file = s.Get("file");
+        if (file.empty()) continue;
+
+        CharacterAnimation anim;
+        anim.name = s.name;
+        anim.file = file.find('/') != std::string::npos ? file : animPath + file;
+        anim.fps = s.GetFloat("fps", 25.f);
+        anim.startFrame = s.GetInt("startframe", 0);
+
+        auto clip = byFile.find(anim.file);
+        if (clip == byFile.end()) {
+            VtaAnimation vta;
+            UploadedClip uploaded;
+            if (!GetVfs().Read(anim.file, bytes) || !vta.Parse(bytes.data(), bytes.size())) continue;
+            if (!UploadAnimation(vta, rest, clones, uploaded)) {
+                LogWarn("animation %s does not match %s", anim.file.c_str(), mId.c_str());
+                continue;
+            }
+            clip = byFile.emplace(anim.file, std::move(uploaded)).first;
+        }
+        anim.gpu.frameBuffer = clip->second.frameBuffer;
+        anim.gpu.keyTimes = clip->second.keyTimes;
+        anim.gpu.looping = s.GetInt("looping", 1) != 0;
+        anim.gpu.duration = clip->second.lastFrameNumber / std::max(1.f, anim.fps);
+        mAnimations[s.name] = std::move(anim);
+    }
+    return !mAnimations.empty();
+}
+
+}  // namespace reborn

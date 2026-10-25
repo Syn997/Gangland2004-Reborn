@@ -1,50 +1,67 @@
-// Gangland Reborn - audio: streamed OGG music (data/streams) + WAV/OGG sound effects (data/sound)
+// =====================================================================================================
+//  audio/audio.h - Music streaming and sound effects
+// =====================================================================================================
+//  * Music: one OGG stream at a time (data/streams/*.ogg), decoded on the fly, looped, faded in.
+//  * Sounds: WAV or OGG clips (data/sound/...), decoded once into memory and mixed in software.
+//
+//  Everything is mixed to 44.1 kHz stereo float in the SDL audio callback (audio thread); the
+//  public functions lock the device while they touch shared state.
+//
+//      GetAudio().PlayMusic("data/streams/theme.ogg");
+//      GetAudio().PlaySound("data/sound/ui/click.wav", 0.5f);
+// =====================================================================================================
 #pragma once
+
 #include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
-namespace gl
-{
+namespace reborn {
 
-    struct SoundClip
-    {
-        std::vector<float> samples; // interleaved stereo, 44.1 kHz
+class Audio {
+public:
+    Audio();
+    ~Audio();
+
+    /// Opens the default output device. Without one the game runs silently.
+    bool Init();
+    void Shutdown();
+
+    /// Starts a looping music stream. Same path again = no restart. Empty path = silence.
+    void PlayMusic(const std::string& vfsPath);
+    const std::string& CurrentMusic() const { return mMusicPath; }
+    void SetMusicVolume(float volume);
+    float MusicVolume() const { return mMusicVolume; }
+
+    /// Fire-and-forget sound effect; pan from -1 (left) to 1 (right).
+    void PlaySound(const std::string& vfsPath, float volume = 1.f, float pan = 0.f);
+
+private:
+    struct Clip {
+        std::vector<float> samples;   // interleaved stereo at kSampleRate
     };
-
-    class Audio
-    {
-    public:
-        bool Init();
-        void Shutdown();
-        // Music loops until replaced. Empty path stops music.
-        void PlayMusic(const std::string &vfsPath, float volume = 0.7f);
-        const std::string &CurrentMusic() const { return mMusicPath; }
-        // Fire-and-forget sound effect. pan -1..1
-        void PlaySound(const std::string &vfsPath, float volume = 1.f, float pan = 0.f);
-        void SetMasterVolume(float v) { mMaster = v; }
-
-    private:
-        const SoundClip *Load(const std::string &path);
-        static void Callback(void *ud, unsigned char *stream, int len);
-        void Mix(float *out, int frames);
-
-        struct Voice
-        {
-            const SoundClip *clip;
-            size_t pos;
-            float gainL, gainR;
-        };
-        struct Music;
-        unsigned int mDevice = 0;
-        std::unique_ptr<Music> mMusic;
-        std::string mMusicPath;
-        std::vector<Voice> mVoices;
-        std::unordered_map<std::string, std::unique_ptr<SoundClip>> mClips;
-        float mMaster = 1.f;
+    struct Voice {
+        const Clip* clip;
+        size_t position;              // in frames
+        float gainLeft, gainRight;
     };
+    struct MusicStream;
 
-    Audio &GetAudio();
+    const Clip* LoadClip(const std::string& vfsPath);
+    static void AudioCallback(void* userData, unsigned char* stream, int length);
+    void Mix(float* out, int frames);   // runs on the audio thread
+    void MixMusic(float* out, int frames);
 
-} // namespace gl
+    unsigned int mDevice = 0;
+    std::unique_ptr<MusicStream> mMusic;
+    std::string mMusicPath;
+    float mMusicVolume = 0.7f;
+    std::vector<Voice> mVoices;
+    std::unordered_map<std::string, std::unique_ptr<Clip>> mClips;   // null entry = known missing
+};
+
+/// The engine-wide audio instance.
+Audio& GetAudio();
+
+}  // namespace reborn

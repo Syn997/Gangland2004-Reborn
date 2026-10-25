@@ -1,0 +1,294 @@
+// game/nav_grid.cpp - see nav_grid.h
+#include "game/nav_grid.h"
+
+#include "core/log.h"
+#include "core/strings.h"
+#include "core/vfs.h"
+#include "formats/mmo_model.h"
+#include "game/level.h"
+
+#include <algorithm>
+#include <cmath>
+#include <queue>
+#include <unordered_map>
+
+namespace reborn {
+
+namespace {
+
+/// Marks every cell whose centre lies inside the triangle (x/z plane) as blocked.
+void BlockTriangle(std::vector<uint8_t>& grid, int cellsX, int cellsZ, const Vec3& a, const Vec3& b, const Vec3& c) {
+    const float cell = NavGrid::kCellSize;
+    const int x0 = std::max(0, (int)std::floor(std::min({a.x, b.x, c.x}) / cell));
+    const int x1 = std::min(cellsX - 1, (int)std::floor(std::max({a.x, b.x, c.x}) / cell));
+    const int z0 = std::max(0, (int)std::floor(std::min({a.z, b.z, c.z}) / cell));
+    const int z1 = std::min(cellsZ - 1, (int)std::floor(std::max({a.z, b.z, c.z}) / cell));
+    auto edge = [](const Vec3& p, const Vec3& q, float x, float z) {
+        return (q.x - p.x) * (z - p.z) - (q.z - p.z) * (x - p.x);
+    };
+    for (int z = z0; z <= z1; ++z)
+        for (int x = x0; x <= x1; ++x) {
+            const float px = (x + 0.5f) * cell, pz = (z + 0.5f) * cell;
+            const float e0 = edge(a, b, px, pz), e1 = edge(b, c, px, pz), e2 = edge(c, a, px, pz);
+            const bool inside = (e0 >= 0 && e1 >= 0 && e2 >= 0) || (e0 <= 0 && e1 <= 0 && e2 <= 0);
+            if (inside) grid[z * cellsX + x] = 0;
+        }
+}
+
+/// Triangles of a model's "path" layer (its blocked footprint), in model space.
+std::vector<Vec3> LoadPathTriangles(const std::string& modelPath) {
+    std::vector<Vec3> triangles;
+    std::vector<uint8_t> bytes;
+    MmoModel mmo;
+    if (!GetVfs().Read(modelPath, bytes) || !mmo.Parse(bytes.data(), bytes.size())) return triangles;
+    for (const MmoLayer& layer : mmo.layers) {
+        if (layer.name != "path") continue;
+        for (const MmoFace& f : layer.faces) {
+            if (f.index[0] >= layer.vertices.size() || f.index[1] >= layer.vertices.size() ||
+                f.index[2] >= layer.vertices.size())
+                continue;
+            for (uint16_t index : f.index) {
+                const float* p = layer.vertices[index].pos;
+                triangles.push_back({p[0], p[1], p[2]});
+            }
+        }
+    }
+    return triangles;
+}
+
+}  // namespace
+
+// ------------------------------------------------------------------------------------------ build
+
+void NavGrid::Build(const Level& level) {
+    const FmpMap& map = level.Map();
+    mTilesX = map.width;
+    mTilesZ = map.height;
+    mCellsX = (int)(mTilesX * kTileSize / kCellSize);
+    mCellsZ = (int)(mTilesZ * kTileSize / kCellSize);
+    mWalkable.assign((size_t)mCellsX * mCellsZ, 0);
+    mRoad.assign((size_t)mTilesX * mTilesZ, 0);
+    mTileHeight.assign((size_t)mTilesX * mTilesZ, 0.f);
+    mRoadTiles.clear();
+
+    MarkGroundTiles(level);
+    BlockAccessoryFootprints(level);
+
+    for (int z = 0; z < mTilesZ; ++z)
+        for (int x = 0; x < mTilesX; ++x)
+            if (mRoad[z * mTilesX + x]) mRoadTiles.push_back({x, z});
+    const size_t walkable = (size_t)std::count(mWalkable.begin(), mWalkable.end(), 1);
+    LogInfo("NavGrid: %dx%d cells, %zu walkable, %zu road tiles", mCellsX, mCellsZ, walkable, mRoadTiles.size());
+}
+
+void NavGrid::MarkGroundTiles(const Level& level) {
+    const TileCatalog& catalog = level.Catalog();
+    const int cellsPerTile = (int)(kTileSize / kCellSize);
+    for (const FmpTile& t : level.Map().tiles) {
+        if (t.tx < 0 || t.ty < 0 || t.tx >= mTilesX || t.ty >= mTilesZ) continue;
+        mTileHeight[t.ty * mTilesX + t.tx] = t.height;
+        if (t.IsBuilding()) continue;
+
+        // the ground object decides the cost; red crosses mark tiles the designers closed off
+        bool hasGround = false, redCross = false;
+        int cost = (int)GroundCost::Blocked;
+        for (const FmpObject& o : t.objects) {
+            const TileObjectDef* def = catalog.Object(o.id);
+            if (!def) continue;
+            if (TileCatalog::IsGroundCatalogue(TileCatalog::CatalogueOf(o.id))) {
+                cost = hasGround ? std::max(cost, def->cost) : def->cost;
+                hasGround = true;
+            }
+            if (ToLower(def->model).find("red_cross") != std::string::npos) redCross = true;
+        }
+        const bool drivable = cost == (int)GroundCost::Road || cost == (int)GroundCost::Crossing;
+        const bool walkable = !redCross && (cost == (int)GroundCost::Pavement || drivable);
+        if (drivable && !redCross) mRoad[t.ty * mTilesX + t.tx] = 1;
+        if (!walkable) continue;
+
+        const int cx = t.tx * cellsPerTile, cz = t.ty * cellsPerTile;
+        for (int z = 0; z < cellsPerTile; ++z)
+            for (int x = 0; x < cellsPerTile; ++x) mWalkable[(cz + z) * mCellsX + cx + x] = 1;
+    }
+}
+
+void NavGrid::BlockAccessoryFootprints(const Level& level) {
+    std::unordered_map<std::string, std::vector<Vec3>> trianglesByModel;
+    for (const LevelObject& object : level.Objects()) {
+        if (object.kind != LevelObjectKind::Accessory) continue;
+        auto it = trianglesByModel.find(object.render.model);
+        if (it == trianglesByModel.end())
+            it = trianglesByModel.emplace(object.render.model, LoadPathTriangles(object.render.model)).first;
+        const std::vector<Vec3>& triangles = it->second;
+        const Mat4& world = object.render.world;
+        for (size_t i = 0; i + 2 < triangles.size(); i += 3)
+            BlockTriangle(mWalkable, mCellsX, mCellsZ, world.TransformPoint(triangles[i]),
+                          world.TransformPoint(triangles[i + 1]), world.TransformPoint(triangles[i + 2]));
+    }
+}
+
+// ------------------------------------------------------------------------------------------ queries
+
+bool NavGrid::Road(int tileX, int tileZ) const {
+    if (tileX < 0 || tileZ < 0 || tileX >= mTilesX || tileZ >= mTilesZ) return false;
+    return mRoad[tileZ * mTilesX + tileX] != 0;
+}
+
+bool NavGrid::RoadAt(const Vec3& p) const {
+    const TileCoord t = TileOf(p);
+    return Road(t.first, t.second);
+}
+
+float NavGrid::HeightAt(const Vec3& p) const {
+    const TileCoord t = TileOf(p);
+    if (t.first < 0 || t.second < 0 || t.first >= mTilesX || t.second >= mTilesZ) return 0;
+    return mTileHeight[t.second * mTilesX + t.first];
+}
+
+bool NavGrid::LineWalkable(const Vec3& a, const Vec3& b) const {
+    constexpr float kClearance = 0.3f;
+    const float dx = b.x - a.x, dz = b.z - a.z;
+    const int steps = std::max(1, (int)(std::sqrt(dx * dx + dz * dz) / (kCellSize * 0.4f)));
+    for (int i = 0; i <= steps; ++i) {
+        const float t = (float)i / steps;
+        const Vec3 p(a.x + dx * t, 0, a.z + dz * t);
+        if (!WalkableAt(p)) return false;
+        for (float ox : {-kClearance, kClearance})
+            for (float oz : {-kClearance, kClearance})
+                if (!WalkableAt(Vec3(p.x + ox, 0, p.z + oz))) return false;
+    }
+    return true;
+}
+
+Vec3 NavGrid::NearestWalkable(const Vec3& p, float maxRadius) const {
+    if (WalkableAt(p)) return p;
+    // rings of 16 samples, growing by one cell
+    for (float r = kCellSize; r <= maxRadius; r += kCellSize)
+        for (int i = 0; i < 16; ++i) {
+            const float angle = i * kPi / 8;
+            const Vec3 q(p.x + std::cos(angle) * r, p.y, p.z + std::sin(angle) * r);
+            if (WalkableAt(q)) return Vec3((CellOf(q.x) + 0.5f) * kCellSize, p.y, (CellOf(q.z) + 0.5f) * kCellSize);
+        }
+    return p;
+}
+
+Vec3 NavGrid::RandomWalkable(Random& random, const Vec3& centre, float radius) const {
+    for (int attempt = 0; attempt < 40; ++attempt) {
+        const float angle = random.Range(0, 2 * kPi);
+        const float r = random.Range(0, radius);
+        const Vec3 q(centre.x + std::cos(angle) * r, 0, centre.z + std::sin(angle) * r);
+        if (WalkableAt(q)) return q;
+    }
+    return centre;
+}
+
+std::vector<Vec3> NavGrid::FindPath(const Vec3& from, const Vec3& toIn, int maxExpandedNodes) const {
+    const Vec3 to = NearestWalkable(toIn);
+    int sx = CellOf(from.x), sz = CellOf(from.z);
+    const int gx = CellOf(to.x), gz = CellOf(to.z);
+    if (!InGrid(sx, sz) || !Walkable(gx, gz)) return {};
+    if (!Walkable(sx, sz)) {   // standing on a blocked cell (e.g. pushed into a lamp): start nearby
+        const Vec3 start = NearestWalkable(from, 4);
+        sx = CellOf(start.x);
+        sz = CellOf(start.z);
+    }
+    if (LineWalkable(from, to)) return {to};
+
+    // --- A*: octile distance heuristic, diagonal moves only when both neighbours are free
+    struct Node {
+        float f;
+        int index;
+        bool operator<(const Node& o) const { return f > o.f; }   // min-heap
+    };
+    std::vector<float> cost((size_t)mCellsX * mCellsZ, 1e30f);
+    std::vector<int> parent((size_t)mCellsX * mCellsZ, -1);
+    std::priority_queue<Node> open;
+    const int start = sz * mCellsX + sx, goal = gz * mCellsX + gx;
+    auto heuristic = [&](int index) {
+        const float dx = (float)std::abs(index % mCellsX - gx), dz = (float)std::abs(index / mCellsX - gz);
+        return std::max(dx, dz) + 0.414f * std::min(dx, dz);
+    };
+    cost[start] = 0;
+    open.push({heuristic(start), start});
+
+    static const int kDx[8] = {1, -1, 0, 0, 1, 1, -1, -1};
+    static const int kDz[8] = {0, 0, 1, -1, 1, -1, 1, -1};
+    int expanded = 0;
+    while (!open.empty() && expanded < maxExpandedNodes) {
+        const Node node = open.top();
+        open.pop();
+        if (node.index == goal) break;
+        if (node.f - heuristic(node.index) > cost[node.index] + 1e-3f) continue;   // outdated entry
+        ++expanded;
+        const int x = node.index % mCellsX, z = node.index / mCellsX;
+        for (int k = 0; k < 8; ++k) {
+            const int nx = x + kDx[k], nz = z + kDz[k];
+            if (!Walkable(nx, nz)) continue;
+            const bool diagonal = k >= 4;
+            if (diagonal && (!Walkable(x + kDx[k], z) || !Walkable(x, z + kDz[k]))) continue;
+            const int next = nz * mCellsX + nx;
+            const float nextCost = cost[node.index] + (diagonal ? 1.414f : 1.f);
+            if (nextCost < cost[next]) {
+                cost[next] = nextCost;
+                parent[next] = node.index;
+                open.push({nextCost + heuristic(next), next});
+            }
+        }
+    }
+    if (parent[goal] < 0 && goal != start) return {};
+
+    std::vector<Vec3> cells;
+    for (int i = goal; i >= 0 && i != start; i = parent[i])
+        cells.push_back({(i % mCellsX + 0.5f) * kCellSize, 0, (i / mCellsX + 0.5f) * kCellSize});
+    std::reverse(cells.begin(), cells.end());
+    if (!cells.empty()) cells.back() = to;
+
+    // --- string pulling: from each waypoint jump to the farthest cell still in straight line
+    std::vector<Vec3> path;
+    Vec3 current = from;
+    size_t i = 0;
+    while (i < cells.size()) {
+        size_t farthest = i;
+        for (size_t j = cells.size() - 1; j > i; --j)
+            if (LineWalkable(current, cells[j])) {
+                farthest = j;
+                break;
+            }
+        path.push_back(cells[farthest]);
+        current = cells[farthest];
+        i = farthest + 1;
+    }
+    return path;
+}
+
+std::vector<TileCoord> NavGrid::RoadPath(TileCoord from, TileCoord to) const {
+    if (!Road(from.first, from.second) || !Road(to.first, to.second)) return {};
+    constexpr int kUnvisited = -2, kRoot = -1;
+    std::vector<int> parent((size_t)mTilesX * mTilesZ, kUnvisited);
+    const int start = from.second * mTilesX + from.first, goal = to.second * mTilesX + to.first;
+    std::queue<int> queue;
+    parent[start] = kRoot;
+    queue.push(start);
+    static const int kSteps[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    while (!queue.empty()) {
+        const int current = queue.front();
+        queue.pop();
+        if (current == goal) break;
+        const int x = current % mTilesX, z = current / mTilesX;
+        for (const auto& step : kSteps) {
+            const int nx = x + step[0], nz = z + step[1];
+            if (!Road(nx, nz)) continue;
+            const int next = nz * mTilesX + nx;
+            if (parent[next] != kUnvisited) continue;
+            parent[next] = current;
+            queue.push(next);
+        }
+    }
+    if (parent[goal] == kUnvisited) return {};
+    std::vector<TileCoord> path;
+    for (int i = goal; i != kRoot; i = parent[i]) path.push_back({i % mTilesX, i / mTilesX});
+    std::reverse(path.begin(), path.end());
+    return path;
+}
+
+}  // namespace reborn

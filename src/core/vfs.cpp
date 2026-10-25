@@ -1,5 +1,9 @@
+// core/vfs.cpp - see vfs.h
 #include "core/vfs.h"
+
 #include "core/log.h"
+#include "core/strings.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -7,124 +11,152 @@
 
 namespace fs = std::filesystem;
 
-namespace gl {
+namespace reborn {
 
-Vfs& GetVfs() { static Vfs v; return v; }
+Vfs& GetVfs() {
+    static Vfs instance;
+    return instance;
+}
 
-std::string Vfs::Normalize(const std::string& in) {
-    std::string s;
-    s.reserve(in.size());
-    for (char c : in) {
-        if (c == '\\') c = '/';
-        s.push_back((char)std::tolower((unsigned char)c));
-    }
-    // collapse "//" and strip "./" and leading "/"
+std::string Vfs::Normalize(const std::string& path) {
     std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '/' && !out.empty() && out.back() == '/') continue;
-        out.push_back(s[i]);
+    out.reserve(path.size());
+    for (char c : path) {
+        c = (c == '\\') ? '/' : (char)std::tolower((unsigned char)c);
+        if (c == '/' && !out.empty() && out.back() == '/') continue;   // collapse "//"
+        out.push_back(c);
     }
-    while (out.rfind("./", 0) == 0) out.erase(0, 2);
+    while (StartsWith(out, "./")) out.erase(0, 2);
     while (!out.empty() && out[0] == '/') out.erase(0, 1);
-    // trim spaces (ini values sometimes carry trailing blanks)
+    // ini values sometimes carry trailing blanks
     while (!out.empty() && (out.back() == ' ' || out.back() == '\t' || out.back() == '\r')) out.pop_back();
     return out;
 }
 
-static void IndexTree(const fs::path& root, std::unordered_map<std::string, std::string>& out, bool skipLfm) {
+size_t Vfs::IndexDirectory(const std::string& root, Layer& layer, bool skipArchives) {
     std::error_code ec;
-    if (!fs::exists(root, ec)) return;
+    if (!fs::exists(root, ec)) return 0;
+    size_t count = 0;
     for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
          it != fs::recursive_directory_iterator(); it.increment(ec)) {
         if (ec) break;
         if (!it->is_regular_file(ec)) continue;
-        fs::path rel = fs::relative(it->path(), root, ec);
-        std::string key = Vfs::Normalize(rel.generic_string());
-        if (key.rfind("reborn/", 0) == 0) continue; // never index ourselves
-        if (skipLfm && key.size() > 4 && key.compare(key.size() - 4, 4, ".lfm") == 0) continue;
-        out[key] = it->path().string();
+        std::string key = Normalize(fs::relative(it->path(), root, ec).generic_string());
+        if (StartsWith(key, "reborn/")) continue;                  // never serve our own folder
+        if (skipArchives && EndsWith(key, ".lfm")) continue;      // archives are mounted separately
+        layer.files[key] = Source{it->path().string(), nullptr, 0};
+        ++count;
     }
+    return count;
 }
 
-bool Vfs::Mount(const std::string& gameRoot, const std::string& modsRoot) {
+bool Vfs::MountGame(const std::string& gameRoot) {
     mGameRoot = gameRoot;
-    mModsRoot = modsRoot;
     std::error_code ec;
-    fs::path data;
-    for (auto& e : fs::directory_iterator(gameRoot, ec)) {
-        std::string n = Normalize(e.path().filename().string());
-        if (n == "data" && e.is_directory()) data = e.path();
-    }
-    if (data.empty()) {
-        LogError("No 'Data' folder found in '%s'. Reborn needs the original Gangland installation.", gameRoot.c_str());
+
+    // locate the "Data" folder regardless of its spelling
+    fs::path dataDir;
+    for (auto& e : fs::directory_iterator(gameRoot, ec))
+        if (e.is_directory(ec) && Normalize(e.path().filename().string()) == "data") dataDir = e.path();
+    if (dataDir.empty()) {
+        LogError("No 'Data' folder in '%s'. Gangland Reborn needs the original installation.", gameRoot.c_str());
         return false;
     }
-    int archives = 0;
-    for (auto& e : fs::directory_iterator(data, ec)) {
-        std::string fname = Normalize(e.path().filename().string());
-        if (fname.size() < 5 || fname.compare(fname.size() - 4, 4, ".lfm") != 0) continue;
-        auto arch = std::make_unique<LfmArchive>();
-        if (!arch->Open(e.path().string())) { LogError("Failed to read %s", e.path().string().c_str()); continue; }
-        std::string mount = "data/" + fname.substr(0, fname.size() - 4) + "/";
-        const auto& ents = arch->Entries();
-        for (size_t i = 0; i < ents.size(); ++i)
-            mArchiveFiles[Normalize(mount + ents[i].name)] = ArchRef{arch.get(), i};
-        LogInfo("Mounted %-22s %5zu files", fname.c_str(), ents.size());
-        mArchives.push_back(std::move(arch));
-        ++archives;
+
+    Layer archives{"archives", {}};
+    for (auto& e : fs::directory_iterator(dataDir, ec)) {
+        std::string file = Normalize(e.path().filename().string());
+        if (!EndsWith(file, ".lfm")) continue;
+        auto archive = std::make_unique<LfmArchive>();
+        if (!archive->Open(e.path().string())) {
+            LogError("Failed to read %s", e.path().string().c_str());
+            continue;
+        }
+        // "models.lfm" serves "data/models/..."
+        std::string mountPoint = "data/" + file.substr(0, file.size() - 4) + "/";
+        const auto& entries = archive->Entries();
+        for (size_t i = 0; i < entries.size(); ++i)
+            archives.files[Normalize(mountPoint + entries[i].name)] = Source{"", archive.get(), i};
+        LogInfo("Mounted %-22s %5zu files", file.c_str(), entries.size());
+        mArchives.push_back(std::move(archive));
     }
-    if (archives == 0) {
-        LogError("No .lfm archives in '%s'. Reborn needs the original Gangland data files.", data.string().c_str());
+    if (mArchives.empty()) {
+        LogError("No .lfm archives in '%s'. Gangland Reborn needs the original game data.", dataDir.string().c_str());
         return false;
     }
-    IndexTree(gameRoot, mLooseFiles, true);
-    if (!modsRoot.empty()) IndexTree(modsRoot, mModFiles, false);
-    LogInfo("VFS: %zu archived files, %zu loose files, %zu mod files", mArchiveFiles.size(), mLooseFiles.size(), mModFiles.size());
+    mLayers.push_back(std::move(archives));
+
+    Layer loose{"game folder", {}};
+    IndexDirectory(gameRoot, loose, true);
+    mLayers.push_back(std::move(loose));
+
+    LogInfo("VFS: %zu archived files, %zu loose files", mLayers[0].files.size(), mLayers[1].files.size());
     return true;
 }
 
-static bool ReadDisk(const std::string& real, std::vector<uint8_t>& out) {
-    FILE* f = fopen(real.c_str(), "rb");
+size_t Vfs::AddOverrideDirectory(const std::string& directory, const std::string& label) {
+    Layer layer{label, {}};
+    size_t count = IndexDirectory(directory, layer, false);
+    mLayers.push_back(std::move(layer));
+    LogInfo("VFS: override layer '%s' with %zu files", label.c_str(), count);
+    return count;
+}
+
+const Vfs::Source* Vfs::Lookup(const std::string& key, const Layer** layerOut) const {
+    for (auto layer = mLayers.rbegin(); layer != mLayers.rend(); ++layer) {
+        auto it = layer->files.find(key);
+        if (it != layer->files.end()) {
+            if (layerOut) *layerOut = &*layer;
+            return &it->second;
+        }
+    }
+    return nullptr;
+}
+
+bool Vfs::Exists(const std::string& path) const {
+    return Lookup(Normalize(path)) != nullptr;
+}
+
+bool Vfs::Read(const std::string& path, std::vector<uint8_t>& out) const {
+    const Source* src = Lookup(Normalize(path));
+    if (!src) return false;
+    if (src->archive) return src->archive->Read(src->archive->Entries()[src->entryIndex], out);
+
+    FILE* f = fopen(src->diskPath.c_str(), "rb");
     if (!f) return false;
     fseek(f, 0, SEEK_END);
-    long n = ftell(f);
+    long size = ftell(f);
     fseek(f, 0, SEEK_SET);
-    out.resize(n > 0 ? (size_t)n : 0);
-    bool ok = n <= 0 || fread(out.data(), 1, (size_t)n, f) == (size_t)n;
+    out.resize(size > 0 ? (size_t)size : 0);
+    bool ok = size <= 0 || fread(out.data(), 1, (size_t)size, f) == (size_t)size;
     fclose(f);
     return ok;
 }
 
-bool Vfs::Exists(const std::string& path) const {
-    std::string k = Normalize(path);
-    return mModFiles.count(k) || mLooseFiles.count(k) || mArchiveFiles.count(k);
-}
-
-bool Vfs::Read(const std::string& path, std::vector<uint8_t>& out) const {
-    std::string k = Normalize(path);
-    if (auto it = mModFiles.find(k); it != mModFiles.end()) return ReadDisk(it->second, out);
-    if (auto it = mLooseFiles.find(k); it != mLooseFiles.end()) return ReadDisk(it->second, out);
-    if (auto it = mArchiveFiles.find(k); it != mArchiveFiles.end())
-        return it->second.arch->Read(it->second.arch->Entries()[it->second.index], out);
-    return false;
-}
-
 bool Vfs::ReadText(const std::string& path, std::string& out) const {
-    std::vector<uint8_t> b;
-    if (!Read(path, b)) return false;
-    out.assign(b.begin(), b.end());
+    std::vector<uint8_t> bytes;
+    if (!Read(path, bytes)) return false;
+    out.assign(bytes.begin(), bytes.end());
     return true;
 }
 
 std::vector<std::string> Vfs::List(const std::string& prefix) const {
     std::string p = Normalize(prefix);
-    std::vector<std::string> r;
-    for (auto* m : {&mModFiles, &mLooseFiles})
-        for (auto& kv : *m) if (kv.first.rfind(p, 0) == 0) r.push_back(kv.first);
-    for (auto& kv : mArchiveFiles) if (kv.first.rfind(p, 0) == 0) r.push_back(kv.first);
-    std::sort(r.begin(), r.end());
-    r.erase(std::unique(r.begin(), r.end()), r.end());
-    return r;
+    std::vector<std::string> result;
+    for (const auto& layer : mLayers)
+        for (const auto& kv : layer.files)
+            if (StartsWith(kv.first, p)) result.push_back(kv.first);
+    std::sort(result.begin(), result.end());
+    result.erase(std::unique(result.begin(), result.end()), result.end());
+    return result;
 }
 
-} // namespace gl
+std::string Vfs::Origin(const std::string& path) const {
+    const Layer* layer = nullptr;
+    const Source* src = Lookup(Normalize(path), &layer);
+    if (!src) return "";
+    if (src->archive) return fs::path(src->archive->Path()).filename().string();
+    return layer->label;
+}
+
+}  // namespace reborn
