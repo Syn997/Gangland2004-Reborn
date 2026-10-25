@@ -1,17 +1,16 @@
 # Gangland Reborn
 
-Unofficial fan project
-
-Gangland Reborn is an independent, unofficial reimplementation project. It is not affiliated with, endorsed by, or sponsored by the original developers, publisher, or any current rights holder of Gangland.
-
-Gangland and its associated intellectual property remain the property of their respective rights holders. This project does not include the original game's assets or software. Users must obtain and provide their own game files.
-
 A from-scratch engine for **Gangland** (MediaMobsters, 2004), built in C++ with SDL2, OpenGL 3.3 and the original Lua 5.0.
 It reads the game's original files at runtime. **No game content is included; you need your own Gangland install.**
 
 The engine is rebuilt, not copied: every format was worked out (with
 Ghidra) and documented in `docs/formats.md`. All code here was then written fresh from those notes.
 
+# Unofficial fan project
+
+Gangland Reborn is an independent, unofficial reimplementation project. It is not affiliated with, endorsed by, or sponsored by the original developers, publisher, or any current rights holder of Gangland.
+
+Gangland and its associated intellectual property remain the property of their respective rights holders. This project does not include the original game's assets or software. Users must obtain and provide their own game files.
 
 ## Original game files
 

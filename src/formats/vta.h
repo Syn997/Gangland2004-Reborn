@@ -8,24 +8,34 @@
 #include <string>
 #include <vector>
 
-namespace gl {
+namespace gl
+{
 
-struct VtaFrame {
-    uint32_t number = 0;
-    float time = 0;
-    std::vector<float> pos;    // n * 3 (unique positions)
-};
+    struct VtaFrame
+    {
+        uint32_t number = 0;
+        float time = 0;
+        std::vector<float> pos; // n * 3 (unique positions)
+    };
 
-struct VtaAnim {
-    float scale = 1;
-    std::vector<VtaFrame> frames;
-    bool Parse(const uint8_t* data, size_t size);
-};
+    struct VtaAnim
+    {
+        float scale = 1;
+        std::vector<VtaFrame> frames;
+        bool Parse(const uint8_t *data, size_t size);
+    };
 
-struct CloneMap {
-    std::vector<uint8_t> counts;   // per unique position
-    bool Parse(const uint8_t* data, size_t size);
-    size_t ExpandedCount() const { size_t n = 0; for (auto c : counts) n += c; return n; }
-};
+    struct CloneMap
+    {
+        std::vector<uint8_t> counts; // per unique position
+        bool Parse(const uint8_t *data, size_t size);
+        size_t ExpandedCount() const
+        {
+            size_t n = 0;
+            for (auto c : counts)
+                n += c;
+            return n;
+        }
+    };
 
 } // namespace gl

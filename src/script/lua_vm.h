@@ -6,21 +6,24 @@
 
 struct lua_State;
 
-namespace gl {
+namespace gl
+{
 
-class LuaVm {
-public:
-    LuaVm();
-    ~LuaVm();
-    // Loads a chunk (".lua" paths are mapped to the shipped ".luac"). Leaves the function on the stack if keep.
-    bool Load(const std::string& vfsPath, std::string* err = nullptr);
-    lua_State* State() { return L; }
-    static std::string ResolveScript(const std::string& path);
-private:
-    lua_State* L = nullptr;
-};
+    class LuaVm
+    {
+    public:
+        LuaVm();
+        ~LuaVm();
+        // Loads a chunk (".lua" paths are mapped to the shipped ".luac"). Leaves the function on the stack if keep.
+        bool Load(const std::string &vfsPath, std::string *err = nullptr);
+        lua_State *State() { return L; }
+        static std::string ResolveScript(const std::string &path);
 
-// Loads every compiled script in the install and reports failures. Returns number of failures.
-int LuaSelfTest();
+    private:
+        lua_State *L = nullptr;
+    };
+
+    // Loads every compiled script in the install and reports failures. Returns number of failures.
+    int LuaSelfTest();
 
 } // namespace gl

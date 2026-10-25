@@ -16,19 +16,21 @@
 #include <string>
 #include <vector>
 
-namespace gl {
+namespace gl
+{
 
-struct Scenario {
-    std::string file;
-    std::string name, description, type = "viewer", level, music;
-    int order = 100;
-    float hour = -1, timeSpeed = 0;
-    bool hasCamera = false;
-    float camera[5] = {};
-    Ini ini;                 // full file for type-specific sections
-};
+    struct Scenario
+    {
+        std::string file;
+        std::string name, description, type = "viewer", level, music;
+        int order = 100;
+        float hour = -1, timeSpeed = 0;
+        bool hasCamera = false;
+        float camera[5] = {};
+        Ini ini; // full file for type-specific sections
+    };
 
-std::vector<Scenario> LoadScenarios(const std::string& dir);
-bool LoadScenarioFile(const std::string& path, Scenario& out);
+    std::vector<Scenario> LoadScenarios(const std::string &dir);
+    bool LoadScenarioFile(const std::string &path, Scenario &out);
 
 } // namespace gl

@@ -56,7 +56,7 @@ namespace gl
     {
         if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0)
         {
-            LogWarn("audio unavailable: %s", SDL_GetError());
+            LogError("audio unavailable: %s", SDL_GetError());
             return false;
         }
         SDL_AudioSpec want{}, have{};
@@ -69,7 +69,7 @@ namespace gl
         mDevice = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
         if (!mDevice)
         {
-            LogWarn("audio device: %s", SDL_GetError());
+            LogError("audio device: %s", SDL_GetError());
             return false;
         }
         SDL_PauseAudioDevice(mDevice, 0);

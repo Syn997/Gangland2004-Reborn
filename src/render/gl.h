@@ -3,80 +3,80 @@
 #include <SDL.h>
 #include <SDL_opengl.h>
 
-typedef void (APIENTRY *GLR_PFN_glGenTextures)(GLsizei n, GLuint* t);
-typedef void (APIENTRY *GLR_PFN_glBindTexture)(GLenum t, GLuint id);
-typedef void (APIENTRY *GLR_PFN_glTexImage2D)(GLenum t, GLint l, GLint ifmt, GLsizei w, GLsizei h, GLint b, GLenum f, GLenum ty, const void* px);
-typedef void (APIENTRY *GLR_PFN_glTexParameteri)(GLenum t, GLenum p, GLint v);
-typedef void (APIENTRY *GLR_PFN_glDrawElements)(GLenum m, GLsizei c, GLenum t, const void* i);
-typedef void (APIENTRY *GLR_PFN_glViewport)(GLint x, GLint y, GLsizei w, GLsizei h);
-typedef void (APIENTRY *GLR_PFN_glClearColor)(GLfloat r, GLfloat g, GLfloat b, GLfloat a);
-typedef void (APIENTRY *GLR_PFN_glClear)(GLbitfield m);
-typedef void (APIENTRY *GLR_PFN_glEnable)(GLenum c);
-typedef void (APIENTRY *GLR_PFN_glDisable)(GLenum c);
-typedef void (APIENTRY *GLR_PFN_glPolygonOffset)(GLfloat f, GLfloat u);
-typedef void (APIENTRY *GLR_PFN_glPixelStorei)(GLenum p, GLint v);
-typedef void (APIENTRY *GLR_PFN_glReadPixels)(GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum t, void* px);
-typedef const GLubyte* (APIENTRY *GLR_PFN_glGetString)(GLenum n);
-typedef void (APIENTRY *GLR_PFN_glBlendFunc)(GLenum s, GLenum d);
-typedef void (APIENTRY *GLR_PFN_glDrawArrays)(GLenum m, GLint f, GLsizei c);
-typedef void (APIENTRY *GLR_PFN_glDepthMask)(GLboolean f);
+typedef void(APIENTRY *GLR_PFN_glGenTextures)(GLsizei n, GLuint *t);
+typedef void(APIENTRY *GLR_PFN_glBindTexture)(GLenum t, GLuint id);
+typedef void(APIENTRY *GLR_PFN_glTexImage2D)(GLenum t, GLint l, GLint ifmt, GLsizei w, GLsizei h, GLint b, GLenum f, GLenum ty, const void *px);
+typedef void(APIENTRY *GLR_PFN_glTexParameteri)(GLenum t, GLenum p, GLint v);
+typedef void(APIENTRY *GLR_PFN_glDrawElements)(GLenum m, GLsizei c, GLenum t, const void *i);
+typedef void(APIENTRY *GLR_PFN_glViewport)(GLint x, GLint y, GLsizei w, GLsizei h);
+typedef void(APIENTRY *GLR_PFN_glClearColor)(GLfloat r, GLfloat g, GLfloat b, GLfloat a);
+typedef void(APIENTRY *GLR_PFN_glClear)(GLbitfield m);
+typedef void(APIENTRY *GLR_PFN_glEnable)(GLenum c);
+typedef void(APIENTRY *GLR_PFN_glDisable)(GLenum c);
+typedef void(APIENTRY *GLR_PFN_glPolygonOffset)(GLfloat f, GLfloat u);
+typedef void(APIENTRY *GLR_PFN_glPixelStorei)(GLenum p, GLint v);
+typedef void(APIENTRY *GLR_PFN_glReadPixels)(GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum t, void *px);
+typedef const GLubyte *(APIENTRY *GLR_PFN_glGetString)(GLenum n);
+typedef void(APIENTRY *GLR_PFN_glBlendFunc)(GLenum s, GLenum d);
+typedef void(APIENTRY *GLR_PFN_glDrawArrays)(GLenum m, GLint f, GLsizei c);
+typedef void(APIENTRY *GLR_PFN_glDepthMask)(GLboolean f);
 
-#define GLR_FUNCS(X) \
-    X(GLR_PFN_glGenTextures, glGenTextures) \
-    X(GLR_PFN_glBindTexture, glBindTexture) \
-    X(GLR_PFN_glTexImage2D, glTexImage2D) \
-    X(GLR_PFN_glTexParameteri, glTexParameteri) \
-    X(GLR_PFN_glDrawElements, glDrawElements) \
-    X(GLR_PFN_glViewport, glViewport) \
-    X(GLR_PFN_glClearColor, glClearColor) \
-    X(GLR_PFN_glClear, glClear) \
-    X(GLR_PFN_glEnable, glEnable) \
-    X(GLR_PFN_glDisable, glDisable) \
-    X(GLR_PFN_glPolygonOffset, glPolygonOffset) \
-    X(GLR_PFN_glPixelStorei, glPixelStorei) \
-    X(GLR_PFN_glReadPixels, glReadPixels) \
-    X(GLR_PFN_glGetString, glGetString) \
-    X(GLR_PFN_glBlendFunc, glBlendFunc) \
-    X(GLR_PFN_glDrawArrays, glDrawArrays) \
-    X(GLR_PFN_glDepthMask, glDepthMask) \
-    X(PFNGLCREATESHADERPROC, glCreateShader) \
-    X(PFNGLSHADERSOURCEPROC, glShaderSource) \
-    X(PFNGLCOMPILESHADERPROC, glCompileShader) \
-    X(PFNGLGETSHADERIVPROC, glGetShaderiv) \
-    X(PFNGLGETSHADERINFOLOGPROC, glGetShaderInfoLog) \
-    X(PFNGLDELETESHADERPROC, glDeleteShader) \
-    X(PFNGLCREATEPROGRAMPROC, glCreateProgram) \
-    X(PFNGLATTACHSHADERPROC, glAttachShader) \
-    X(PFNGLLINKPROGRAMPROC, glLinkProgram) \
-    X(PFNGLGETPROGRAMIVPROC, glGetProgramiv) \
-    X(PFNGLGETPROGRAMINFOLOGPROC, glGetProgramInfoLog) \
-    X(PFNGLUSEPROGRAMPROC, glUseProgram) \
-    X(PFNGLDELETEPROGRAMPROC, glDeleteProgram) \
-    X(PFNGLBINDATTRIBLOCATIONPROC, glBindAttribLocation) \
-    X(PFNGLGETUNIFORMLOCATIONPROC, glGetUniformLocation) \
-    X(PFNGLUNIFORM1IPROC, glUniform1i) \
-    X(PFNGLUNIFORM1FPROC, glUniform1f) \
-    X(PFNGLUNIFORM2FPROC, glUniform2f) \
-    X(PFNGLUNIFORM3FPROC, glUniform3f) \
-    X(PFNGLUNIFORM4FPROC, glUniform4f) \
-    X(PFNGLUNIFORM3FVPROC, glUniform3fv) \
-    X(PFNGLUNIFORMMATRIX4FVPROC, glUniformMatrix4fv) \
-    X(PFNGLGENBUFFERSPROC, glGenBuffers) \
-    X(PFNGLBINDBUFFERPROC, glBindBuffer) \
-    X(PFNGLBUFFERDATAPROC, glBufferData) \
-    X(PFNGLDELETEBUFFERSPROC, glDeleteBuffers) \
-    X(PFNGLGENVERTEXARRAYSPROC, glGenVertexArrays) \
-    X(PFNGLBINDVERTEXARRAYPROC, glBindVertexArray) \
-    X(PFNGLDELETEVERTEXARRAYSPROC, glDeleteVertexArrays) \
+#define GLR_FUNCS(X)                                               \
+    X(GLR_PFN_glGenTextures, glGenTextures)                        \
+    X(GLR_PFN_glBindTexture, glBindTexture)                        \
+    X(GLR_PFN_glTexImage2D, glTexImage2D)                          \
+    X(GLR_PFN_glTexParameteri, glTexParameteri)                    \
+    X(GLR_PFN_glDrawElements, glDrawElements)                      \
+    X(GLR_PFN_glViewport, glViewport)                              \
+    X(GLR_PFN_glClearColor, glClearColor)                          \
+    X(GLR_PFN_glClear, glClear)                                    \
+    X(GLR_PFN_glEnable, glEnable)                                  \
+    X(GLR_PFN_glDisable, glDisable)                                \
+    X(GLR_PFN_glPolygonOffset, glPolygonOffset)                    \
+    X(GLR_PFN_glPixelStorei, glPixelStorei)                        \
+    X(GLR_PFN_glReadPixels, glReadPixels)                          \
+    X(GLR_PFN_glGetString, glGetString)                            \
+    X(GLR_PFN_glBlendFunc, glBlendFunc)                            \
+    X(GLR_PFN_glDrawArrays, glDrawArrays)                          \
+    X(GLR_PFN_glDepthMask, glDepthMask)                            \
+    X(PFNGLCREATESHADERPROC, glCreateShader)                       \
+    X(PFNGLSHADERSOURCEPROC, glShaderSource)                       \
+    X(PFNGLCOMPILESHADERPROC, glCompileShader)                     \
+    X(PFNGLGETSHADERIVPROC, glGetShaderiv)                         \
+    X(PFNGLGETSHADERINFOLOGPROC, glGetShaderInfoLog)               \
+    X(PFNGLDELETESHADERPROC, glDeleteShader)                       \
+    X(PFNGLCREATEPROGRAMPROC, glCreateProgram)                     \
+    X(PFNGLATTACHSHADERPROC, glAttachShader)                       \
+    X(PFNGLLINKPROGRAMPROC, glLinkProgram)                         \
+    X(PFNGLGETPROGRAMIVPROC, glGetProgramiv)                       \
+    X(PFNGLGETPROGRAMINFOLOGPROC, glGetProgramInfoLog)             \
+    X(PFNGLUSEPROGRAMPROC, glUseProgram)                           \
+    X(PFNGLDELETEPROGRAMPROC, glDeleteProgram)                     \
+    X(PFNGLBINDATTRIBLOCATIONPROC, glBindAttribLocation)           \
+    X(PFNGLGETUNIFORMLOCATIONPROC, glGetUniformLocation)           \
+    X(PFNGLUNIFORM1IPROC, glUniform1i)                             \
+    X(PFNGLUNIFORM1FPROC, glUniform1f)                             \
+    X(PFNGLUNIFORM2FPROC, glUniform2f)                             \
+    X(PFNGLUNIFORM3FPROC, glUniform3f)                             \
+    X(PFNGLUNIFORM4FPROC, glUniform4f)                             \
+    X(PFNGLUNIFORM3FVPROC, glUniform3fv)                           \
+    X(PFNGLUNIFORMMATRIX4FVPROC, glUniformMatrix4fv)               \
+    X(PFNGLGENBUFFERSPROC, glGenBuffers)                           \
+    X(PFNGLBINDBUFFERPROC, glBindBuffer)                           \
+    X(PFNGLBUFFERDATAPROC, glBufferData)                           \
+    X(PFNGLDELETEBUFFERSPROC, glDeleteBuffers)                     \
+    X(PFNGLGENVERTEXARRAYSPROC, glGenVertexArrays)                 \
+    X(PFNGLBINDVERTEXARRAYPROC, glBindVertexArray)                 \
+    X(PFNGLDELETEVERTEXARRAYSPROC, glDeleteVertexArrays)           \
     X(PFNGLENABLEVERTEXATTRIBARRAYPROC, glEnableVertexAttribArray) \
-    X(PFNGLVERTEXATTRIBPOINTERPROC, glVertexAttribPointer) \
-    X(PFNGLACTIVETEXTUREPROC, glActiveTexture) \
-    X(PFNGLCOMPRESSEDTEXIMAGE2DPROC, glCompressedTexImage2D) \
-    X(PFNGLGENERATEMIPMAPPROC, glGenerateMipmap) \
-    X(PFNGLGENFRAMEBUFFERSPROC, glGenFramebuffers) \
-    X(PFNGLBINDFRAMEBUFFERPROC, glBindFramebuffer) \
-    X(PFNGLFRAMEBUFFERTEXTURE2DPROC, glFramebufferTexture2D) \
-    X(PFNGLCHECKFRAMEBUFFERSTATUSPROC, glCheckFramebufferStatus) \
+    X(PFNGLVERTEXATTRIBPOINTERPROC, glVertexAttribPointer)         \
+    X(PFNGLACTIVETEXTUREPROC, glActiveTexture)                     \
+    X(PFNGLCOMPRESSEDTEXIMAGE2DPROC, glCompressedTexImage2D)       \
+    X(PFNGLGENERATEMIPMAPPROC, glGenerateMipmap)                   \
+    X(PFNGLGENFRAMEBUFFERSPROC, glGenFramebuffers)                 \
+    X(PFNGLBINDFRAMEBUFFERPROC, glBindFramebuffer)                 \
+    X(PFNGLFRAMEBUFFERTEXTURE2DPROC, glFramebufferTexture2D)       \
+    X(PFNGLCHECKFRAMEBUFFERSTATUSPROC, glCheckFramebufferStatus)   \
     X(PFNGLDRAWBUFFERSPROC, glDrawBuffers)
 
 #define GLR_DECLARE(type, name) extern type glr_##name;
@@ -141,7 +141,8 @@ GLR_FUNCS(GLR_DECLARE)
 #define glCheckFramebufferStatus glr_glCheckFramebufferStatus
 #define glDrawBuffers glr_glDrawBuffers
 
-namespace gl {
-bool LoadGLFunctions();
-bool HasExtension(const char* name);
+namespace gl
+{
+    bool LoadGLFunctions();
+    bool HasExtension(const char *name);
 }
