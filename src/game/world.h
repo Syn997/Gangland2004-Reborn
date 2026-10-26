@@ -45,6 +45,7 @@ struct Agent {
     CharacterType* type = nullptr;
     std::string name;
     Team team = Team::Civilian;
+    int family = -1;                // the family the agent belongs to (original scripts; -1 = by team)
     Vec3 position;
     float yaw = 0;                  // the models face -Z: direction = (-sin yaw, 0, -cos yaw)
     int skin = 0;                   // clothing variant
@@ -71,6 +72,21 @@ struct Agent {
     float muzzleFlash = 0;               // seconds the muzzle flash is still shown
     float deadTime = 0;                  // seconds since death
     bool fleeing = false;                // civilians running from gunfire
+    bool outOfAmmo = false;              // the family's stock for the weapon is empty: cannot reload
+    float paralyzed = 0;                 // seconds left stunned (stun weapons, sprays): no moving, no fighting
+    bool healing = false;                // using medikits on himself (World::StartHealing)
+    float healTimer = 0;                 // seconds since the last 30 HP
+    // standing orders (original: patrolclick = command 0x1A, fortify = guard a building); World::Patrol / Guard
+    bool patrolling = false;             // walks between patrolA and patrolB; a guard has both at his post
+    Vec3 patrolA, patrolB;
+    bool patrolToB = true;
+    bool patrolRun = false;
+
+    // the original's Healer behaviour (Big Mamma: character type STOREMANAGER), World::UpdateHealer
+    bool healer = false;
+    int patientId = 0;                   // the man she is walking to / treating
+    bool treating = false;               // standing at the patient, healing him
+    float healerTimer = 0;
 
     // movement
     std::vector<Vec3> path;
@@ -81,6 +97,7 @@ struct Agent {
     bool stationary = false;        // civilians with something to do (store managers, customers): no strolling
 
     bool IsMoving() const { return pathIndex < path.size(); }
+    bool Paralyzed() const { return paralyzed > 0; }
     bool InVehicle() const { return vehicleId != 0; }
     bool Wounded() const;
     bool Armed() const { return weapon != nullptr; }
@@ -159,6 +176,16 @@ public:
     const std::deque<Agent>& Agents() const { return mAgents; }
     std::deque<Car>& Cars() { return mCars; }
     const NavGrid& Nav() const { return mNav; }
+    /// "[F1] Use medic-kit" (gangland.exe FUN_004bf8b0 / FUN_004bff90): a wounded unit with a HEAL animation
+    /// stands still and heals 30 HP a second, one medikit (ammo pool 3) to start and one more every second,
+    /// until he is healthy, out of medikits, or given another order. False if he cannot start.
+    bool StartHealing(Agent& agent);
+    /// A standing patrol between where the agent stands and `to` (he fights on the way and goes on after).
+    void Patrol(Agent& agent, const Vec3& to, bool run);
+    /// A guard post: he walks there, and returns to it after every fight.
+    void Guard(Agent& agent, const Vec3& post);
+    /// Damage from outside the fight (scripts: charactercmd.damage); kills at 0 health.
+    void Hurt(Agent& victim, float amount, Agent* attacker = nullptr) { Damage(victim, amount, attacker); }
     WorldTuning& Tuning() { return mTuning; }
 
     // --- saved games: objects keep their ids, so missions can refer to them after loading
@@ -170,8 +197,25 @@ public:
     std::function<void(Agent&)> onArrive;
     /// Called when an agent got into a car.
     std::function<void(Agent&, Car&)> onBoard;
+    /// Asked when an agent reloads: how many shots it gets (<= magazine). Unset: always a full magazine.
+    /// The game mode takes them from the family's ammunition stock.
+    std::function<int(Agent&, const WeaponDef&)> onReload;
+    /// Asked for every medikit an agent uses (StartHealing, then once a second): true if the family had one.
+    /// Unset: medikits are free.
+    std::function<bool(Agent&)> onUseMedikit;
+    /// Called when an agent is hurt by another one (before onDeath if the hit kills).
+    std::function<void(Agent& victim, Agent& attacker)> onHit;
     /// Called when an agent dies (killer may be null).
     std::function<void(Agent& victim, Agent* killer)> onDeath;
+
+    /// A gas grenade's cloud (gangland.exe FUN_004e7480 / FUN_004e7500): for 8 s, every 0.7 s everybody
+    /// within 6 m is paralyzed for 1-2 s - except THIEF, ROMANO and ANGELO (type numbers 0x19, 0x0A, 0x08).
+    struct GasCloud {
+        Vec3 position;
+        float age = 0;
+        float nextPulse = 0;
+    };
+    void AddGasCloud(const Vec3& position);
 
     /// Blood pools left by the dead (drawn by AppendDraws).
     struct BloodPool {
@@ -183,6 +227,10 @@ public:
 private:
     void UpdateAgent(Agent& agent, float dt);
     void UpdateAgentAnimation(Agent& agent, float dt);
+    void UpdateHealing(Agent& agent, float dt);
+    void UpdateHealer(Agent& agent, float dt);
+    void UpdatePatrol(Agent& agent);
+    Agent* FindPatient(const Agent& healer);
     // combat (world_combat.cpp)
     void UpdateCombat(Agent& agent, float dt);
     Agent* FindVisibleEnemy(const Agent& agent);
@@ -219,6 +267,8 @@ private:
     std::deque<Agent> mAgents;
     std::deque<Car> mCars;
     std::vector<BloodPool> mBlood;
+    std::vector<GasCloud> mGas;
+    void UpdateGas(float dt);
     int mNextId = 1;
     Random mRandom;
 };

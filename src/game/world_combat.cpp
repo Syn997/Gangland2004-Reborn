@@ -5,11 +5,14 @@
 //  At every entry of the state's "attackframes" one shot is fired:
 //
 //      hit chance = weapon Accuracy % x character Accuracy %
-//                   x (1 - 0.5 x distance / range)          (further = harder)
+//                   x (1 - 0.5 x distance / range)          (further = harder; guns only, not melee)
 //                   x 0.5 if the target crouches behind furniture
 //      damage     = weapon Damage x target Armor % x WorldTuning::damageScale
 //
 //  After "Cycles" shots the magazine is empty and the "<state>_RELOAD" animation plays.
+//  Stun weapons (WeaponType HIT_PARALYZE: the Bouncer's fists and bats) also paralyze the victim for 1 s per
+//  hit, sprays for 5 s and poison for 15 s (WeaponDef::ParalyzeSeconds): he stands still under spinning
+//  stars and cannot fight, so a Bouncer keeps a man busy while the others shoot him.
 // =====================================================================================================
 #include "audio/audio.h"
 #include "core/log.h"
@@ -47,6 +50,7 @@ void World::GiveWeapon(Agent& agent, const std::string& weaponId) {
     agent.weapon = weaponId.empty() ? nullptr : GetWeapons().Get(weaponId);
     agent.ammo = agent.weapon ? agent.weapon->magazine : 0;
     agent.reloading = false;
+    agent.outOfAmmo = false;
 }
 
 bool World::OpenBuilding(const LevelBuilding& building) {
@@ -57,6 +61,7 @@ void World::Attack(Agent& attacker, Agent& target, bool ordered) {
     if (!attacker.alive || !target.alive || &attacker == &target || !attacker.Armed()) return;
     attacker.targetId = target.id;
     attacker.orderedAttack = ordered;
+    attacker.healing = false;
     attacker.boardingVehicleId = 0;
 }
 
@@ -116,7 +121,19 @@ Agent* World::FindVisibleEnemy(const Agent& agent) {
 void World::UpdateCombat(Agent& a, float dt) {
     a.muzzleFlash = std::max(0.f, a.muzzleFlash - dt);
     if (!a.Armed() || a.InVehicle() || a.team == Team::Civilian) return;
+    if (a.healing) return;   // busy with the medikit (an attack order ends it)
+    if (a.Paralyzed()) {   // stunned: the attack in progress is lost, the target is kept for later
+        a.oneShotPlaying = false;
+        a.reloading = false;
+        return;
+    }
 
+    // an empty magazine and nothing left in the family's stock: no fighting until ammunition arrives
+    if (a.outOfAmmo && a.weapon->magazine > 0 && a.ammo <= 0) {
+        a.targetId = 0;
+        a.orderedAttack = false;
+        return;
+    }
     Agent* target = a.targetId ? FindAgent(a.targetId) : nullptr;
     if (target && (!target->alive || target->InVehicle())) {
         target = nullptr;
@@ -131,7 +148,15 @@ void World::UpdateCombat(Agent& a, float dt) {
     if (!target) return;
 
     const float distance = DistanceXZ(a.position, target->position);
-    const bool canHit = distance <= a.weapon->range && mNav.LineOfSight(a.position, target->position);
+    bool canHit = distance <= a.weapon->range && mNav.LineOfSight(a.position, target->position);
+    if (!canHit && a.orderedAttack) {
+        // on the way to the ordered target: whoever is in the way and in reach gets shot first
+        // (the order is kept: a.targetId stays, the walk goes on when he is down)
+        if (Agent* blocker = FindVisibleEnemy(a)) {
+            target = blocker;
+            canHit = true;
+        }
+    }
     if (!canHit) {
         if (a.orderedAttack || a.team == Team::Enemy) {
             if (!a.IsMoving() && !a.oneShotPlaying) MoveTo(a, target->position, true);   // close in
@@ -167,9 +192,17 @@ void World::UpdateCombat(Agent& a, float dt) {
     // start the next action: reload an empty magazine, otherwise attack again
     const bool crouch = BehindCover(a, *target);
     if (a.weapon->magazine > 0 && a.ammo <= 0) {
+        const int rounds = onReload ? std::clamp(onReload(a, *a.weapon), 0, a.weapon->magazine) : a.weapon->magazine;
+        if (rounds <= 0) {   // nothing left in the family's stock: stop fighting
+            a.outOfAmmo = true;
+            a.targetId = 0;
+            a.orderedAttack = false;
+            return;
+        }
+        a.outOfAmmo = false;
         PlayOnce(a, AttackAnimation(a, crouch, true));
         a.reloading = true;
-        a.ammo = a.weapon->magazine;
+        a.ammo = rounds;
     } else {
         PlayOnce(a, AttackAnimation(a, crouch, false));
         a.reloading = false;
@@ -187,12 +220,23 @@ void World::FireShot(Agent& shooter, Agent& target) {
         AlertEnemies(shooter, kHearingRadius);
     }
 
+    if (weapon.IsGasGrenade()) {   // it lands at the target and lets the gas out: no hit roll, no damage
+        AddGasCloud(target.position);
+        return;
+    }
     const float distance = DistanceXZ(shooter.position, target.position);
     float chance = weapon.accuracy / 100.f * shooter.type->Stats().accuracy / 100.f;
-    chance *= 1.f - 0.5f * std::clamp(distance / std::max(0.1f, weapon.range), 0.f, 1.f);
+    // guns lose accuracy with distance; a punch or a swing either reaches or it does not
+    if (!weapon.IsMelee()) chance *= 1.f - 0.5f * std::clamp(distance / std::max(0.1f, weapon.range), 0.f, 1.f);
     if (BehindCover(target, shooter)) chance *= 0.5f;
     chance = std::clamp(chance, 0.05f, 0.95f);
-    if (mRandom.Chance(chance)) Damage(target, weapon.damage, &shooter);
+    if (!mRandom.Chance(chance)) return;
+    Damage(target, weapon.damage, &shooter);
+    // stun weapons and sprays paralyze (the original sets miParalyzeUntilTime = now + time, keeps the longer one)
+    if (const float stun = weapon.ParalyzeSeconds(); stun > 0 && target.alive) {
+        target.paralyzed = std::max(target.paralyzed, stun);
+        target.oneShotPlaying = false;
+    }
 }
 
 void World::Damage(Agent& victim, float amount, Agent* attacker) {
@@ -201,6 +245,7 @@ void World::Damage(Agent& victim, float amount, Agent* attacker) {
                              : victim.team == Team::Enemy ? mTuning.enemyDamageTaken
                                                           : 1.f;
     victim.health -= amount * victim.type->Stats().damageTaken / 100.f * mTuning.damageScale * difficulty;
+    if (attacker && onHit) onHit(victim, *attacker);
     // fight back when hit out of the blue
     if (attacker && victim.Armed() && victim.team != Team::Civilian && !victim.targetId) victim.targetId = attacker->id;
     if (victim.health <= 0) Kill(victim, attacker);

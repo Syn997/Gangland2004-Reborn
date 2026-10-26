@@ -9,6 +9,7 @@
 //      --cam x,z,yaw,pitch,dist override the start camera
 //      --load <file.sav>        continue a saved game
 //      --profile <name>         play as this profile (created if it does not exist)
+//      --difficulty easy|normal|hard   overrides the profile's difficulty (tests)
 //      --size WxH               window size for this run (default: Reborn/settings.ini)
 //      --fullscreen             borderless fullscreen for this run
 //      --list                   print all levels and exit
@@ -48,6 +49,7 @@ struct AppOptions {
     bool fullscreen = false;
     std::string loadSave;          // --load
     std::string profile;           // --profile
+    int difficulty = -1;           // --difficulty (0 easy, 1 normal, 2 hard; -1: the profile's)
     bool listLevels = false, luaTest = false;
     std::string dumpNavPath;
     bool listBuildings = false;

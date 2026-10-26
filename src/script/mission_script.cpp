@@ -345,6 +345,16 @@ int LuaFamilyGetMoney(lua_State* L) {
     lua_pushnumber(L, HostOf(L)->Money());
     return 1;
 }
+int LuaFamilyAddAmmo(lua_State* L) {
+    // family.addammo([player,] pool, amount) - like the original's map setups
+    const int first = lua_gettop(L) >= 3 ? 2 : 1;
+    HostOf(L)->AddAmmo(luaL_checkint(L, first), luaL_checkint(L, first + 1));
+    return 0;
+}
+int LuaFamilyGetAmmo(lua_State* L) {
+    lua_pushnumber(L, HostOf(L)->Ammo(luaL_checkint(L, lua_gettop(L) >= 2 ? 2 : 1)));
+    return 1;
+}
 int LuaFamilySetBoss(lua_State* L) {
     HostOf(L)->SetFamilyBoss(luaL_checkint(L, 1));
     return 0;
@@ -499,6 +509,22 @@ int LuaGetCounter(lua_State* L) {
     lua_pushnumber(L, b->customerSpot.z);
     return 2;
 }
+int LuaTableRecruits(lua_State* L) {
+    // building.gettablerecruits(building) -> unit ids of the men for hire at its tables (the original's name)
+    lua_newtable(L);
+    const Business* b = BusinessArg(L, 1);
+    if (!b) return 1;
+    int index = 1;
+    for (const Business::Recruit& r : b->recruits) {
+        lua_pushnumber(L, r.agentId);
+        lua_rawseti(L, -2, index++);
+    }
+    return 1;
+}
+int LuaShowHire(lua_State* L) {
+    HostOf(L)->ShowHire(luaL_checkint(L, 1));
+    return 0;
+}
 int LuaShowBusiness(lua_State* L) {
     // reborn.showbusiness(building [, dialog])
     HostOf(L)->ShowBusiness(luaL_checkint(L, 1), lua_toboolean(L, 2) != 0);
@@ -561,6 +587,7 @@ void MissionScript::RegisterFunctions() {
         {"charactercmd", "inoffice", LuaInOffice},   {"charactercmd", "setdirection", LuaSetDirection},
         {"charactercmd", "setposition", LuaSetPosition},
         {"family", "setname", LuaFamilySetName},
+        {"family", "addammo", LuaFamilyAddAmmo},         {"family", "getammo", LuaFamilyGetAmmo},
         {"family", "getownedbuildings", LuaOwnedBuildings}, {"family", "getextortedbuildings", LuaExtortedBuildings},
         {"buildingcmd", "buildingbuy", LuaBuildingBuy},  {"buildingcmd", "startextortion", LuaStartExtortion},
         {"buildingcmd", "stopextortion", LuaStopExtortion},
@@ -571,6 +598,7 @@ void MissionScript::RegisterFunctions() {
         {"reborn", "setfeature", LuaSetFeature},         {"reborn", "feature", LuaHasFeature},
         {"reborn", "showbusiness", LuaShowBusiness},     {"building", "getstoremanager", LuaGetStoreManager},
         {"building", "getcounter", LuaGetCounter},
+        {"building", "gettablerecruits", LuaTableRecruits}, {"reborn", "showhire", LuaShowHire},
     };
     for (const auto& f : kNamespaced) {
         lua_pushstring(L, f.table);

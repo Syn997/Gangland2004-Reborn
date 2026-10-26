@@ -1,5 +1,6 @@
 // game/world.cpp - see world.h
 #include "game/world.h"
+#include "core/strings.h"
 
 #include "core/log.h"
 #include "game/character_library.h"
@@ -14,6 +15,7 @@ namespace reborn {
 namespace {
 
 const char* const kSelectionRingModel = "data/models/general/characters/character_selection/character_selection.mmo";
+const char* const kStunStarsModel = "data/models/general/effects/Stun_star/Stun_stars.mmo";
 const char* const kBloodModel = "data/models/general/effects/blood/blood.mmo";
 
 /// Yaw that makes a character (facing -Z) look along (dx, dz).
@@ -53,7 +55,8 @@ Agent* World::Spawn(const std::string& characterType, Team team, const Vec3& pos
     Agent agent;
     agent.id = mNextId++;
     agent.type = type;
-    agent.name = type->Name();
+    // the name the original shows ("Big Mamma"), or the character file's
+    agent.name = type->Stats().uiName.empty() ? type->Name() : type->Stats().uiName;
     agent.team = team;
     agent.position = mNav.NearestWalkable(position);
     agent.position.y = mNav.HeightAt(agent.position);
@@ -63,7 +66,11 @@ Agent* World::Spawn(const std::string& characterType, Team team, const Vec3& pos
     agent.wanderTimer = mRandom.Range(0, 6);
     agent.health = agent.maxHealth = type->Stats().hitPoints;
     mAgents.push_back(agent);
-    GiveWeapon(mAgents.back(), type->DefaultWeapon());
+    // Big Mamma heals her family (gangland.exe: character type 0x1B STOREMANAGER carries a Healer)
+    mAgents.back().healer = ToUpper(type->Id()) == "STOREMANAGER";
+    // level 1 of the type's AvailableWeapons, like the original (Bouncer: FIST_STUN, Hero: none)
+    const CharacterStats& stats = type->Stats();
+    GiveWeapon(mAgents.back(), stats.hasStartWeapon ? stats.startWeapon : type->DefaultWeapon());
     return &mAgents.back();
 }
 
@@ -133,6 +140,10 @@ Car* World::FindCar(int id) {
 
 void World::MoveTo(Agent& agent, const Vec3& target, bool run) {
     if (!agent.alive) return;
+    agent.healing = false;   // a new order ends healing
+    agent.patrolling = false;   // ... and a standing patrol or guard post
+    agent.patientId = 0;     // ... and a healer's round
+    agent.treating = false;
     agent.path = mNav.FindPath(agent.position, target);
     agent.pathIndex = 0;
     agent.running = run;
@@ -232,6 +243,7 @@ void World::PlanTrafficRoute(Car& car) {
 
 void World::Update(float dt) {
     for (BloodPool& b : mBlood) b.age += dt;
+    UpdateGas(dt);
     for (Agent& a : mAgents) UpdateAgent(a, dt);
     for (Car& c : mCars) UpdateCar(c, dt);
 }
@@ -253,10 +265,16 @@ void World::UpdateAgent(Agent& a, float dt) {
         if (const Car* car = FindCar(a.vehicleId)) a.position = car->vehicle.position;
         return;
     }
+    if (a.paralyzed > 0) a.paralyzed = std::max(0.f, a.paralyzed - dt);
+    if (a.healing) UpdateHealing(a, dt);
+    if (a.healer) UpdateHealer(a, dt);
+    if (a.patrolling) UpdatePatrol(a);
     UpdateCombat(a, dt);
     if (a.fleeing && !a.IsMoving()) a.fleeing = false;
     Vec3 velocity;
-    if (a.IsMoving()) {
+    if (a.Paralyzed()) {
+        // stunned: stands where he is; the path is kept and continued afterwards
+    } else if (a.IsMoving()) {
         const Vec3 waypoint = a.path[a.pathIndex];
         const Vec3 toWaypoint(waypoint.x - a.position.x, 0, waypoint.z - a.position.z);
         const float distance = Length(toWaypoint);
@@ -309,6 +327,150 @@ void World::UpdateAgent(Agent& a, float dt) {
     UpdateAgentAnimation(a, dt);
 }
 
+void World::AddGasCloud(const Vec3& position) {
+    mGas.push_back({position, 0, 0});
+    LogInfo("gas grenade at %.0f,%.0f", position.x, position.z);
+}
+
+void World::UpdateGas(float dt) {
+    constexpr float kRadius = 6.f, kPulse = 0.7f, kLifetime = 8.f;
+    for (GasCloud& g : mGas) {
+        g.age += dt;
+        while (g.nextPulse <= g.age && g.nextPulse <= kLifetime) {
+            g.nextPulse += kPulse;
+            for (Agent& a : mAgents) {
+                if (!a.alive || a.InVehicle() || DistanceXZ(a.position, g.position) > kRadius) continue;
+                const std::string type = ToUpper(a.type->Id());
+                if (type == "THIEF" || type == "ROMANO" || type == "ANGELO") continue;   // used to it
+                a.paralyzed = std::max(a.paralyzed, 1.f + mRandom.Range(0.f, 1.f));
+                a.oneShotPlaying = false;
+            }
+        }
+    }
+    mGas.erase(std::remove_if(mGas.begin(), mGas.end(), [&](const GasCloud& g) { return g.age > kLifetime; }), mGas.end());
+}
+
+void World::Patrol(Agent& a, const Vec3& to, bool run) {
+    const Vec3 from = a.position;
+    MoveTo(a, to, run);   // ends any order he had
+    a.patrolling = true;
+    a.patrolA = from;
+    a.patrolB = to;
+    a.patrolToB = true;
+    a.patrolRun = run;
+}
+
+void World::Guard(Agent& a, const Vec3& post) {
+    MoveTo(a, post, false);
+    a.patrolling = true;
+    a.patrolA = a.patrolB = post;
+    a.patrolToB = true;
+    a.patrolRun = false;
+}
+
+void World::UpdatePatrol(Agent& a) {
+    // busy: walking, fighting, stunned, healing - the patrol goes on afterwards
+    if (!a.alive || a.InVehicle() || a.IsMoving() || a.targetId || a.Paralyzed() || a.healing || a.treating) return;
+    const Vec3 next = a.patrolToB ? a.patrolB : a.patrolA;
+    if (DistanceXZ(a.position, next) > 1.f) {
+        MoveTo(a, next, a.patrolRun);
+        a.patrolling = true;   // MoveTo ends standing orders: this one goes on
+        if (a.path.empty()) a.patrolToB = !a.patrolToB;   // cannot get there: turn round
+        return;
+    }
+    a.patrolToB = !a.patrolToB;   // arrived: back to the other end (a guard stays: both ends are his post)
+}
+
+bool World::StartHealing(Agent& a) {
+    if (!a.alive || a.InVehicle() || a.healing || a.health >= a.maxHealth || !a.type->HasAnimation("heal")) return false;
+    if (onUseMedikit && !onUseMedikit(a)) return false;
+    a.healing = true;
+    a.healTimer = 0;
+    a.path.clear();
+    a.pathIndex = 0;
+    a.targetId = 0;
+    a.orderedAttack = false;
+    a.oneShotPlaying = false;
+    return true;
+}
+
+void World::UpdateHealing(Agent& a, float dt) {
+    constexpr float kHealPerSecond = 30.f;
+    a.healTimer += dt;
+    if (a.healTimer < 1.f) return;
+    a.healTimer -= 1.f;
+    a.health = std::min(a.maxHealth, a.health + kHealPerSecond);
+    // healthy, or no medikit for the next second: done
+    if (a.health >= a.maxHealth || (onUseMedikit && !onUseMedikit(a))) a.healing = false;
+}
+
+// The original's Healer (gangland.exe 0x48bf20, a state machine run every frame):
+//   find a patient (0x48c1f0): the nearest wounded member of her family within 20 m; none: look again in 0.3 s
+//   walk to him; within 2 m: face him and heal (state 0x17, HEAL animation)
+//   every 100 ms: +1 HP for him (free - no medikits) while he is alive, wounded and near; then the next one
+// Reborn runs it while she is free: not fighting, not walking somewhere on an order, not stunned.
+Agent* World::FindPatient(const Agent& healer) {
+    constexpr float kSearchRadius = 20.f;
+    Agent* best = nullptr;
+    float bestDistance = kSearchRadius;
+    for (Agent& other : mAgents) {
+        if (&other == &healer || !other.alive || other.InVehicle() || other.health >= other.maxHealth) continue;
+        if (other.team != healer.team || other.team == Team::Civilian || other.family != healer.family) continue;
+        const float d = DistanceXZ(other.position, healer.position);
+        if (d < bestDistance) {
+            bestDistance = d;
+            best = &other;
+        }
+    }
+    return best;
+}
+
+void World::UpdateHealer(Agent& a, float dt) {
+    constexpr float kReach = 2.f, kTick = 0.1f, kLookAgain = 0.3f;
+    if (!a.alive || a.InVehicle() || a.Paralyzed() || a.healing || a.targetId || a.team == Team::Civilian) {
+        a.patientId = 0;
+        a.treating = false;
+        return;
+    }
+    if (a.IsMoving() && !a.patientId) return;   // walking on an order
+    a.healerTimer += dt;
+    Agent* patient = a.patientId ? FindAgent(a.patientId) : nullptr;
+    if (patient && (!patient->alive || patient->health >= patient->maxHealth || patient->InVehicle())) patient = nullptr;
+    if (!patient) {
+        a.patientId = 0;
+        a.treating = false;
+        if (a.healerTimer < kLookAgain) return;
+        a.healerTimer = 0;
+        if (Agent* next = FindPatient(a)) {
+            MoveTo(a, next->position, false);
+            a.patientId = next->id;   // after MoveTo, which clears it
+        }
+        return;
+    }
+    const float distance = DistanceXZ(a.position, patient->position);
+    if (distance > kReach) {
+        a.treating = false;
+        if (!a.IsMoving()) {
+            MoveTo(a, patient->position, false);
+            a.patientId = patient->id;
+        }
+        return;
+    }
+    if (!a.treating) {   // arrived: stop and face him
+        a.treating = true;
+        LogInfo("%s heals %s (%.0f of %.0f hp)", a.name.c_str(), patient->name.c_str(), patient->health, patient->maxHealth);
+        a.path.clear();
+        a.pathIndex = 0;
+        a.healerTimer = 0;
+        a.yaw = std::atan2(-(patient->position.x - a.position.x), -(patient->position.z - a.position.z));
+        return;
+    }
+    while (a.healerTimer >= kTick && patient->health < patient->maxHealth) {
+        a.healerTimer -= kTick;
+        patient->health = std::min(patient->maxHealth, patient->health + 1.f);
+    }
+}
+
 void World::UpdateAgentAnimation(Agent& a, float dt) {
     if (a.oneShotPlaying) {
         a.animationTime += dt;
@@ -320,7 +482,7 @@ void World::UpdateAgentAnimation(Agent& a, float dt) {
         }
         return;
     }
-    std::string state = a.IsMoving() ? (a.running ? "run" : "walk") : "idle";
+    std::string state = a.healing || a.treating ? "heal" : a.IsMoving() && !a.Paralyzed() ? (a.running ? "run" : "walk") : "idle";
     if (state == "idle" && a.idleState != "idle" && a.type->HasAnimation(a.idleState) && !a.targetId) state = a.idleState;
     if (state == "run" && !a.type->HasAnimation("run")) state = "walk";
     const std::string wanted = AnimationVariant(a, state, false);   // limps when wounded
@@ -504,6 +666,19 @@ Car* World::CarAt(const Vec3& p) {
 
 void World::AppendDraws(Renderer& renderer, bool night, float time) {
     const GpuModel* ring = renderer.Models().Get(kSelectionRingModel);
+    // gas clouds: a wide green ring on the ground that fades out (Reborn has no particles yet)
+    if (ring)
+        for (const GasCloud& g : mGas) {
+            DynamicDraw d;
+            d.model = ring;
+            for (const GpuLayer& layer : ring->layers) d.layers.push_back(&layer);
+            const float grow = std::min(1.f, g.age * 3.f), fade = std::max(0.f, 1.f - g.age / 8.f);
+            d.world = Mat4::Translate(g.position + Vec3(0, 0.1f, 0)) * Mat4::RotateY(time * 0.3f) * Mat4::Scale(10.f * grow);
+            d.blend = BlendMode::Additive;
+            d.emissive = 1;
+            d.tint = Vec3(0.45f, 0.75f, 0.2f) * fade;
+            renderer.dynamics.push_back(d);
+        }
     for (Agent& a : mAgents) {
         if (a.InVehicle()) continue;
         const CharacterAnimation* anim = a.type->Animation(a.animation);
@@ -516,6 +691,17 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
         d.textures = &a.type->SkinTextures(a.skin, a.poor, renderer.Textures());
         renderer.characters.push_back(d);
         AppendWeaponDraw(renderer, a);
+
+        // a stunned man: the original's stars spin over his head (Stun_stars.mmo)
+        if (a.alive && a.Paralyzed())
+            if (const GpuModel* stars = renderer.Models().Get(kStunStarsModel)) {
+                DynamicDraw s;
+                s.model = stars;
+                for (const GpuLayer& layer : stars->layers) s.layers.push_back(&layer);
+                s.world = Mat4::Translate(a.position + Vec3(0, 2.1f + 0.05f * std::sin(time * 6.f), 0)) * Mat4::RotateY(time * 4.f);
+                s.emissive = 1;
+                renderer.dynamics.push_back(s);
+            }
 
         if (a.selected && ring) {
             DynamicDraw marker;

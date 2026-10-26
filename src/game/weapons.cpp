@@ -5,6 +5,8 @@
 #include "core/log.h"
 #include "core/strings.h"
 
+#include <cctype>
+
 namespace reborn {
 
 namespace {
@@ -28,7 +30,11 @@ const WeaponDef* WeaponLibrary::Get(const std::string& idIn) {
     if (!id.empty() && ini.Load(kWeaponDir + ToLower(id) + ".ini")) {
         weapon = std::make_unique<WeaponDef>();
         weapon->id = id;
-        weapon->name = ini.Get("display", "name", id);
+        weapon->name = Trim(ini.Get("display", "name"));
+        if (weapon->name.empty()) {   // no display name (melee weapons): "BASEBALLBATSPIKED" -> "Baseballbatspiked"
+            weapon->name = ToLower(id);
+            weapon->name[0] = (char)std::toupper((unsigned char)weapon->name[0]);
+        }
         weapon->damage = ini.GetFloat("properties", "damage", weapon->damage);
         weapon->range = ini.GetFloat("properties", "range", 15) * kDecimetres;
         weapon->accuracy = ini.GetFloat("properties", "accuracy", weapon->accuracy);
@@ -38,6 +44,11 @@ const WeaponDef* WeaponLibrary::Get(const std::string& idIn) {
         const std::string object = ini.Get("properties", "object");
         if (!object.empty()) weapon->model = kWeaponModelDir + object;
         weapon->sound = ini.Get("sound", "file");
+        weapon->cost = ini.GetInt("properties", "cost", 0);
+        weapon->ammoUsage = ini.GetInt("properties", "ammousage", 0);
+        weapon->ammoPool = ini.Get("properties", "ammopool").empty() ? -1 : ini.GetInt("properties", "ammopool", -1);
+        weapon->description = Trim(ini.Get("display", "descname"));
+        weapon->usedBy = Trim(ini.Get("display", "usedby"));
     } else if (!id.empty() && id != "NONE") {
         LogWarn("unknown weapon %s", id.c_str());
     }

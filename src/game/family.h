@@ -22,7 +22,7 @@
 //      [Family]
 //      Money      = 1000    start money (default: the original's 1000)
 //      Ammo       = 100,25,0,40,0,0
-//      BossMode   = ALL     ALL | NOBOSS
+//      BossMode   = ALL     NOBOSS | ALL | PARTIAL | WAR (see BossMode)
 // =====================================================================================================
 #pragma once
 
@@ -46,15 +46,30 @@ struct GameFeatures {
     bool Any() const { return family || economy || recruiting || phone || dynasty; }
 };
 
-enum class BossMode { All, NoBoss };
+/// Who runs the family (gangland.exe Family+0x194; Lua setbossmode / getbossmode; the numbers are the original's).
+/// It decides how much of the business income reaches the family (FUN_004f3ed0, Family::Share):
+enum class BossMode {
+    NoBoss = 0,    // the family has no boss above the player: you are the boss - all of the income
+    All = 1,       // an NPC boss (Vincenzo) runs everything - the income goes to him
+    Partial = 2,   // the boss lets you run a part (capo soto, chapter 4) - half of the income
+    War = 3,       // you used force against your own boss's family - nothing
+};
+BossMode ParseBossMode(const std::string& name);   // "NOBOSS", "all" ... (unknown: All)
+const char* BossModeName(BossMode mode);           // "NOBOSS", "ALL", "PARTIAL", "WAR"
 
 struct Family {
     static constexpr int kAmmoTypes = 6;
+    static constexpr int kMedikitPool = 3;   // ammo[3]: medikits (medickit.ini AmmoPool = 3)
 
     std::string name = "Family";
     int money = 0;
     std::array<int, kAmmoTypes> ammo{};
     BossMode bossMode = BossMode::All;
+    /// The part of collected business income the family keeps under its boss mode (rewards from the
+    /// scripts are paid in full - the original passes them with its "force" flag).
+    int Share(int income) const {
+        return bossMode == BossMode::NoBoss ? income : bossMode == BossMode::Partial ? income * 50 / 100 : 0;
+    }
     int bossId = 0;               // agent id of the boss (an NPC boss such as Vincenzo, or 0)
     bool bossIsNpc = false;       // the boss is controlled by the game, not by the player
     std::vector<int> safehouses;  // building ids

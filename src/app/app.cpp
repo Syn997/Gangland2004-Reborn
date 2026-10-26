@@ -184,6 +184,7 @@ GameContext App::Context() {
                     [this](const std::string& kind) { RequestSave(kind); },
                     [this](bool won) { ReportMissionResult(won); }};
     if (const Profile* profile = ActiveProfile()) ctx.difficulty = (int)profile->difficulty;
+    if (mOptions.difficulty >= 0) ctx.difficulty = mOptions.difficulty;
     return ctx;
 }
 
@@ -494,7 +495,8 @@ void App::Frame(float dt, bool draw) {
 
     // automated tests skip drawing in-game frames they do not capture (software GL is slow)
     const bool saving = !mPendingSaveKind.empty();
-    if (!draw && !saving && mScreen == Screen::InGame) {
+    // (a test click needs its frame drawn: the panels react to it while they are drawn)
+    if (!draw && !saving && !mClicked && mScreen == Screen::InGame) {
         mClicked = false;
         mWheel = 0;
         return;

@@ -30,6 +30,12 @@ const char* const kMoveMarkerModel = "data/models/general/cursor/cursor_move.mmo
 const char* const kOrderSound = "data/sound/ui/click.wav";
 const char* const kCollectSound = "data/sound/fx/reward.wav";
 const char* const kDealBackground = "data/user_interface/dialogs/dialog_npc_background.png";
+const char* const kForHireModel = "data/models/general/characters/for_hire/for_hire.mmo";
+const char* const kShopBackground = "data/user_interface/buy_weapons/background.png";
+const char* const kShopMarker = "data/user_interface/buy_weapons/weaponmarker.png";
+constexpr int kCrewPerCapo = 8;          // the original refuses a ninth soldier (FUN_004f4a80: list size > 7)
+constexpr int kAmmoBoxRounds = 50;       // Reborn: the shop's ammunition box (the original delivers ammo packs)
+constexpr int kAmmoBoxPrice = 1000;
 constexpr float kDealDistance = 2.6f;    // a unit this close to the store manager starts talking
 constexpr float kDealLeaveDistance = 6.f;
 constexpr Uint32 kDoubleClickMs = 350;
@@ -110,6 +116,23 @@ bool TacticalMode::Start(GameContext& ctx) {
     const Difficulty difficulty = (Difficulty)std::clamp(ctx.difficulty, 0, 2);
     tuning.playerDamageTaken = PlayerDamageTaken(difficulty);
     tuning.enemyDamageTaken = EnemyDamageTaken(difficulty);
+    // automated runs only: [Test] PlayerDamageTaken scales what your men take, so a test can check a
+    // mission's script flow (its end) without depending on how the autopilot fights
+    if (ctx.automatedTest) {
+        tuning.playerDamageTaken *= ini.GetFloat("test", "playerdamagetaken", 1.f);
+        const std::vector<std::string> hurt = SplitList(ini.Get("test", "hurtleader"));
+        if (hurt.size() == 2) {
+            mTestHurtAt = (float)std::atof(hurt[0].c_str());
+            mTestHurtDamage = (float)std::atof(hurt[1].c_str());
+        }
+        const std::vector<std::string> hurtType = SplitList(ini.Get("test", "hurttype"));
+        if (hurtType.size() == 4) mTestHurtFamily = std::atoi(hurtType[3].c_str());   // optional: of this family
+        if (hurtType.size() >= 3) {
+            mTestHurtTypeAt = (float)std::atof(hurtType[0].c_str());
+            mTestHurtType = ToUpper(hurtType[1]);
+            mTestHurtTypeDamage = (float)std::atof(hurtType[2].c_str());
+        }
+    }
 
     if (ctx.restore) {   // a saved game: buildings opened during play, and ids above the saved ones
         for (const std::string& idText : SplitList(ctx.restore->Get("world", "openbuildings")))
@@ -138,6 +161,15 @@ bool TacticalMode::Start(GameContext& ctx) {
         if (agent.team != Team::Player) return;
         car.selected = true;
         Say(agent.name + " gets into the " + car.vehicle.type->id);
+    };
+    mWorld.onReload = [this](Agent& agent, const WeaponDef& weapon) { return ReloadFromStock(agent, weapon); };
+    mWorld.onUseMedikit = [this](Agent& agent) {
+        // your family's medikits (ammo pool 3) with the weapons system on; everybody else has his own
+        if (!mFeatures.recruiting || agent.team != Team::Player) return true;
+        int& medikits = mFamily.ammo[Family::kMedikitPool];
+        if (medikits <= 0) return false;
+        --medikits;
+        return true;
     };
     mWorld.onDeath = [this](Agent& victim, Agent*) {
         if (victim.team == Team::Player) Say(victim.name + " is down!");
@@ -197,6 +229,8 @@ void TacticalMode::WriteSave(SaveWriter& out) {
         out.Set("Skin", a->skin);
         out.Set("Selected", a->selected);
         out.Set("Idle", a->idleState);
+        out.Set("Family", a->family);
+        out.Set("Stationary", a->stationary);
         const bool gang = std::find(mPlayerIds.begin(), mPlayerIds.end(), a->id) != mPlayerIds.end();
         const bool enemy = std::find(mEnemyIds.begin(), mEnemyIds.end(), a->id) != mEnemyIds.end();
         out.Set("List", gang ? "player" : enemy ? "enemy" : "");
@@ -234,6 +268,8 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
             a->skin = section.GetInt("skin", a->skin);
             a->selected = section.GetInt("selected", 0) != 0;
             a->idleState = SaveValue(section, "idle", "idle");
+            a->family = section.GetInt("family", -1);
+            a->stationary = section.GetInt("stationary", 0) != 0;
             const std::string list = SaveValue(section, "list");
             if (list == "player") mPlayerIds.push_back(a->id);
             if (list == "enemy") mEnemyIds.push_back(a->id);
@@ -281,6 +317,7 @@ void TacticalMode::SpawnPlayerUnits(const IniFile& ini) {
     const std::vector<std::string> weapons = SplitList(ini.Get("units", "playerweapons"));
     int placed = 0;
     for (const std::string& id : SplitList(ini.Get("units", "player", "HERO,HENCHMAN,HENCHMAN"))) {
+        if (ToUpper(id) == "NONE") break;   // Player = NONE: no gang at the start (conquest: the map setup places it)
         const Vec3 offset((float)(placed % 3) * 1.2f, 0, (float)(placed / 3) * 1.2f);   // three abreast
         Agent* a = mWorld.Spawn(id, Team::Player, start + offset, facing);
         if (!a) continue;
@@ -320,9 +357,29 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
     mWorldTime += dt * TimeScale();
     mWorld.Update(dt * TimeScale());
     if (ActiveEconomy()) UpdateEconomy(ctx, dt * TimeScale());
+    // ammunition arrived (shop, mission reward): units that ran dry can reload again
+    for (Agent& a : mWorld.Agents())
+        if (a.outOfAmmo && a.weapon && a.weapon->NeedsAmmo() &&
+            mFamily.ammo[std::clamp(a.weapon->ammoPool, 0, Family::kAmmoTypes - 1)] >= a.weapon->ammoUsage)
+            a.outOfAmmo = false;
     if (mTest.active) UpdateTestSequence(ctx);
+    // [Test] HurtLeader = seconds, damage: the gang's first man gets hurt (automated runs: dying, healing)
+    if (mTestHurtAt >= 0 && mWorldTime > mTestHurtAt && !mPlayerIds.empty()) {
+        mTestHurtAt = -1;
+        if (Agent* leader = mWorld.FindAgent(mPlayerIds.front())) mWorld.Hurt(*leader, mTestHurtDamage);
+    }
+    // [Test] HurtType = seconds, type, damage: the first living character of that type (e.g. the boss)
+    if (mTestHurtTypeAt >= 0 && mWorldTime > mTestHurtTypeAt) {
+        mTestHurtTypeAt = -1;
+        for (Agent& a : mWorld.Agents())
+            if (a.alive && ToUpper(a.type->Id()) == mTestHurtType && (mTestHurtFamily < 0 || a.family == mTestHurtFamily)) {
+                mWorld.Hurt(a, mTestHurtTypeDamage);
+                break;
+            }
+    }
     Renderer& renderer = ctx.renderer;
     mWorld.AppendDraws(renderer, IsNight(ctx.clock.hour), mTime);
+    if (ActiveEconomy()) QueueRecruitMarkers(ctx);
 
     // the order marker grows and fades
     if (mTime - mMarkerTime < kMarkerSeconds) {
@@ -384,6 +441,10 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
             UnloadSelectedCars();
             return true;
         }
+        if (e.key.keysym.sym == SDLK_F1) {   // the original's "[F1] Use medic-kit"
+            HealSelected();
+            return true;
+        }
         return false;
     default:
         return false;
@@ -392,7 +453,19 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
 
 std::string TacticalMode::HelpLine() const {
     return "Left click / drag: select  -  right click: move, attack, get in  -  double right click: run  -  "
-           "X: get out  -  Space: centre";
+           "X: get out  -  F1: medikit  -  Space: centre";
+}
+
+void TacticalMode::HealSelected() {
+    int started = 0, wounded = 0;
+    for (int id : mPlayerIds)
+        if (Agent* a = mWorld.FindAgent(id); a && a->alive && a->selected && a->health < a->maxHealth) {
+            ++wounded;
+            if (mWorld.StartHealing(*a)) ++started;
+        }
+    if (started > 0) Say(started == 1 ? "Using a medikit" : std::to_string(started) + " men use medikits");
+    else if (wounded == 0) Say("Nobody selected is hurt");
+    else Say("No medikits left");
 }
 
 // ================================================================================================ HUD
@@ -405,10 +478,16 @@ void TacticalMode::DrawHud(GameContext& ctx) {
     if (mDragging && IsDragBox()) DrawSelectionBox(ctx);
     if (PlayerInputEnabled()) DrawSelectionPanel(ctx);
     if (mFeatures.family) DrawFamilyHud(ctx);
-    mInfoRect = mDealRect = Rect{};
+    mInfoRect = mDealRect = mHireRect = mShopRect = Rect{};
     if (ActiveEconomy()) {
+        DrawRecruitLabels(ctx);
         DrawMoneyPops(ctx);
-        if (mDealBusiness < 0 || !PlayerInputEnabled()) DrawBusinessPanel(ctx);   // the dialog shows it all
+        if (PlayerInputEnabled()) {
+            DrawHireDialog(ctx);
+            DrawWeaponShop(ctx);
+        }
+        // the dialogs show it all
+        if ((mDealBusiness < 0 && mShopBusiness < 0) || !PlayerInputEnabled()) DrawBusinessPanel(ctx);
         if (PlayerInputEnabled()) DrawDealDialog(ctx);
     }
 
@@ -442,13 +521,30 @@ void TacticalMode::DrawFamilyHud(GameContext& ctx) {
     }
     ui.Text(font, money, right - moneyW + 18, 34, {1, 0.85f, 0.35f, 1});
 
+    // --- ammunition stocks (Recruiting): bullets, medikits, explosives, chemicals
+    if (mFeatures.recruiting) {
+        static const struct { int pool; const char* icon; } kPools[] = {
+            {0, "data/user_interface/ammobar/bulletlo.png"}, {3, "data/user_interface/ammobar/medkit.png"},
+            {4, "data/user_interface/ammobar/grenade.png"},  {5, "data/user_interface/ammobar/gasgrenade.png"}};
+        const UiFont* small = ui.Font("impact", 17);
+        float x = right - 10;
+        for (int i = 3; i >= 0; --i) {
+            const std::string count = std::to_string(mFamily.ammo[kPools[i].pool]);
+            const float w = ui.TextWidth(small, count) + 26;
+            x -= w + 6;
+            ui.Rect(x, 64, w + 4, 22, {0, 0, 0, 0.55f});
+            ui.Draw(ui.Image(kPools[i].icon), x + 2, 66, 18, 18);
+            ui.Text(small, count, x + 23, 65, {0.9f, 0.9f, 0.9f, 1});
+        }
+    }
+
     // --- leader bar (right edge): the boss, then the player's leaders
     std::vector<const Agent*> leaders;
     if (const Agent* boss = mWorld.FindAgent(mFamily.bossId); boss && boss->alive) leaders.push_back(boss);
     if (!mPlayerIds.empty())
         if (const Agent* capo = mWorld.FindAgent(mPlayerIds.front()); capo && capo->alive) leaders.push_back(capo);
     const float slot = 84, x = right - slot - 8;
-    float y = 72;
+    float y = mFeatures.recruiting ? 94 : 72;
     const UiFont* name = ui.Font("impact", 15);
     for (const Agent* a : leaders) {
         const bool isBoss = a->id == mFamily.bossId;
@@ -621,6 +717,11 @@ void TacticalMode::GiveOrder(GameContext& ctx, int windowX, int windowY, bool ru
 
     // right click on an enemy: attack
     Agent* clicked = AgentUnderCursor(ctx, windowX, windowY);
+    // right click on a man for hire: the "hire" dialog
+    if (Economy* economy = ActiveEconomy(); economy && mFeatures.recruiting && clicked && economy->HiringAt(clicked->id)) {
+        mHireAgent = clicked->id;
+        return;
+    }
     if (clicked && clicked->team == Team::Enemy && !units.empty()) {
         for (Agent* a : units) mWorld.Attack(*a, *clicked, true);
         mMarker = clicked->position;
@@ -729,7 +830,10 @@ void TacticalMode::StartEconomy(GameContext& ctx, const IniFile* save) {
     for (int id : mEconomy.BuildingsToOpen()) OpenBuildingNow(ctx, id);
     mEconomy.SetFamilyName(kPlayerFamily, mFamily.name);
     mEconomy.onCollect = [this](int family, int amount) {
-        if (family == kPlayerFamily) mFamily.money += amount;
+        if (family != kPlayerFamily) return amount;
+        const int kept = mFeatures.family ? mFamily.Share(amount) : amount;   // under Vincenzo: his money
+        mFamily.money += kept;
+        return kept;
     };
     if (save) mEconomy.Read(*save);
 }
@@ -748,8 +852,11 @@ void TacticalMode::UpdateEconomy(GameContext& ctx, float dt) {
                 made += b.earnedTotal;
             }
         }
-        LogInfo("economy: %d customers (%d in your businesses), family money %d, %d owned, %d extorted, made %d",
-                mEconomy.CustomersTotal(), ours, mFamily.money, owned, extorted, made);
+        int recruits = 0;
+        for (const Business& b : mEconomy.Businesses()) recruits += (int)b.recruits.size();
+        LogInfo("economy: %d customers (%d in your businesses), family money %d, %d owned, %d extorted, made %d, "
+                "%d for hire, ammo %d", mEconomy.CustomersTotal(), ours, mFamily.money, owned, extorted, made, recruits,
+                mFamily.ammo[0]);
     }
     for (const EconomyEvent& e : mEconomy.TakeEvents()) {
         if (e.family != kPlayerFamily) continue;
@@ -818,7 +925,7 @@ bool TacticalMode::OverEconomyPanel(GameContext& ctx, int windowX, int windowY) 
     if (!mFeatures.economy) return false;
     float x, y;
     WindowToCanvas(ctx, windowX, windowY, x, y);
-    for (const Rect& r : {mInfoRect, mDealRect})
+    for (const Rect& r : {mInfoRect, mDealRect, mHireRect, mShopRect})
         if (r.w > 0 && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return true;
     return false;
 }
@@ -938,7 +1045,22 @@ void TacticalMode::DrawDealDialog(GameContext& ctx) {
         mDealBusiness = -1;
         return;
     }
-    if (card(takeOverImage, 350, takeOver == DealState::Possible, takeOverCaption)) {
+    // an arms dealer you own sells you weapons ("TAKE OVER - lets you buy weapons")
+    const bool shop = b.kind == BusinessKind::ArmsDealer && b.owner == kPlayerFamily && mFeatures.recruiting;
+    if (shop) takeOverCaption = "BUY WEAPONS";
+    if (card(takeOverImage, 350, takeOver == DealState::Possible || shop, takeOverCaption)) {
+        if (shop) {
+            mShopBusiness = b.index;
+            mShopUnit = 0;
+            for (int id : mDealUnits)
+                if (const Agent* a = mWorld.FindAgent(id); a && a->alive && a->team == Team::Player) {
+                    mShopUnit = id;
+                    break;
+                }
+            mShopPage = mShopSelected = 0;
+            mDealBusiness = -1;
+            return;
+        }
         mFamily.money -= b.Cost();
         mEconomy.SetOwner(b, kPlayerFamily);
         GetAudio().PlaySound(kCollectSound, 0.6f);
@@ -952,6 +1074,187 @@ void TacticalMode::DrawDealDialog(GameContext& ctx) {
     ui.TextCentered(ui.Font("palatinolinotype", 22), "Never mind, I'm leaving!", bx + bw * 0.5f, by + 7,
                     hover ? UiColor{1, 0.9f, 0.5f, 1} : UiColor{1, 1, 1, 1});
     if (hover && ui.Clicked()) mDealBusiness = -1;
+}
+
+// ================================================================================================ recruiting
+
+int TacticalMode::ReloadFromStock(Agent& agent, const WeaponDef& weapon) {
+    // only your family pays, and only with the weapons system switched on
+    if (!mFeatures.recruiting || agent.team != Team::Player || !weapon.NeedsAmmo()) return weapon.magazine;
+    int& stock = mFamily.ammo[std::clamp(weapon.ammoPool, 0, Family::kAmmoTypes - 1)];
+    const int rounds = std::min(weapon.magazine, stock / weapon.ammoUsage);
+    stock -= rounds * weapon.ammoUsage;
+    if (rounds <= 0 && !agent.outOfAmmo) Say(agent.name + " is out of ammunition!");
+    return rounds;
+}
+
+void TacticalMode::QueueRecruitMarkers(GameContext& ctx) {
+    if (!mFeatures.recruiting) return;
+    const GpuModel* marker = ctx.renderer.Models().Get(kForHireModel);
+    if (!marker) return;
+    for (const Business& b : mEconomy.Businesses())
+        for (const Business::Recruit& r : b.recruits) {
+            const Agent* a = mWorld.FindAgent(r.agentId);
+            if (!a || !a->alive) continue;
+            DynamicDraw d;
+            d.model = marker;
+            for (const GpuLayer& layer : marker->layers) d.layers.push_back(&layer);
+            const float bob = 0.08f * std::sin(mTime * 3.f + a->id);
+            d.world = Mat4::Translate(a->position + Vec3(0, a->type->Height() + 0.35f + bob, 0)) * Mat4::RotateY(mTime * 1.5f);
+            d.emissive = 1;
+            ctx.renderer.dynamics.push_back(d);
+        }
+}
+
+void TacticalMode::DrawRecruitLabels(GameContext& ctx) {
+    if (!mFeatures.recruiting) return;
+    Ui& ui = ctx.ui;
+    const UiFont* font = ui.Font("impact", 15);
+    for (const Business& b : mEconomy.Businesses())
+        for (const Business::Recruit& r : b.recruits) {
+            const Agent* a = mWorld.FindAgent(r.agentId);
+            float x, y;
+            if (!a || !a->alive || !ProjectToCanvas(ctx, a->position + Vec3(0, a->type->Height() + 0.9f, 0), x, y)) continue;
+            const std::string text = "FOR HIRE " + Dollars(a->type->Stats().recruitCost);
+            const float w = ui.TextWidth(font, text) + 10;
+            ui.Rect(x - w * 0.5f, y - 2, w, 19, {0, 0, 0, 0.55f});
+            ui.TextCentered(font, text, x, y, {1, 0.85f, 0.35f, 1});
+        }
+}
+
+void TacticalMode::DrawHireDialog(GameContext& ctx) {
+    if (mHireAgent == 0) return;
+    Agent* recruit = mWorld.FindAgent(mHireAgent);
+    if (!recruit || !recruit->alive || !mEconomy.HiringAt(mHireAgent)) {
+        mHireAgent = 0;
+        return;
+    }
+    Ui& ui = ctx.ui;
+    const CharacterStats& stats = recruit->type->Stats();
+    const std::string name = stats.uiName.empty() ? recruit->name : stats.uiName;
+    const int cost = stats.recruitCost;
+    const float w = 460, h = 176, x = (Ui::kCanvasWidth - w) * 0.5f, y = Ui::kCanvasHeight - h - 60;
+    mHireRect = {x, y, w, h};
+    // "Hire %s - Cost: $%d" (the original's tooltip)
+    ui.Panel(x, y, w, h, "Hire " + name + " - Cost: " + Dollars(cost));
+    const UiFont* font = ui.Font("palatinolinotype", 19);
+    int soldiers = 0;
+    for (int id : mPlayerIds)
+        if (const Agent* a = mWorld.FindAgent(id); a && a->alive) ++soldiers;
+    soldiers = std::max(0, soldiers - 1);   // the first one is the capo
+    char line[160];
+    std::snprintf(line, sizeof(line), "%d hit points, upkeep %d food%s.  Your men: %d of %d.", (int)stats.hitPoints,
+                  stats.foodUpkeep, stats.liquorCost > 0 ? (", " + std::to_string(stats.liquorCost) + " liquor").c_str() : "",
+                  soldiers, kCrewPerCapo);
+    ui.Text(font, line, x + 18, y + 48, {0.92f, 0.92f, 0.9f, 1}, 0.9f);
+    const bool full = soldiers >= kCrewPerCapo, poor = mFamily.money < cost;
+    const std::string why = full ? "Your capo cannot lead more men." : poor ? "Not enough money." : "";
+    if (!why.empty()) ui.Text(font, why, x + 18, y + 74, {1, 0.45f, 0.35f, 1}, 0.9f);
+    if (ui.Button("HIRE", x + 30, y + h - 58, 180, 40, !full && !poor)) {
+        mFamily.money -= cost;
+        mEconomy.TakeRecruit(recruit->id);
+        recruit->team = Team::Player;
+        recruit->stationary = false;
+        recruit->selected = true;
+        recruit->name = name;
+        mPlayerIds.push_back(recruit->id);
+        GetAudio().PlaySound(kCollectSound, 0.6f);
+        Say(name + " joins your gang");
+        mHireAgent = 0;
+        return;
+    }
+    if (ui.Button("NOT NOW", x + w - 210, y + h - 58, 180, 40)) mHireAgent = 0;
+}
+
+void TacticalMode::DrawWeaponShop(GameContext& ctx) {
+    std::vector<Business>& businesses = mEconomy.Businesses();
+    if (mShopBusiness < 0 || mShopBusiness >= (int)businesses.size()) return;
+    Agent* unit = mWorld.FindAgent(mShopUnit);
+    if (!unit || !unit->alive) {
+        mShopBusiness = -1;
+        return;
+    }
+    Ui& ui = ctx.ui;
+    // what this man can carry ([AvailableWeapons] of his character) and the arms dealer sells (Cost > 0)
+    std::vector<const WeaponDef*> offers;
+    for (const std::string& id : unit->type->Stats().availableWeapons)
+        if (const WeaponDef* w = GetWeapons().Get(id); w && w->cost > 0) offers.push_back(w);
+    const int perPage = 3, pages = std::max(1, ((int)offers.size() + perPage - 1) / perPage);
+    mShopPage = std::clamp(mShopPage, 0, pages - 1);
+    mShopSelected = std::clamp(mShopSelected, 0, std::max(0, (int)offers.size() - 1));
+
+    // the original window (512 x 512 artwork): portrait box, info box, description box, three weapon cards
+    const float scale = 1.3f, w = 512 * scale, h = 456 * scale;
+    const float x = (Ui::kCanvasWidth - w) * 0.5f, y = (Ui::kCanvasHeight - h) * 0.5f;
+    mShopRect = {x, y, w, h};
+    auto px = [&](float v) { return x + v * scale; };
+    auto py = [&](float v) { return y + v * scale; };
+    ui.Draw(ui.Image(kShopBackground), x, y, w, 512 * scale, {}, 0, 0, 1, 1);
+    const UiFont* title = ui.Font("impact", 22);
+    const UiFont* font = ui.Font("palatinolinotype", 18);
+    const UiColor gold{1, 0.82f, 0.38f, 1}, text{0.92f, 0.94f, 0.96f, 1}, grey{0.7f, 0.75f, 0.8f, 1};
+
+    // portrait box: who is buying
+    ui.TextCentered(title, unit->name, px(105), py(30), gold);
+    ui.TextCentered(font, "carries", px(105), py(70), grey);
+    ui.TextCentered(font, unit->weapon ? unit->weapon->name : "nothing", px(105), py(92), text);
+    ui.TextCentered(font, "Your money", px(105), py(150), grey);
+    ui.TextCentered(title, Dollars(mFamily.money), px(105), py(172), gold);
+
+    // info + description of the selected weapon
+    const WeaponDef* selected = offers.empty() ? nullptr : offers[mShopSelected];
+    if (selected) {
+        ui.Text(title, selected->name, px(222), py(26), gold);
+        ui.Text(font, selected->description, px(222), py(56), text, 0.9f);
+        char stats[160];
+        if (selected->magazine > 0)
+            std::snprintf(stats, sizeof(stats), "Damage %d   Range %d m   Magazine %d", (int)selected->damage,
+                          (int)selected->range, selected->magazine);
+        else
+            std::snprintf(stats, sizeof(stats), "Damage %d   close combat", (int)selected->damage);
+        ui.Text(font, stats, px(222), py(82), text, 0.9f);
+        ui.Text(title, Dollars(selected->cost), px(222), py(106), gold);
+        ui.TextBox(font, selected->usedBy.empty() ? "" : "Used by " + selected->usedBy, px(222), py(166), 270 * scale, grey, 0.85f);
+        if (selected->NeedsAmmo())
+            ui.Text(font, "Family stock: " + std::to_string(mFamily.ammo[std::clamp(selected->ammoPool, 0, 5)]) + " rounds",
+                    px(222), py(214), text, 0.85f);
+    } else {
+        ui.TextBox(font, unit->name + " cannot use the weapons sold here.", px(222), py(30), 270 * scale, text);
+    }
+
+    // the three cards of this page
+    for (int i = 0; i < perPage; ++i) {
+        const int index = mShopPage * perPage + i;
+        if (index >= (int)offers.size()) break;
+        const float cx = px(24 + i * 158.f), cy = py(256), cw = 154 * scale, ch = 154 * scale;
+        const bool hover = ui.Hover(cx, cy, cw, ch);
+        if (index == mShopSelected) ui.Draw(ui.Image(kShopMarker), cx, cy, cw, ch, {1, 0.85f, 0.35f, 1}, 0, 0, 156.f / 256.f, 156.f / 256.f);
+        ui.TextBox(title, offers[index]->name, cx + 8, cy + 40, cw - 16, hover ? gold : text, 0.95f);
+        ui.TextCentered(title, Dollars(offers[index]->cost), cx + cw * 0.5f, cy + ch - 30, gold);
+        if (hover && ui.Clicked()) mShopSelected = index;
+    }
+
+    // buttons: < > pages, buy, ammunition box, exit
+    const float by = py(418);
+    if (pages > 1) {
+        if (ui.Button("<", px(24), by, 50, 36, mShopPage > 0)) --mShopPage;
+        if (ui.Button(">", px(24) + 58, by, 50, 36, mShopPage + 1 < pages)) ++mShopPage;
+    }
+    const bool canBuy = selected && mFamily.money >= selected->cost && unit->weapon != selected;
+    if (ui.Button("BUY", px(150), by, 150, 36, canBuy)) {
+        mFamily.money -= selected->cost;
+        mWorld.GiveWeapon(*unit, selected->id);
+        GetAudio().PlaySound(kCollectSound, 0.6f);
+        Say(unit->name + " takes the " + selected->name);
+    }
+    if (ui.Button("AMMO +" + std::to_string(kAmmoBoxRounds) + "  " + Dollars(kAmmoBoxPrice), px(150) + 160, by, 200, 36,
+                  mFamily.money >= kAmmoBoxPrice)) {
+        mFamily.money -= kAmmoBoxPrice;
+        mFamily.ammo[0] += kAmmoBoxRounds;
+        for (Agent& a : mWorld.Agents()) a.outOfAmmo = a.outOfAmmo && a.team != Team::Player;
+        Say("Ammunition delivered: " + std::to_string(kAmmoBoxRounds) + " rounds");
+    }
+    if (ui.Button("EXIT", px(400), by, 110, 36)) mShopBusiness = -1;
 }
 
 // ================================================================================================ helpers

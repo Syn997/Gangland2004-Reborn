@@ -9,7 +9,11 @@
 //      AttackState = SHOOTHANDGUN     character animation used to attack (default ATTACK)
 //      WeaponType = BULLET    BULLET, HIT (melee), ACIDSPRAY ...
 //      Object = weapons/handgun.mmo   model in data/models/general/items/, held in the hand
-//      [Display]  Name = Revolver ...
+//      Cost = 4000            price at an arms dealer
+//      AmmoPool = 0           the family's ammunition stock it uses (0 bullets, 3 medikits, 4 explosives,
+//                             5 chemicals; no key = needs no ammunition)
+//      AmmoUsage = 1          taken from the stock per shot
+//      [Display]  Name = Revolver, DescName = Smith & Wesson Magnum 500, UsedBy = ...
 //      [Sound]    File = data/sound/attack/barrel1.wav
 //
 //  Weapon models have a "weapon" layer (grip at the origin, barrel along -Z) and an "attack" layer
@@ -35,8 +39,21 @@ struct WeaponDef {
     std::string type = "BULLET";
     std::string model;           // virtual path of the .mmo (may be empty)
     std::string sound;
+    int cost = 0;                // arms dealer price (0 = not for sale)
+    int ammoPool = -1;           // family ammunition stock (-1 = none needed)
+    int ammoUsage = 0;           // per shot
+    std::string description;     // [Display] DescName
+    std::string usedBy;          // [Display] UsedBy
 
-    bool IsMelee() const { return type == "HIT"; }
+    bool NeedsAmmo() const { return ammoPool >= 0 && ammoUsage > 0 && magazine > 0; }
+
+    bool IsMelee() const { return type.compare(0, 3, "HIT") == 0; }   // HIT, HIT_PARALYZE, HIT_POISON
+    bool IsGasGrenade() const { return type == "GASGRENADE"; }       // lands at the target: World::GasCloud
+    /// Seconds a hit paralyzes the victim (gangland.exe FUN_004ab520, by weapon type): HIT_PARALYZE 1 s
+    /// (refreshed by every further hit), ACIDSPRAY / PEPPERSPRAY 5 s, HIT_POISON 15 s; others 0.
+    float ParalyzeSeconds() const {
+        return type == "HIT_PARALYZE" ? 1.f : (type == "ACIDSPRAY" || type == "PEPPERSPRAY") ? 5.f : type == "HIT_POISON" ? 15.f : 0.f;
+    }
 };
 
 class WeaponLibrary {

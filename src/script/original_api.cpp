@@ -1,0 +1,1256 @@
+// script/original_api.cpp - see original_api.h
+//
+// Each function below names the original call it implements and its arguments as the original scripts
+// pass them (read from their bytecode). "x, y" are the original's ground coordinates = Reborn's x, z.
+#include "script/original_api.h"
+
+#include "core/log.h"
+#include "core/random.h"
+#include "core/strings.h"
+#include "game/character_library.h"
+#include "game/economy.h"
+#include "game/family.h"
+#include "game/level.h"
+#include "game/world.h"
+#include "script/original_runtime.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <set>
+
+extern "C" {
+#include "lauxlib.h"
+#include "lua.h"
+}
+
+namespace reborn {
+
+namespace {
+
+// ------------------------------------------------------------------------------------------ helpers
+
+struct ApiContext {
+    OriginalApi* api;
+    OriginalRuntime* runtime;
+};
+
+OriginalApi& Api(lua_State* L) { return *static_cast<ApiContext*>(lua_touserdata(L, lua_upvalueindex(1)))->api; }
+OriginalHost& Host(lua_State* L) { return Api(L).Host(); }
+World& W(lua_State* L) { return Host(L).HostWorld(); }
+const Level& Lv(lua_State* L) { return Host(L).HostLevel(); }
+
+Random& Rng(lua_State* L) { return Api(L).random; }
+
+/// The family set by the last family.* call (world.familysetup does not name it).
+int& CurrentFamily(lua_State* L) { return Api(L).currentFamily; }
+
+/// Numbers may arrive as strings (arg[0] is a string in the original too).
+bool ToInt(lua_State* L, int index, int& out) {
+    if (lua_isnumber(L, index)) {
+        out = (int)lua_tonumber(L, index);
+        return true;
+    }
+    return false;
+}
+
+ScriptFamily* FamilyArg(lua_State* L, int index) {
+    int id;
+    if (!ToInt(L, index, id)) return nullptr;
+    std::vector<ScriptFamily>& families = Host(L).HostFamilies();
+    for (ScriptFamily& f : families)
+        if (f.id == id) {
+            CurrentFamily(L) = id;
+            return &f;
+        }
+    return nullptr;
+}
+
+Agent* UnitArg(lua_State* L, int index) {
+    int id;
+    if (!ToInt(L, index, id) || id <= 0) return nullptr;
+    return W(L).FindAgent(id);
+}
+
+Business* BusinessArg(lua_State* L, int index) {
+    int id;
+    Economy* economy = Host(L).HostEconomy();
+    if (!economy || !ToInt(L, index, id)) return nullptr;
+    return economy->OfBuilding(id);
+}
+
+std::string StringArg(lua_State* L, int index) { return lua_isstring(L, index) ? lua_tostring(L, index) : ""; }
+
+/// A list for Lua: index 0, 1, 2 ...
+void PushList(lua_State* L, const std::vector<int>& ids) {
+    lua_newtable(L);
+    for (size_t i = 0; i < ids.size(); ++i) {
+        lua_pushnumber(L, ids[i]);
+        lua_rawseti(L, -2, (int)i);
+    }
+}
+
+int PushIdOrNil(lua_State* L, int id) {
+    if (id <= 0) lua_pushnil(L);
+    else lua_pushnumber(L, id);
+    return 1;
+}
+
+int PushBuildingOrNil(lua_State* L, int building) {
+    if (building < 0) lua_pushnil(L);
+    else lua_pushnumber(L, building);
+    return 1;
+}
+
+int PushFamilyOrNil(lua_State* L, int family) {
+    if (family < 0) lua_pushnil(L);
+    else lua_pushnumber(L, family);
+    return 1;
+}
+
+std::string KindOf(const Business& b) { return BusinessKindName(b.kind); }
+
+/// "ARMS_DEALER_1" -> "ARMSDEALER_1", "POLICESTATION_FRONT" -> "POLICESTATION"
+std::string TypeOf(const Business& b) { return OriginalApi::BuildingTypeName(b.frontPart->type); }
+
+/// "BUILDING_TYPE_ARMSDEALER_1" -> "ARMSDEALER_1": a few scripts spell the type with the constant's prefix.
+std::string BareName(const std::string& name, const char* prefix) {
+    const std::string upper = ToUpper(Trim(name));
+    return StartsWith(upper, prefix) ? upper.substr(std::string(prefix).size()) : upper;
+}
+
+bool BusinessMatches(const Business& b, const std::string& kind, const std::string& type, int notExtortedBy,
+                     int notOwnedBy) {
+    if (!kind.empty() && KindOf(b) != BareName(kind, "BUILDING_KIND_")) return false;
+    if (!type.empty() && TypeOf(b) != BareName(type, "BUILDING_TYPE_")) return false;
+    if (notExtortedBy >= 0 && b.extortioner == notExtortedBy) return false;
+    if (notOwnedBy >= 0 && b.owner == notOwnedBy) return false;
+    return true;
+}
+
+int OptFamily(lua_State* L, int index) {
+    int id;
+    return ToInt(L, index, id) ? id : -1;
+}
+
+Vec3 BusinessPoint(lua_State* L, const Business& b) {
+    Vec3 p;
+    Lv(L).BuildingToWorld(b.front, 5, 5, p);   // the original measures from building coordinates (5, 5)
+    return p;
+}
+
+/// `group`: the character joins the capo's group (the player controls it); otherwise he is one of the
+/// family's soldiers (the boss's household, guards ...).
+void JoinFamily(lua_State* L, ScriptFamily& f, Agent& a, bool group) {
+    a.family = f.id;
+    a.team = f.id == 0 ? (group || a.id == f.capo ? Team::Player : Team::Ally) : Team::Enemy;
+    a.stationary = false;
+    if (std::find(f.members.begin(), f.members.end(), a.id) == f.members.end()) f.members.push_back(a.id);
+    (void)L;
+}
+
+// ------------------------------------------------------------------------------------------ mm / fw
+
+int MmCdebug(lua_State* L) {
+    LogInfo("original script: %s", StringArg(L, 1).c_str());
+    return 0;
+}
+
+int FwGetGameTime(lua_State* L) {
+    lua_pushnumber(L, Host(L).HostTime() * 1000.0);
+    return 1;
+}
+
+int FwLocalize(lua_State* L) {
+    // fw.localize(text, category, arg1, arg2 ...) -> text with %1, %2 ... replaced
+    std::string text = StringArg(L, 1);
+    const int args = lua_gettop(L);
+    for (int i = args; i >= 3; --i) {   // %10 before %1
+        const std::string key = "%" + std::to_string(i - 2);
+        const std::string value = lua_isstring(L, i) ? lua_tostring(L, i) : "";
+        for (size_t at = text.find(key); at != std::string::npos; at = text.find(key, at + value.size()))
+            text.replace(at, key.size(), value);
+    }
+    lua_pushstring(L, text.c_str());
+    return 1;
+}
+
+int FwOnScreenMessage(lua_State* L) {
+    // fw.onscreenmessage(family, text)
+    Host(L).HostMessage(OptFamily(L, 1), StringArg(L, 2));
+    return 0;
+}
+
+int FwRand(lua_State* L) {
+    lua_pushnumber(L, Rng(L).Next01());
+    return 1;
+}
+
+int FwFormatSeconds(lua_State* L) {
+    const int seconds = std::max(0, (int)luaL_checknumber(L, 1));
+    char text[32];
+    std::snprintf(text, sizeof(text), "%d:%02d", seconds / 60, seconds % 60);
+    lua_pushstring(L, text);
+    return 1;
+}
+
+int FwAutosave(lua_State* L) {
+    // fw.autosave(slot, title, picture)
+    Host(L).HostAutosave(StringArg(L, 2));
+    return 0;
+}
+
+int FwStringToUserdata(lua_State* L) {
+    // the original turns arg[0] back into its family userdata; Reborn's handles are numbers
+    if (lua_isnumber(L, 1)) lua_pushnumber(L, lua_tonumber(L, 1));
+    else lua_pushvalue(L, 1);
+    return 1;
+}
+
+int FwUserdataToString(lua_State* L) {
+    if (lua_isnumber(L, 1)) lua_pushstring(L, std::to_string((long long)lua_tonumber(L, 1)).c_str());
+    else lua_pushstring(L, StringArg(L, 1).c_str());
+    return 1;
+}
+
+int FwStartScript(lua_State* L) {
+    // fw.startscript(path, family, arguments ...)
+    std::vector<std::string> args;
+    for (int i = 3; i <= lua_gettop(L); ++i) args.push_back(StringArg(L, i));
+    Host(L).HostStartScript(StringArg(L, 1), OptFamily(L, 2), args);
+    return 0;
+}
+
+int FwSetObjective(lua_State* L) {
+    // fw.setobjective(family, text ...)
+    Host(L).HostDescription(OptFamily(L, 1), StringArg(L, 2));
+    return 0;
+}
+
+int FwSplashScreen(lua_State* L) {
+    // fw.splashscreen(picture, text, music, headline)
+    Host(L).HostSplash(StringArg(L, 1), StringArg(L, 2), StringArg(L, 3), StringArg(L, 4));
+    return 0;
+}
+
+int FwEndGame(lua_State* L) {
+    Host(L).HostLevelEnd(true, "");
+    return 0;
+}
+
+std::set<std::string>& WorldStateTags(lua_State* L) { return Api(L).worldStateTags; }
+int FwDefineWsTag(lua_State* L) {
+    WorldStateTags(L).insert(StringArg(L, 1));
+    return 0;
+}
+
+int FwIsWsTagDefined(lua_State* L) {
+    lua_pushboolean(L, WorldStateTags(L).count(StringArg(L, 1)) != 0);
+    return 1;
+}
+
+// ------------------------------------------------------------------------------------------ mission
+
+int MissionGetLastEvent(lua_State* L) {
+    // mission.getlastevent(family) -> the oldest event not read yet ("StartMission" ...), nil if none
+    ScriptFamily* f = FamilyArg(L, 1);
+    if (!f || f->events.empty()) return 0;
+    lua_pushstring(L, f->events.front().c_str());
+    f->events.pop_front();
+    return 1;
+}
+
+int MissionShowOkCloseDialog(lua_State* L) {
+    // mission.showokclosedialog(family, text, picture): a job offer
+    Host(L).HostBossDialog(OptFamily(L, 1), StringArg(L, 2), true);
+    return 0;
+}
+
+int MissionShowCloseDialog(lua_State* L) {
+    // mission.showclosedialog(family, text, ?)
+    Host(L).HostBossDialog(OptFamily(L, 1), StringArg(L, 2), false);
+    return 0;
+}
+
+int MissionAcceptMission(lua_State* L) {
+    if (ScriptFamily* f = FamilyArg(L, 1)) f->events.push_back("StartMission");
+    return 0;
+}
+
+int MissionEndMission(lua_State* L) {
+    if (ScriptFamily* f = FamilyArg(L, 1)) f->events.push_back("MissionComplete");
+    return 0;
+}
+
+int MissionEndScript(lua_State* L) {
+    Host(L).HostJobEnded(OptFamily(L, 1));
+    return 0;
+}
+
+int MissionSetDescription(lua_State* L) {
+    // mission.setdescription(family, short text, long text, ?)
+    if (ScriptFamily* f = FamilyArg(L, 1)) f->description = StringArg(L, 2);
+    Host(L).HostDescription(OptFamily(L, 1), StringArg(L, 2));
+    return 0;
+}
+
+int MissionRegisterContract(lua_State*) { return 0; }   // the contract marker is set by charactercmd.setcontract
+
+int MissionSetWarMode(lua_State* L) {
+    LogInfo("original script: family %d is at war", OptFamily(L, 1));
+    return 0;
+}
+
+int MissionAddBuildingMarker(lua_State* L) {
+    int building;
+    if (ToInt(L, 2, building)) Host(L).HostBuildingMarker(OptFamily(L, 1), building, true);
+    return 0;
+}
+
+int MissionRemoveBuildingMarker(lua_State* L) {
+    int building;
+    if (ToInt(L, 2, building)) Host(L).HostBuildingMarker(OptFamily(L, 1), building, false);
+    return 0;
+}
+
+// ------------------------------------------------------------------------------------------ family
+
+int FamilyGetFamilies(lua_State* L) {
+    std::vector<int> ids;
+    for (const ScriptFamily& f : Host(L).HostFamilies()) ids.push_back(f.id);
+    lua_newtable(L);   // family 0 is a valid family: push the numbers themselves
+    for (size_t i = 0; i < ids.size(); ++i) {
+        lua_pushnumber(L, ids[i]);
+        lua_rawseti(L, -2, (int)i);
+    }
+    return 1;
+}
+
+int FamilyGetPlayerInfo(lua_State* L) {
+    ScriptFamily* f = FamilyArg(L, 1);
+    lua_newtable(L);
+    lua_pushstring(L, "ai");
+    lua_pushboolean(L, f && f->ai);
+    lua_settable(L, -3);
+    lua_pushstring(L, "name");
+    lua_pushstring(L, f ? f->name.c_str() : "");
+    lua_settable(L, -3);
+    return 1;
+}
+
+int FamilyGetCapo(lua_State* L) {
+    ScriptFamily* f = FamilyArg(L, 1);
+    return PushIdOrNil(L, f ? f->capo : 0);
+}
+
+int FamilySetCapo(lua_State* L) {
+    ScriptFamily* f = FamilyArg(L, 1);
+    Agent* a = UnitArg(L, 2);
+    if (f && a) {
+        f->capo = a->id;
+        JoinFamily(L, *f, *a, true);
+    }
+    return 0;
+}
+
+int FamilyGetCaposottos(lua_State* L) {
+    PushList(L, {});
+    return 1;
+}
+
+int FamilyGetKillCount(lua_State* L) {
+    ScriptFamily* f = FamilyArg(L, 1);
+    lua_pushnumber(L, f ? f->kills : 0);
+    return 1;
+}
+
+int FamilyGetMoney(lua_State* L) {
+    ScriptFamily* f = FamilyArg(L, 1);
+    lua_pushnumber(L, f ? f->Money() : 0);
+    return 1;
+}
+
+int FamilyAddMoney(lua_State* L) {
+    // family.addmoney(family, amount, ?)
+    // family.addmoney(family, amount, force): without force the family's boss mode decides how much it
+    // keeps (FUN_004f3ed0; rewards pass force, as Give_MoneyAndXP does)
+    ScriptFamily* f = FamilyArg(L, 1);
+    if (!f) return 0;
+    int amount = (int)luaL_checknumber(L, 2);
+    if (amount > 0 && !lua_toboolean(L, 3)) {
+        Family share;
+        share.bossMode = ParseBossMode(f->bossMode);
+        amount = share.Share(amount);
+    }
+    if (amount > 0) {
+        f->jobPaid += amount;
+        const int repeated = std::min(amount, f->replayCredit);   // already paid before the game was saved
+        f->replayCredit -= repeated;
+        amount -= repeated;
+    }
+    f->Money() += amount;
+    return 0;
+}
+
+int FamilyAddAmmo(lua_State* L) {
+    // family.addammo(family, pool, amount)
+    ScriptFamily* f = FamilyArg(L, 1);
+    const int pool = (int)luaL_checknumber(L, 2);
+    if (!f || pool < 0 || pool >= 6) return 0;
+    int amount = (int)luaL_checknumber(L, 3);
+    if (amount > 0) {
+        f->jobAmmoPaid[pool] += amount;
+        const int repeated = std::min(amount, f->replayAmmoCredit[pool]);
+        f->replayAmmoCredit[pool] -= repeated;
+        amount -= repeated;
+    }
+    f->Ammo()[pool] = std::max(0, f->Ammo()[pool] + amount);
+    return 0;
+}
+
+int FamilyAddMember(lua_State* L) {
+    // family.addmember / addsuperunitmember (family, character): joins the capo's group
+    ScriptFamily* f = FamilyArg(L, 1);
+    Agent* a = UnitArg(L, 2);
+    if (f && a) JoinFamily(L, *f, *a, true);
+    return 0;
+}
+
+int FamilyAddSoldier(lua_State* L) {
+    // family.addsoldier(family, character): one of the family's soldiers
+    ScriptFamily* f = FamilyArg(L, 1);
+    Agent* a = UnitArg(L, 2);
+    if (f && a) JoinFamily(L, *f, *a, false);
+    return 0;
+}
+
+int FamilyCanAddMember(lua_State* L) {
+    lua_pushboolean(L, FamilyArg(L, 1) != nullptr);
+    return 1;
+}
+
+int FamilyGetSoldiers(lua_State* L) {
+    ScriptFamily* f = FamilyArg(L, 1);
+    std::vector<int> ids;
+    if (f)
+        for (int id : f->members)
+            if (const Agent* a = W(L).FindAgent(id); a && a->alive && id != f->capo && id != f->boss) ids.push_back(id);
+    PushList(L, ids);
+    return 1;
+}
+
+int FamilyBusinesses(lua_State* L, bool owned) {
+    ScriptFamily* f = FamilyArg(L, 1);
+    std::vector<int> ids;
+    if (Economy* economy = Host(L).HostEconomy(); economy && f)
+        for (const Business& b : economy->Businesses())
+            if ((owned ? b.owner : b.extortioner) == f->id) ids.push_back(b.front);
+    PushList(L, ids);
+    return 1;
+}
+int FamilyGetOwnedBuildings(lua_State* L) { return FamilyBusinesses(L, true); }
+int FamilyGetExtortedBuildings(lua_State* L) { return FamilyBusinesses(L, false); }
+
+int FamilyGetWantedLevel(lua_State* L) {
+    lua_pushnumber(L, 0);   // no police yet
+    return 1;
+}
+
+int FamilySetBossMode(lua_State* L) {
+    if (ScriptFamily* f = FamilyArg(L, 1)) f->bossMode = ToUpper(StringArg(L, 2));
+    return 0;
+}
+
+int FamilyGetBossMode(lua_State* L) {
+    ScriptFamily* f = FamilyArg(L, 1);
+    // the engine answers "noboss", "all", "partial" or "war" (FUN_00584e90)
+    lua_pushstring(L, ToLower(f ? f->bossMode : std::string("ALL")).c_str());
+    return 1;
+}
+
+int FamilySetSpouse(lua_State* L) {
+    ScriptFamily* f = FamilyArg(L, 1);
+    Agent* a = UnitArg(L, 2);
+    if (f && a) f->spouse = a->id;
+    return 0;
+}
+
+int FamilyEmptyList(lua_State* L) {
+    PushList(L, {});
+    return 1;
+}
+
+int FamilyWin(lua_State* L) {
+    ScriptFamily* f = FamilyArg(L, 1);
+    if (f) f->won = true;
+    if (f && f->id == 0) Host(L).HostLevelEnd(true, lua_isstring(L, 2) ? lua_tostring(L, 2) : "");
+    return 0;
+}
+
+int FamilyLose(lua_State* L) {
+    ScriptFamily* f = FamilyArg(L, 1);
+    if (f) f->lost = true;
+    if (f && f->id == 0) Host(L).HostLevelEnd(false, lua_isstring(L, 2) ? lua_tostring(L, 2) : "");
+    return 0;
+}
+
+// ------------------------------------------------------------------------------------------ character
+
+int CharGetPosition(lua_State* L) {
+    Agent* a = UnitArg(L, 1);
+    if (!a) return 0;
+    lua_pushnumber(L, a->position.x);
+    lua_pushnumber(L, a->position.z);
+    return 2;
+}
+
+int CharGetLife(lua_State* L) {
+    Agent* a = UnitArg(L, 1);
+    lua_pushnumber(L, a && a->alive ? a->health : 0);
+    return 1;
+}
+
+int CharIsActive(lua_State* L) {
+    Agent* a = UnitArg(L, 1);
+    lua_pushboolean(L, a && a->alive);
+    return 1;
+}
+
+int CharGetType(lua_State* L) {
+    Agent* a = UnitArg(L, 1);
+    if (!a) return 0;
+    lua_pushstring(L, ToUpper(a->type->Id()).c_str());
+    return 1;
+}
+
+int CharGetUiName(lua_State* L) {
+    // character.getuiname(type name) -> "Henchman" (the scripts pass string.upper(character.gettype(c)));
+    // a character works too
+    if (lua_type(L, 1) == LUA_TSTRING) {
+        const std::string typeName = lua_tostring(L, 1);
+        CharacterType* type = GetCharacters().Get(typeName);
+        std::string name = type ? type->Stats().uiName : "";
+        if (name.empty()) name = ToUpper(typeName.substr(0, 1)) + ToLower(typeName.substr(1));
+        lua_pushstring(L, name.c_str());
+        return 1;
+    }
+    Agent* a = UnitArg(L, 1);
+    if (!a) return 0;
+    const std::string& uiName = a->type->Stats().uiName;
+    lua_pushstring(L, uiName.empty() ? a->name.c_str() : uiName.c_str());
+    return 1;
+}
+
+int CharGetFamily(lua_State* L) {
+    Agent* a = UnitArg(L, 1);
+    return PushFamilyOrNil(L, a ? Economy::FamilyOf(*a) : -1);
+}
+
+int CharGetVisualType(lua_State* L) {
+    Agent* a = UnitArg(L, 1);
+    if (!a) return 0;
+    lua_pushstring(L, a->poor ? "POOR" : "RICH");
+    return 1;
+}
+
+int CharIsSuperUnit(lua_State* L) {
+    lua_pushboolean(L, 0);
+    return 1;
+}
+
+// ------------------------------------------------------------------------------------------ charactercmd
+
+std::set<int>& Contracts(lua_State* L) { return Api(L).contracts; }
+
+int CmdSetContract(lua_State* L) {
+    // charactercmd.setcontract(character, on, reward, family)
+    Agent* a = UnitArg(L, 1);
+    if (!a) return 0;
+    const bool on = lua_toboolean(L, 2) != 0;
+    if (on) Contracts(L).insert(a->id);
+    else Contracts(L).erase(a->id);
+    Host(L).HostContract(a->id, on);
+    return 0;
+}
+
+int CmdHasContract(lua_State* L) {
+    Agent* a = UnitArg(L, 1);
+    lua_pushboolean(L, a && Contracts(L).count(a->id));
+    return 1;
+}
+
+int CmdRemoveContract(lua_State* L) {
+    if (Agent* a = UnitArg(L, 1)) {
+        Contracts(L).erase(a->id);
+        Host(L).HostContract(a->id, false);
+    }
+    return 0;
+}
+
+int CmdNothing(lua_State*) { return 0; }
+
+int WorldWinLoseCheckOtherFamilies(lua_State* L) {
+    // world.winlose_checkotherfamilies(on) (FUN_0058c330: world+0xE4)
+    Api(L).checkOtherFamilies = lua_toboolean(L, 1) != 0;
+    return 0;
+}
+
+int WorldWinLoseCheckSafehouseLost(lua_State* L) {
+    // world.winlose_checksafehouselost(on) (FUN_0058c390: world+0xE5)
+    Api(L).checkSafehouseLost = lua_toboolean(L, 1) != 0;
+    return 0;
+}
+
+/// The engine's weapon numbers (the name table at 0x68c5d0 in gangland.exe; 0 = none).
+const char* const kWeaponByNumber[] = {
+    "NONE", "DYNAMITE", "HANDGRENADE", "HANDGUN", "HANDGUNSCOPE", "HANDGUN2X", "HANDGUN2XSCOPE", "SHOTGUN",
+    "SHOTGUNDOUBLEBARRELED", "TOMMYGUN", "TOMMYGUNSILENCER", "TOMMYGUN2X", "TOMMYGUN2XSILENCER", "BODYSACK",
+    "PEPPERSPRAY", "ACIDSPRAY", "SUITCASE", "SEMIHANDGUN", "SEMIHANDGUNSCOPE", "SEMIHANDGUN2X", "WOODENBOX",
+    "MEDICKIT", "SNIPERRIFLE", "SNIPERRIFLESCOPE", "SNIPERRIFLESCOPESILENCER", "BASEBALLBAT", "BASEBALLBAT_STUN",
+    "BASEBALLBATSPIKED", "BASEBALLBATSPIKED_STUN", "NEWSPAPER_MALE", "NEWSPAPER_FEMALE", "NEWSPAPER_NEWSPAPERBOY",
+    "SEDUCE", "FIST", "FIST_STUN", "DERRINGER", "BAZOOKA", "CALCULATOR", "UZI", "NINJASAI", "NINJAFIST", "POISON",
+    "GASGRENADE", "BATON", "KNIFE"};
+
+int CmdSetWeapon(lua_State* L) {
+    // charactercmd.setweapon(character, weapon): a number of the engine's table (3 = HANDGUN) or a name
+    Agent* a = UnitArg(L, 1);
+    if (!a) return 0;
+    std::string id;
+    if (lua_type(L, 2) == LUA_TNUMBER) {
+        const int n = (int)lua_tonumber(L, 2);
+        if (n < 0 || n >= (int)(sizeof kWeaponByNumber / sizeof *kWeaponByNumber)) return 0;
+        id = n == 0 ? "" : kWeaponByNumber[n];
+    } else {
+        id = ToUpper(StringArg(L, 2));
+        if (id == "NONE") id.clear();
+    }
+    W(L).GiveWeapon(*a, id);
+    if (!id.empty() && !a->weapon) LogWarn("original API: weapon %s not found", id.c_str());
+    return 0;
+}
+
+int CmdSetPosition(lua_State* L) {
+    // charactercmd.setposition(character, x, y)
+    Agent* a = UnitArg(L, 1);
+    if (!a) return 0;
+    a->path.clear();
+    a->pathIndex = 0;
+    a->position = Vec3((float)luaL_checknumber(L, 2), a->position.y, (float)luaL_checknumber(L, 3));
+    return 0;
+}
+
+int CmdSetDirection(lua_State* L) {
+    Agent* a = UnitArg(L, 1);
+    if (!a) return 0;
+    const std::string d = ToUpper(StringArg(L, 2));
+    a->yaw = d == "WEST" ? kPi * 0.5f : d == "EAST" ? -kPi * 0.5f : d == "SOUTH" ? kPi : 0.f;
+    return 0;
+}
+
+int CmdSetName(lua_State* L) {
+    if (Agent* a = UnitArg(L, 1)) a->name = StringArg(L, 2);
+    return 0;
+}
+
+int CmdSetNpcBossControlled(lua_State* L) {
+    // charactercmd.setnpcbosscontrolled(character, on): the character works for the family's NPC boss (his
+    // household and guards - lualib's hireSoldier sets it for every man it hires), not in the player's group.
+    // The family's boss is its NPCBOSS (character type 0x0E in gangland.exe).
+    Agent* a = UnitArg(L, 1);
+    if (!a) return 0;
+    for (ScriptFamily& f : Host(L).HostFamilies())
+        if (std::find(f.members.begin(), f.members.end(), a->id) != f.members.end() &&
+            ToUpper(a->type->Id()) == "NPCBOSS") {
+            f.boss = a->id;
+            f.npcBossControlled = lua_toboolean(L, 2) != 0;
+        }
+    return 0;
+}
+
+int CmdInOffice(lua_State* L) {
+    // charactercmd.inoffice(family, character, building): the boss works at the building's work point
+    Agent* a = UnitArg(L, 2);
+    int building;
+    if (!a || !ToInt(L, 3, building)) return 0;
+    const Level& level = Lv(L);
+    Vec3 point;
+    int office = building;
+    if (!level.BusinessWorkPoint(building, point, &office)) return 0;
+    const Vec3 centre = level.Buildings()[office].centre;
+    Vec3 toRoom(centre.x - point.x, 0, centre.z - point.z);
+    toRoom = toRoom * (1.f / std::max(0.001f, Length(toRoom)));
+    a->path.clear();
+    a->pathIndex = 0;
+    a->position = Vec3(point.x + toRoom.x * 0.75f, a->position.y, point.z + toRoom.z * 0.75f);
+    a->yaw = std::atan2(toRoom.x, toRoom.z);
+    a->idleState = "in_office";
+    a->stationary = true;
+    return 0;
+}
+
+int CmdCharacterClick(lua_State* L) {
+    // charactercmd.characterclick(family, character, target, ?): like the player's right click
+    Agent* a = UnitArg(L, 2);
+    Agent* target = UnitArg(L, 3);
+    if (!a || !target) return 0;
+    if (Economy::FamilyOf(*target) != Economy::FamilyOf(*a) && target->team != Team::Civilian)
+        W(L).Attack(*a, *target, true);
+    else
+        W(L).MoveTo(*a, target->position, false);
+    return 0;
+}
+
+int CmdPositionClick(lua_State* L) {
+    // charactercmd.positionclick(family, character, x, y, run)
+    Agent* a = UnitArg(L, 2);
+    if (a) W(L).MoveTo(*a, Vec3((float)luaL_checknumber(L, 3), 0, (float)luaL_checknumber(L, 4)), lua_toboolean(L, 5) != 0);
+    return 0;
+}
+
+int CmdFortify(lua_State* L) {
+    // charactercmd.fortify(family, character, building) (gangland.exe 0x5840a0: a guard order in a building of
+    // the family): he guards a spot inside it (a business) or its door, and returns there after fights
+    Agent* a = UnitArg(L, 2);
+    int building;
+    if (!a || !ToInt(L, 3, building)) return 0;
+    Vec3 post;
+    Economy* economy = Host(L).HostEconomy();
+    Business* b = economy ? economy->OfBuilding(building) : nullptr;
+    if (!(b && economy->SpotInside(*b, b->back == building, post)) && !Lv(L).BuildingEntrance(building, post)) return 0;
+    W(L).Guard(*a, post);
+    return 0;
+}
+
+int CmdPatrolClick(lua_State* L) {
+    // charactercmd.patrolclick(family, character, x, y, run) (0x583f50: patrol order 0x1A): he patrols between
+    // where he stands and x, y
+    Agent* a = UnitArg(L, 2);
+    if (a && lua_isnumber(L, 3) && lua_isnumber(L, 4))
+        W(L).Patrol(*a, Vec3((float)lua_tonumber(L, 3), 0, (float)lua_tonumber(L, 4)), lua_toboolean(L, 5) != 0);
+    return 0;
+}
+
+// ------------------------------------------------------------------------------------------ building
+
+int BldBuildingToWorld(lua_State* L) {
+    int building;
+    Vec3 p;
+    if (!ToInt(L, 1, building) || !Lv(L).BuildingToWorld(building, (float)luaL_checknumber(L, 2), (float)luaL_checknumber(L, 3), p))
+        return 0;
+    lua_pushnumber(L, p.x);
+    lua_pushnumber(L, p.z);
+    return 2;
+}
+
+int BldGetBusinessKind(lua_State* L) {
+    Business* b = BusinessArg(L, 1);
+    if (!b) return 0;
+    lua_pushstring(L, KindOf(*b).c_str());
+    return 1;
+}
+
+int BldGetType(lua_State* L) {
+    Business* b = BusinessArg(L, 1);
+    if (!b) return 0;
+    lua_pushstring(L, TypeOf(*b).c_str());
+    return 1;
+}
+
+int BldGetUiName(lua_State* L) {
+    Business* b = BusinessArg(L, 1);
+    if (!b) return 0;
+    lua_pushstring(L, b->Name().c_str());
+    return 1;
+}
+
+int BldGetOwner(lua_State* L) {
+    Business* b = BusinessArg(L, 1);
+    return PushFamilyOrNil(L, b ? b->owner : -1);
+}
+
+int BldGetExtortioner(lua_State* L) {
+    Business* b = BusinessArg(L, 1);
+    return PushFamilyOrNil(L, b ? b->extortioner : -1);
+}
+
+int BldGetStoreManager(lua_State* L) {
+    Business* b = BusinessArg(L, 1);
+    if (!b) return 0;
+    const Agent* m = W(L).FindAgent(b->storeManagerId);
+    return PushIdOrNil(L, m && m->alive ? m->id : 0);
+}
+
+int BldGetCost(lua_State* L) {
+    Business* b = BusinessArg(L, 1);
+    lua_pushnumber(L, b ? b->Cost() : 0);
+    return 1;
+}
+
+int BldHasBack(lua_State* L) {
+    Business* b = BusinessArg(L, 1);
+    lua_pushboolean(L, b && b->back >= 0);
+    return 1;
+}
+
+int BldGetSizes(lua_State* L) {
+    // building.getsizes(building) -> width, depth of the front, depth of the back (tiles)
+    Business* b = BusinessArg(L, 1);
+    if (!b) return 0;
+    const LevelBuilding& front = Lv(L).Buildings()[b->front];
+    const int width = std::min(front.tilesX, front.tilesZ), depth = std::max(front.tilesX, front.tilesZ);
+    int backDepth = 0;
+    if (b->back >= 0) {
+        const LevelBuilding& back = Lv(L).Buildings()[b->back];
+        backDepth = std::max(back.tilesX, back.tilesZ);
+    }
+    lua_pushnumber(L, width);
+    lua_pushnumber(L, depth);
+    lua_pushnumber(L, backDepth);
+    return 3;
+}
+
+int BldGetCharactersInside(lua_State* L) {
+    Business* b = BusinessArg(L, 1);
+    std::vector<int> ids;
+    if (b)
+        for (const Agent& a : W(L).Agents()) {
+            if (!a.alive || a.InVehicle()) continue;
+            if (Lv(L).InsideBuilding(b->front, a.position) || (b->back >= 0 && Lv(L).InsideBuilding(b->back, a.position)))
+                ids.push_back(a.id);
+        }
+    PushList(L, ids);
+    return 1;
+}
+
+int BldCanBeOwned(lua_State* L) {
+    Business* b = BusinessArg(L, 1);
+    lua_pushboolean(L, b && b->CanBeOwned());
+    return 1;
+}
+
+int CmdBuildingBuy(lua_State* L) {
+    // buildingcmd.buildingbuy(building, family)
+    Business* b = BusinessArg(L, 1);
+    int family;
+    if (b && ToInt(L, 2, family)) Host(L).HostEconomy()->SetOwner(*b, family);
+    return 0;
+}
+
+int CmdBuildingSell(lua_State* L) {
+    if (Business* b = BusinessArg(L, 1)) Host(L).HostEconomy()->SetOwner(*b, kNoFamily);
+    return 0;
+}
+
+int CmdStartExtortion(lua_State* L) {
+    // buildingcmd.startextortion(building, family, share percent)
+    Business* b = BusinessArg(L, 1);
+    int family;
+    if (b && ToInt(L, 2, family)) Host(L).HostEconomy()->StartExtortion(*b, family, (int)luaL_optnumber(L, 3, 25));
+    return 0;
+}
+
+// ------------------------------------------------------------------------------------------ util
+
+std::vector<Business*> FindBusinesses(lua_State* L, float x, float y, float radius, const std::string& kind,
+                                      const std::string& type, int notExtortedBy, int notOwnedBy) {
+    std::vector<std::pair<float, Business*>> found;
+    if (Economy* economy = Host(L).HostEconomy())
+        for (Business& b : economy->Businesses()) {
+            if (!BusinessMatches(b, kind, type, notExtortedBy, notOwnedBy)) continue;
+            const Vec3 p = BusinessPoint(L, b);
+            const float d = DistanceXZ(p, Vec3(x, 0, y));
+            if (d <= radius) found.emplace_back(d, &b);
+        }
+    std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<Business*> result;
+    for (const auto& f : found) result.push_back(f.second);
+    return result;
+}
+
+int UtilGetNearestBuilding(lua_State* L) {
+    // util.getnearestbuilding(x, y, business kind, building type, not extorted by, not owned by)
+    const std::vector<Business*> found = FindBusinesses(L, (float)luaL_checknumber(L, 1), (float)luaL_checknumber(L, 2),
+                                                        1e9f, StringArg(L, 3), StringArg(L, 4), OptFamily(L, 5),
+                                                        OptFamily(L, 6));
+    if (found.empty()) return 0;
+    lua_pushnumber(L, found.front()->front);
+    return 1;
+}
+
+int UtilGetBuildingsInRange(lua_State* L) {
+    // util.getbuildingsinrange(x, y, radius, business kind, building type, not extorted by, not owned by)
+    std::vector<int> ids;
+    for (Business* b : FindBusinesses(L, (float)luaL_checknumber(L, 1), (float)luaL_checknumber(L, 2),
+                                      (float)luaL_checknumber(L, 3), StringArg(L, 4), StringArg(L, 5), OptFamily(L, 6),
+                                      OptFamily(L, 7)))
+        ids.push_back(b->front);
+    PushList(L, ids);
+    return 1;
+}
+
+std::vector<int> NearestUnits(lua_State* L, float x, float y, int count, bool civilians, int family,
+                              const std::string& type) {
+    std::vector<std::pair<float, int>> found;
+    Economy* economy = Host(L).HostEconomy();
+    for (const Agent& a : W(L).Agents()) {
+        if (!a.alive || a.InVehicle()) continue;
+        if (civilians) {
+            if (a.team != Team::Civilian || a.stationary) continue;              // shop staff, customers, recruits
+            if (economy && (economy->ManagedBy(a.id) || economy->HiringAt(a.id))) continue;
+            if (Contracts(L).count(a.id)) continue;
+        } else {
+            if (Economy::FamilyOf(a) != family) continue;
+            if (!type.empty() && ToUpper(a.type->Id()) != ToUpper(type)) continue;
+        }
+        found.emplace_back(DistanceXZ(a.position, Vec3(x, 0, y)), a.id);
+    }
+    std::sort(found.begin(), found.end());
+    std::vector<int> ids;
+    for (size_t i = 0; i < found.size() && (int)i < count; ++i) ids.push_back(found[i].second);
+    return ids;
+}
+
+int UtilGetNearestCivilian(lua_State* L) {
+    // util.getnearestcivilian(x, y, family, visual type)
+    const std::vector<int> ids = NearestUnits(L, (float)luaL_checknumber(L, 1), (float)luaL_checknumber(L, 2), 1, true, -1, "");
+    return PushIdOrNil(L, ids.empty() ? 0 : ids.front());
+}
+
+int UtilGetNearestCivilians(lua_State* L) {
+    // util.getnearestcivilians(x, y, count, family, visual type)
+    PushList(L, NearestUnits(L, (float)luaL_checknumber(L, 1), (float)luaL_checknumber(L, 2), (int)luaL_checknumber(L, 3),
+                             true, -1, ""));
+    return 1;
+}
+
+int UtilGetNearestMafioso(lua_State* L) {
+    // util.getnearestmafioso(x, y, family, type) -> character
+    const std::vector<int> ids = NearestUnits(L, (float)luaL_checknumber(L, 1), (float)luaL_checknumber(L, 2), 1, false,
+                                              OptFamily(L, 3), StringArg(L, 4));
+    return PushIdOrNil(L, ids.empty() ? 0 : ids.front());
+}
+
+int UtilGetNearestMafiosos(lua_State* L) {
+    // util.getnearestmafiosos(x, y, count, family, type)
+    PushList(L, NearestUnits(L, (float)luaL_checknumber(L, 1), (float)luaL_checknumber(L, 2), (int)luaL_checknumber(L, 3),
+                             false, OptFamily(L, 4), StringArg(L, 5)));
+    return 1;
+}
+
+int UtilGetPathfindingDistance(lua_State* L) {
+    // util.getpathfindingdistance(x1, y1, x2, y2)
+    const float dx = (float)(luaL_checknumber(L, 3) - luaL_checknumber(L, 1));
+    const float dy = (float)(luaL_checknumber(L, 4) - luaL_checknumber(L, 2));
+    lua_pushnumber(L, std::sqrt(dx * dx + dy * dy));
+    return 1;
+}
+
+// ------------------------------------------------------------------------------------------ map / world / sound
+
+int MapGetMapPoints(lua_State* L) {
+    // map.getmappoints(layer) -> x, y, z, angle per point, from index 0
+    const std::vector<FmpMapPoint> points = Lv(L).Map().MapPoints(StringArg(L, 1));
+    lua_newtable(L);
+    int i = 0;
+    for (const FmpMapPoint& p : points)
+        for (float v : {p.x, p.y, p.z, p.angle}) {
+            lua_pushnumber(L, v);
+            lua_rawseti(L, -2, i++);
+        }
+    return 1;
+}
+
+int MapGetSize(lua_State* L) {
+    lua_pushnumber(L, Lv(L).WidthMetres());
+    lua_pushnumber(L, Lv(L).DepthMetres());
+    return 2;
+}
+
+int MapGetBuilding(lua_State* L) {
+    // map.getbuilding(x, y) -> the business standing there
+    Economy* economy = Host(L).HostEconomy();
+    if (!economy) return 0;
+    const Business* b = economy->At(Vec3((float)luaL_checknumber(L, 1), 0, (float)luaL_checknumber(L, 2)));
+    return PushBuildingOrNil(L, b ? b->front : -1);
+}
+
+int MapIsExploredBy(lua_State* L) {
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+int WorldActivateCharacter(lua_State* L) {
+    // world.activatecharacter(type, building, visual type) -> a new character at the building's door
+    // (scripts usually place him with setposition afterwards; without a building: the middle of the map)
+    Vec3 at(Lv(L).WidthMetres() * 0.5f, 0, Lv(L).DepthMetres() * 0.5f);
+    int building;
+    Vec3 door;
+    if (ToInt(L, 2, building) && Lv(L).BuildingEntrance(building, door)) at = door;
+    Agent* a = W(L).Spawn(StringArg(L, 1), Team::Civilian, at);
+    if (!a) {
+        LogWarn("original script: no character type %s", StringArg(L, 1).c_str());
+        return 0;
+    }
+    a->stationary = true;
+    return PushIdOrNil(L, a->id);
+}
+
+int WorldFamilySetup(lua_State* L) {
+    // world.familysetup(x, y, ?): the family being set up gets its capo (and his gang) at x, y
+    ScriptFamily* f = nullptr;
+    for (ScriptFamily& family : Host(L).HostFamilies())
+        if (family.id == CurrentFamily(L)) f = &family;
+    if (!f) return 0;
+    const Vec3 at((float)luaL_checknumber(L, 1), 0, (float)luaL_checknumber(L, 2));
+    Agent* capo = W(L).Spawn(f->ai ? "HOODLUM_LEADER" : "HERO", f->ai ? Team::Enemy : Team::Player, at, 0);
+    if (!capo) return 0;
+    f->capo = capo->id;
+    JoinFamily(L, *f, *capo, true);
+    capo->selected = !f->ai;
+    return 0;
+}
+
+int WorldEndOfLevel(lua_State* L) {
+    Host(L).HostLevelEnd(lua_toboolean(L, 1) != 0 || lua_isnoneornil(L, 1), "");
+    return 0;
+}
+
+int SoundPlayUiSound(lua_State* L) {
+    // sound.playuisound(family, path)
+    if (OptFamily(L, 1) <= 0) Host(L).HostSound(StringArg(L, 2));
+    return 0;
+}
+
+int UiGetUiPlayer(lua_State* L) {
+    // ui.getuiplayer() -> the family at this screen (always the human player's, family 0)
+    lua_pushnumber(L, 0);
+    return 1;
+}
+
+int UiSelectCharacter(lua_State* L) {
+    // ui.selectcharacter(character): select one of your units
+    int id;
+    if (ToInt(L, 1, id)) Host(L).HostSelect(id);
+    return 0;
+}
+
+int UiAddBlueAlert(lua_State* L) {
+    // ui.addbluealert(x, y)
+    Host(L).HostAlert((float)luaL_checknumber(L, 1), (float)luaL_checknumber(L, 2));
+    return 0;
+}
+
+int UiLookAt(lua_State* L) {
+    // ui.lookat(x, y)
+    Host(L).HostLookAt((float)luaL_checknumber(L, 1), (float)luaL_checknumber(L, 2));
+    return 0;
+}
+
+int UiShowMinimap(lua_State* L) {
+    // ui.showminimap(on)
+    Host(L).HostShowMinimap(lua_isnoneornil(L, 1) || lua_toboolean(L, 1) != 0);
+    return 0;
+}
+
+int UiStartVisualTimer(lua_State* L) {
+    // ui.startvisualtimer(milliseconds, countup: 0 | 1)
+    Host(L).HostTimer(true, (float)luaL_checknumber(L, 1), lua_isnumber(L, 2) && lua_tonumber(L, 2) == 1);
+    return 0;
+}
+
+int UiStopVisualTimer(lua_State* L) {
+    Host(L).HostTimer(false, 0, false);
+    return 0;
+}
+
+int CharIsMoving(lua_State* L) {
+    // character.ismoving(c)
+    Agent* a = UnitArg(L, 1);
+    lua_pushboolean(L, a && a->alive && a->IsMoving());
+    return 1;
+}
+
+int CharPathDone(lua_State* L) {
+    // character.pathdone(c): the character has walked its whole path (or has none)
+    Agent* a = UnitArg(L, 1);
+    lua_pushboolean(L, !a || !a->IsMoving());
+    return 1;
+}
+
+int CharGoalReached(lua_State* L) {
+    // character.goalreached(c): ... and stands where the path was going (not stopped half way)
+    Agent* a = UnitArg(L, 1);
+    lua_pushboolean(L, a && !a->IsMoving() && (a->path.empty() || DistanceXZ(a->position, a->path.back()) < 1.5f));
+    return 1;
+}
+
+int CharIsAutoAttacking(lua_State* L) {
+    // character.isautoattacking(c): fighting a target he picked himself (not ordered to)
+    Agent* a = UnitArg(L, 1);
+    lua_pushboolean(L, a && a->alive && a->targetId != 0 && !a->orderedAttack);
+    return 1;
+}
+
+int CmdDamage(lua_State* L) {
+    // charactercmd.damage(c, amount): the task force scripts kill stuck units with 9999
+    if (Agent* a = UnitArg(L, 1); a && a->alive) W(L).Hurt(*a, (float)luaL_checknumber(L, 2));
+    return 0;
+}
+
+int CmdSetTaskForceIndex(lua_State*) {
+    // charactercmd.settaskforceindex(c, index): bookkeeping of the original's AI; nothing to do here
+    return 0;
+}
+
+int MapHasLineOfSight(lua_State* L) {
+    // map.haslineofsight(x1, y1, x2, y2)
+    const Vec3 a((float)luaL_checknumber(L, 1), 1.4f, (float)luaL_checknumber(L, 2));
+    const Vec3 b((float)luaL_checknumber(L, 3), 1.4f, (float)luaL_checknumber(L, 4));
+    lua_pushboolean(L, W(L).Nav().LineOfSight(a, b));
+    return 1;
+}
+
+int BuildingGetBuildings(lua_State* L) {
+    // building.getbuildings(...) -> every business building
+    std::vector<int> ids;
+    if (Economy* economy = Host(L).HostEconomy())
+        for (const Business& b : economy->Businesses()) ids.push_back(b.front);
+    PushList(L, ids);
+    return 1;
+}
+
+int BuildingIsOutsideDoor(lua_State* L) {
+    // building.isoutsidedoor(b, x, y): (x, y) is at the building's street door
+    int id;
+    Vec3 door;
+    const bool at = ToInt(L, 1, id) && Lv(L).BuildingEntrance(id, door) &&
+                    DistanceXZ(door, Vec3((float)luaL_checknumber(L, 2), 0, (float)luaL_checknumber(L, 3))) < 2.5f;
+    lua_pushboolean(L, at);
+    return 1;
+}
+
+int FamilyCanAddSuperUnit(lua_State* L) {
+    // family.canaddsuperunit(f): super units (the original's later chapters) are not in Reborn yet
+    lua_pushboolean(L, 0);
+    return 1;
+}
+
+int WorldGetUnlockedSuperUnits(lua_State* L) {
+    lua_newtable(L);
+    return 1;
+}
+
+}  // namespace
+
+std::string OriginalApi::BuildingTypeName(const std::string& businessType) {
+    std::string t = ToUpper(businessType);
+    if (EndsWith(t, "_FRONT")) t.erase(t.size() - 6);
+    if (StartsWith(t, "ARMS_DEALER")) t = "ARMSDEALER" + t.substr(11);
+    if (StartsWith(t, "POLICESTATION")) t = "POLICESTATION";
+    return t;
+}
+
+void OriginalApi::Register(lua_State* L, OriginalRuntime& runtime) {
+    // the context lives as long as the Lua state (a userdata owned by the state)
+    auto* context = static_cast<ApiContext*>(lua_newuserdata(L, sizeof(ApiContext)));
+    context->api = this;
+    context->runtime = &runtime;
+    lua_pushstring(L, "__apicontext");
+    lua_insert(L, -2);
+    lua_settable(L, LUA_REGISTRYINDEX);
+
+    static const struct {
+        const char* table;
+        const char* name;
+        lua_CFunction function;
+    } kFunctions[] = {
+        {"mm", "cdebug", MmCdebug},
+        {"fw", "getgametime", FwGetGameTime}, {"fw", "localize", FwLocalize},
+        {"fw", "onscreenmessage", FwOnScreenMessage}, {"fw", "rand", FwRand},
+        {"fw", "formatseconds", FwFormatSeconds}, {"fw", "autosave", FwAutosave},
+        {"fw", "stringtouserdata", FwStringToUserdata}, {"fw", "userdatatostring", FwUserdataToString},
+        {"fw", "startscript", FwStartScript}, {"fw", "startdeterministicscript", FwStartScript},
+        {"fw", "setobjective", FwSetObjective}, {"fw", "splashscreen", FwSplashScreen},
+        {"fw", "endgame", FwEndGame}, {"fw", "definewstag", FwDefineWsTag}, {"fw", "iswstagdefined", FwIsWsTagDefined},
+        {"mission", "getlastevent", MissionGetLastEvent}, {"mission", "showokclosedialog", MissionShowOkCloseDialog},
+        {"mission", "showclosedialog", MissionShowCloseDialog}, {"mission", "acceptmission", MissionAcceptMission},
+        {"mission", "endmission", MissionEndMission}, {"mission", "endscript", MissionEndScript},
+        {"mission", "setdescription", MissionSetDescription}, {"mission", "registercontract", MissionRegisterContract},
+        {"mission", "setwarmode", MissionSetWarMode}, {"mission", "addbuildingmarker", MissionAddBuildingMarker},
+        {"mission", "removebuildingmarker", MissionRemoveBuildingMarker}, {"mission", "injectnode", CmdNothing},
+        {"family", "getfamilies", FamilyGetFamilies}, {"family", "getplayerinfo", FamilyGetPlayerInfo},
+        {"family", "getcapo", FamilyGetCapo}, {"family", "setcapo", FamilySetCapo},
+        {"family", "getcaposottos", FamilyGetCaposottos}, {"family", "getkillcount", FamilyGetKillCount},
+        {"family", "getmoney", FamilyGetMoney}, {"family", "addmoney", FamilyAddMoney},
+        {"family", "addammo", FamilyAddAmmo}, {"family", "addmember", FamilyAddMember},
+        {"family", "addsoldier", FamilyAddSoldier}, {"family", "addsuperunitmember", FamilyAddMember},
+        {"family", "canaddmember", FamilyCanAddMember}, {"family", "getsoldiers", FamilyGetSoldiers},
+        {"family", "getownedbuildings", FamilyGetOwnedBuildings},
+        {"family", "getextortedbuildings", FamilyGetExtortedBuildings},
+        {"family", "getwantedlevel", FamilyGetWantedLevel}, {"family", "setbossmode", FamilySetBossMode},
+        {"family", "getbossmode", FamilyGetBossMode}, {"family", "setspouse", FamilySetSpouse},
+        {"family", "getavailableresourcetypes", FamilyEmptyList}, {"family", "getvehicles", FamilyEmptyList},
+        {"family", "getworkers", FamilyEmptyList}, {"family", "isallied", CharIsSuperUnit},
+        {"family", "win", FamilyWin}, {"family", "lose", FamilyLose},
+        {"character", "getposition", CharGetPosition}, {"character", "getlife", CharGetLife},
+        {"character", "isactive", CharIsActive}, {"character", "gettype", CharGetType},
+        {"character", "getuiname", CharGetUiName}, {"character", "getfamily", CharGetFamily},
+        {"character", "getvisualtype", CharGetVisualType}, {"character", "issuperunit", CharIsSuperUnit},
+        {"character", "hascontract", CmdHasContract},
+        {"charactercmd", "setcontract", CmdSetContract}, {"charactercmd", "hascontract", CmdHasContract},
+        {"charactercmd", "removecontract", CmdRemoveContract}, {"charactercmd", "addcombatxp", CmdNothing},
+        {"charactercmd", "setavailabletounitmanager", CmdNothing}, {"charactercmd", "setweapon", CmdSetWeapon},
+        {"charactercmd", "setposition", CmdSetPosition}, {"charactercmd", "setdirection", CmdSetDirection},
+        {"charactercmd", "setname", CmdSetName}, {"charactercmd", "setnpcbosscontrolled", CmdSetNpcBossControlled},
+        {"charactercmd", "inoffice", CmdInOffice}, {"charactercmd", "characterclick", CmdCharacterClick},
+        {"charactercmd", "positionclick", CmdPositionClick}, {"charactercmd", "fortify", CmdFortify},
+        {"charactercmd", "patrolclick", CmdPatrolClick}, {"charactercmd", "sitdown", CmdNothing},
+        {"charactercmd", "usesecondaryweapon", CmdNothing},
+        {"building", "buildingtoworld", BldBuildingToWorld}, {"building", "getbusinesskind", BldGetBusinessKind},
+        {"building", "gettype", BldGetType}, {"building", "getuiname", BldGetUiName},
+        {"building", "getowner", BldGetOwner}, {"building", "getextortioner", BldGetExtortioner},
+        {"building", "getstoremanager", BldGetStoreManager}, {"building", "getcost", BldGetCost},
+        {"building", "hasback", BldHasBack}, {"building", "getsizes", BldGetSizes},
+        {"building", "getcharactersinside", BldGetCharactersInside}, {"building", "canbeowned", BldCanBeOwned},
+        {"buildingcmd", "buildingbuy", CmdBuildingBuy}, {"buildingcmd", "buildingsell", CmdBuildingSell},
+        {"buildingcmd", "startextortion", CmdStartExtortion},
+        {"util", "getnearestbuilding", UtilGetNearestBuilding}, {"util", "getbuildingsinrange", UtilGetBuildingsInRange},
+        {"util", "getnearestcivilian", UtilGetNearestCivilian}, {"util", "getnearestcivilians", UtilGetNearestCivilians},
+        {"util", "getnearestmafioso", UtilGetNearestMafioso}, {"util", "getnearestmafiosos", UtilGetNearestMafiosos},
+        {"util", "getpathfindingdistance", UtilGetPathfindingDistance},
+        {"map", "getmappoints", MapGetMapPoints}, {"map", "getsize", MapGetSize}, {"map", "getbuilding", MapGetBuilding},
+        {"map", "setexploredby", CmdNothing}, {"map", "isexploredby", MapIsExploredBy},
+        {"world", "activatecharacter", WorldActivateCharacter}, {"world", "familysetup", WorldFamilySetup},
+        {"world", "endoflevel", WorldEndOfLevel}, {"world", "unlocklevel", CmdNothing},
+        {"world", "winlose_checkotherfamilies", WorldWinLoseCheckOtherFamilies},
+        {"world", "winlose_checksafehouselost", WorldWinLoseCheckSafehouseLost},
+        {"sound", "playuisound", SoundPlayUiSound},
+        {"ui", "getuiplayer", UiGetUiPlayer}, {"ui", "selectcharacter", UiSelectCharacter},
+        {"ui", "addbluealert", UiAddBlueAlert}, {"ui", "lookat", UiLookAt}, {"ui", "showminimap", UiShowMinimap},
+        {"ui", "startvisualtimer", UiStartVisualTimer}, {"ui", "stopvisualtimer", UiStopVisualTimer},
+        {"character", "ismoving", CharIsMoving}, {"character", "pathdone", CharPathDone},
+        {"character", "goalreached", CharGoalReached}, {"character", "isautoattacking", CharIsAutoAttacking},
+        {"charactercmd", "damage", CmdDamage}, {"charactercmd", "settaskforceindex", CmdSetTaskForceIndex},
+        {"map", "haslineofsight", MapHasLineOfSight}, {"building", "getbuildings", BuildingGetBuildings},
+        {"building", "isoutsidedoor", BuildingIsOutsideDoor}, {"family", "canaddsuperunit", FamilyCanAddSuperUnit},
+        {"world", "getunlockedsuperunits", WorldGetUnlockedSuperUnits},
+    };
+    for (const auto& f : kFunctions) {
+        lua_pushstring(L, f.table);
+        lua_gettable(L, LUA_GLOBALSINDEX);
+        if (!lua_istable(L, -1)) {
+            lua_pop(L, 1);
+            lua_newtable(L);
+            lua_pushstring(L, f.table);
+            lua_pushvalue(L, -2);
+            lua_settable(L, LUA_GLOBALSINDEX);
+        }
+        lua_pushstring(L, f.name);
+        lua_pushlightuserdata(L, context);
+        lua_pushcclosure(L, f.function, 1);
+        lua_settable(L, -3);
+        lua_pop(L, 1);
+    }
+}
+
+}  // namespace reborn

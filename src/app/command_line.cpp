@@ -31,6 +31,10 @@ AppOptions ParseCommandLine(int argc, char** argv) {
         else if (arg == "--key") o.shotKeys.push_back(value());
         else if (arg == "--load") o.loadSave = value();
         else if (arg == "--profile") o.profile = value();
+        else if (arg == "--difficulty") {
+            const std::string d = value();
+            o.difficulty = d == "easy" ? 0 : d == "hard" ? 2 : 1;
+        }
         else std::fprintf(stderr, "unknown option ignored: %s\n", arg.c_str());
     }
     return o;

@@ -27,6 +27,11 @@
 //
 //  Store managers: every business with a StoreManagerType gets that character at its counter (the
 //  "operate" work point). Send a unit to him (right click) to open the dialog.
+//
+//  Recruits (milestone 7.3): businesses your family owns or extorts have men for hire at their tables -
+//  up to TableRecruitSize per part, picked from the part's Recruit1..3 lists by Attraction (the original
+//  keeps them in per-part table lists, business +0x90 / +0x9c, and refuses "Not recruitable" elsewhere).
+//  They carry the original "for hire" marker; hiring costs the character's RecruitCost.
 // =====================================================================================================
 #pragma once
 
@@ -69,6 +74,13 @@ struct Business {
     int earnedPeriod = 0, earnedTotal = 0;     // the owner's + extortioner's takings
     float periodStart = 0;
 
+    struct Recruit {
+        int agentId = 0;
+        bool back = false;
+    };
+    std::vector<Recruit> recruits;             // men for hire waiting at the tables
+    float nextRecruit = 0;                     // mission time when the next one sits down
+
     int storeManagerId = 0;
     float storeManagerRespawn = 0;             // mission time when a dead manager is replaced
 
@@ -110,12 +122,20 @@ public:
     std::vector<Business>& Businesses() { return mBusinesses; }
     const std::vector<Business>& Businesses() const { return mBusinesses; }
     /// The business a building belongs to (front or back), or null.
+    /// A reachable spot inside the business's front (or back) part, e.g. for a guard. False if none.
+    bool SpotInside(const Business& b, bool back, Vec3& out) { return RandomSpotInside(b, back, out); }
     Business* OfBuilding(int buildingId);
     const Business* OfBuilding(int buildingId) const;
     /// The business at a point of the ground (inside its footprint), or null.
     Business* At(const Vec3& point);
     /// The business whose store manager this agent is, or null.
     Business* ManagedBy(int agentId);
+    /// The business where this agent waits to be hired, or null.
+    Business* HiringAt(int agentId);
+    /// Takes a waiting recruit off his table (he is being hired).
+    void TakeRecruit(int agentId);
+    /// True if the family may hire in this business (it owns or extorts it).
+    static bool CanHireIn(const Business& b, int family) { return b.owner == family || b.extortioner == family; }
     /// Which family an agent works for (kNoFamily for civilians).
     static int FamilyOf(const Agent& agent);
 
@@ -123,7 +143,9 @@ public:
     void SetFamilyName(int family, const std::string& name);
     std::string FamilyName(int family) const;
     /// Called when a family collects money (the game mode adds it to the player's family).
-    std::function<void(int family, int amount)> onCollect;
+    /// A family collected `amount` from a till; returns what the family keeps (Family::Share - under an NPC
+    /// boss the money goes to him). Unset: everything.
+    std::function<int(int family, int amount)> onCollect;
 
     // --- dealing (the store manager's dialog and Lua buildingcmd.*)
     DealState CanExtort(const Business& b, int family) const;
@@ -152,6 +174,8 @@ private:
     void StartVisit(Agent& civilian, Business& b, float time);
     void EndVisit(Visitor& v, bool walkOut);
     void UpdateCollection(float time);
+    void UpdateRecruits(float time);
+    bool RandomSpotInside(const Business& b, bool back, Vec3& out);
     void Credit(Business& b, int amount, const Vec3& where);
     bool InBusiness(const Business& b, const Vec3& p, float margin = 0.f) const;
 

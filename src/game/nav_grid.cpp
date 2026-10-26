@@ -185,20 +185,47 @@ bool NavGrid::OpenBuilding(const LevelBuilding& building) {
     std::vector<Box> furniture;
     for (const MmoLayer& layer : model.layers)
         if (StartsWith(layer.name, "collision")) furniture.push_back(boundsOf(layer, 0.25f));
-    // a corridor through the front wall (-Z): at the door, or in the middle when the model has none
-    // (gambling dens and speakeasies are entered through an opening in their front)
-    std::vector<Box> doors;
+    // a corridor through the wall at the door (a capsule 1.6 m wide: narrower than the 1 m walk cells, a
+    // door would not open the grid at all). Doors in a wall lead out along the wall's normal; corner
+    // buildings have their door in the chamfered corner and lead out diagonally. Models without a door
+    // (gambling dens, speakeasies: an opening in their front) get one in the middle of the front (-Z).
+    struct Corridor {
+        float ax, az, bx, bz, radius;
+        bool Contains(float x, float z) const {
+            const float dx = bx - ax, dz = bz - az, len2 = dx * dx + dz * dz;
+            const float t = len2 > 0 ? std::clamp(((x - ax) * dx + (z - az) * dz) / len2, 0.f, 1.f) : 0.f;
+            const float px = ax + dx * t - x, pz = az + dz * t - z;
+            return px * px + pz * pz <= radius * radius;
+        }
+    };
+    std::vector<Corridor> doors;
+    const Box inside = boundsOf(*floor, 0);
     const MmoLayer* door = model.FindLayer("door closed");
     if (!door) door = model.FindLayer("door open");
+    float cx = 0, cz = inside.minZ, nx = 0, nz = -1;   // door centre and the way out
     if (door) {
-        // at least 1.6 m wide: narrower than the 1 m walk cells, a door would not open the grid at all
         const Box d = boundsOf(*door, 0);
-        const float centre = (d.minX + d.maxX) * 0.5f, half = std::max(0.8f, (d.maxX - d.minX) * 0.5f - 0.2f);
-        doors.push_back({centre - half, centre + half, d.minZ - 1.5f, d.maxZ + 1.0f});
-    } else {
-        const Box inside = boundsOf(*floor, 0);
-        doors.push_back({-0.9f, 0.9f, inside.minZ - 1.5f, inside.minZ + 1.0f});
+        cx = (d.minX + d.maxX) * 0.5f;
+        cz = (d.minZ + d.maxZ) * 0.5f;
+        const float toWall[4] = {std::fabs(cz - inside.minZ), std::fabs(cz - inside.maxZ), std::fabs(cx - inside.minX),
+                                 std::fabs(cx - inside.maxX)};
+        const int wall = (int)(std::min_element(toWall, toWall + 4) - toWall);
+        if (toWall[wall] < 0.8f) {   // in a straight wall
+            nx = wall == 2 ? -1.f : wall == 3 ? 1.f : 0.f;
+            nz = wall == 0 ? -1.f : wall == 1 ? 1.f : 0.f;
+        } else {   // in a chamfered corner: away from the room's middle
+            const float mx = (inside.minX + inside.maxX) * 0.5f, mz = (inside.minZ + inside.maxZ) * 0.5f;
+            const float len = std::max(0.01f, std::sqrt((cx - mx) * (cx - mx) + (cz - mz) * (cz - mz)));
+            nx = (cx - mx) / len;
+            nz = (cz - mz) / len;
+        }
     }
+    // from 1 m inside the door to 1.5 m beyond the room's outer bounds along the way out
+    float out = 0;
+    while (out < 20.f && cx + nx * out >= inside.minX && cx + nx * out <= inside.maxX && cz + nz * out >= inside.minZ &&
+           cz + nz * out <= inside.maxZ)
+        out += 0.25f;
+    doors.push_back({cx - nx * 1.f, cz - nz * 1.f, cx + nx * (out + 1.5f), cz + nz * (out + 1.5f), 0.8f});
 
     // world -> model: undo the building's translation and quarter turn
     const float c = std::cos(-building.yaw), s = std::sin(-building.yaw);
@@ -213,7 +240,7 @@ bool NavGrid::OpenBuilding(const LevelBuilding& building) {
             bool walkable = room.Contains(mx, mz);
             for (const Box& f : furniture)
                 if (f.Contains(mx, mz)) walkable = false;
-            for (const Box& d : doors)
+            for (const Corridor& d : doors)
                 if (d.Contains(mx, mz)) walkable = true;
             if (walkable && !mWalkable[z * mCellsX + x]) {
                 mWalkable[z * mCellsX + x] = 1;

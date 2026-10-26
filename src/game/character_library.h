@@ -70,6 +70,15 @@ struct CharacterStats {
     float accuracy = 100;                       // percent, multiplies the weapon's accuracy
     float damageTaken = 100;                    // percent of incoming damage that hurts ("Armor")
     float woundedBelow = 30;                    // percent of hit points: wounded animations below this
+    int recruitCost = 0;                        // $ to hire one (RecruitCost)
+    int foodUpkeep = 0, liquorCost = 0;         // FoodUpkeep, LiquorCost
+    std::string uiName;                         // UIName ("Gunman")
+    std::vector<std::string> availableWeapons;  // [AvailableWeapons], upper case ("NONE" left out)
+    /// The weapon a new character of this type carries: the first [AvailableWeapons] entry (level 1;
+    /// "none" = unarmed, e.g. the Hero). hasStartWeapon is false for types without the list (then the
+    /// character.ini's weaponfire is used).
+    std::string startWeapon;
+    bool hasStartWeapon = false;
 };
 
 class CharacterType {

@@ -9,6 +9,20 @@
 
 namespace reborn {
 
+BossMode ParseBossMode(const std::string& name) {
+    const std::string n = ToUpper(Trim(name));
+    return n == "NOBOSS" ? BossMode::NoBoss : n == "PARTIAL" ? BossMode::Partial : n == "WAR" ? BossMode::War : BossMode::All;
+}
+
+const char* BossModeName(BossMode mode) {
+    switch (mode) {
+    case BossMode::NoBoss: return "NOBOSS";
+    case BossMode::Partial: return "PARTIAL";
+    case BossMode::War: return "WAR";
+    default: return "ALL";
+    }
+}
+
 namespace {
 // the original's con1 setup: family.addammo(player, type, amount)
 constexpr std::array<int, Family::kAmmoTypes> kStartAmmo = {100, 25, 0, 40, 0, 0};
@@ -33,7 +47,7 @@ void Family::InitFromScenario(const IniFile& scenario) {
     ammo = kStartAmmo;
     const std::vector<std::string> values = SplitList(scenario.Get("family", "ammo"));
     for (size_t i = 0; i < values.size() && i < ammo.size(); ++i) ammo[i] = std::atoi(values[i].c_str());
-    bossMode = ToLower(scenario.Get("family", "bossmode", "all")) == "noboss" ? BossMode::NoBoss : BossMode::All;
+    bossMode = ParseBossMode(scenario.Get("family", "bossmode", "ALL"));
 }
 
 void Family::Write(SaveWriter& out) const {
@@ -43,7 +57,7 @@ void Family::Write(SaveWriter& out) const {
     std::string list;
     for (int a : ammo) list += (list.empty() ? "" : ",") + std::to_string(a);
     out.Set("Ammo", list);
-    out.Set("BossMode", bossMode == BossMode::All ? "ALL" : "NOBOSS");
+    out.Set("BossMode", BossModeName(bossMode));
     out.Set("Boss", bossId);
     out.Set("BossIsNpc", bossIsNpc);
     std::string houses;
@@ -58,7 +72,7 @@ void Family::Read(const IniFile& save) {
     money = s->GetInt("money", money);
     const std::vector<std::string> values = SplitList(SaveValue(*s, "ammo"));
     for (size_t i = 0; i < values.size() && i < ammo.size(); ++i) ammo[i] = std::atoi(values[i].c_str());
-    bossMode = SaveValue(*s, "bossmode") == "NOBOSS" ? BossMode::NoBoss : BossMode::All;
+    bossMode = ParseBossMode(SaveValue(*s, "bossmode", "ALL"));
     bossId = s->GetInt("boss", 0);
     bossIsNpc = s->GetInt("bossisnpc", 0) != 0;
     safehouses.clear();

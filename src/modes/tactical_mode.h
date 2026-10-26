@@ -40,6 +40,9 @@
 //      [Features] Economy = 1                     businesses, customers and income (game/economy.h):
 //                                                 left click a building: its business panel; right click a
 //                                                 store manager with your men: EXTORT / TAKE OVER dialog
+//      [Features] Recruiting = 1                  men for hire in your businesses (right click one), the
+//                                                 weapon shop of an arms dealer you own (its store manager),
+//                                                 the family's ammunition stocks are used up by shooting
 //
 //  Saved games store the gang, enemies, allies, the player's cars and the opened buildings (WriteSave);
 //  Start() rebuilds them from ctx.restore instead of the [Units] section.
@@ -101,12 +104,17 @@ protected:
     Economy* ActiveEconomy() { return mFeatures.economy && mEconomy.Ready() ? &mEconomy : nullptr; }
     /// Shows a business's panel; with `dealUnits` also the store manager's dialog for these units.
     void OpenBusinessPanel(int business, const std::vector<int>* dealUnits);
+    void OpenHireDialog(int unitId) { mHireAgent = unitId; }
 
     World mWorld;
     GameFeatures mFeatures;
     Family mFamily;               // the player's family (valid when mFeatures.family)
     Economy mEconomy;             // valid when mFeatures.economy
     float mTime = 0;
+    float mTestHurtAt = -1, mTestHurtDamage = 0;   // [Test] HurtLeader
+    float mTestHurtTypeAt = -1, mTestHurtTypeDamage = 0;   // [Test] HurtType
+    std::string mTestHurtType;
+    int mTestHurtFamily = -1;
     std::vector<int> mPlayerIds, mEnemyIds;   // in the order of the scenario file
     std::vector<int> mOpenBuildings;
 
@@ -139,6 +147,14 @@ private:
     void DrawBusinessPanel(GameContext& ctx);
     void DrawDealDialog(GameContext& ctx);
     void DrawMoneyPops(GameContext& ctx);
+    void QueueRecruitMarkers(GameContext& ctx);
+    void DrawRecruitLabels(GameContext& ctx);
+    void DrawHireDialog(GameContext& ctx);
+    void DrawWeaponShop(GameContext& ctx);
+    /// The family's stock pays for a reload (World::onReload).
+    int ReloadFromStock(Agent& agent, const WeaponDef& weapon);
+    /// [F1]: the selected wounded units use medikits (World::StartHealing).
+    void HealSelected();
     /// True if the mouse (window pixels) is over one of the economy's panels.
     bool OverEconomyPanel(GameContext& ctx, int windowX, int windowY) const;
 
@@ -155,7 +171,11 @@ private:
     int mPendingDeal = -1;                   // the selected units walk to this business's store manager
     std::vector<int> mDealUnits;
     struct Rect { float x = 0, y = 0, w = 0, h = 0; };
-    Rect mInfoRect, mDealRect;               // canvas rectangles of the panels drawn last frame
+    Rect mInfoRect, mDealRect, mHireRect, mShopRect;   // canvas rectangles of the panels drawn last frame
+    int mHireAgent = 0;                      // recruit whose "hire" dialog is open
+    int mShopBusiness = -1;                  // weapon shop open at this business ...
+    int mShopUnit = 0;                       // ... for this unit
+    int mShopPage = 0, mShopSelected = 0;
 
     enum class TestStep { Walk, Board, Drive, Done };
     struct TestSequence {

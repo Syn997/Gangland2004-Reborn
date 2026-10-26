@@ -82,6 +82,9 @@ public:
     // --- family (the original's family.* / building.* / charactercmd.* commands)
     virtual void AddMoney(int amount) = 0;
     virtual int Money() = 0;
+    /// The family's ammunition stocks (pool 0 bullets, 3 medikits, 4 explosives, 5 chemicals).
+    virtual void AddAmmo(int pool, int amount) = 0;
+    virtual int Ammo(int pool) = 0;
     /// Makes the unit the family's boss (an NPC boss such as Vincenzo).
     virtual void SetFamilyBoss(int id) = 0;
     /// The original's building coordinates (see Level::BuildingToWorld).
@@ -101,6 +104,8 @@ public:
     virtual Economy* GetEconomy() = 0;
     /// Opens the business panel (and with `deal` the store manager's dialog) - tutorials and tests.
     virtual void ShowBusiness(int buildingId, bool deal) = 0;
+    /// Opens the "hire" dialog of a man waiting for hire (tutorials and tests).
+    virtual void ShowHire(int unitId) = 0;
 
     // --- flow
     virtual void EndMission(bool won, const std::string& text) = 0;

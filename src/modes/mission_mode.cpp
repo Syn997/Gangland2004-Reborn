@@ -289,6 +289,10 @@ public:
     // --- family
     void AddMoney(int amount) override { mFamily.money += amount; }
     int Money() override { return mFamily.money; }
+    void AddAmmo(int pool, int amount) override {
+        if (pool >= 0 && pool < Family::kAmmoTypes) mFamily.ammo[pool] = std::max(0, mFamily.ammo[pool] + amount);
+    }
+    int Ammo(int pool) override { return pool >= 0 && pool < Family::kAmmoTypes ? mFamily.ammo[pool] : 0; }
     void SetFamilyBoss(int id) override {
         mFamily.bossId = id;
         mFamily.bossIsNpc = true;
@@ -345,6 +349,7 @@ public:
     bool SetFeature(const std::string& name, bool on) override { return TacticalMode::SetFeature(*mContext, name, on); }
     bool HasFeature(const std::string& name) override { return TacticalMode::HasFeature(name); }
     Economy* GetEconomy() override { return ActiveEconomy(); }
+    void ShowHire(int unitId) override { OpenHireDialog(unitId); }
     void ShowBusiness(int buildingId, bool deal) override {
         const Business* b = ActiveEconomy() ? mEconomy.OfBuilding(buildingId) : nullptr;
         const std::vector<int> units = PlayerUnits();

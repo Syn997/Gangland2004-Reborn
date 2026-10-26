@@ -374,6 +374,20 @@ void CharacterType::LoadStats() {
         mStats.woundedBelow = ini.GetFloat("properties", "deterioationlimit", mStats.woundedBelow);   // sic
         mStats.accuracy = ini.GetFloat("levels", "accuracy1", mStats.accuracy);
         mStats.damageTaken = ini.GetFloat("levels", "armor1", mStats.damageTaken);
+        mStats.recruitCost = ini.GetInt("properties", "recruitcost", 0);
+        mStats.foodUpkeep = ini.GetInt("properties", "foodupkeep", 0);
+        mStats.liquorCost = ini.GetInt("properties", "liquorcost", 0);
+        mStats.uiName = Trim(ini.Get("properties", "uiname"));
+        if (const IniFile::Section* weapons = ini.Find("availableweapons"))
+            for (const auto& [key, value] : weapons->values) {
+                const std::string id = ToUpper(Trim(value));
+                if (id.empty()) continue;
+                if (!mStats.hasStartWeapon) {
+                    mStats.hasStartWeapon = true;
+                    mStats.startWeapon = id == "NONE" ? "" : id;
+                }
+                if (id != "NONE") mStats.availableWeapons.push_back(id);
+            }
         return;
     }
     LogWarn("no character properties for %s (defaults used)", mId.c_str());

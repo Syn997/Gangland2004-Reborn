@@ -31,8 +31,18 @@ Gangland Reborn does not distribute the original game's archives, executable, sc
 | 6.1 | Buildings like the original: closed, cut away in front of the camera, opened when your units walk in, with complete interiors | done |
 | 7.1 | The family (money, ammunition, leader bar, resource bar) switched on per scenario; Vincenzo in his office on the phone with his household, like the original's setup | done |
 | 7.2 | Businesses like the original: customers who walk in and spend, store managers to extort (25%) or buy out (partner, 50%), money collected by your men, business panel; rival families own businesses | done |
-| 7.3-7.5 | Recruiting and weapons, the boss's phone and side jobs, spouse and children, boss mode | next |
-| 8-9 | Free mode: the whole original game with rival bot families, random boss missions, win conditions (none / defeat all bosses / endless); full test and trailer | planned |
+| 7.3 | Recruiting and weapons: men for hire in your businesses, the arms dealer's weapon shop, the family's ammunition stocks | done |
+| 7.4 | The boss's telephone and side jobs: the original chapter scripts run in Reborn. Chapter 1 (Little Italy) is played from the campaign through the game's own scripts - Vincenzo's phone calls, the jobs, both T-Gun missions - with stun weapons, medikits (F1), Big Mamma's healing, gas grenades, patrols and guards, the original's boss modes (income share, "You are the Boss now!") and win/lose rules, and saving | done |
+| 7.5 | Dynasty: spouse, pregnancy, children growing into leaders | planned |
+| 7.6 | Review: what must be rewritten before the next milestones | planned |
+| 8 | Side-by-side test of the first mission in the original and in Reborn: the information shown during the mission (icon sizes, selected units, panels) must look very similar - the selected units in a modern 2026 style; the differences become the next to-dos | planned |
+| 9 | The family system: boss, capos and soldiers like the original, 50-100 men per boss, AI families with the original's managers and personalities | planned |
+| 10 | Free mode: the whole original game with rival bot families, random boss missions, take over the safehouse, random encounters, original map and enemy options, win conditions (none / defeat all bosses / endless) | planned |
+| 11 | Free mode test and a short trailer | planned |
+| 12 | The remaining campaign missions, one at a time, each tested | planned |
+| 13 | Better animations (running) | planned |
+| 14 | Graphics: OpenGL 4.6, better lighting, 4K, upgraded textures, textures and shaders prepared before the main menu | planned |
+| 15 | Setup program: pick the original game folder, Reborn is installed next to it | planned |
 
 ## How it was made
 
@@ -170,6 +180,7 @@ The scenarios add their own controls; the bottom bar lists them. In the movement
 --cam x,z,yaw,pitch,dist   start camera
 --load <file.sav>          continue a saved game
 --profile <name>           play as this profile (created if missing)
+--difficulty easy|normal|hard   override the profile's difficulty (tests)
 --size WxH, --fullscreen   window size / borderless fullscreen for this run (settings.ini is the default)
 --list                     list all levels
 --lua-test                 load every original Lua script and report
@@ -202,7 +213,7 @@ A campaign chapter becomes playable when `campaign.ini` assigns a mission scenar
 ```ini
 [Mission1]
 Level    = data/maps/Conquest/little_italy/con1/little_italy.ini
-Scenario = scenarios/10_meeting_vincenzo.ini
+Scenario = scenarios/11_little_italy_original.ini
 ```
 
 ## Code conventions
