@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <deque>
 #include <functional>
+#include <unordered_map>
 #include <string>
 #include <vector>
 
@@ -87,6 +88,12 @@ struct Agent {
     int patientId = 0;                   // the man she is walking to / treating
     bool treating = false;               // standing at the patient, healing him
     float healerTimer = 0;
+
+    // the Dynasty (game/dynasty.h)
+    bool busy = false;                   // "do not disturb": cannot be selected or ordered
+    bool invulnerable = false;           // takes no damage (the wife while a child is on the way)
+    int xp = 0;                          // experience (children inherit it; levels come with milestone 13)
+    bool removed = false;                // taken out of the game (a child that grew up): not drawn, not hit
 
     // movement
     std::vector<Vec3> path;
@@ -170,8 +177,12 @@ public:
     // --- queries
     Agent* AgentAt(const Vec3& groundPoint, float radius = 0.9f);
     Car* CarAt(const Vec3& groundPoint);
+    /// O(1): an id -> object index (the city has hundreds of people; this is asked for constantly).
     Agent* FindAgent(int id);
     Car* FindCar(int id);
+    /// Gives an object another id (restoring a saved game keeps the saved ids).
+    void ChangeId(Agent& agent, int id);
+    void ChangeId(Car& car, int id);
     std::deque<Agent>& Agents() { return mAgents; }
     const std::deque<Agent>& Agents() const { return mAgents; }
     std::deque<Car>& Cars() { return mCars; }
@@ -184,6 +195,8 @@ public:
     void Patrol(Agent& agent, const Vec3& to, bool run);
     /// A guard post: he walks there, and returns to it after every fight.
     void Guard(Agent& agent, const Vec3& post);
+    /// Takes the agent out of the game for good (no corpse; the original's DeActivateCharacter).
+    void Remove(Agent& agent);
     /// Damage from outside the fight (scripts: charactercmd.damage); kills at 0 health.
     void Hurt(Agent& victim, float amount, Agent* attacker = nullptr) { Damage(victim, amount, attacker); }
     WorldTuning& Tuning() { return mTuning; }
@@ -266,6 +279,8 @@ private:
     WorldTuning mTuning;
     std::deque<Agent> mAgents;
     std::deque<Car> mCars;
+    std::unordered_map<int, Agent*> mAgentById;   // deque elements keep their address
+    std::unordered_map<int, Car*> mCarById;
     std::vector<BloodPool> mBlood;
     std::vector<GasCloud> mGas;
     void UpdateGas(float dt);

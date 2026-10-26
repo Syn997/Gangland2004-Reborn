@@ -97,6 +97,11 @@ public:
     virtual void HostTimer(bool on, float milliseconds, bool countUp) = 0;
     /// The job script ended (mission.endscript): the boss can give the next job.
     virtual void HostJobEnded(int family) = 0;
+    /// family.setspouse / getspouse / getcapochildren: the Dynasty (game/dynasty.h). The defaults keep
+    /// the spouse in ScriptFamily::spouse (married) and know no children.
+    virtual void HostSetSpouse(int family, int unit) { (void)family; (void)unit; }
+    virtual int HostGetSpouse(int family, bool& married) { (void)family; married = false; return 0; }
+    virtual std::vector<int> HostCapoChildren(int family) { (void)family; return {}; }
 };
 
 class OriginalApi {

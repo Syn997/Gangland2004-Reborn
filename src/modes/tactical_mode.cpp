@@ -33,6 +33,7 @@ const char* const kDealBackground = "data/user_interface/dialogs/dialog_npc_back
 const char* const kForHireModel = "data/models/general/characters/for_hire/for_hire.mmo";
 const char* const kShopBackground = "data/user_interface/buy_weapons/background.png";
 const char* const kShopMarker = "data/user_interface/buy_weapons/weaponmarker.png";
+const char* const kBeautyTypes[] = {"SPOUSESEDUCTIVE", "SPOUSEINTELLECTUAL", "SPOUSESPORTY"};
 constexpr int kCrewPerCapo = 8;          // the original refuses a ninth soldier (FUN_004f4a80: list size > 7)
 constexpr int kAmmoBoxRounds = 50;       // Reborn: the shop's ammunition box (the original delivers ammo packs)
 constexpr int kAmmoBoxPrice = 1000;
@@ -147,6 +148,7 @@ bool TacticalMode::Start(GameContext& ctx) {
     const float poorPercentage = ctx.level.Info().GetFloat("environment", "poorpercentage", 20.f);
     mWorld.SpawnCivilians(ini.GetInt("units", "civilians", 40), seed, poorPercentage,
                           ListOrDefault(ini.Get("units", "civiliantypes"), World::DefaultCivilianTypes()));
+    if (mFeatures.dynasty) SpawnBeauties(ctx);   // before the traffic: it reseeds the world's dice again
     mWorld.SpawnTraffic(ini.GetInt("units", "traffic", 6), seed + 1, ctx.renderer.Models(),
                         ListOrDefault(ini.Get("units", "traffictypes"), World::DefaultTrafficTypes()));
     if (ctx.restore) {
@@ -156,6 +158,8 @@ bool TacticalMode::Start(GameContext& ctx) {
         SpawnEnemies(ini);
         SpawnPlayerCar(ctx, ini);
     }
+    if (mFeatures.dynasty) StartDynasty(ctx, ctx.restore);
+    mTestDynasty = ctx.automatedTest && ini.GetInt("test", "dynasty", 0) != 0;
 
     mWorld.onBoard = [this](Agent& agent, Car& car) {
         if (agent.team != Team::Player) return;
@@ -173,6 +177,10 @@ bool TacticalMode::Start(GameContext& ctx) {
     };
     mWorld.onDeath = [this](Agent& victim, Agent*) {
         if (victim.team == Team::Player) Say(victim.name + " is down!");
+        if (mDynastyStarted) mDynasty.OnDeath(victim);
+    };
+    mWorld.onHit = [this](Agent& victim, Agent&) {
+        if (mDynastyStarted) mDynasty.OnHit(victim, mWorldTime);
     };
     if (ctx.automatedTest && !ctx.restore) StartTestSequence(ini);
     return true;
@@ -197,6 +205,7 @@ void TacticalMode::WriteSave(SaveWriter& out) {
     out.Set("Dynasty", mFeatures.dynasty);
     if (mFeatures.family) mFamily.Write(out);
     if (mEconomy.Ready()) mEconomy.Write(out);
+    if (mDynastyStarted) mDynasty.Write(out);
     out.Section("World");
     out.Set("NextId", mWorld.NextId());
     out.Set("Time", mTime);
@@ -231,6 +240,7 @@ void TacticalMode::WriteSave(SaveWriter& out) {
         out.Set("Idle", a->idleState);
         out.Set("Family", a->family);
         out.Set("Stationary", a->stationary);
+        out.Set("Xp", a->xp);
         const bool gang = std::find(mPlayerIds.begin(), mPlayerIds.end(), a->id) != mPlayerIds.end();
         const bool enemy = std::find(mEnemyIds.begin(), mEnemyIds.end(), a->id) != mEnemyIds.end();
         out.Set("List", gang ? "player" : enemy ? "enemy" : "");
@@ -259,7 +269,7 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
             Agent* a = mWorld.Spawn(SaveValue(section, "type"), ParseTeam(SaveValue(section, "team")), position,
                                     section.GetFloat("yaw"));
             if (!a) continue;
-            a->id = section.GetInt("id", a->id);
+            mWorld.ChangeId(*a, section.GetInt("id", a->id));
             a->name = SaveValue(section, "name", a->name);
             a->health = std::min(a->maxHealth, section.GetFloat("health", a->health));
             mWorld.GiveWeapon(*a, SaveValue(section, "weapon"));
@@ -270,6 +280,7 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
             a->idleState = SaveValue(section, "idle", "idle");
             a->family = section.GetInt("family", -1);
             a->stationary = section.GetInt("stationary", 0) != 0;
+            a->xp = section.GetInt("xp", 0);
             const std::string list = SaveValue(section, "list");
             if (list == "player") mPlayerIds.push_back(a->id);
             if (list == "enemy") mEnemyIds.push_back(a->id);
@@ -278,7 +289,7 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
             Car* car = mWorld.SpawnCar(SaveValue(section, "type"), position, section.GetFloat("yaw"), false,
                                        ctx.renderer.Models());
             if (!car) continue;
-            car->id = section.GetInt("id", car->id);
+            mWorld.ChangeId(*car, section.GetInt("id", car->id));
             car->parked = section.GetInt("parked", 1) != 0;
             car->selected = section.GetInt("selected", 0) != 0;
             for (const std::string& id : SplitList(SaveValue(section, "passengers")))
@@ -357,6 +368,7 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
     mWorldTime += dt * TimeScale();
     mWorld.Update(dt * TimeScale());
     if (ActiveEconomy()) UpdateEconomy(ctx, dt * TimeScale());
+    if (mDynastyStarted && mFeatures.dynasty) UpdateDynasty(ctx);
     // ammunition arrived (shop, mission reward): units that ran dry can reload again
     for (Agent& a : mWorld.Agents())
         if (a.outOfAmmo && a.weapon && a.weapon->NeedsAmmo() &&
@@ -478,7 +490,11 @@ void TacticalMode::DrawHud(GameContext& ctx) {
     if (mDragging && IsDragBox()) DrawSelectionBox(ctx);
     if (PlayerInputEnabled()) DrawSelectionPanel(ctx);
     if (mFeatures.family) DrawFamilyHud(ctx);
-    mInfoRect = mDealRect = mHireRect = mShopRect = Rect{};
+    mInfoRect = mDealRect = mHireRect = mShopRect = mProposalRect = Rect{};
+    if (mDynastyStarted && mFeatures.dynasty && PlayerInputEnabled()) {
+        DrawBeautyHint(ctx);
+        DrawProposal(ctx);
+    }
     if (ActiveEconomy()) {
         DrawRecruitLabels(ctx);
         DrawMoneyPops(ctx);
@@ -538,23 +554,41 @@ void TacticalMode::DrawFamilyHud(GameContext& ctx) {
         }
     }
 
-    // --- leader bar (right edge): the boss, then the player's leaders
-    std::vector<const Agent*> leaders;
-    if (const Agent* boss = mWorld.FindAgent(mFamily.bossId); boss && boss->alive) leaders.push_back(boss);
-    if (!mPlayerIds.empty())
-        if (const Agent* capo = mWorld.FindAgent(mPlayerIds.front()); capo && capo->alive) leaders.push_back(capo);
+    // --- leader bar (right edge): the boss, the capo, leaders grown from his children, then the children
+    //     (the original's frames from data/user_interface/leaderbar/: boss_*, child_*, donotdisturb)
+    struct Slot {
+        const Agent* agent;
+        const char* label;
+        bool child;
+    };
+    std::vector<Slot> leaders;
+    if (const Agent* boss = mWorld.FindAgent(mFamily.bossId); boss && boss->alive) leaders.push_back({boss, "BOSS", false});
+    if (const Agent* capo = mWorld.FindAgent(CapoId()); capo && capo->alive && capo->id != mFamily.bossId)
+        leaders.push_back({capo, "CAPO", false});
+    if (mDynastyStarted) {
+        for (int id : mDynasty.Grown())
+            if (const Agent* a = mWorld.FindAgent(id); a && a->alive) leaders.push_back({a, "LEADER", false});
+        for (const Dynasty::Child& c : mDynasty.Children())
+            if (const Agent* a = mWorld.FindAgent(c.id); a && a->alive) leaders.push_back({a, "CHILD", true});
+    }
     const float slot = 84, x = right - slot - 8;
     float y = mFeatures.recruiting ? 94 : 72;
     const UiFont* name = ui.Font("impact", 15);
-    for (const Agent* a : leaders) {
-        const bool isBoss = a->id == mFamily.bossId;
-        ui.Draw(ui.Image("data/user_interface/leaderbar/boss_background.png"), x, y, slot, slot);
-        if (a->selected) ui.Draw(ui.Image("data/user_interface/leaderbar/boss_selected.png"), x, y, slot, slot);
-        ui.TextCentered(name, isBoss ? "BOSS" : "CAPO", x + slot * 0.5f, y + 12, {0.35f, 0.9f, 1, 1});
+    for (const Slot& s : leaders) {
+        const Agent* a = s.agent;
+        const std::string frame = s.child ? "child" : "boss";
+        ui.Draw(ui.Image("data/user_interface/leaderbar/" + frame + "_background.png"), x, y, slot, slot);
+        if (a->selected) ui.Draw(ui.Image("data/user_interface/leaderbar/" + frame + "_selected.png"), x, y, slot, slot);
+        ui.TextCentered(name, s.label, x + slot * 0.5f, y + 12, {0.35f, 0.9f, 1, 1});
         ui.TextCentered(name, a->name, x + slot * 0.5f, y + 34, {1, 0.85f, 0.4f, 1});
         // health in the black strip at the bottom of the frame
         const float h = std::clamp(a->health / std::max(1.f, a->maxHealth), 0.f, 1.f);
         ui.Rect(x + 10, y + slot - 16, (slot - 20) * h, 5, {0.2f + 0.8f * (1 - h), 0.9f * h, 0.15f, 1});
+        if (a->busy) {   // with his wife: do not disturb (and how long it still takes)
+            ui.Draw(ui.Image("data/user_interface/leaderbar/donotdisturb.png"), x, y, slot, slot);
+            const int left = (int)std::ceil(mDynasty.ChildSecondsLeft(mWorldTime));
+            ui.TextCentered(name, std::to_string(std::max(0, left)) + " s", x + slot * 0.5f, y + slot - 34, {1, 1, 1, 1});
+        }
         if (ui.Hover(x, y, slot, slot) && ui.Clicked()) ctx.camera.target = a->position;   // look at him
         y += slot + 6;
     }
@@ -669,6 +703,10 @@ void TacticalMode::ClickSelect(GameContext& ctx, int windowX, int windowY, bool 
     if (!addToSelection) ClearSelection();
     Economy* economy = ActiveEconomy();
     if (Agent* agent = AgentUnderCursor(ctx, windowX, windowY)) {
+        if (agent->busy) {   // the capo with his wife: the original's "do not disturb" sign
+            Say("Do not disturb!");
+            return;
+        }
         agent->selected = true;
         Say(agent->name + (agent->team == Team::Player ? "" : "  (not your unit)"));
         if (economy)
@@ -693,7 +731,7 @@ void TacticalMode::BoxSelect(GameContext& ctx) {
     ClearSelection();
     int count = 0;
     for (Agent& a : mWorld.Agents()) {
-        if (a.team != Team::Player || !a.alive || a.InVehicle()) continue;
+        if (a.team != Team::Player || !a.alive || a.InVehicle() || a.busy) continue;
         float cx, cy, wx, wy;
         if (!ProjectToCanvas(ctx, a.position + Vec3(0, 0.9f, 0), cx, cy)) continue;   // body centre
         CanvasToWindow(ctx, cx, cy, wx, wy);
@@ -711,12 +749,17 @@ void TacticalMode::GiveOrder(GameContext& ctx, int windowX, int windowY, bool ru
     if (OverEconomyPanel(ctx, windowX, windowY)) return;
     std::vector<Agent*> units;
     for (Agent& a : mWorld.Agents())
-        if (a.selected && a.team == Team::Player && a.alive) units.push_back(&a);
+        if (a.selected && a.team == Team::Player && a.alive && !a.busy) units.push_back(&a);
     GetAudio().PlaySound(kOrderSound, 0.5f);
     mPendingDeal = -1;   // any new order ends a walk to a store manager
+    if (mDynastyStarted && std::any_of(units.begin(), units.end(), [&](const Agent* a) { return a->id == CapoId(); })) {
+        mDynasty.CapoOrdered();   // ... and the capo's walk to a beauty, the priest or home
+        mPendingBeauty = 0;
+    }
 
     // right click on an enemy: attack
     Agent* clicked = AgentUnderCursor(ctx, windowX, windowY);
+    if (mDynastyStarted && mFeatures.dynasty && clicked && DynastyOrder(clicked, units, run)) return;
     // right click on a man for hire: the "hire" dialog
     if (Economy* economy = ActiveEconomy(); economy && mFeatures.recruiting && clicked && economy->HiringAt(clicked->id)) {
         mHireAgent = clicked->id;
@@ -819,6 +862,7 @@ bool TacticalMode::SetFeature(GameContext& ctx, const std::string& nameIn, bool 
         mFamily.InitFromScenario(ctx.scenario.ini);
     }
     if (mFeatures.economy && !mEconomy.Ready()) StartEconomy(ctx, nullptr);
+    if (mFeatures.dynasty && !mDynastyStarted) StartDynasty(ctx, nullptr);
     LogInfo("feature %s %s", name.c_str(), on ? "on" : "off");
     return true;
 }
@@ -835,7 +879,13 @@ void TacticalMode::StartEconomy(GameContext& ctx, const IniFile* save) {
         mFamily.money += kept;
         return kept;
     };
-    if (save) mEconomy.Read(*save);
+    if (save) {
+        mEconomy.Read(*save);
+    } else {
+        // [Family] Owns = 24,92: businesses (any of their building ids) the family owns from the start
+        for (const std::string& idText : SplitList(ctx.scenario.ini.Get("family", "owns")))
+            if (Business* b = mEconomy.OfBuilding(std::atoi(idText.c_str()))) mEconomy.SetOwner(*b, kPlayerFamily);
+    }
 }
 
 void TacticalMode::UpdateEconomy(GameContext& ctx, float dt) {
@@ -922,10 +972,10 @@ void TacticalMode::OpenBusinessPanel(int business, const std::vector<int>* dealU
 }
 
 bool TacticalMode::OverEconomyPanel(GameContext& ctx, int windowX, int windowY) const {
-    if (!mFeatures.economy) return false;
+    if (!mFeatures.economy && mProposalRect.w <= 0) return false;
     float x, y;
     WindowToCanvas(ctx, windowX, windowY, x, y);
-    for (const Rect& r : {mInfoRect, mDealRect, mHireRect, mShopRect})
+    for (const Rect& r : {mInfoRect, mDealRect, mHireRect, mShopRect, mProposalRect})
         if (r.w > 0 && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return true;
     return false;
 }
@@ -1255,6 +1305,214 @@ void TacticalMode::DrawWeaponShop(GameContext& ctx) {
         Say("Ammunition delivered: " + std::to_string(kAmmoBoxRounds) + " rounds");
     }
     if (ui.Button("EXIT", px(400), by, 110, 36)) mShopBusiness = -1;
+}
+
+// ================================================================================================ dynasty
+
+void TacticalMode::StartDynasty(GameContext& ctx, const IniFile* save) {
+    const IniFile& ini = ctx.scenario.ini;
+    // the map's [Logic] switches (World::Init 0x5ba1a0), the scenario's [Dynasty] on top
+    const bool engagement = ini.GetInt("dynasty", "wifeengagement", ctx.level.Info().GetInt("logic", "wifeengagement", 1)) == 1;
+    const bool growUp = ini.GetInt("dynasty", "childrengrowup", ctx.level.Info().GetInt("logic", "childrengrowup", 1)) == 1;
+    const uint32_t seed = (uint32_t)ini.GetInt("units", "seed", 7);
+    mDynasty.Init(mWorld, seed + 23, engagement, growUp);
+    if (!mBeautiesSpawned) SpawnBeauties(ctx);   // switched on during play
+    mDynasty.AdoptBeauties();
+    if (save) mDynasty.Read(*save);
+    mDynasty.onGrownUp = [this](Agent& grown) {
+        mPlayerIds.push_back(grown.id);
+        grown.selected = false;
+    };
+    mDynastyStarted = true;
+}
+
+void TacticalMode::SpawnBeauties(GameContext& ctx) {
+    const IniFile& ini = ctx.scenario.ini;
+    mBeautiesSpawned = true;
+    if (ini.GetInt("dynasty", "wifeengagement", ctx.level.Info().GetInt("logic", "wifeengagement", 1)) != 1) return;
+    // the city's beauties: 7.4 % of its civilians (World::ActivateCivilian), at least one
+    const uint32_t seed = (uint32_t)ini.GetInt("units", "seed", 7);
+    const int civilians = ini.GetInt("units", "civilians", 40);
+    const int count = std::max(1, ini.GetInt("dynasty", "beauties", (int)std::lround(civilians * Dynasty::kBeautyShare)));
+    Random pick(seed + 29);
+    std::vector<std::string> types;
+    for (int i = 0; i < count; ++i) types.push_back(kBeautyTypes[pick.Index(3)]);   // 1/3 each look
+    mWorld.SpawnCivilians(count, seed + 31, 0.f, types);
+}
+
+Dynasty::FamilyView TacticalMode::DynastyView() {
+    Dynasty::FamilyView view;
+    view.capoId = CapoId();
+    view.money = &mFamily.money;
+    view.isBoss = mFamily.bossMode == BossMode::NoBoss;
+    view.economy = ActiveEconomy();
+    view.family = kPlayerFamily;
+    return view;
+}
+
+bool TacticalMode::DynastyOrder(Agent* clicked, const std::vector<Agent*>& units, bool run) {
+    Agent* capo = nullptr;
+    for (Agent* a : units)
+        if (a->id == CapoId()) capo = a;
+    const bool beauty = mDynasty.BeautyOf(clicked->id) != nullptr;
+    const bool priest = ToUpper(clicked->type->Id()) == "PRIEST" && !mDynasty.Married() && mDynasty.SpouseId() != 0;
+    const bool wife = mDynasty.IsSpouse(clicked->id) && mDynasty.Married();
+    if (!beauty && !priest && !wife) return false;
+    if (!capo) {
+        Say("Only your capo can do that - select him");
+        return true;
+    }
+    if (beauty) {
+        ApproachBeauty(*capo, *clicked, run);
+        return true;
+    }
+    const std::string why = priest ? mDynasty.StartWedding(clicked->id, DynastyView()) : mDynasty.StartChild(DynastyView());
+    Say(!why.empty() ? why : priest ? "To the priest!" : "Home to the safehouse...");
+    mMarker = clicked->position;
+    mMarkerTime = mTime;
+    mMarkerTint = Vec3(1.f, 0.5f, 0.75f);
+    return true;
+}
+
+void TacticalMode::ApproachBeauty(Agent& capo, Agent& beauty, bool run) {
+    // the capo walks up to her; she waits (FUN_004ba5b0 opens her dialog when he is there)
+    capo.targetId = 0;
+    capo.orderedAttack = false;
+    mWorld.MoveTo(capo, beauty.position, run);
+    beauty.path.clear();
+    beauty.pathIndex = 0;
+    beauty.stationary = true;
+    mPendingBeauty = beauty.id;
+    mMarker = beauty.position;
+    mMarkerTime = mTime;
+    mMarkerTint = Vec3(1.f, 0.5f, 0.75f);
+    Say("Go and talk to her");
+}
+
+void TacticalMode::UpdateDynasty(GameContext& ctx) {
+    (void)ctx;
+    if (mPendingBeauty) {
+        Agent* her = mWorld.FindAgent(mPendingBeauty);
+        Agent* capo = mWorld.FindAgent(CapoId());
+        if (!her || !her->alive || !capo || !capo->alive || !mDynasty.BeautyOf(her->id)) {
+            mPendingBeauty = 0;
+        } else if (DistanceXZ(capo->position, her->position) < Dynasty::kTalkDistance - 1.f) {
+            capo->path.clear();
+            capo->pathIndex = 0;
+            capo->yaw = std::atan2(-(her->position.x - capo->position.x), -(her->position.z - capo->position.z));
+            mProposalBeauty = mPendingBeauty;
+            mProposalOpenedAt = mWorldTime;
+            mPendingBeauty = 0;
+        } else if (!capo->IsMoving()) {
+            mWorld.MoveTo(*capo, her->position, false);
+        }
+    }
+    if (mProposalBeauty) {   // the dialog closes when she or the capo is gone
+        const Agent* her = mWorld.FindAgent(mProposalBeauty);
+        const Agent* capo = mWorld.FindAgent(CapoId());
+        if (!her || !her->alive || !capo || !capo->alive || !mDynasty.BeautyOf(her->id) ||
+            DistanceXZ(capo->position, her->position) > Dynasty::kTalkDistance + 2.f) {
+            if (Agent* h = mWorld.FindAgent(mProposalBeauty); h && h->team == Team::Civilian) h->stationary = false;
+            mProposalBeauty = 0;
+        }
+    }
+    mDynasty.Update(mWorldTime, DynastyView());
+    for (const Dynasty::Note& note : mDynasty.TakeNotes()) {
+        if (note.big) Notice(note.text);
+        else Say(note.text);
+        if (note.reward) GetAudio().PlaySound(kCollectSound, 0.8f);
+    }
+    if (mTestDynasty) TestDynasty();
+}
+
+void TacticalMode::AcceptProposal() {
+    const std::string why = mDynasty.Engage(mProposalBeauty, DynastyView());
+    if (!why.empty()) {
+        Say(why);
+        if (why != "Not enough money.") mProposalBeauty = 0;
+        return;
+    }
+    mProposalBeauty = 0;
+}
+
+void TacticalMode::DrawProposal(GameContext& ctx) {
+    const Dynasty::Beauty* beauty = mProposalBeauty ? mDynasty.BeautyOf(mProposalBeauty) : nullptr;
+    if (!beauty) return;
+    Ui& ui = ctx.ui;
+    // the original's proposal (FUN_00492620): "Civilian Beauty", her wish and price, two answers
+    const float w = 560, h = 250, x = (Ui::kCanvasWidth - w) * 0.5f, y = Ui::kCanvasHeight - h - 60;
+    mProposalRect = {x, y, w, h};
+    ui.Panel(x, y, w, h, "Civilian Beauty");
+    ui.TextBox(ui.Font("palatinolinotype", 19), Dynasty::ProposalText(*beauty), x + 20, y + 46, w - 40,
+               {0.95f, 0.93f, 0.9f, 1}, 0.9f);
+    const bool poor = mFamily.money < beauty->price;
+    if (poor) ui.Text(ui.Font("impact", 17), "Not enough money.", x + 20, y + h - 82, {1, 0.45f, 0.35f, 1});
+    if (ui.Button(Dynasty::AcceptLabel(*beauty), x + 30, y + h - 56, 220, 40, !poor)) {
+        AcceptProposal();
+        return;
+    }
+    if (ui.Button("Forget it baby!", x + w - 250, y + h - 56, 220, 40)) {
+        if (Agent* her = mWorld.FindAgent(mProposalBeauty)) her->stationary = false;
+        mProposalBeauty = 0;
+    }
+}
+
+void TacticalMode::DrawBeautyHint(GameContext& ctx) {
+    // the original's cursor text over a beauty: "Marry Me" (with your capo selected)
+    const Agent* capo = mWorld.FindAgent(CapoId());
+    if (!capo || !capo->selected || mProposalBeauty) return;
+    int mx = 0, my = 0;
+    SDL_GetMouseState(&mx, &my);
+    const Agent* a = AgentUnderCursor(ctx, mx, my);
+    if (!a) return;
+    const Dynasty::Beauty* beauty = mDynasty.BeautyOf(a->id);
+    std::string text = beauty ? "Marry Me" : "";
+    if (!beauty && ToUpper(a->type->Id()) == "PRIEST" && mDynasty.SpouseId() && !mDynasty.Married()) text = "Get married";
+    if (!beauty && mDynasty.IsSpouse(a->id) && mDynasty.Married()) text = "Have a child";
+    float x, y;
+    if (text.empty() || !ProjectToCanvas(ctx, a->position + Vec3(0, a->type->Height() + 0.6f, 0), x, y)) return;
+    const UiFont* font = ctx.ui.Font("impact", 17);
+    const float w = ctx.ui.TextWidth(font, text) + 12;
+    ctx.ui.Rect(x - w * 0.5f, y - 2, w, 21, {0, 0, 0, 0.6f});
+    ctx.ui.TextCentered(font, text, x, y, {1, 0.6f, 0.8f, 1});
+}
+
+/// [Test] Dynasty = 1 (automated runs): the capo engages the nearest beauty, marries her at the nearest
+/// priest and has a child with her - the whole chain without a player.
+void TacticalMode::TestDynasty() {
+    if (mWorldTime - mTestDynastyAt < 2.f) return;
+    mTestDynastyAt = mWorldTime;
+    Agent* capo = mWorld.FindAgent(CapoId());
+    if (!capo || !capo->alive || capo->busy) return;
+    if (mProposalBeauty) {
+        if (mWorldTime - mProposalOpenedAt < 3.f) return;   // (long enough for a screenshot)
+        LogInfo("autotest dynasty: accepting the proposal");
+        AcceptProposal();
+        return;
+    }
+    auto nearest = [&](auto predicate) {
+        Agent* best = nullptr;
+        float d = 1e9f;
+        for (Agent& a : mWorld.Agents())
+            if (a.alive && predicate(a) && DistanceXZ(a.position, capo->position) < d) d = DistanceXZ(a.position, capo->position), best = &a;
+        return best;
+    };
+    if (!mDynasty.SpouseId()) {
+        if (mPendingBeauty) return;
+        if (Agent* her = nearest([&](const Agent& a) { return mDynasty.BeautyOf(a.id) != nullptr; })) {
+            LogInfo("autotest dynasty: walking to a beauty %.0f m away", DistanceXZ(her->position, capo->position));
+            ApproachBeauty(*capo, *her, true);
+        }
+    } else if (!mDynasty.Married()) {
+        Agent* priest = nearest([](const Agent& a) { return ToUpper(a.type->Id()) == "PRIEST"; });
+        if (!priest || mDynasty.InCeremony(priest->id) || capo->IsMoving()) return;
+        if (DistanceXZ(capo->position, priest->position) < Dynasty::kCeremonyDistance) return;   // the blessing
+        const std::string why = mDynasty.StartWedding(priest->id, DynastyView());
+        LogInfo("autotest dynasty: wedding %s", why.empty() ? "started" : why.c_str());
+    } else if (mDynasty.Children().empty() && mDynasty.Grown().empty() && !capo->IsMoving()) {
+        const std::string why = mDynasty.StartChild(DynastyView());
+        if (!why.empty() && why != "Do not disturb!") LogInfo("autotest dynasty: child: %s", why.c_str());
+    }
 }
 
 // ================================================================================================ helpers

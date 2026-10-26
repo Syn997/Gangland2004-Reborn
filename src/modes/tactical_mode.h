@@ -43,6 +43,9 @@
 //      [Features] Recruiting = 1                  men for hire in your businesses (right click one), the
 //                                                 weapon shop of an arms dealer you own (its store manager),
 //                                                 the family's ammunition stocks are used up by shooting
+//      [Features] Dynasty = 1                     beauties in the streets, wedding at the church, wife and
+//                                                 children (game/dynasty.h): with your capo selected, right
+//                                                 click a beauty / a priest / your wife
 //
 //  Saved games store the gang, enemies, allies, the player's cars and the opened buildings (WriteSave);
 //  Start() rebuilds them from ctx.restore instead of the [Units] section.
@@ -52,6 +55,7 @@
 #pragma once
 
 #include "app/game_mode.h"
+#include "game/dynasty.h"
 #include "game/economy.h"
 #include "game/family.h"
 #include "game/world.h"
@@ -106,10 +110,20 @@ protected:
     void OpenBusinessPanel(int business, const std::vector<int>* dealUnits);
     void OpenHireDialog(int unitId) { mHireAgent = unitId; }
 
+    /// The family's capo (the leader in the field): the first unit of the gang. Conquest: the scripts' capo.
+    virtual int CapoId() const { return mPlayerIds.empty() ? 0 : mPlayerIds.front(); }
+    /// A message the original shows big in the middle of the screen (default: the message line).
+    virtual void Notice(const std::string& text) { Say(text); }
+    /// Switches the Dynasty on (beauties among the civilians; `save`: a saved game's [Dynasty]).
+    void StartDynasty(GameContext& ctx, const IniFile* save);
+    Dynasty::FamilyView DynastyView();
+
     World mWorld;
     GameFeatures mFeatures;
     Family mFamily;               // the player's family (valid when mFeatures.family)
     Economy mEconomy;             // valid when mFeatures.economy
+    Dynasty mDynasty;             // valid when mFeatures.dynasty
+    bool mDynastyStarted = false;
     float mTime = 0;
     float mTestHurtAt = -1, mTestHurtDamage = 0;   // [Test] HurtLeader
     float mTestHurtTypeAt = -1, mTestHurtTypeDamage = 0;   // [Test] HurtType
@@ -158,6 +172,23 @@ private:
     /// True if the mouse (window pixels) is over one of the economy's panels.
     bool OverEconomyPanel(GameContext& ctx, int windowX, int windowY) const;
 
+    // dynasty (game/dynasty.h): the capo talks to a beauty, the proposal dialog, the wedding, children
+    /// Right click on a beauty, a priest or your wife with the capo selected; true if it was one of those.
+    bool DynastyOrder(Agent* clicked, const std::vector<Agent*>& units, bool run);
+    void UpdateDynasty(GameContext& ctx);
+    void DrawProposal(GameContext& ctx);
+    void DrawBeautyHint(GameContext& ctx);
+    void AcceptProposal();
+    void ApproachBeauty(Agent& capo, Agent& beauty, bool run);
+    void TestDynasty();
+    void SpawnBeauties(GameContext& ctx);
+    bool mBeautiesSpawned = false;
+    int mPendingBeauty = 0;                  // the capo walks to this beauty ...
+    int mProposalBeauty = 0;                 // ... and her proposal is open
+    float mProposalOpenedAt = 0;
+    bool mTestDynasty = false;               // [Test] Dynasty = 1: the automated run marries and has a child
+    float mTestDynastyAt = 0;
+
     struct MoneyPop {
         Vec3 position;
         std::string text;
@@ -171,7 +202,7 @@ private:
     int mPendingDeal = -1;                   // the selected units walk to this business's store manager
     std::vector<int> mDealUnits;
     struct Rect { float x = 0, y = 0, w = 0, h = 0; };
-    Rect mInfoRect, mDealRect, mHireRect, mShopRect;   // canvas rectangles of the panels drawn last frame
+    Rect mInfoRect, mDealRect, mHireRect, mShopRect, mProposalRect;   // canvas rectangles of the panels drawn last frame
     int mHireAgent = 0;                      // recruit whose "hire" dialog is open
     int mShopBusiness = -1;                  // weapon shop open at this business ...
     int mShopUnit = 0;                       // ... for this unit

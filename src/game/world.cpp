@@ -45,6 +45,8 @@ void World::Init(const Level& level) {
 void World::Clear() {
     mAgents.clear();
     mCars.clear();
+    mAgentById.clear();
+    mCarById.clear();
     mBlood.clear();
     mNextId = 1;
 }
@@ -66,6 +68,7 @@ Agent* World::Spawn(const std::string& characterType, Team team, const Vec3& pos
     agent.wanderTimer = mRandom.Range(0, 6);
     agent.health = agent.maxHealth = type->Stats().hitPoints;
     mAgents.push_back(agent);
+    mAgentById[mAgents.back().id] = &mAgents.back();
     // Big Mamma heals her family (gangland.exe: character type 0x1B STOREMANAGER carries a Healer)
     mAgents.back().healer = ToUpper(type->Id()) == "STOREMANAGER";
     // level 1 of the type's AvailableWeapons, like the original (Bouncer: FIST_STUN, Hero: none)
@@ -86,6 +89,7 @@ Car* World::SpawnCar(const std::string& vehicleType, const Vec3& position, float
     car.traffic = traffic;
     car.cruiseSpeed = std::min(type->maxSpeed * 0.75f, 7.5f);
     mCars.push_back(car);
+    mCarById[mCars.back().id] = &mCars.back();
     return &mCars.back();
 }
 
@@ -127,15 +131,27 @@ void World::SpawnTraffic(int count, uint32_t seed, ModelCache& models, const std
 // ------------------------------------------------------------------------------------------ orders
 
 Agent* World::FindAgent(int id) {
-    for (Agent& a : mAgents)
-        if (a.id == id) return &a;
-    return nullptr;
+    auto it = mAgentById.find(id);
+    return it == mAgentById.end() ? nullptr : it->second;
+}
+
+void World::ChangeId(Agent& agent, int id) {
+    if (agent.id == id) return;
+    if (mAgentById[agent.id] == &agent) mAgentById.erase(agent.id);
+    agent.id = id;
+    mAgentById[id] = &agent;
+}
+
+void World::ChangeId(Car& car, int id) {
+    if (car.id == id) return;
+    if (mCarById[car.id] == &car) mCarById.erase(car.id);
+    car.id = id;
+    mCarById[id] = &car;
 }
 
 Car* World::FindCar(int id) {
-    for (Car& c : mCars)
-        if (c.id == id) return &c;
-    return nullptr;
+    auto it = mCarById.find(id);
+    return it == mCarById.end() ? nullptr : it->second;
 }
 
 void World::MoveTo(Agent& agent, const Vec3& target, bool run) {
@@ -248,7 +264,17 @@ void World::Update(float dt) {
     for (Car& c : mCars) UpdateCar(c, dt);
 }
 
+void World::Remove(Agent& agent) {
+    agent.removed = true;
+    agent.alive = false;
+    agent.selected = false;
+    agent.targetId = 0;
+    agent.path.clear();
+    agent.pathIndex = 0;
+}
+
 void World::UpdateAgent(Agent& a, float dt) {
+    if (a.removed) return;
     if (!a.alive) {   // the die animation plays once and holds; the blood pool spreads at its blood frame
         a.animationTime += dt;
         const CharacterAnimation* die = a.type->FindAnimation(a.animation);
@@ -640,7 +666,7 @@ Agent* World::AgentAt(const Vec3& p, float radius) {
     Agent* best = nullptr;
     float bestDistance = radius;
     for (Agent& a : mAgents) {
-        if (a.InVehicle()) continue;
+        if (a.InVehicle() || a.removed) continue;
         const float d = DistanceXZ(a.position, p);
         if (d < bestDistance) {
             bestDistance = d;
@@ -680,7 +706,7 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
             renderer.dynamics.push_back(d);
         }
     for (Agent& a : mAgents) {
-        if (a.InVehicle()) continue;
+        if (a.InVehicle() || a.removed) continue;
         const CharacterAnimation* anim = a.type->Animation(a.animation);
         CharacterDraw d;
         d.mesh = &a.type->Mesh();

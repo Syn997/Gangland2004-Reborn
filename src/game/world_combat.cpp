@@ -241,6 +241,10 @@ void World::FireShot(Agent& shooter, Agent& target) {
 
 void World::Damage(Agent& victim, float amount, Agent* attacker) {
     if (!victim.alive) return;
+    if (victim.invulnerable) {   // the wife while a child is on the way: told about, but unhurt
+        if (attacker && onHit) onHit(victim, *attacker);
+        return;
+    }
     const float difficulty = victim.team == Team::Player ? mTuning.playerDamageTaken
                              : victim.team == Team::Enemy ? mTuning.enemyDamageTaken
                                                           : 1.f;

@@ -17,7 +17,7 @@
 //      Economy    = 0       businesses, income                 (milestone 7.2)
 //      Recruiting = 0       hiring at business tables, weapons (milestone 7.3)
 //      Phone      = 0       the boss's telephone, side jobs     (milestone 7.4)
-//      Dynasty    = 0       spouse, children                    (milestone 7.5)
+//      Dynasty    = 0       wife and children (game/dynasty.h, milestone 7.5)
 //
 //      [Family]
 //      Money      = 1000    start money (default: the original's 1000)

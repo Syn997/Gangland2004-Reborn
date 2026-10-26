@@ -13,12 +13,15 @@
 //      Portrait   = data/user_interface/telephoneview/vincenzo.png
 //      StartJob   = Mission3_3                                         optional: begin the chain at this job
 //
-//  The boss's phone (top of the screen, the original telephone art) rings when he has something to say.
-//  Click it to answer: a job offer has "I'M ON IT!" (the job starts) and "LATER"; while a job runs,
-//  clicking the phone calls the boss to report (the scripts answer "Talk to Vincenzo" this way).
+//  Talking to the boss (gangland.exe: the phone FUN_00480570, the missions' LuaMission 0x673d58):
+//    * Under a boss (boss mode ALL / PARTIAL) there are no phone calls - "Only Vincenzo can use the phone!!".
+//      When he has something to say ("I need to talk to you."), he is marked; walk your capo up to him and
+//      his dialog opens: a job offer has "I'M ON IT!" (the job starts) and "LATER". Coming back to him while a
+//      job runs is the report (the scripts answer "Talk to Vincenzo" this way).
+//    * Once you are the boss (NOBOSS) the telephone works - with a leader in office (in your safehouse),
+//      otherwise "You need a leader in office to answer the phone!". The boss's job chain ends then
+//      (the MissionManager stops the missions in boss modes NOBOSS and WAR, FUN_00580360).
 //  The job's short description is shown at the top left; its targets get markers.
-//
-//  Saving is not possible yet in original chapters (the scripts' state lives in their Lua states).
 // =====================================================================================================
 #include "modes/tactical_mode.h"
 
@@ -55,6 +58,7 @@ namespace {
 const char* const kPhoneIcons[] = {"data/user_interface/telephoneview/phone_00.dds",
                                    "data/user_interface/telephoneview/phone_01.dds",
                                    "data/user_interface/telephoneview/phone_02.dds"};
+const char* const kPhoneOff = "data/user_interface/telephoneview/phoneoff.dds";
 const char* const kPhoneDialog = "data/user_interface/telephoneview/dialogbackgroundnew.png";
 const char* const kPhoneButton = "data/user_interface/telephoneview/buttonnew.png";
 const char* const kRingSound = "data/sound/fx/telephone_ring.wav";
@@ -70,6 +74,9 @@ constexpr float kTestAnswerSeconds = 2.f;  // automated runs answer the phone by
 constexpr float kCallBackSeconds = 60.f;   // a job offer put off with LATER rings again
 constexpr int kCrewPerCapo = 8;              // men a capo can lead (FUN_004f4a80: list size > 7 refused)
 constexpr float kSafehouseGraceSeconds = 300.f;   // without a safehouse for 5 minutes: lost (FUN_004f6560)
+constexpr float kTalkDistance = 4.f;       // the capo this close to the boss talks to him (Reborn; the original's
+                                           // interactions use squared distance 16)
+constexpr float kLeaveDistance = 7.f;      // ... and has to walk this far away before the next report
 }  // namespace
 
 class ConquestMode : public TacticalMode, public OriginalHost {
@@ -112,7 +119,11 @@ public:
             if (previous) previous(victim, killer);
             FamilyRulesOnDeath(victim, killer);
         };
-        mWorld.onHit = [this](Agent& victim, Agent& attacker) { FamilyRulesOnHit(victim, attacker); };
+        auto previousHit = mWorld.onHit;
+        mWorld.onHit = [this, previousHit](Agent& victim, Agent& attacker) {
+            if (previousHit) previousHit(victim, attacker);
+            FamilyRulesOnHit(victim, attacker);
+        };
 
         // 1. the map setup places the families, their bosses, soldiers and businesses
         const std::string setup = ini.Get("conquest", "mapsetup");
@@ -268,19 +279,24 @@ public:
         mRuntime->Update();
         mFamily.bossMode = ParseBossMode(mFamilies.front().bossMode);   // the scripts' setbossmode decides the income
         UpdateWinningCriteria();
+        StopJobsWithoutBoss();
         UpdateJobs(dt);
         AdoptPlayerUnits(ctx);
-        // the phone rings while the boss waits for you
-        if (!mCalls.empty() && mRealTime - mLastRing > kRingInterval) {
-            mLastRing = mRealTime;
-            GetAudio().PlaySound(kRingSound, 0.6f);
+        if (UnderBoss()) {
+            UpdateBossTalk();
+        } else {
+            // the boss's telephone: it rings while somebody waits for you
+            if (!mCalls.empty() && mRealTime - mLastRing > kRingInterval) {
+                mLastRing = mRealTime;
+                GetAudio().PlaySound(kRingSound, 0.6f);
+            }
+            if (mDeclined.active && mRealTime - mDeclinedAt > kCallBackSeconds) {   // he calls back
+                mCalls.push_back(mDeclined);
+                mDeclined = Call{};
+            }
+            // you called him: his answer comes straight to the receiver
+            if (!mCalls.empty() && mRealTime - mCalledAt < 3.f) OpenCall();
         }
-        if (mDeclined.active && mRealTime - mDeclinedAt > kCallBackSeconds) {   // he calls back
-            mCalls.push_back(mDeclined);
-            mDeclined = Call{};
-        }
-        // you called him: his answer comes straight to the receiver
-        if (!mCalls.empty() && mRealTime - mCalledAt < 3.f) OpenCall();
         if (mTestRun) TestAutopilot();
     }
 
@@ -311,7 +327,9 @@ public:
 
     std::string HelpLine() const override {
         if (mEnd.active) return "Click to return to the menu";
-        return Modal() ? "Click a button to answer" : "Click the telephone to talk to " + mBossName + "  -  " + TacticalMode::HelpLine();
+        if (Modal()) return "Click a button to answer";
+        return (UnderBoss() ? "Walk your capo up to " + mBossName + " to talk to him" : std::string("Click the telephone to answer")) +
+               "  -  " + TacticalMode::HelpLine();
     }
     bool CameraControlsEnabled() const override { return !Modal(); }
 
@@ -384,9 +402,31 @@ public:
     void HostJobEnded(int family) override {
         if (family == 0) mJobEnded = true;
     }
+    void HostSetSpouse(int family, int unit) override {
+        Agent* a = mWorld.FindAgent(unit);
+        if (family != 0 || !a) return;
+        if (!mDynastyStarted) SetFeature(*mContext, "dynasty", true);   // the scripts give you a wife
+        mDynasty.SetSpouse(*a, true, 0);
+    }
+    int HostGetSpouse(int family, bool& married) override {
+        married = false;
+        if (family != 0 || !mDynastyStarted) return 0;
+        const Agent* a = mWorld.FindAgent(mDynasty.SpouseId());
+        if (!a || !a->alive) return 0;
+        married = mDynasty.Married();
+        return a->id;
+    }
+    std::vector<int> HostCapoChildren(int family) override {
+        std::vector<int> ids;
+        if (family == 0 && mDynastyStarted)
+            for (const Dynasty::Child& c : mDynasty.Children()) ids.push_back(c.id);
+        return ids;
+    }
 
 protected:
     bool PlayerInputEnabled() const override { return !Modal(); }
+    int CapoId() const override { return mFamilies.empty() ? TacticalMode::CapoId() : mFamilies.front().capo; }
+    void Notice(const std::string& text) override { HostMessage(0, text); }
     float TimeScale() const override { return Modal() ? 0.f : 1.f; }
 
 private:
@@ -597,6 +637,78 @@ private:
         }
     }
 
+    // ---------------------------------------------------------------------------------- talking to the boss
+
+    Agent* BossAgent() {
+        Agent* boss = mWorld.FindAgent(mFamilies.front().boss);
+        return boss && boss->alive ? boss : nullptr;
+    }
+
+    /// You work for a boss (boss mode ALL / PARTIAL with him alive): he talks to you face to face.
+    bool UnderBoss() const {
+        const BossMode mode = ParseBossMode(mFamilies.front().bossMode);
+        const Agent* boss = const_cast<ConquestMode*>(this)->BossAgent();
+        return boss && (mode == BossMode::All || mode == BossMode::Partial);
+    }
+
+    /// He has something to say: a dialog waiting, or the job offer you put off.
+    bool BossWaiting() const { return !mCalls.empty() || mDeclined.active; }
+
+    /// The capo walked up to the boss: his waiting dialog opens; while a job runs, coming to him is the report
+    /// (GetMissionStatus - the job scripts answer "Talk to Vincenzo" with it).
+    void UpdateBossTalk() {
+        const Agent* boss = BossAgent();
+        const Agent* capo = mWorld.FindAgent(mFamilies.front().capo);
+        if (!boss || !capo || !capo->alive || capo->InVehicle()) return;
+        const float d = DistanceXZ(capo->position, boss->position);
+        if (d > kLeaveDistance) {
+            mAtBoss = false;
+            return;
+        }
+        if (d > kTalkDistance) return;
+        if (mDeclined.active) {   // the offer you put off with LATER
+            mCalls.push_back(mDeclined);
+            mDeclined = Call{};
+        }
+        if (!mCalls.empty()) {
+            OpenCall();
+            mAtBoss = true;
+            return;
+        }
+        // a new arrival: report on the running job
+        if (mJobHandle && !mAtBoss) {
+            mFamilies.front().events.push_back("GetMissionStatus");
+            LogInfo("conquest: you talk to %s about the job", mBossName.c_str());
+        }
+        mAtBoss = true;
+    }
+
+    /// The original's MissionManager (FUN_00580360) stops the boss's missions in boss modes NOBOSS and WAR.
+    void StopJobsWithoutBoss() {
+        const BossMode mode = ParseBossMode(mFamilies.front().bossMode);
+        if (mode != BossMode::NoBoss && mode != BossMode::War) return;
+        if (!mJobHandle && !mNextJob && mCalls.empty()) return;
+        LogInfo("conquest: no boss above you any more - his jobs end");
+        if (mJobHandle) mRuntime->Stop(mJobHandle);
+        mJobHandle = 0;
+        mNextJob = nullptr;
+        mCalls.clear();
+        mDeclined = Call{};
+    }
+
+    /// The phone answers only with a leader in office: your capo (or a leader of your family) in your safehouse.
+    bool LeaderInOffice() {
+        Economy* economy = ActiveEconomy();
+        if (!economy) return false;
+        std::vector<int> leaders{mFamilies.front().capo};
+        if (mDynastyStarted) leaders.insert(leaders.end(), mDynasty.Grown().begin(), mDynasty.Grown().end());
+        for (int id : leaders)
+            if (const Agent* a = mWorld.FindAgent(id); a && a->alive && !a->InVehicle())
+                if (const Business* b = economy->At(a->position); b && b->kind == BusinessKind::Safehouse && b->owner == 0)
+                    return true;
+        return false;
+    }
+
     // ---------------------------------------------------------------------------------- the phone
 
     void OpenCall() {
@@ -624,6 +736,15 @@ private:
 
     /// Clicking the phone: answer a ringing call, or call the boss about the current job.
     void PhoneClicked() {
+        // FUN_00480570: with a boss above you only he uses the phone; as the boss you need a leader in office
+        if (UnderBoss()) {
+            Notice("Only " + mBossName + " can use the phone!!");
+            return;
+        }
+        if (!LeaderInOffice()) {
+            Notice("You need a leader in office to answer the phone!");
+            return;
+        }
         if (!mCalls.empty()) {
             OpenCall();
         } else if (mDeclined.active) {   // the job offer you put off
@@ -650,15 +771,18 @@ private:
 
     void TestAutopilot() {
         // the automated test answers calls and reports to the boss when a job says "Talk to ..."
-        if (!mCalls.empty() && mRealTime - mLastTestAction > 1.f) {
+        const bool underBoss = UnderBoss();
+        if (BossWaiting() && mRealTime - mLastTestAction > 1.f) {
             mLastTestAction = mRealTime;
-            OpenCall();
+            if (underBoss) TestGoToBoss();   // he wants to talk: the capo walks up to him
+            else if (!mCalls.empty()) OpenCall();
         } else if (mJobHandle && ToLower(mDescription).find("talk to") != std::string::npos &&
                    mRealTime - mLastTestAction > 6.f) {
-            // "Talk to Vincenzo" / "I wanna talk to you!": the job is done - pull back and report
+            // "Talk to Vincenzo" / "I wanna talk to you!": the job is done - pull back and report to him
             mLastTestAction = mRealTime;
             TestRetreat();
-            PhoneClicked();
+            if (underBoss) TestGoToBoss();
+            else PhoneClicked();
         } else if (mJobHandle && !TestTargets().empty() && mRealTime - mLastTestAction > 2.f) {
             mLastTestAction = mRealTime;
             const bool assaulting = mAssaultTarget && mWorld.FindAgent(mAssaultTarget) && mWorld.FindAgent(mAssaultTarget)->alive;
@@ -683,6 +807,22 @@ private:
         for (int id : mContracts)
             if (const Agent* t = mWorld.FindAgent(id); t && t->alive) ++n;
         return n;
+    }
+
+    /// The capo walks up to the boss (a fresh arrival: he steps away first if he already stands there).
+    void TestGoToBoss() {
+        const Agent* boss = BossAgent();
+        Agent* capo = mWorld.FindAgent(mFamilies.front().capo);
+        if (!boss || !capo || !capo->alive) return;
+        if (DistanceXZ(capo->position, boss->position) <= kTalkDistance && mAtBoss && mCalls.empty() && mJobHandle) {
+            // he is already there: as if he had just come in
+            mFamilies.front().events.push_back("GetMissionStatus");
+            LogInfo("autopilot: reporting to %s", mBossName.c_str());
+        } else if (DistanceXZ(capo->position, boss->position) > kTalkDistance - 1.f && !capo->IsMoving()) {
+            capo->targetId = 0;
+            mWorld.MoveTo(*capo, boss->position, true);
+            LogInfo("autopilot: going to talk to %s", mBossName.c_str());
+        }
     }
 
     /// After a fight: everybody stops shooting and walks back to the boss (the safehouse).
@@ -855,6 +995,8 @@ private:
         };
         for (int id : mContracts)
             if (const Agent* a = mWorld.FindAgent(id); a && a->alive) add(a->position, Vec3(1.f, 0.25f, 0.2f));
+        if (UnderBoss() && BossWaiting())   // "I need to talk to you."
+            if (const Agent* boss = BossAgent()) add(boss->position, Vec3(1.f, 0.85f, 0.3f));
         while (!mAlerts.empty() && mRealTime - mAlerts.front().shownAt > 2.5f) mAlerts.pop_front();
         for (const Alert& alert : mAlerts) add(alert.position, Vec3(0.3f, 0.55f, 1.f));
         for (int building : mBuildingMarkers) {
@@ -907,12 +1049,23 @@ private:
     void DrawPhone(GameContext& ctx) {
         Ui& ui = ctx.ui;
         const float size = 64, x = 400, y = 8;
+        const UiFont* font = ui.Font("impact", 17);
+        if (UnderBoss()) {   // no phone for you: he talks to you in person
+            ui.Draw(ui.Image(kPhoneOff), x, y, size, size);
+            const bool hover = ui.Hover(x, y, size, size);
+            if (BossWaiting())
+                ui.Text(font, mBossName + ": \"I need to talk to you.\"", x + size + 6, y + 22, {1, 0.85f, 0.35f, 1});
+            else if (hover)
+                ui.Text(font, "Only " + mBossName + " can use the phone", x + size + 6, y + 22, {0.9f, 0.9f, 0.9f, 1});
+            if (hover && ui.Clicked() && !Modal()) PhoneClicked();
+            return;
+        }
         const bool ringing = !mCalls.empty();
         const int frame = ringing ? 1 + (int)(mRealTime * 6) % 2 : 0;
         ui.Draw(ui.Image(kPhoneIcons[frame]), x, y, size, size);
         const bool hover = ui.Hover(x, y, size, size);
-        if (ringing) ui.Text(ui.Font("impact", 17), mBossName + " is calling!", x + size + 6, y + 22, {1, 0.85f, 0.35f, 1});
-        else if (hover) ui.Text(ui.Font("impact", 17), "Call " + mBossName, x + size + 6, y + 22, {0.9f, 0.9f, 0.9f, 1});
+        if (ringing) ui.Text(font, "The phone is ringing!", x + size + 6, y + 22, {1, 0.85f, 0.35f, 1});
+        else if (hover) ui.Text(font, "Telephone", x + size + 6, y + 22, {0.9f, 0.9f, 0.9f, 1});
         if (hover && ui.Clicked() && !Modal()) PhoneClicked();
     }
 
@@ -998,6 +1151,7 @@ private:
     std::set<int> mContracts, mBuildingMarkers;
     float mRealTime = 0, mGameTime = 0, mModalOpened = 0, mLastRing = -10, mCalledAt = -10, mLastTestAction = 0;
     bool mTestRun = false;
+    bool mAtBoss = false;          // the capo stands with the boss (a report needs a new arrival)
 };
 
 REBORN_REGISTER_GAME_MODE("conquest", ConquestMode);

@@ -469,10 +469,34 @@ int FamilyGetBossMode(lua_State* L) {
 }
 
 int FamilySetSpouse(lua_State* L) {
+    // family.setspouse(family, character): the map setup's setupSpouse gives a family its wife
     ScriptFamily* f = FamilyArg(L, 1);
     Agent* a = UnitArg(L, 2);
-    if (f && a) f->spouse = a->id;
+    if (!f || !a) return 0;
+    f->spouse = a->id;
+    Host(L).HostSetSpouse(f->id, a->id);
     return 0;
+}
+
+int FamilyGetSpouse(lua_State* L) {
+    // family.getspouse(family) -> spouse (nil: none), married (the chapters 12 - 14 check both)
+    ScriptFamily* f = FamilyArg(L, 1);
+    bool married = false;
+    int id = f ? Host(L).HostGetSpouse(f->id, married) : 0;
+    if (!id && f && f->spouse) {
+        const Agent* a = W(L).FindAgent(f->spouse);
+        if (a && a->alive) id = f->spouse, married = true;
+    }
+    PushIdOrNil(L, id);
+    lua_pushboolean(L, id && married);
+    return 2;
+}
+
+int FamilyGetCapoChildren(lua_State* L) {
+    // family.getcapochildren(family) -> the capo's children (chapter 5: "...and get a child")
+    ScriptFamily* f = FamilyArg(L, 1);
+    PushList(L, f ? Host(L).HostCapoChildren(f->id) : std::vector<int>{});
+    return 1;
 }
 
 int FamilyEmptyList(lua_State* L) {
@@ -547,9 +571,10 @@ int CharGetFamily(lua_State* L) {
 }
 
 int CharGetVisualType(lua_State* L) {
+    // the character type the model shows ("BOYLAWYER", "BLACKBOSS" ... - chapter 5, the challenges)
     Agent* a = UnitArg(L, 1);
     if (!a) return 0;
-    lua_pushstring(L, a->poor ? "POOR" : "RICH");
+    lua_pushstring(L, ToUpper(a->type->Id()).c_str());
     return 1;
 }
 
@@ -1189,6 +1214,7 @@ void OriginalApi::Register(lua_State* L, OriginalRuntime& runtime) {
         {"family", "getextortedbuildings", FamilyGetExtortedBuildings},
         {"family", "getwantedlevel", FamilyGetWantedLevel}, {"family", "setbossmode", FamilySetBossMode},
         {"family", "getbossmode", FamilyGetBossMode}, {"family", "setspouse", FamilySetSpouse},
+        {"family", "getspouse", FamilyGetSpouse}, {"family", "getcapochildren", FamilyGetCapoChildren},
         {"family", "getavailableresourcetypes", FamilyEmptyList}, {"family", "getvehicles", FamilyEmptyList},
         {"family", "getworkers", FamilyEmptyList}, {"family", "isallied", CharIsSuperUnit},
         {"family", "win", FamilyWin}, {"family", "lose", FamilyLose},
