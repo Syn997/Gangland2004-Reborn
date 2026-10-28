@@ -53,10 +53,13 @@ struct AppOptions {
     std::string profile;           // --profile
     int difficulty = -1;           // --difficulty (0 easy, 1 normal, 2 hard; -1: the profile's)
     bool listLevels = false, luaTest = false;
+    bool localeTest = false;       // --locale-test: the copy's language file, file moves and a few texts
+    std::string language;          // --language auto|english: this run only (settings.ini is the default)
     std::string dumpNavPath;
     bool listBuildings = false;
     std::string testPath;         // --test-path ax,az,bx,bz (with --dump-nav): is b reachable from a?
     bool checkDoors = false;      // --check-doors: door layers of every interior model
+    std::string modelInfo;        // --model-info <model.mmo>: its layers, heights and materials
 
     // automated test run
     std::string shotPath, shotScreen;

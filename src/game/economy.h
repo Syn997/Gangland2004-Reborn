@@ -66,6 +66,7 @@ struct Business {
     float counterYaw = 0;                      // facing the customers
     Vec3 customerSpot;                         // where you stand to talk to him
     bool hasCounter = false;
+    bool counterFromCostMap = false;           // the counter is the cost map's work spot (he faces the door)
 
     int owner = kNoFamily;
     int extortioner = kNoFamily;

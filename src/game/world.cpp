@@ -15,8 +15,15 @@ namespace reborn {
 namespace {
 
 const char* const kSelectionRingModel = "data/models/general/characters/character_selection/character_selection.mmo";
+// the original's marks on the ground: a dashed ring in the family colour under the selected men
+// (team_color_s.mmo, white texture tinted), corner brackets under the man the mouse points at
+// (character_selection.mmo: layers "own" green, "npc" yellow, "enemy" red)
+const char* const kSelectedRingModel = "data/models/general/characters/team_color/team_color_s.mmo";
+const Vec3 kPlayerFamilyColour(1.f, 0.12f, 0.08f);
 const char* const kStunStarsModel = "data/models/general/effects/Stun_star/Stun_stars.mmo";
 const char* const kBloodModel = "data/models/general/effects/blood/blood.mmo";
+constexpr float kPortraitLookDown = -0.02f;  // the portrait camera looks straight ahead (the head sits in the upper half)
+constexpr float kPortraitFov = 0.56f;        // radians: head and shoulders, as in the original
 
 /// Yaw that makes a character (facing -Z) look along (dx, dz).
 float CharacterYawFor(float dx, float dz) { return std::atan2(-dx, -dz); }
@@ -690,8 +697,29 @@ Car* World::CarAt(const Vec3& p) {
 
 // ------------------------------------------------------------------------------------------ drawing
 
+void World::AppendPortrait(Renderer& renderer, const Agent& a) {
+    if (!a.type || a.removed) return;
+    const CharacterAnimation* anim = a.type->Animation(a.animation);
+    if (!anim) return;
+    PortraitDraw p;
+    p.key = a.id;
+    p.character.mesh = &a.type->Mesh();
+    p.character.animation = &anim->gpu;
+    p.character.animTime = a.animationTime;
+    p.character.textures = &a.type->SkinTextures(a.skin, a.poor, renderer.Textures());
+    // the state's own camera (it follows him down when he crouches), else the idle one
+    const CharacterAnimation* withCamera = anim->hasPortraitCamera ? anim : a.type->FindAnimation("idle");
+    if (withCamera && withCamera->hasPortraitCamera) p.eye = withCamera->portraitCamera;
+    else p.eye = Vec3(0, a.type->Height() * 0.9f, 1.15f);
+    p.eye.z = -p.eye.z;   // crwcampos counts +Z towards the face; Reborn's models face -Z
+    p.target = Vec3(p.eye.x, p.eye.y - kPortraitLookDown, 0);
+    p.fovY = kPortraitFov;
+    renderer.portraits.push_back(p);
+}
+
 void World::AppendDraws(Renderer& renderer, bool night, float time) {
     const GpuModel* ring = renderer.Models().Get(kSelectionRingModel);
+    const GpuModel* selectedRing = renderer.Models().Get(kSelectedRingModel);
     // gas clouds: a wide green ring on the ground that fades out (Reborn has no particles yet)
     if (ring)
         for (const GasCloud& g : mGas) {
@@ -729,15 +757,27 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
                 renderer.dynamics.push_back(s);
             }
 
-        if (a.selected && ring) {
+        if (a.selected && selectedRing) {
             DynamicDraw marker;
-            marker.model = ring;
-            for (const GpuLayer& layer : ring->layers) marker.layers.push_back(&layer);
-            marker.world = Mat4::Translate(a.position + Vec3(0, 0.05f, 0)) * Mat4::RotateY(time * 1.5f);
-            marker.blend = BlendMode::Additive;
+            marker.model = selectedRing;
+            for (const GpuLayer& layer : selectedRing->layers) marker.layers.push_back(&layer);
+            marker.world = Mat4::Translate(a.position + Vec3(0, 0.03f, 0));
+            marker.blend = BlendMode::Alpha;
             marker.emissive = 1;
-            marker.tint = a.team == Team::Player ? Vec3(0.3f, 1.f, 0.3f) : Vec3(1.f, 0.3f, 0.2f);
+            marker.tint = a.team == Team::Player ? kPlayerFamilyColour : Vec3(1.f, 0.85f, 0.3f);
             renderer.dynamics.push_back(marker);
+        }
+        if (a.id == mHighlighted && a.alive && ring) {
+            const char* layerName = a.team == Team::Player ? "own" : a.team == Team::Enemy ? "enemy" : "npc";
+            if (const GpuLayer* layer = ring->Layer(layerName)) {
+                DynamicDraw marker;
+                marker.model = ring;
+                marker.layers = {layer};
+                marker.world = Mat4::Translate(a.position + Vec3(0, 0.02f, 0));
+                marker.blend = BlendMode::Alpha;
+                marker.emissive = 1;
+                renderer.dynamics.push_back(marker);
+            }
         }
     }
     // blood pools spread over two seconds

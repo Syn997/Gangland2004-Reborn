@@ -124,7 +124,7 @@ void main() {
         oColor = vec4(tex.rgb * uColor.rgb * (1.0 - fog), tex.a);
         return;
     }
-    oColor = vec4(mix(color, uFogColor, fog), uBlendMode > 0.5 ? tex.a : 1.0);
+    oColor = vec4(mix(color, uFogColor, fog), uBlendMode > 0.5 ? tex.a * uColor.a : 1.0);
 }
 )GLSL";
 

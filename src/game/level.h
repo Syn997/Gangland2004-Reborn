@@ -67,6 +67,8 @@ public:
     bool BuildingWorkPoint(int buildingId, Vec3& point) const;
     /// The same for a whole business: "operate" in either part first, then "workzone".
     bool BusinessWorkPoint(int buildingId, Vec3& point, int* partWithPoint = nullptr) const;
+    /// The middle of a layer's bounding box in the world (e.g. "operate": the boss's chair, "workzone": his desk).
+    bool LayerBoxCentre(int buildingId, const std::string& layer, Vec3& point) const;
     /// The original's building coordinates (Lua building.buildingtoworld): metres from the back left
     /// corner of the whole business, y towards the front door. A "_front" model counts its "_back"
     /// partner behind it, so (5, 5) of a 2x4 safehouse is the middle of the back room (the office) and

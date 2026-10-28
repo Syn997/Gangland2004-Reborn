@@ -1,6 +1,7 @@
 // app/dev_tools.cpp - see dev_tools.h
 #include "app/dev_tools.h"
 
+#include "core/localization.h"
 #include "core/log.h"
 #include "core/strings.h"
 #include "core/vfs.h"
@@ -173,6 +174,61 @@ int DumpNavGrid(const AppOptions& options) {
     SDL_FreeSurface(image);
     LogInfo("walk grid %dx%d written to %s", nav.CellsX(), nav.CellsZ(), options.dumpNavPath.c_str());
     return result == 0 ? 0 : 1;
+}
+
+int LocaleTest(const AppOptions& options) {
+    (void)options;
+    Localization& loc = GetLocalization();
+    loc.Select("auto");
+    LogInfo("locale test: copy language %s, %zu entries, %zu file moves", loc.CopyLanguage().c_str(), loc.Entries(),
+            loc.Redirects());
+    static const std::pair<const char*, const char*> kSamples[] = {
+        {"objective", "Do as Vincenzo orders!"}, {"missionshortdescription", "Extort the Arms Dealer!"},
+        {"onscreenmessage", "Only Vincenzo can use the phone!!"}, {"", "SAVE GAME"}, {"", "[F1] Use medic-kit"}};
+    int translated = 0;
+    for (const auto& [category, english] : kSamples) {
+        const std::string text = loc.Get(category, english);
+        translated += text != english;
+        LogInfo("locale test:   %-28s -> %s", english, text.c_str());
+    }
+    const bool voiceMoved = GetVfs().Exists("data/locale/speech/01-01-01.ogg") &&
+                            GetVfs().Origin("data/sound/voice/01-01-01.ogg") == GetVfs().Origin("data/locale/speech/01-01-01.ogg");
+    LogInfo("locale test: voices %s", voiceMoved ? "data/sound/voice/ -> data/locale/speech/" : "original");
+    loc.Select("english");
+    const bool english = loc.Get("objective", "Do as Vincenzo orders!") == "Do as Vincenzo orders!";
+    LogInfo("locale test: english setting gives the original texts: %s", english ? "yes" : "NO");
+    const bool ok = english && (!loc.HasTranslation() || translated == (int)std::size(kSamples));
+    LogInfo("locale test: %s", ok ? "passed" : "FAILED");
+    return ok ? 0 : 1;
+}
+
+int ModelInfo(const AppOptions& options) {
+    std::vector<uint8_t> bytes;
+    MmoModel model;
+    std::string error;
+    if (!GetVfs().Read(options.modelInfo, bytes) || !model.Parse(bytes.data(), bytes.size(), &error)) {
+        LogError("model info: cannot read %s %s", options.modelInfo.c_str(), error.c_str());
+        return 1;
+    }
+    for (const MmoLayer& layer : model.layers) {
+        float lo = 1e9f, hi = -1e9f;
+        for (const MmoVertex& v : layer.vertices) lo = std::min(lo, v.pos[1]), hi = std::max(hi, v.pos[1]);
+        std::vector<int> used(model.materials.size(), 0);
+        for (const MmoFace& f : layer.faces)
+            if (f.material < used.size()) ++used[f.material];
+        std::string materials;
+        for (size_t m = 0; m < used.size(); ++m)
+            if (used[m]) materials += " " + std::to_string(m) + "(" + std::to_string(used[m]) + ")";
+        LogInfo("layer %-24s %5zu faces  y %.2f .. %.2f  materials%s", ("\"" + layer.name + "\"").c_str(),
+                layer.faces.size(), lo, hi, materials.c_str());
+    }
+    for (size_t m = 0; m < model.materials.size(); ++m) {
+        const MmoMaterial& mat = model.materials[m];
+        LogInfo("material %2zu %-28s colour %.2f %.2f %.2f alpha %.2f unknown %.2f %.2f %.2f %.2f %.2f  %s", m,
+                mat.name.c_str(), mat.diffuse[0], mat.diffuse[1], mat.diffuse[2], mat.alpha, mat.unknown[0], mat.unknown[1],
+                mat.unknown[2], mat.unknown[3], mat.unknown[4], mat.texture.c_str());
+    }
+    return 0;
 }
 
 }  // namespace reborn

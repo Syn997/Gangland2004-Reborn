@@ -60,6 +60,7 @@
 #include "game/family.h"
 #include "game/world.h"
 #include "ui/hud/hud.h"
+#include "ui/hud/minimap.h"
 
 #include <string>
 #include <vector>
@@ -85,6 +86,8 @@ public:
     void AppendViewers(std::vector<Vec3>& out) const override;
 
 protected:
+    /// The HUD's layout (valid while drawing the HUD): dialogs of derived modes draw with it.
+    HudLayout& HudBoxes() { return mHud.Layout(); }
     /// Derived modes can lock the player out (cinematics).
     virtual bool PlayerInputEnabled() const { return true; }
     /// Simulation speed (1 = normal); derived modes use it for slow motion.
@@ -104,13 +107,27 @@ protected:
     /// The original's HUD (ui/hud/hud.h): fills what it shows. Derived modes add the boss's portrait, the
     /// info line, the phone ... and call this first.
     virtual void FillHud(GameContext& ctx, HudState& state);
+    /// ui.showminimap: the original's scripts can hide the minimap.
+    void ShowMinimap(bool on) { mMinimapVisible = on; }
+    /// What the minimap marks besides people (the boss, alerts, the job's targets): conquest adds its own.
+    virtual void AppendMinimapMarkers(GameContext& ctx, std::vector<Minimap::Marker>& markers) {
+        (void)ctx;
+        (void)markers;
+    }
     /// The boss's portrait / the ringing phone on the HUD was clicked.
     virtual void HudBossClicked() {}
     virtual void HudPhoneClicked() {}
+    /// The leader in the HUD's top left: the capo, or the first man of the gang while there is none.
+    const Agent* HudCapo();
+    /// The man in the HUD's bottom left panel: the capo if he is selected, else the first selected man.
+    const Agent* FirstSelected();
     /// The HUD's function bar: put back what is left in the magazine and load a full one from the stock.
     void ReloadSelected();
     /// The HUD's "stand": the selected men stop walking and fighting.
     void StopSelected();
+    /// Hires the first man waiting in one of your businesses that the family can pay (and arm: his weapon needs
+    /// ammunition from the stock), as the HIRE button does. False if there is none.
+    bool HireOne();
     /// Switches one of the systems on or off during play (Lua reborn.setfeature; saved with the game).
     bool SetFeature(GameContext& ctx, const std::string& name, bool on);
     bool HasFeature(const std::string& name) const;
@@ -191,6 +208,10 @@ private:
     void UpdateDynasty(GameContext& ctx);
     void DrawProposal(GameContext& ctx);
     void DrawBeautyHint(GameContext& ctx);
+    /// The original's cursor icon (user_interface/targeticons/) for what a right click would do on the man or
+    /// car under the mouse, and his corner brackets; "" = a plain walk.
+    std::string CursorAction(GameContext& ctx, int windowX, int windowY);
+    void DrawCursorAction(GameContext& ctx);
     void AcceptProposal();
     void ApproachBeauty(Agent& capo, Agent& beauty, bool run);
     void TestDynasty();
@@ -232,6 +253,14 @@ private:
 
     Hud mHud;
     bool mTargetMode = false;    // the HUD's target button: the next left click attacks
+    Minimap mMinimap;
+    bool mMinimapVisible = true;  // ui.showminimap
+    bool mMinimapDirty = true;    // the walk grid changed (a building opened): new map picture
+    void UpdateMinimap(GameContext& ctx);
+    /// Like the original: while the selected man is inside an opened building, the world outside it darkens.
+    void UpdateInteriorFocus(GameContext& ctx, float dt);
+    float mInteriorDarkness = 0;
+    std::vector<int> mFocusBuildings;
 
     Vec3 mMarker;
     float mMarkerTime = -10;

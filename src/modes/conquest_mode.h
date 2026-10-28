@@ -92,7 +92,7 @@ public:
     void HostStartScript(const std::string& path, int family, const std::vector<std::string>& args) override;
     void HostAlert(float x, float y) override { mAlerts.push_back({Vec3(x, 0, y), mRealTime}); }
     void HostLookAt(float x, float y) override;
-    void HostShowMinimap(bool) override {}   // Reborn has no minimap yet (milestone 8)
+    void HostShowMinimap(bool on) override { ShowMinimap(on); }
     void HostTimer(bool on, float milliseconds, bool countUp) override;
     void HostSelect(int unit) override;
     void HostJobEnded(int family) override;
@@ -110,6 +110,8 @@ protected:
     void HudBossClicked() override {
         if (!Modal()) PhoneClicked();
     }
+    /// The minimap: the boss (red square), his "I need to talk to you." (blue), alerts, the job's targets.
+    void AppendMinimapMarkers(GameContext& ctx, std::vector<Minimap::Marker>& markers) override;
     void HudPhoneClicked() override {
         if (!Modal()) PhoneClicked();
     }

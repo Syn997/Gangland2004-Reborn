@@ -16,6 +16,7 @@
 //      CutAway    = 1                   buildings between camera and target show only their ground floor
 //      [Interface]
 //      HudScale   = 1.0                 size of the in-game HUD, 0.75 .. 2 (1 = as the original at 1600 x 1200)
+//      Language   = auto                auto (the language of your game copy) | english
 //      [Audio]
 //      Music      = 0.7
 //      Effects    = 1.0
@@ -50,6 +51,7 @@ struct Settings {
     float musicVolume = 0.7f;
     float effectsVolume = 1.f;
     float hudScale = 1.f;  // size of the in-game HUD (1 = the original's at 1600 x 1200; ui/hud/hud_layout.h)
+    std::string language = "auto";   // auto (the game copy's language) | english (core/localization.h)
 
     bool Load(const std::string& diskPath);
     bool Save(const std::string& diskPath) const;

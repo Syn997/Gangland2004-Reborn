@@ -92,7 +92,8 @@ private:
     void DrawLogo(float y, float width);
     void DrawMainMenu();
     void DrawScenarioList(bool freeRoam);
-    void DrawLoading();
+    /// The level's splash screen; true when START was clicked.
+    bool DrawLoading();
     void DrawHud();
     void DrawPause();
     void DrawToastAndFps();

@@ -40,6 +40,8 @@
 #include "render/shader.h"
 #include "render/texture_cache.h"
 
+#include <array>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -57,6 +59,7 @@ public:
     // Filled by the game every frame, cleared by the game.
     std::vector<DynamicDraw> dynamics;
     std::vector<CharacterDraw> characters;
+    std::vector<PortraitDraw> portraits;   // rendered at the end of Draw(), see PortraitTexture
 
     Renderer() = default;
     ~Renderer();
@@ -68,8 +71,17 @@ public:
     /// How each building is shown, indexed by StaticObject::buildingId (missing = Closed). Cheap: call
     /// it every frame.
     void SetBuildingViews(const std::vector<BuildingView>& views) { mBuildingViews = views; }
+    /// Your men are inside these buildings: everything else (the street, other houses, people outside, cars) is drawn
+    /// darker, like the original. `darkness` 0..1 fades it in; `areas` are the buildings' footprints (x0, z0, x1, z1)
+    /// for the people.
+    void SetInteriorFocus(const std::vector<int>& buildings, const std::vector<std::array<float, 4>>& areas, float darkness);
     void Draw(const RtsCamera& camera, int width, int height, const RenderSettings& settings,
               const Lighting& lighting);
+
+    /// The picture of a portrait drawn this or an earlier frame (RGBA, kPortraitSize², transparent background,
+    /// bottom-up like every GL texture), 0 if none.
+    GLuint PortraitTexture(int key) const;
+    static constexpr int kPortraitSize = 256;
 
     TextureCache& Textures() { return *mTextures; }
     ModelCache& Models() { return *mModels; }
@@ -103,7 +115,9 @@ private:
     void DrawStaticItems(ShaderProgram& program, BlendMode blend, bool night, bool shadowPass);
     void DrawWater(ShaderProgram& program, bool night);
     void DrawDynamics(ShaderProgram& program, BlendMode blend, bool shadowPass);
-    void DrawCharacters(ShaderProgram& program, bool shadowPass);
+    void DrawCharacters(ShaderProgram& program, bool shadowPass) { DrawCharacterList(program, characters, shadowPass); }
+    void DrawCharacterList(ShaderProgram& program, const std::vector<CharacterDraw>& list, bool shadowPass);
+    void RenderPortraits();
 
     static bool IsVisible(Visibility v, bool night) {
         return v == Visibility::Always || (v == Visibility::NightOnly) == night;
@@ -114,6 +128,11 @@ private:
 
     std::vector<StaticObject> mScene;
     std::vector<BuildingView> mBuildingViews;
+    std::vector<int> mFocusBuildings;
+    std::vector<std::array<float, 4>> mFocusAreas;
+    float mOutsideShade = 1.f;   // colour of what is outside the focus buildings
+    float ShadeOf(int building) const;
+    float ShadeAt(const Vec3& p) const;
     std::vector<bool> mBuildingHasLid;   // per building: it has a "ceiling" (needed to be cut away)
     std::vector<Item> mItems;
     bool mItemsShowHelpers = false;
@@ -122,6 +141,8 @@ private:
 
     ShaderProgram mWorldProgram, mCharacterProgram, mShadowProgram, mCharacterShadowProgram;
     GLuint mShadowFramebuffer = 0, mShadowTexture = 0;
+    GLuint mPortraitFramebuffer = 0, mPortraitDepth = 0;
+    std::map<int, GLuint> mPortraitTextures;   // key -> colour texture
     static constexpr int kShadowMapSize = 4096;
     size_t mDrawCalls = 0;
 };

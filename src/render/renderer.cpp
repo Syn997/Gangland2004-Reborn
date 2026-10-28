@@ -19,6 +19,7 @@ constexpr float kOpaqueAlphaRef = 0.45f;    // alpha-tested cut-outs (fences, le
 constexpr float kBlendedAlphaRef = 0.02f;
 constexpr float kLitWindowGlow = 0.85f;     // emissive strength of night-only opaque objects
 constexpr float kCharacterAmbientBoost = 1.15f;
+constexpr float kOutsideDarkening = 0.65f;  // the street while your men are inside a building: 35 % of its colour
 
 /// "wall7" -> true, *number = 7
 bool IsWallVariant(const std::string& layerName, int* number) {
@@ -120,6 +121,9 @@ void SetBlendState(BlendMode blend) {
 Renderer::~Renderer() {
     if (mShadowFramebuffer) glDeleteFramebuffers(1, &mShadowFramebuffer);
     if (mShadowTexture) glDeleteTextures(1, &mShadowTexture);
+    if (mPortraitFramebuffer) glDeleteFramebuffers(1, &mPortraitFramebuffer);
+    if (mPortraitDepth) glDeleteTextures(1, &mPortraitDepth);
+    for (auto& entry : mPortraitTextures) glDeleteTextures(1, &entry.second);
 }
 
 bool Renderer::Init() {
@@ -189,7 +193,11 @@ void Renderer::BuildItems(const RenderSettings& settings) {
             parts[i].receivesShadows = (Part)i != Part::Interior;
             parts[i].emissive = (Part)i == Part::Interior ? 1.f : 0.f;
         }
-        parts[(int)Part::Underlay].world = Mat4::Translate(Vec3(0, -0.04f, 0)) * object.world;
+        // the floor plate goes under the lowest floor: a sunken shop (the arms dealer's floor is 1 m below the street)
+        // must not be covered by it
+        float floorDepth = 0;
+        if (const GpuLayer* floor = model->Layer("inside height")) floorDepth = std::min(0.f, floor->minY);
+        parts[(int)Part::Underlay].world = Mat4::Translate(Vec3(0, floorDepth - 0.04f, 0)) * object.world;
         parts[(int)Part::Underlay].shade = 0.22f;
         for (const SelectedLayer& selected : SelectLayers(*model, object, settings.showHelperLayers)) {
             Item& item = parts[(int)selected.part];
@@ -216,6 +224,25 @@ void Renderer::BuildItems(const RenderSettings& settings) {
     LogInfo("Renderer: %zu objects, %zu models, %zu textures", mItems.size(), mModels->Count(), mTextures->Count());
 }
 
+void Renderer::SetInteriorFocus(const std::vector<int>& buildings, const std::vector<std::array<float, 4>>& areas,
+                                float darkness) {
+    mFocusBuildings = buildings;
+    mFocusAreas = areas;
+    mOutsideShade = buildings.empty() ? 1.f : 1.f - kOutsideDarkening * std::clamp(darkness, 0.f, 1.f);
+}
+
+float Renderer::ShadeOf(int building) const {
+    if (mOutsideShade >= 1.f) return 1.f;
+    return std::find(mFocusBuildings.begin(), mFocusBuildings.end(), building) != mFocusBuildings.end() ? 1.f : mOutsideShade;
+}
+
+float Renderer::ShadeAt(const Vec3& p) const {
+    if (mOutsideShade >= 1.f) return 1.f;
+    for (const auto& a : mFocusAreas)
+        if (p.x >= a[0] && p.x <= a[2] && p.z >= a[1] && p.z <= a[3]) return 1.f;
+    return mOutsideShade;
+}
+
 bool Renderer::PartVisible(const Item& item) const {
     if (item.part == Part::Always) return true;
     BuildingView view = BuildingView::Closed;
@@ -239,8 +266,11 @@ bool Renderer::PartVisible(const Item& item) const {
 
 void Renderer::DrawStaticItems(ShaderProgram& program, BlendMode blend, bool night, bool shadowPass) {
     bool receivingShadows = true;
+    // see-through batches (glass) of opaque objects are drawn with the blended objects
+    const bool glassPass = blend == BlendMode::Alpha && !shadowPass;
     for (const Item& item : mItems) {
-        if (item.blend != blend || !IsVisible(item.visibility, night) || !PartVisible(item)) continue;
+        const bool glassOnly = glassPass && item.blend == BlendMode::Opaque;
+        if ((item.blend != blend && !glassOnly) || !IsVisible(item.visibility, night) || !PartVisible(item)) continue;
         program.Set("uModel", item.world);
         if (!shadowPass) {
             const bool litWindow = item.visibility == Visibility::NightOnly && blend == BlendMode::Opaque;
@@ -253,9 +283,14 @@ void Renderer::DrawStaticItems(ShaderProgram& program, BlendMode blend, bool nig
         glBindVertexArray(item.model->vao);
         for (const GpuLayer* layer : item.layers)
             for (const DrawBatch& batch : layer->batches) {
+                const bool glass = batch.opacity < 1.f;
+                if (item.blend == BlendMode::Opaque && glass != glassOnly) continue;
                 glBindTexture(GL_TEXTURE_2D, batch.texture->id);
-                if (!shadowPass)
-                    program.Set("uColor", batch.color[0] * item.shade, batch.color[1] * item.shade, batch.color[2] * item.shade, 1.f);
+                if (!shadowPass) {
+                    const float shade = item.shade * ShadeOf(item.building);
+                    program.Set("uColor", batch.color[0] * shade, batch.color[1] * shade, batch.color[2] * shade,
+                                glass ? batch.opacity : 1.f);
+                }
                 DrawBatchElements(batch);
                 ++mDrawCalls;
             }
@@ -288,13 +323,15 @@ void Renderer::DrawDynamics(ShaderProgram& program, BlendMode blend, bool shadow
         if (!d.model || d.blend != blend) continue;
         program.Set("uModel", d.world);
         if (!shadowPass) program.Set("uEmissive", d.emissive);
+        // markers and lights stay bright; cars and props outside darken with the street
+        const float shade = d.emissive >= 0.5f ? 1.f : ShadeAt(d.world.TransformPoint(Vec3()));
         glBindVertexArray(d.model->vao);
         for (const GpuLayer* layer : d.layers)
             for (const DrawBatch& batch : layer->batches) {
                 glBindTexture(GL_TEXTURE_2D, batch.texture->id);
                 if (!shadowPass)
-                    program.Set("uColor", batch.color[0] * d.tint.x, batch.color[1] * d.tint.y,
-                                batch.color[2] * d.tint.z, 1.f);
+                    program.Set("uColor", batch.color[0] * d.tint.x * shade, batch.color[1] * d.tint.y * shade,
+                                batch.color[2] * d.tint.z * shade, 1.f);
                 DrawBatchElements(batch);
                 ++mDrawCalls;
             }
@@ -302,8 +339,8 @@ void Renderer::DrawDynamics(ShaderProgram& program, BlendMode blend, bool shadow
     glBindVertexArray(0);
 }
 
-void Renderer::DrawCharacters(ShaderProgram& program, bool shadowPass) {
-    for (const CharacterDraw& c : characters) {
+void Renderer::DrawCharacterList(ShaderProgram& program, const std::vector<CharacterDraw>& list, bool shadowPass) {
+    for (const CharacterDraw& c : list) {
         if (!c.mesh || !c.animation || !c.textures || !c.animation->frameBuffer || c.animation->keyTimes.empty())
             continue;
         const MorphAnimation& anim = *c.animation;
@@ -332,7 +369,10 @@ void Renderer::DrawCharacters(ShaderProgram& program, bool shadowPass) {
             const Texture* texture = (*c.textures)[batch.material];
             if (!texture) continue;   // hidden material (weapon sockets ...)
             glBindTexture(GL_TEXTURE_2D, texture->id);
-            if (!shadowPass) program.Set("uColor", c.tint.x, c.tint.y, c.tint.z, 1.f);
+            if (!shadowPass) {
+                const float shade = ShadeAt(c.position);
+                program.Set("uColor", c.tint.x * shade, c.tint.y * shade, c.tint.z * shade, 1.f);
+            }
             glDrawElements(GL_TRIANGLES, (GLsizei)batch.indexCount, GL_UNSIGNED_INT,
                            (const void*)(uintptr_t)(batch.firstIndex * sizeof(uint32_t)));
             ++mDrawCalls;
@@ -452,6 +492,74 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     glBindVertexArray(0);
+
+    // 5. the HUD's portraits (into their own pictures), then back to the window
+    if (!portraits.empty()) {
+        RenderPortraits();
+        glViewport(0, 0, width, height);
+    }
+}
+
+// ---------------------------------------------------------------------------------------- portraits
+
+GLuint Renderer::PortraitTexture(int key) const {
+    auto it = mPortraitTextures.find(key);
+    return it != mPortraitTextures.end() ? it->second : 0;
+}
+
+// The original renders the selected man live into the HUD's portrait frame ("character render window"): its
+// camera sits at the animation's crwcampos (character.ini), in front of the head. Reborn does the same with a
+// fixed studio light, into one texture per man.
+void Renderer::RenderPortraits() {
+    if (!mPortraitFramebuffer) {
+        glGenFramebuffers(1, &mPortraitFramebuffer);
+        glGenTextures(1, &mPortraitDepth);   // a depth texture (the loader has no renderbuffer functions)
+        glBindTexture(GL_TEXTURE_2D, mPortraitDepth);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, kPortraitSize, kPortraitSize, 0, GL_DEPTH_COMPONENT,
+                     GL_FLOAT, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    }
+    Lighting studio;
+    studio.sunDirection = Normalize(Vec3(0.35f, -0.45f, 0.82f));   // onto his face (models face -Z), from above left
+    studio.sunColor = Vec3(0.9f, 0.88f, 0.82f);
+    studio.ambient = Vec3(0.62f, 0.64f, 0.7f);
+    studio.fogDensity = 0;
+    glBindFramebuffer(GL_FRAMEBUFFER, mPortraitFramebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, mPortraitDepth, 0);
+    glViewport(0, 0, kPortraitSize, kPortraitSize);
+    glEnable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glActiveTexture(GL_TEXTURE0);
+    std::vector<CharacterDraw> one(1);
+    const float outsideShade = mOutsideShade;
+    mOutsideShade = 1.f;   // portraits are never darkened
+    for (const PortraitDraw& p : portraits) {
+        GLuint& texture = mPortraitTextures[p.key];
+        if (!texture) {
+            glGenTextures(1, &texture);
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kPortraitSize, kPortraitSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+        const GLenum color = GL_COLOR_ATTACHMENT0;
+        glDrawBuffers(1, &color);
+        glClearColor(0, 0, 0, 0);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        const Mat4 viewProj = Mat4::Perspective(p.fovY, 1.f, 0.05f, 20.f) * Mat4::LookAt(p.eye, p.target, Vec3(0, 1, 0));
+        ApplyFrameUniforms(mCharacterProgram, viewProj, Mat4::Identity(), p.eye, studio, false, 0, 1.f);
+        one[0] = p.character;
+        one[0].position = Vec3();
+        one[0].yaw = 0;
+        DrawCharacterList(mCharacterProgram, one, false);
+    }
+    mOutsideShade = outsideShade;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
 }  // namespace reborn

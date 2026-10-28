@@ -3,6 +3,7 @@
 
 #include "audio/audio.h"
 #include "core/log.h"
+#include "core/localization.h"
 #include "core/strings.h"
 #include "core/vfs.h"
 #include "game/character_library.h"
@@ -71,6 +72,8 @@ void App::LoadSettings() {
     // the command line wins for this run (and is not written back)
     if (mOptions.hasSize) mSettings.resolution = {mOptions.width, mOptions.height};
     if (mOptions.fullscreen) mSettings.displayMode = DisplayMode::Borderless;
+    // the language of the copy (or English); --language wins for this run
+    GetLocalization().Select(mOptions.language.empty() ? mSettings.language : mOptions.language);
 }
 
 void App::SaveSettings() {
@@ -226,9 +229,11 @@ bool App::FinishLoading() {
         return false;
     }
     mRenderer->SetStaticScene(mLevel.RenderObjects());
+    mRenderer->SetInteriorFocus({}, {}, 0);   // nobody inside a building yet
     mBuildingViews.Init(mLevel);
     mRenderer->dynamics.clear();
     mRenderer->characters.clear();
+    mRenderer->portraits.clear();
     mRenderSettings.time = 0;
 
     // camera: centre of the map unless the scenario or the command line says otherwise
@@ -478,8 +483,9 @@ void App::Frame(float dt, bool draw) {
         UpdateCameraFromInput(dt);
         mClock.hour = WrapHour(mClock.hour + mClock.speed * dt);
         mRenderSettings.time += dt;
-        mRenderer->dynamics.clear();     // the mode refills both lists every frame
+        mRenderer->dynamics.clear();     // the mode refills the lists every frame
         mRenderer->characters.clear();
+        mRenderer->portraits.clear();
         GameContext ctx = Context();
         mMode->Update(ctx, dt);
         UpdateMusic();
@@ -540,12 +546,12 @@ void App::Frame(float dt, bool draw) {
     case Screen::LoadGame: DrawLoadGame(); break;
     case Screen::SaveGame: DrawSaveGame(); break;
     case Screen::Loading: {
-        DrawLoading();
+        const bool start = DrawLoading();
         mLoadingTime += dt;
         const bool skipClick = mOptions.AutomatedTest() && mOptions.shotScreen != "loading";
         if (!mLevelLoaded && mLoadingTime > 0.05f) {   // show one frame of the splash before the blocking load
             if (FinishLoading() && skipClick) mScreen = Screen::InGame;
-        } else if (mLevelLoaded && (mClicked || skipClick)) {
+        } else if (mLevelLoaded && (start || skipClick)) {
             mScreen = Screen::InGame;
         }
         break;

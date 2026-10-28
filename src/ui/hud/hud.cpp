@@ -1,6 +1,7 @@
 // ui/hud/hud.cpp - see hud.h
 #include "ui/hud/hud.h"
 
+#include "core/localization.h"
 #include "core/strings.h"
 #include "core/vfs.h"
 #include "game/character_library.h"
@@ -71,21 +72,26 @@ HudActions Hud::Draw(Ui& ui, const HudState& state, float userScale) {
     DrawMessages(state);
     DrawLeaderBar(state, actions);
     if (state.showStock) DrawStock(state);
+    DrawMinimap(state, actions);
     DrawGoods(state);
     DrawSelected(state, actions);
     DrawBossCorner(state, actions);
     if (!mTooltip.empty())
-        mLayout.Text(GetFontTable().Get("HUD", "HelpBar"), mTooltip, mLayout.Box("Tooltip"), HudAlign::Left, kWhite);
+        mLayout.Text(GetFontTable().Get("HUD", "HelpBar"), Tr(mTooltip), mLayout.Box("Tooltip"), HudAlign::Left, kWhite);
     return actions;
 }
 
-void Hud::Portrait(const Agent& agent, const std::string& frame, const HudBox& box, const HudBox& face,
+void Hud::Portrait(const Agent& agent, unsigned picture, const std::string& frame, const HudBox& box, const HudBox& face,
                    const HudBox& health, bool selected) {
     const std::string folder = std::string(kUi) + "leaderbar/";
     mLayout.Image(folder + frame + "_background.png", box);
-    // the picture: the man's icon until the 3D portraits come (milestone 8d)
-    const std::string icon = CharacterIcon(agent.type);
-    if (!icon.empty()) mLayout.Image(icon, face);
+    // the picture: his live portrait (rendered like the original's), else his 32 x 32 icon
+    if (picture) {
+        mLayout.Texture(picture, face, true);
+    } else {
+        const std::string icon = CharacterIcon(agent.type);
+        if (!icon.empty()) mLayout.Image(icon, face);
+    }
     if (selected) mLayout.Image(folder + frame + "_selected.png", box);
     const float fraction = HealthOf(agent);
     HudBox bar = health;
@@ -124,7 +130,7 @@ void Hud::DrawLeaderBar(const HudState& state, HudActions& actions) {
     if (!state.capo.agent) return;
     const Agent& capo = *state.capo.agent;
     const HudBox& box = mLayout.Box("CapoPortrait");
-    Portrait(capo, "boss", box, mLayout.Box("CapoFace"), mLayout.Box("CapoHealth"), capo.selected);
+    Portrait(capo, state.capoPortrait, "boss", box, mLayout.Box("CapoFace"), mLayout.Box("CapoHealth"), capo.selected);
     HudBox clickArea = box;
     clickArea.w = 92;   // the frame fills the left part of its 128 x 128 picture
     if (mLayout.Hover(clickArea)) mTooltip = capo.name;
@@ -183,6 +189,16 @@ void Hud::DrawStock(const HudState& state) {
 
 // ------------------------------------------------------------------------------------------- top right
 
+void Hud::DrawMinimap(const HudState& state, HudActions& actions) {
+    if (!state.minimapTexture) return;
+    const HudBox& box = mLayout.Box("Minimap");
+    mLayout.Texture(state.minimapTexture, box, false);
+    if (mLayout.Clicked(box)) {   // the camera goes there
+        actions.minimapClicked = true;
+        mLayout.MouseIn(box, actions.minimapU, actions.minimapV);
+    }
+}
+
 void Hud::DrawGoods(const HudState& state) {
     const FontSpec& font = GetFontTable().Get("ResourceBar", "Texts");
     const float step = mLayout.Box("GoodsStep").y;
@@ -203,7 +219,7 @@ void Hud::DrawSelected(const HudState& state, HudActions& actions) {
     const Agent& a = *state.selected.front();
     const FontSpec& font = GetFontTable().Get("CharacterInfo", "Text");
     const HudBox& textAt = mLayout.Box("PanelText");
-    Portrait(a, "boss", mLayout.Box("SelectedPortrait"), mLayout.Box("SelectedFace"), mLayout.Box("SelectedHealth"), true);
+    Portrait(a, state.selectedPortrait, "boss", mLayout.Box("SelectedPortrait"), mLayout.Box("SelectedFace"), mLayout.Box("SelectedHealth"), true);
     HudBox portraitArea = mLayout.Box("SelectedPortrait");
     portraitArea.w = 92;
     if (mLayout.Hover(portraitArea)) mTooltip = a.name;
@@ -241,10 +257,11 @@ void Hud::DrawFunctionBar(const HudState& state, HudActions& actions) {
         const char* icon;
         const char* tooltip;
     };
-    static const Button kButtons[] = {{HudFunction::Medikit, "med_kit", "Use medikit [F1]"},
-                                      {HudFunction::Reload, "reload", "Reload"},
-                                      {HudFunction::Stand, "stand", "Stand"},
-                                      {HudFunction::PrimaryAttack, "primaryattack", "Primary attack"}};
+    // the tooltips are the original's help texts (data/locale/*.lcl "helptext")
+    static const Button kButtons[] = {{HudFunction::Medikit, "med_kit", "[F1] Use medic-kit"},
+                                      {HudFunction::Reload, "reload", "[F2] Reload"},
+                                      {HudFunction::Stand, "stand", "[F3] Change to Stand up"},
+                                      {HudFunction::PrimaryAttack, "primaryattack", "[F4] Change to primary attack"}};
     const std::string folder = std::string(kUi) + "functionbar/";
     const float step = mLayout.Box("FunctionStep").x;
     auto button = [&](const HudBox& box, const std::string& icon, const char* tooltip, bool pressed) {
@@ -262,7 +279,7 @@ void Hud::DrawFunctionBar(const HudState& state, HudActions& actions) {
     for (size_t i = 0; i < std::size(kButtons); ++i)
         if (button(mLayout.Box("FunctionBar").Moved(step * (float)i, 0), kButtons[i].icon, kButtons[i].tooltip, false))
             actions.function = kButtons[i].function;
-    if (button(mLayout.Box("TargetButton"), "attack", "Attack a target", state.targetMode)) actions.function = HudFunction::Target;
+    if (button(mLayout.Box("TargetButton"), "attack", "Attack", state.targetMode)) actions.function = HudFunction::Target;
 }
 
 // ------------------------------------------------------------------------------------------- bottom right
@@ -286,7 +303,7 @@ void Hud::DrawBossCorner(const HudState& state, HudActions& actions) {
         }
         if (mLayout.Clicked(box)) actions.bossClicked = true;
     }
-    mLayout.Text(GetFontTable().Get("TelephoneView", "InfoLine"), state.infoLine, mLayout.Box("InfoLine"), HudAlign::Right,
+    mLayout.Text(GetFontTable().Get("TelephoneView", "InfoLine"), Tr(state.infoLine), mLayout.Box("InfoLine"), HudAlign::Right,
                  kGold);
     if (state.phoneRinging) {
         const HudBox& phone = mLayout.Box("Phone");
@@ -305,7 +322,7 @@ void Hud::DrawMessages(const HudState& state) {
     HudBox at = mLayout.Box("Messages");
     for (const HudMessage& m : state.messages) {
         if (m.alpha <= 0) continue;
-        mLayout.Text(font, m.text, at, HudAlign::Centre, {kGold.r, kGold.g, kGold.b, m.alpha});
+        mLayout.Text(font, Tr(m.text), at, HudAlign::Centre, {kGold.r, kGold.g, kGold.b, m.alpha});
         at = at.Moved(0, step);
     }
 }

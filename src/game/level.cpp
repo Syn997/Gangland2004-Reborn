@@ -143,6 +143,23 @@ bool LayerCentre(const LevelBuilding& building, const char* layerName, Vec3& poi
 }
 }  // namespace
 
+bool Level::LayerBoxCentre(int buildingId, const std::string& layerName, Vec3& point) const {
+    if (buildingId < 0 || buildingId >= (int)mBuildings.size()) return false;
+    const LevelBuilding& building = mBuildings[buildingId];
+    std::vector<uint8_t> bytes;
+    MmoModel model;
+    if (!GetVfs().Read(building.model, bytes) || !model.Parse(bytes.data(), bytes.size())) return false;
+    const MmoLayer* layer = model.FindLayer(layerName);
+    if (!layer || layer->vertices.empty()) return false;
+    float lo[2] = {1e9f, 1e9f}, hi[2] = {-1e9f, -1e9f};
+    for (const MmoVertex& v : layer->vertices) {
+        lo[0] = std::min(lo[0], v.pos[0]), hi[0] = std::max(hi[0], v.pos[0]);
+        lo[1] = std::min(lo[1], v.pos[2]), hi[1] = std::max(hi[1], v.pos[2]);
+    }
+    point = building.world.TransformPoint(Vec3((lo[0] + hi[0]) * 0.5f, 0, (lo[1] + hi[1]) * 0.5f));
+    return true;
+}
+
 bool Level::BusinessWorkPoint(int buildingId, Vec3& point, int* partWithPoint) const {
     if (buildingId < 0 || buildingId >= (int)mBuildings.size()) return false;
     const int partner = BuildingPartner(buildingId);

@@ -10,11 +10,11 @@ inline const char* const kPhoneIcons[] = {"data/user_interface/telephoneview/pho
                                    "data/user_interface/telephoneview/phone_01.dds",
                                    "data/user_interface/telephoneview/phone_02.dds"};
 inline const char* const kPhoneOff = "data/user_interface/telephoneview/phoneoff.dds";
-inline const char* const kPhoneDialog = "data/user_interface/telephoneview/dialogbackgroundnew.png";
-inline const char* const kPhoneButton = "data/user_interface/telephoneview/buttonnew.png";
 inline const char* const kRingSound = "data/sound/fx/telephone_ring.wav";
 inline const char* const kAnswerSound = "data/sound/fx/phone_answer.wav";
 inline const char* const kMarkerModel = "data/models/general/cursor/cursor_move.mmo";
+// mission.addbuildingmarker: two green arrows on the street pointing at the door (gangland.exe "INITIALIZING UI MARKERS")
+inline const char* const kBuildingMarkerModel = "data/models/general/buildings/building_marker/building_marker.mmo";
 inline const char* const kWinBanner = "data/user_interface/winlose/winlarge.png";
 inline const char* const kLoseBanner = "data/user_interface/winlose/loselarge.png";
 inline constexpr float kFirstJobDelay = 4.f;      // seconds after the start until the boss calls
@@ -27,6 +27,7 @@ inline constexpr int kCrewPerCapo = 8;              // men a capo can lead (FUN_
 inline constexpr float kSafehouseGraceSeconds = 300.f;   // without a safehouse for 5 minutes: lost (FUN_004f6560)
 inline constexpr float kTalkDistance = 4.f;       // the capo this close to the boss talks to him (Reborn; the original's
                                            // interactions use squared distance 16)
+inline constexpr float kBuildingMarkerDoorDistance = 1.5f;   // Level::BuildingEntrance stands this far out
 inline constexpr float kLeaveDistance = 7.f;      // ... and has to walk this far away before the next report
 
 }  // namespace conquest

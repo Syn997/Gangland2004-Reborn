@@ -9,6 +9,7 @@
 // (GameContext::restore), which rebuilds units, mission state and so on.
 #include "app/app.h"
 
+#include "core/localization.h"
 #include "core/log.h"
 #include "core/strings.h"
 #include "render/gl_api.h"
@@ -236,7 +237,7 @@ void App::DrawSaveDetails(const SaveInfo* save, float x, float y, float w) {
 void App::DrawLoadGame() {
     if (WorldVisible()) mUi->Rect(mUi->VisibleLeft(), 0, mUi->VisibleWidth(), Ui::kCanvasHeight, {0, 0, 0, 0.7f});
     else DrawMenuBackground(0.6f);
-    mUi->Text(mUi->Font("impact", 50), "LOAD GAME", 34, 22, kGold, 0.9f);
+    mUi->Text(mUi->Font("impact", 50), Tr("LOAD GAME"), 34, 22, kGold, 0.9f);
 
     // --- list (left)
     mUi->Rect(kListX - 6, kListY - 6, kListW + 12, kVisibleRows * kRowH + 12, {0, 0, 0, 0.55f});
@@ -287,7 +288,7 @@ void App::DrawLoadGame() {
 
 void App::DrawSaveGame() {
     mUi->Rect(mUi->VisibleLeft(), 0, mUi->VisibleWidth(), Ui::kCanvasHeight, {0, 0, 0, 0.7f});
-    mUi->Text(mUi->Font("impact", 50), "SAVE GAME", 34, 22, kGold, 0.9f);
+    mUi->Text(mUi->Font("impact", 50), Tr("SAVE GAME"), 34, 22, kGold, 0.9f);
     const Profile* profile = ActiveProfile();
     const UiFont* small = mUi->Font("impact", 15);
     mUi->Text(mUi->Font("impact", 17), "Player: " + (profile ? profile->name : std::string(kGuestFolder)), 300, 44, kText);
@@ -305,7 +306,7 @@ void App::DrawSaveGame() {
         const bool selected = index == mSaveSelected;
         if (mUi->ListItem("", kListX, y, kListW, kRowH - 4, selected)) mSaveSelected = index;
         if (index == 0) {
-            mUi->Text(titleFont, "+  NEW SAVED GAME", kListX + 10, y + 16, selected ? kGold : kCyan);
+            mUi->Text(titleFont, Tr("+  NEW SAVED GAME"), kListX + 10, y + 16, selected ? kGold : kCyan);
             continue;
         }
         const SaveInfo& s = mSaves[index - 1];

@@ -8,6 +8,8 @@
 #include "app/app.h"
 
 #include "audio/audio.h"
+#include "core/localization.h"
+#include "ui/hud/splash_screen.h"
 
 #include <algorithm>
 #include <cmath>
@@ -170,34 +172,29 @@ void App::DrawScenarioList(bool freeRoam) {
     if (mUi->Button("BACK", 60, 680, 200, 48)) GoBack();
 }
 
-void App::DrawLoading() {
-    // like the original: splash picture, headline and story text from the level's [Startup]
+bool App::DrawLoading() {
+    // the original's splash screen (ui/hud/splash_screen.h) with the level's [Startup] picture and story;
+    // scenarios without one describe themselves
     IniFile ini;
     ini.Load(mScenario.level);
-    const std::string splash = ini.Get("startup", "splashimage");
-    if (const UiImage* image = splash.empty() ? nullptr : mUi->Image(splash))
-        mUi->Draw(image, 0, 0, Ui::kCanvasWidth, Ui::kCanvasHeight, {}, 0, 0, 1, 768.f / 1024.f);
-    else
-        DrawMenuBackground(0.6f);
-
-    // scenarios describe themselves; free roam shows the level's own text
-    std::string headline = ini.Get("startup", "splashheadline", mScenario.name);
-    std::string text = ini.Get("startup", "splashtext");
-    if (const CampaignMission* mission = mCampaign.Find(mCampaignMissionId)) {
-        headline = "CONQUEST " + std::to_string(mission->number) + "  -  " + mission->area;
-        text = mission->name + ". " + (mRestorePending ? "Loading your saved game." : "");
-    } else if (!mScenario.IsFreeRoam() && !mScenario.description.empty()) {
-        headline = mScenario.name;
-        text = mScenario.description;
+    SplashScreen splash;
+    splash.image = ini.Get("startup", "splashimage");
+    splash.headline = Tr(ini.Get("startup", "splashheadline"));
+    splash.text = Tr(ini.Get("startup", "splashtext"));
+    if (const CampaignMission* mission = mCampaign.Find(mCampaignMissionId); mission && splash.headline.empty()) {
+        splash.headline = "CONQUEST " + std::to_string(mission->number) + "  -  " + mission->area;
+        splash.text = mission->name + ".";
+    } else if (splash.headline.empty()) {
+        splash.headline = mScenario.name;
+        splash.text = mScenario.description;
     }
-    if (mRestorePending) headline = SaveValue(mRestoreData, "save", "title", headline);
-    mUi->Rect(40, 470, 944, 250, {0, 0, 0, 0.6f});
-    mUi->Text(mUi->Font(kHeadingFont, 29), headline, 64, 488, kGold);
-    mUi->TextBox(mUi->Font(kBodyFont, 20), text, 64, 535, 896, kText, 0.95f);
-
-    const float pulse = mLevelLoaded ? 0.6f + 0.4f * std::sin(mTime * 4) : 1.f;
-    mUi->TextCentered(mUi->Font(kHeadingFont, 21), mLevelLoaded ? "CLICK TO CONTINUE" : "LOADING...", 512, 690,
-                     {1, 0.85f, 0.4f, pulse});
+    if (mRestorePending) {
+        splash.headline = SaveValue(mRestoreData, "save", "title", splash.headline);
+        splash.text = Tr("Loading your saved game.");
+    }
+    splash.ready = mLevelLoaded;
+    if (splash.image.empty()) DrawMenuBackground(0.6f);
+    return DrawSplashScreen(*mUi, splash);
 }
 
 void App::DrawHud() {

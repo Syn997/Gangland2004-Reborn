@@ -38,7 +38,7 @@ const std::vector<std::pair<const char*, HudBox>>& Defaults() {
         {"AmmoPool2", {A::TopLeft, 2, 378, 32, 32}},
         {"ColumnText", {A::TopLeft, 40, 7, 0, 0}},         // the number: x / y from the icon's top left
         // --- top right: the minimap (milestone 8e) and the goods under it
-        {"Minimap", {A::TopRight, 246, 0, 256, 256}},
+        {"Minimap", {A::TopRight, 253, -6, 256, 256}},     // minimap.png's glass centred at (1475, 122)
         {"Goods", {A::TopRight, 38, 252, 32, 32}},         // first good; the next ones 40 px lower
         {"GoodsStep", {A::TopRight, 0, 40, 0, 0}},
         {"GoodsText", {A::TopRight, 54, 7, 0, 0}},         // right end of the number (x from the right edge)
@@ -63,6 +63,9 @@ const std::vector<std::pair<const char*, HudBox>>& Defaults() {
         // --- the middle
         {"Messages", {A::TopCentre, 0, 200, 0, 0}},        // on-screen messages (OnScreenMessageList)
         {"MessageStep", {A::TopCentre, 0, 38, 0, 0}},
+        // the talk dialog (telephoneview/dialogbackgroundnew*.png), the store manager's deal dialog
+        {"NpcDialog", {A::TopCentre, -256, 515, 512, 256}},
+        {"DealDialog", {A::TopCentre, -256, 515, 512, 256}},
     };
     return boxes;
 }
@@ -140,6 +143,14 @@ void HudLayout::Image(const std::string& path, const HudBox& box, UiColor color,
     Claim(box);
 }
 
+void HudLayout::Texture(unsigned texture, const HudBox& box, bool flipped, UiColor color) {
+    const CanvasRect r = ToCanvas(box);
+    UiImage image;
+    image.texture = texture;
+    mUi->Draw(&image, r.x, r.y, r.w, r.h, color, 0, flipped ? 1.f : 0.f, 1, flipped ? 0.f : 1.f);
+    Claim(box);
+}
+
 void HudLayout::Rect(const HudBox& box, UiColor color) {
     const CanvasRect r = ToCanvas(box);
     mUi->Rect(r.x, r.y, r.w, r.h, color);
@@ -175,6 +186,49 @@ void HudLayout::Text(const FontSpec& spec, const std::string& text, const HudBox
         mUi->Text(font, text, x + one, r.y + one, {0, 0, 0, color.a * 0.85f}, uiScale);
     }
     mUi->Text(font, text, x, r.y, color, uiScale);
+}
+
+void HudLayout::MouseIn(const HudBox& box, float& u, float& v) const {
+    const CanvasRect r = ToCanvas(box);
+    u = r.w > 0 ? (mUi->MouseX() - r.x) / r.w : 0;
+    v = r.h > 0 ? (mUi->MouseY() - r.y) / r.h : 0;
+}
+
+float HudLayout::TextBox(const FontSpec& font, const std::string& text, const HudBox& box, UiColor color,
+                         float lineSpacing) {
+    const float lineHeight = font.size * lineSpacing;
+    std::vector<std::string> lines;
+    std::string line, word;
+    auto flushWord = [&] {
+        if (word.empty()) return;
+        const std::string candidate = line.empty() ? word : line + " " + word;
+        if (!line.empty() && TextWidth(font, candidate) > box.w) {
+            lines.push_back(line);
+            line = word;
+        } else {
+            line = candidate;
+        }
+        word.clear();
+    };
+    for (char c : text) {
+        if (c == ' ' || c == '\n') {
+            flushWord();
+            if (c == '\n') {
+                lines.push_back(line);
+                line.clear();
+            }
+        } else {
+            word += c;
+        }
+    }
+    flushWord();
+    if (!line.empty()) lines.push_back(line);
+    HudBox at = box;
+    for (const std::string& l : lines) {
+        Text(font, l, at, HudAlign::Left, color);
+        at = at.Moved(0, lineHeight);
+    }
+    return lineHeight * (float)lines.size();
 }
 
 bool HudLayout::Hover(const HudBox& box) const {

@@ -54,6 +54,7 @@ bool Settings::Load(const std::string& diskPath) {
     musicVolume = std::clamp(ini.GetFloat("audio", "music", musicVolume), 0.f, 1.f);
     effectsVolume = std::clamp(ini.GetFloat("audio", "effects", effectsVolume), 0.f, 1.f);
     hudScale = std::clamp(ini.GetFloat("interface", "hudscale", hudScale), 0.75f, 2.f);
+    language = ToLower(Trim(ini.Get("interface", "language", language))) == "english" ? "english" : "auto";
     return true;
 }
 
@@ -77,7 +78,8 @@ bool Settings::Save(const std::string& diskPath) const {
         << "Shadows = " << (shadows ? 1 : 0) << "\n"
         << "CutAway = " << (cutAway ? 1 : 0) << "\n\n"
         << "[Interface]\n"
-        << "HudScale = " << hudScale << "\n\n"
+        << "HudScale = " << hudScale << "\n"
+        << "Language = " << language << "\n\n"
         << "[Audio]\n"
         << "Music = " << musicVolume << "\n"
         << "Effects = " << effectsVolume << "\n";

@@ -21,9 +21,12 @@ AppOptions ParseCommandLine(int argc, char** argv) {
         else if (arg == "--fullscreen") o.fullscreen = true;
         else if (arg == "--list") o.listLevels = true;
         else if (arg == "--lua-test") o.luaTest = true;
+        else if (arg == "--locale-test") o.localeTest = true;
+        else if (arg == "--language") o.language = value();
         else if (arg == "--dump-nav") o.dumpNavPath = value();
         else if (arg == "--list-buildings") o.listBuildings = true;
         else if (arg == "--check-doors") o.checkDoors = true;
+        else if (arg == "--model-info") o.modelInfo = value();
         else if (arg == "--test-path") o.testPath = value();
         else if (arg == "--shot-every") o.shotEvery = (float)std::atof(value().c_str());
         else if (arg == "--shot") o.shotPath = value();

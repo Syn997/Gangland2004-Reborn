@@ -1,6 +1,7 @@
 // ui/ui.cpp - see ui.h
 #include "ui/ui.h"
 
+#include "core/localization.h"
 #include "core/log.h"
 #include "core/vfs.h"
 #include "formats/dds_image.h"
@@ -85,6 +86,11 @@ bool DecodeImage(const std::vector<uint8_t>& bytes, std::vector<uint8_t>& rgba, 
 
 }  // namespace
 
+bool LoadImageRgba(const std::string& vfsPath, std::vector<uint8_t>& rgba, int& width, int& height) {
+    std::vector<uint8_t> bytes;
+    return GetVfs().Read(vfsPath, bytes) && DecodeImage(bytes, rgba, width, height);
+}
+
 Ui::~Ui() {
     for (auto& entry : mImages)
         if (entry.second) glDeleteTextures(1, &entry.second->texture);
@@ -152,6 +158,12 @@ const UiImage* Ui::ImageFile(const std::string& diskPath) {
         image->texture = UploadRgba(rgba.data(), width, height);
     }
     return mImages.emplace(key, std::move(image)).first->second.get();
+}
+
+void Ui::ForgetImages() {
+    for (auto& entry : mImages)
+        if (entry.second) glDeleteTextures(1, &entry.second->texture);
+    mImages.clear();
 }
 
 void Ui::ForgetFile(const std::string& diskPath) {
@@ -358,7 +370,7 @@ bool Ui::Button(const std::string& label, float x, float y, float w, float h, bo
         const UiColor color = !enabled ? UiColor{0.6f, 0.6f, 0.6f, 0.6f}
                               : hover  ? UiColor{1.f, 0.85f, 0.35f, 1}
                                        : UiColor{0.95f, 0.95f, 0.9f, 1};
-        TextCentered(font, label, x + w * 0.5f, y + (h - font->size * 1.2f * scale) * 0.5f, color, scale);
+        TextCentered(font, Tr(label), x + w * 0.5f, y + (h - font->size * 1.2f * scale) * 0.5f, color, scale);
     }
     return hover && mClicked;
 }
@@ -369,7 +381,7 @@ bool Ui::ListItem(const std::string& label, float x, float y, float w, float h, 
     else if (hover) Rect(x, y, w, h, {1, 1, 1, 0.08f});
     if (const UiFont* font = Font(mTheme.widgetFont, mTheme.widgetFontSize)) {
         const UiColor color = selected ? UiColor{1, 0.9f, 0.6f, 1} : UiColor{0.9f, 0.9f, 0.88f, 1};
-        Text(font, label, x + 10, y + (h - font->size * 1.15f) * 0.5f, color);
+        Text(font, Tr(label), x + 10, y + (h - font->size * 1.15f) * 0.5f, color);
     }
     return hover && mClicked;
 }
@@ -381,7 +393,7 @@ int Ui::Selector(const std::string& label, const std::string& value, float x, fl
     const UiFont* font = Font(mTheme.widgetFont, mTheme.widgetFontSize);
     const float textY = y + (h - (font ? font->size : 0) * 1.15f) * 0.5f;
     const UiColor labelColor = enabled ? UiColor{0.92f, 0.9f, 0.86f, 1} : UiColor{0.6f, 0.6f, 0.6f, 0.7f};
-    Text(font, label, x + 16, textY, labelColor);
+    Text(font, Tr(label), x + 16, textY, labelColor);
 
     // "<  value  >" in the right half
     const float arrowW = h * 0.38f, valueLeft = x + w * 0.52f, valueRight = x + w - 10;
@@ -393,7 +405,7 @@ int Ui::Selector(const std::string& label, const std::string& value, float x, fl
          hoverLeft ? UiColor{1, 0.85f, 0.4f, 1} : arrowColor);
     Draw(Image(mTheme.arrowRight), valueRight - arrowW, y + h * 0.12f, arrowW, h * 0.76f,
          hoverRight ? UiColor{1, 0.85f, 0.4f, 1} : arrowColor);
-    TextCentered(font, value, centre, textY, enabled ? UiColor{1, 0.82f, 0.38f, 1} : UiColor{0.6f, 0.6f, 0.6f, 0.7f});
+    TextCentered(font, Tr(value), centre, textY, enabled ? UiColor{1, 0.82f, 0.38f, 1} : UiColor{0.6f, 0.6f, 0.6f, 0.7f});
 
     if (!hover || !mClicked) return 0;
     return hoverLeft ? -1 : 1;
@@ -404,7 +416,7 @@ bool Ui::Slider(const std::string& label, float& value, float x, float y, float 
     Rect(x, y, w, h, hover ? UiColor{1, 1, 1, 0.09f} : UiColor{0, 0, 0, 0.35f});
     const UiFont* font = Font(mTheme.widgetFont, mTheme.widgetFontSize);
     const float textY = y + (h - (font ? font->size : 0) * 1.15f) * 0.5f;
-    Text(font, label, x + 16, textY, {0.92f, 0.9f, 0.86f, 1});
+    Text(font, Tr(label), x + 16, textY, {0.92f, 0.9f, 0.86f, 1});
 
     const float barX = x + w * 0.52f, barW = w * 0.48f - 70, barY = y + h * 0.5f - 3;
     Rect(barX, barY, barW, 6, {1, 1, 1, 0.18f});
@@ -444,7 +456,7 @@ void Ui::Panel(float x, float y, float w, float h, const std::string& heading) {
     Rect(x, y, 2, h, edge);
     Rect(x + w - 2, y, 2, h, edge);
     if (!heading.empty())
-        Text(Font("impact", 23), heading, x + 16, y + 10, {0.35f, 0.9f, 1.f, 1});
+        Text(Font("impact", 23), Tr(heading), x + 16, y + 10, {0.35f, 0.9f, 1.f, 1});
 }
 
 }  // namespace reborn

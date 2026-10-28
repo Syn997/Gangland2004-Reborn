@@ -5,6 +5,7 @@
 #include "audio/audio.h"
 #include "core/ini_file.h"
 #include "core/log.h"
+#include "core/localization.h"
 #include "core/strings.h"
 #include "game/boss_graph.h"
 #include "game/character_library.h"
@@ -18,6 +19,8 @@
 #include "render/renderer.h"
 #include "script/original_api.h"
 #include "script/original_runtime.h"
+#include "ui/hud/npc_dialog.h"
+#include "ui/hud/splash_screen.h"
 #include "ui/ui.h"
 
 #include <algorithm>
@@ -34,6 +37,9 @@ namespace reborn {
 using namespace conquest;
 
 void ConquestMode::QueueMarkers(GameContext& ctx) {
+    // the talk dialog shows the boss's live portrait
+    if (mOpenCall.active)
+        if (const Agent* boss = UnderBoss() ? BossAgent() : nullptr) mWorld.AppendPortrait(ctx.renderer, *boss);
     const GpuModel* marker = ctx.renderer.Models().Get(kMarkerModel);
     if (!marker) return;
     auto add = [&](const Vec3& p, const Vec3& tint) {
@@ -52,9 +58,38 @@ void ConquestMode::QueueMarkers(GameContext& ctx) {
         if (const Agent* boss = BossAgent()) add(boss->position, Vec3(1.f, 0.85f, 0.3f));
     while (!mAlerts.empty() && mRealTime - mAlerts.front().shownAt > 2.5f) mAlerts.pop_front();
     for (const Alert& alert : mAlerts) add(alert.position, Vec3(0.3f, 0.55f, 1.f));
+    // the job's buildings: the original's green arrows (Building_marker.mmo) in front of the door. The model's two
+    // arrows lie 2-3.7 m in front of its origin (-Z) and point back at it: the origin goes on the door, -Z out
+    if (const GpuModel* arrows = ctx.renderer.Models().Get(kBuildingMarkerModel))
+        for (int building : mBuildingMarkers) {
+            Vec3 outside;
+            if (!ctx.level.BuildingEntrance(building, outside)) continue;
+            const Vec3 centre = ctx.level.Buildings()[building].centre;
+            Vec3 out(outside.x - centre.x, 0, outside.z - centre.z);
+            out = out * (1.f / std::max(0.001f, Length(out)));
+            const Vec3 door = outside - out * kBuildingMarkerDoorDistance;
+            DynamicDraw d;
+            d.model = arrows;
+            for (const GpuLayer& layer : arrows->layers) d.layers.push_back(&layer);
+            const float bob = 0.12f * std::sin(mRealTime * 3.f);
+            d.world = Mat4::Translate(door + Vec3(0, bob, 0)) * Mat4::RotateY(std::atan2(-out.x, -out.z));
+            d.emissive = 0.6f;
+            ctx.renderer.dynamics.push_back(d);
+        }
+}
+
+void ConquestMode::AppendMinimapMarkers(GameContext& ctx, std::vector<Minimap::Marker>& markers) {
+    using Kind = Minimap::MarkerKind;
+    if (const Agent* boss = UnderBoss() ? BossAgent() : nullptr) {
+        markers.push_back({boss->position, Kind::Boss});
+        if (BossWaiting()) markers.push_back({boss->position, Kind::Favor});
+    }
+    for (const Alert& alert : mAlerts) markers.push_back({alert.position, Kind::Alert});
+    for (int id : mContracts)
+        if (const Agent* a = mWorld.FindAgent(id); a && a->alive) markers.push_back({a->position, Kind::Alert});
     for (int building : mBuildingMarkers) {
         Vec3 door;
-        if (ctx.level.BuildingEntrance(building, door)) add(door, Vec3(1.f, 0.8f, 0.2f));
+        if (ctx.level.BuildingEntrance(building, door)) markers.push_back({door, Kind::Prospect});
     }
 }
 
@@ -78,7 +113,7 @@ void ConquestMode::DrawTimer(GameContext& ctx) {
     if (const ScriptFamily& you = mFamilies.front(); you.safehouseLostAt >= 0 && !you.lost) {
         const int left = (int)std::max(0.f, kSafehouseGraceSeconds - (mGameTime - you.safehouseLostAt));
         char text[64];
-        std::snprintf(text, sizeof text, "SAFEHOUSE LOST  %d:%02d", left / 60, left % 60);
+        std::snprintf(text, sizeof text, "%s  %d:%02d", Tr("SAFEHOUSE LOST").c_str(), left / 60, left % 60);
         ctx.ui.Rect(512 - 150, 120, 300, 34, {0, 0, 0, 0.6f});
         ctx.ui.TextCentered(ctx.ui.Font("impact", 25), text, 512, 123, {1, 0.3f, 0.25f, 1});
     }
@@ -94,55 +129,33 @@ void ConquestMode::DrawTimer(GameContext& ctx) {
 }
 
 void ConquestMode::DrawCall(GameContext& ctx) {
-    Ui& ui = ctx.ui;
-    // the original telephone dialog (512 x 256): picture window left, text window right
-    const float scale = 1.5f, w = 512 * scale, h = 256 * scale;
-    const float x = (Ui::kCanvasWidth - w) * 0.5f, y = Ui::kCanvasHeight - h - 70;
-    ui.Rect(ui.VisibleLeft(), ui.VisibleTop(), ui.VisibleWidth(), ui.VisibleHeight(), {0, 0, 0, 0.35f});
-    ui.Draw(ui.Image(kPhoneDialog), x, y, w, h);
-    if (const UiImage* portrait = ui.Image(mPortrait)) ui.Draw(portrait, x + 22 * scale, y + 100 * scale, 160 * scale, 128 * scale * 1.25f / 1.25f);
-    ui.Text(ui.Font("impact", 26), mBossName, x + 214 * scale, y + 30 * scale, {1, 0.82f, 0.38f, 1});
-    ui.TextBox(ui.Font(GetFontTable().Get("NPCDialog", "Texts")), mOpenCall.text, x + 214 * scale, y + 58 * scale, 276 * scale,
-               {0.92f, 0.95f, 0.98f, 1}, 0.8f);
-    // buttons below the dialog (the original button art)
-    auto button = [&](const std::string& label, float bx) {
-        const float bw = 256, bh = 40, by = y + h + 10;
-        const bool hover = ui.Hover(bx, by, bw, bh);
-        ui.Draw(ui.Image(kPhoneButton), bx, by, bw, bh, hover ? UiColor{1, 1, 1, 1} : UiColor{0.8f, 0.8f, 0.8f, 1});
-        ui.TextCentered(ui.Font("impact", 22), label, bx + bw * 0.5f, by + 8, hover ? UiColor{1, 0.9f, 0.5f, 1} : UiColor{1, 1, 1, 1});
-        return hover && ui.Clicked();
-    };
-    if (mOpenCall.withOk) {
-        if (button("I'M ON IT!", 512 - 266)) CloseCall(true);
-        else if (button("LATER", 512 + 10)) CloseCall(false);
-    } else if (button("OK", 512 - 128)) {
-        CloseCall(false);
-    }
+    // the original telephone dialog: the boss's live portrait left, his words right, "I'm on it!"
+    NpcDialog dialog;
+    if (const Agent* boss = UnderBoss() ? BossAgent() : nullptr) dialog.portraitTexture = ctx.renderer.PortraitTexture(boss->id);
+    dialog.portraitImage = mPortrait;
+    dialog.name = mBossName;
+    dialog.text = Tr(mOpenCall.text);
+    if (mOpenCall.withOk) dialog.buttons = {Tr("I'm on it!"), Tr("LATER")};
+    else dialog.buttons = {"OK"};
+    const int clicked = DrawNpcDialog(HudBoxes(), dialog);
+    if (clicked == 0) CloseCall(mOpenCall.withOk);
+    else if (clicked == 1) CloseCall(false);
 }
 
 void ConquestMode::DrawSplash(GameContext& ctx) {
     Ui& ui = ctx.ui;
     ui.Rect(ui.VisibleLeft(), ui.VisibleTop(), ui.VisibleWidth(), ui.VisibleHeight(), {0, 0, 0, 0.85f});
-    const UiFont* headline = ui.Font("impact", 29);
-    const UiFont* body = ui.Font(GetFontTable().Get("SplashScreen", "Text"));
     if (mEnd.active) {
+        const UiFont* headline = ui.Font("impact", 29);
         if (const UiImage* banner = ui.Image(mEnd.won ? kWinBanner : kLoseBanner)) ui.Draw(banner, 512 - 384, 190, 768, 192);
-        ui.TextCentered(headline, mEnd.won ? "CHAPTER COMPLETE" : "CHAPTER LOST", 512, 400, {1, 0.82f, 0.35f, 1});
-        if (!mEnd.reason.empty()) ui.TextCentered(ui.Font("impact", 23), mEnd.reason, 512, 444, {0.95f, 0.93f, 0.88f, 1});
-        ui.TextCentered(ui.Font("impact", 19), "CLICK TO RETURN TO THE MENU", 512, 500, {1, 0.85f, 0.4f, 0.8f});
+        ui.TextCentered(headline, Tr(mEnd.won ? "CHAPTER COMPLETE" : "CHAPTER LOST"), 512, 400, {1, 0.82f, 0.35f, 1});
+        if (!mEnd.reason.empty()) ui.TextCentered(ui.Font("impact", 23), Tr(mEnd.reason), 512, 444, {0.95f, 0.93f, 0.88f, 1});
+        ui.TextCentered(ui.Font("impact", 19), Tr("CLICK TO RETURN TO THE MENU"), 512, 500, {1, 0.85f, 0.4f, 0.8f});
         if (ui.Clicked() && mRealTime - mModalOpened > 0.5f) mContext->returnToMenu();
         return;
     }
-    if (const UiImage* image = mSplash.image.empty() ? nullptr : ui.Image(mSplash.image))
-        ui.Draw(image, 0, 0, Ui::kCanvasWidth, Ui::kCanvasHeight, {}, 0, 0, 1, 768.f / 1024.f);
-    ui.Rect(40, 480, 944, 236, {0, 0, 0, 0.62f});
-    float ty = 494;
-    if (!mSplash.headline.empty()) {
-        ui.Text(headline, mSplash.headline, 64, ty, {1, 0.78f, 0.32f, 1});
-        ty += 40;
-    }
-    ui.TextBox(body, mSplash.text, 64, ty, 896, {0.95f, 0.93f, 0.88f, 1}, 0.95f);
-    ui.TextCentered(ui.Font("impact", 21), "CLICK TO CONTINUE", 512, 730, {1, 0.85f, 0.4f, 1});
+    // the original's splash screen (any click goes on, like START)
+    DrawSplashScreen(ui, {mSplash.image, mSplash.headline, mSplash.text, true});
     if (ui.Clicked() && mRealTime - mModalOpened > 0.4f) mSplash = Splash{};
 }
 

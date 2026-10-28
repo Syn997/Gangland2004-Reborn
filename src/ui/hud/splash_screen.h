@@ -1,0 +1,34 @@
+// =====================================================================================================
+//  ui/hud/splash_screen.h - The original's splash screen: before a level and between a chapter's parts
+// =====================================================================================================
+//  The original (gangland.exe SplashScreen; the level ini's [Startup] SplashImage / SplashHeadline /
+//  SplashText, the mission scripts' splash pictures in data/user_interface/splashscreens/) fills the
+//  screen with a 1024 x 1024 picture whose upper 1024 x 768 holds the scene between black bars, and
+//  writes on it, measured at 1600 x 1200:
+//
+//      headline   orange, fonts.ini [SplashScreen] Headline (26 Impact), at (173, 824)
+//      text       white, [SplashScreen] Text (21 Impact), from (173, 867), 1230 wide
+//      START      a small button in the bottom right corner (1462..1588 x 1161..1188), [SplashScreen]
+//                 StatusText; "LOADING..." in its place while the level loads
+//
+//      SplashScreen s{picture, Tr(headline), Tr(text), levelLoaded};
+//      if (DrawSplashScreen(ui, s)) start();
+// =====================================================================================================
+#pragma once
+
+#include "ui/ui.h"
+
+#include <string>
+
+namespace reborn {
+
+struct SplashScreen {
+    std::string image;      // VFS path; empty = draw on what is there
+    std::string headline, text;
+    bool ready = true;      // false: "LOADING..." instead of START
+};
+
+/// Draws the whole screen (canvas units); true when START was clicked.
+bool DrawSplashScreen(Ui& ui, const SplashScreen& splash);
+
+}  // namespace reborn

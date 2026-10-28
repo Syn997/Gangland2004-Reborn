@@ -17,5 +17,9 @@ int DumpNavGrid(const AppOptions& options);
 int ListBuildings(const AppOptions& options);
 /// --check-doors: the door layers of every building model with an interior (development aid).
 int CheckDoors(const AppOptions& options);
+/// --model-info <path>: every layer of a model (faces, height range) and its materials (texture, colour, alpha).
+int ModelInfo(const AppOptions& options);
+/// --locale-test: the copy's language (data/locale/), its file moves and a few texts in both languages.
+int LocaleTest(const AppOptions& options);
 
 }  // namespace reborn

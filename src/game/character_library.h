@@ -57,6 +57,9 @@ struct CharacterAnimation {
     std::vector<float> attackTimes;     // seconds into the animation where a shot / blow happens
     float bloodTime = -1;               // DIE: seconds until the blood pool appears (-1 = none)
     float bloodX = 0, bloodZ = 0;       // DIE: blood pool offset (model space)
+    // the original's portrait camera ("character render window") for this state: crwcampos = x y z in model space
+    Vec3 portraitCamera;
+    bool hasPortraitCamera = false;
 
     /// Socket vertex positions per key frame: frames x (2 hands x 3 corners), empty if the model has none.
     std::shared_ptr<const std::vector<Vec3>> socketFrames;

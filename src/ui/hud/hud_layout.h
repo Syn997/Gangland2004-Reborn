@@ -67,6 +67,8 @@ public:
     void Image(const std::string& path, const HudBox& box, UiColor color = {}, float u0 = 0, float v0 = 0, float u1 = 1,
                float v1 = 1);
     void Rect(const HudBox& box, UiColor color);
+    /// A GL texture (a rendered portrait); `flipped` for render targets (stored bottom-up).
+    void Texture(unsigned texture, const HudBox& box, bool flipped, UiColor color = {});
     /// Text with the original's 1 px shadow; `size` comes from fonts.ini; (x, y) is the left/right/centre
     /// point of the text's top.
     void Text(const FontSpec& font, const std::string& text, const HudBox& at, HudAlign align, UiColor color,
@@ -76,16 +78,23 @@ public:
     // --- mouse
     bool Hover(const HudBox& box) const;
     bool Clicked(const HudBox& box) const { return Hover(box) && mUi->Clicked(); }
+    /// Where the mouse is inside a box: 0..1 from its left / top edge.
+    void MouseIn(const HudBox& box, float& u, float& v) const;
     /// Marks a box as HUD (clicks on it belong to the HUD). Image/Rect do this by themselves.
     void Claim(const HudBox& box);
     /// True if the window pixel lay on the HUD last frame.
     bool Contains(int windowX, int windowY) const;
+    /// Word-wrapped text inside `box` (its width; lines `lineSpacing` x the font size apart); returns the height used in reference pixels.
+    float TextBox(const FontSpec& font, const std::string& text, const HudBox& box, UiColor color,
+                  float lineSpacing = 1.15f);
 
-private:
+    /// A box in the Ui's canvas units (for code that draws with the Ui directly).
     struct CanvasRect {
         float x, y, w, h;
     };
     CanvasRect ToCanvas(const HudBox& box) const;
+
+private:
     /// The loaded font nearest to the wanted size and the Ui text scale that gives exactly that size.
     const UiFont* Font(const FontSpec& font, float& uiScale);
 

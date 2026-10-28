@@ -318,6 +318,11 @@ bool CharacterType::LoadAnimations(const IniFile& ini, const std::string& animPa
 
         anim.weapon = ToUpper(Trim(s.Get("weapon")));
         anim.sockets = s.GetInt("sockets", 1);
+        float camera[3];
+        if (std::sscanf(s.Get("crwcampos").c_str(), "%f %f %f", &camera[0], &camera[1], &camera[2]) == 3) {
+            anim.portraitCamera = Vec3(camera[0], camera[1], camera[2]);
+            anim.hasPortraitCamera = true;
+        }
         // "attackframes = 1;15;" -> seconds
         for (const std::string& frame : SplitList(s.Get("attackframes"), ';'))
             anim.attackTimes.push_back(std::max(0.f, (float)std::atof(frame.c_str())) / std::max(1.f, anim.fps));

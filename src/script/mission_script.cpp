@@ -287,6 +287,11 @@ int LuaJoin(lua_State* L) {
     HostOf(L)->JoinPlayer(luaL_checkint(L, 1));
     return 0;
 }
+int LuaHire(lua_State* L) {
+    // hire(): one man waiting in one of your businesses joins the gang (as the HIRE button); false if none can
+    lua_pushboolean(L, HostOf(L)->Hire());
+    return 1;
+}
 int LuaKills(lua_State* L) {
     lua_pushnumber(L, HostOf(L)->EnemiesKilled());
     return 1;
@@ -563,7 +568,7 @@ void MissionScript::RegisterFunctions() {
         {"camera", LuaCamera},         {"music", LuaMusic},           {"sound", LuaSound},
         {"spawn", LuaSpawn},           {"players", LuaPlayers},       {"isalive", LuaIsAlive},
         {"getposition", LuaGetPosition}, {"moveto", LuaMoveTo},       {"attack", LuaAttack},
-        {"joingang", LuaJoin},         {"killcount", LuaKills},       {"countnear", LuaCountNear},
+        {"joingang", LuaJoin},         {"hire", LuaHire},             {"killcount", LuaKills},       {"countnear", LuaCountNear},
         {"openbuilding", LuaOpenBuilding}, {"entrance", LuaEntrance}, {"win", LuaWin},
         {"lose", LuaLose},             {"missiontime", LuaMissionTime}, {"testrun", LuaTestRun},
         {"levelsetting", LuaLevelSetting}, {"log", LuaLog},

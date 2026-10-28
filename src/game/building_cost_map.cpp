@@ -87,6 +87,28 @@ bool BuildingCostMap::Walkable(int column, int row) const {
     return (mCost[(size_t)row * mColumns + column] & 2) == 0;
 }
 
+uint16_t BuildingCostMap::Cost(int column, int row) const {
+    if (column < 0 || row < 0 || column >= mColumns || row >= mRows) return 0;
+    return mCost[(size_t)row * mColumns + column];
+}
+
+bool BuildingCostMap::WorkSpot(Vec3& spot) const {
+    for (int row = 0; row < mRows; ++row)
+        for (int column = 0; column < mColumns; ++column) {
+            const uint16_t cost = Cost(column, row);
+            if ((cost & 0x0C) != 0 && (cost & 0x2000) == 0) {   // (the boss's chair is a blocked cell)
+                spot = CellCentre(column, row);
+                return true;
+            }
+        }
+    return false;
+}
+
+Vec3 BuildingCostMap::ToWorld(const LevelBuilding& building, const Vec3& m) {
+    const float cy = std::cos(building.yaw), sy = std::sin(building.yaw);
+    return Vec3(cy * m.x + sy * m.z + building.centre.x, 0, -sy * m.x + cy * m.z + building.centre.z);
+}
+
 bool BuildingCostMap::CellAt(float modelX, float modelZ, int& column, int& row) const {
     column = (int)std::floor((mColumns * kCellSize * 0.5f - modelX) / kCellSize);
     row = (int)std::floor((mRows * kCellSize * 0.5f - modelZ) / kCellSize);

@@ -82,6 +82,8 @@ public:
     // --- family (the original's family.* / building.* / charactercmd.* commands)
     virtual void AddMoney(int amount) = 0;
     virtual int Money() = 0;
+    /// Hires one man waiting in a business of the family (as the HIRE button); false if none can be hired.
+    virtual bool Hire() { return false; }
     /// The family's ammunition stocks (pool 0 bullets, 3 medikits, 4 explosives, 5 chemicals).
     virtual void AddAmmo(int pool, int amount) = 0;
     virtual int Ammo(int pool) = 0;

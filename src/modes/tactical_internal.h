@@ -42,6 +42,9 @@ inline constexpr Uint32 kDoubleClickMs = 350;
 inline constexpr int kDragThresholdPixels = 8;
 inline constexpr float kMarkerSeconds = 1.2f;
 inline constexpr float kMessageSeconds = 3.f;
+inline constexpr float kInteriorFadeSpeed = 6.f;     // the street darkens / brightens in about 0.4 s
+inline constexpr float kMinimapReveal = 18.f;       // metres around your men the minimap's fog lifts (Reborn)
+inline constexpr float kMinimapEnemySight = 30.f;   // enemies this close to one of your men show as red dots
 inline constexpr float kDegrees = kPi / 180.f;
 
 inline bool ParseXZ(const std::string& text, Vec3& out) {

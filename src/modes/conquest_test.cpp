@@ -5,6 +5,7 @@
 #include "audio/audio.h"
 #include "core/ini_file.h"
 #include "core/log.h"
+#include "core/localization.h"
 #include "core/strings.h"
 #include "game/boss_graph.h"
 #include "game/character_library.h"
@@ -46,7 +47,7 @@ void ConquestMode::TestAutopilot() {
         mLastTestAction = mRealTime;
         if (underBoss) TestGoToBoss();   // he wants to talk: the capo walks up to him
         else if (!mCalls.empty()) OpenCall();
-    } else if (mJobHandle && ToLower(mDescription).find("talk to") != std::string::npos &&
+    } else if (mJobHandle && ToLower(GetLocalization().English(mDescription.substr(0, mDescription.find(" [")))).find("talk to") != std::string::npos &&
                mRealTime - mLastTestAction > 6.f) {
         // "Talk to Vincenzo" / "I wanna talk to you!": the job is done - pull back and report to him
         mLastTestAction = mRealTime;
@@ -106,38 +107,16 @@ void ConquestMode::TestRetreat() {
 }
 
 bool ConquestMode::TestHire() {
-    Economy* economy = ActiveEconomy();
-    if (!economy || !mFeatures.recruiting) return false;
     int gang = 0;
     for (int id : mPlayerIds)
         if (const Agent* a = mWorld.FindAgent(id); a && a->alive) ++gang;
-    if (gang >= 6) return false;
-    for (Business& b : economy->Businesses()) {
-        if (!Economy::CanHireIn(b, 0)) continue;
-        for (const Business::Recruit& r : b.recruits) {
-            Agent* recruit = mWorld.FindAgent(r.agentId);
-            if (!recruit || !recruit->alive) continue;
-            const int cost = recruit->type->Stats().recruitCost;
-            if (mFamily.money < cost) return false;
-            // a man whose weapon has no ammunition in the family's stock is no help (Streetgirl: chemicals)
-            const WeaponDef* weapon = recruit->weapon;
-            if (weapon && weapon->NeedsAmmo() && mFamily.ammo[std::clamp(weapon->ammoPool, 0, 5)] < weapon->ammoUsage) continue;
-            mFamily.money -= cost;
-            economy->TakeRecruit(recruit->id);
-            recruit->team = Team::Player;
-            recruit->stationary = false;
-            mPlayerIds.push_back(recruit->id);
-            LogInfo("autopilot: hired %s for $%d in %s", recruit->type->Id().c_str(), cost, b.Name().c_str());
-            return true;
-        }
-    }
-    return false;
+    return gang < 6 && HireOne();
 }
 
 std::vector<int> ConquestMode::TestTargets() {
     if (LiveContracts() > 0) return std::vector<int>(mContracts.begin(), mContracts.end());
     std::vector<int> ids;
-    if (ToLower(mDescription).find("kill") == std::string::npos) return ids;
+    if (ToLower(GetLocalization().English(mDescription.substr(0, mDescription.find(" [")))).find("kill") == std::string::npos) return ids;
     for (const ScriptFamily& f : mFamilies)
         if (f.ai) {
             ids.push_back(f.capo);
@@ -229,7 +208,7 @@ void ConquestMode::TestDeal(int building) {
         LogInfo("autopilot: walking to %s (%.0f m)", b->Name().c_str(), distance);
         return;
     }
-    const bool extort = StartsWith(ToLower(mDescription), "extort");
+    const bool extort = StartsWith(ToLower(GetLocalization().English(mDescription.substr(0, mDescription.find(" [")))), "extort");
     if (extort && economy->CanExtort(*b, 0) == DealState::Possible) {
         economy->StartExtortion(*b, 0, 25);
         LogInfo("autopilot: extorted %s", b->Name().c_str());

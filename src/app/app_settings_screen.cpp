@@ -9,6 +9,7 @@
 #include "app/app.h"
 
 #include "audio/audio.h"
+#include "core/localization.h"
 #include "core/log.h"
 
 #include <algorithm>
@@ -41,13 +42,13 @@ void App::ChangeDisplay(DisplayMode mode, const Resolution& resolution) {
 void App::DrawSettings() {
     if (!WorldVisible()) DrawMenuBackground(0.6f);
     else mUi->Rect(mUi->VisibleLeft(), 0, mUi->VisibleWidth(), Ui::kCanvasHeight, {0, 0, 0, 0.65f});
-    mUi->Text(mUi->Font("impact", 50), "SETTINGS", 34, 22, kGold, 0.9f);
+    mUi->Text(mUi->Font("impact", 50), Tr("SETTINGS"), 34, 22, kGold, 0.9f);
 
-    const float x = 182, w = 660, rowH = 40, gap = 6;
+    const float x = 182, w = 660, rowH = 36, gap = 6;
     float y = 92;
     const UiFont* group = mUi->Font("impact", 21);
     auto heading = [&](const char* text) {
-        mUi->Text(group, text, x, y + 6, kCyan);
+        mUi->Text(group, Tr(text), x, y + 6, kCyan);
         mUi->Rect(x, y + 32, w, 2, {0.1f, 0.75f, 0.95f, 0.5f});
         y += 42;
     };
@@ -111,6 +112,17 @@ void App::DrawSettings() {
     if (int step = mUi->Selector("HUD size", hudSize, x, y, w, rowH))   // 75% .. 200% in steps of 25%
         mSettings.hudScale = std::clamp(std::round(mSettings.hudScale * 4 + step) / 4.f, 0.75f, 2.f);
     row();
+    // the language of your game copy (core/localization.h) or the original English
+    Localization& language = GetLocalization();
+    if (language.HasTranslation()) {
+        const std::string name = mSettings.language == "english" ? std::string("English") : language.CopyLanguage();
+        if (mUi->Selector("Language", name, x, y, w, rowH)) {
+            mSettings.language = mSettings.language == "english" ? "auto" : "english";
+            language.Select(mSettings.language);
+            mUi->ForgetImages();   // pictures with text in them come from the copy's language
+        }
+        row();
+    }
 
     // --- audio
     heading("AUDIO");

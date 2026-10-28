@@ -8,6 +8,7 @@
 #include "core/strings.h"
 #include "game/character_library.h"
 #include "game/level.h"
+#include "game/nav_grid.h"
 #include "game/profiles.h"
 #include "game/save_game.h"
 #include "game/scenario.h"
@@ -19,6 +20,7 @@
 #include "ui/ui.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -27,6 +29,52 @@ namespace reborn {
 
 using namespace tactical;
 // ================================================================================================ HUD
+
+std::string TacticalMode::CursorAction(GameContext& ctx, int windowX, int windowY) {
+    Agent* agent = AgentUnderCursor(ctx, windowX, windowY);
+    mWorld.SetHighlighted(agent ? agent->id : 0);
+    bool anyUnit = false, capo = false;
+    for (const Agent& a : mWorld.Agents())
+        if (a.selected && a.team == Team::Player && a.alive && !a.busy) {
+            anyUnit = true;
+            capo = capo || a.id == CapoId();
+        }
+    if (!anyUnit) return "";
+    if (mTargetMode) return "attack";
+    // the same order as GiveOrder
+    if (agent) {
+        if (mDynastyStarted && mFeatures.dynasty && capo) {
+            if (mDynasty.BeautyOf(agent->id)) return "marry";
+            if (ToUpper(agent->type->Id()) == "PRIEST" && !mDynasty.Married() && mDynasty.SpouseId() != 0) return "bless";
+            if (mDynasty.IsSpouse(agent->id) && mDynasty.Married()) return "mate";
+        }
+        Economy* economy = ActiveEconomy();
+        if (economy && mFeatures.recruiting && economy->HiringAt(agent->id)) return "hire";
+        if (agent->team == Team::Enemy) return "attack";
+        if (economy && economy->ManagedBy(agent->id)) return "talk";
+        return "";
+    }
+    Vec3 ground;
+    if (PickGround(ctx, windowX, windowY, ground))
+        if (const Car* car = mWorld.CarAt(ground); car && !car->traffic) return "entervehicle";
+    return "";
+}
+
+void TacticalMode::DrawCursorAction(GameContext& ctx) {
+    int mx = 0, my = 0;
+    SDL_GetMouseState(&mx, &my);
+    if (!PlayerInputEnabled() || mHud.Layout().Contains(mx, my)) {
+        mWorld.SetHighlighted(0);
+        return;
+    }
+    const std::string action = CursorAction(ctx, mx, my);
+    if (action.empty()) return;
+    // a 32 x 32 icon at the lower right of the cursor's tip, in the HUD's size
+    Ui& ui = ctx.ui;
+    const float size = 32 * mHud.Layout().Scale() / ui.Scale(), offset = 18 * mHud.Layout().Scale() / ui.Scale();
+    if (const UiImage* icon = ui.Image("data/user_interface/targeticons/" + action + ".png"))
+        ui.Draw(icon, ui.MouseX() + offset, ui.MouseY() + offset, size, size);
+}
 
 void TacticalMode::DrawHud(GameContext& ctx) {
     Ui& ui = ctx.ui;
@@ -57,6 +105,8 @@ void TacticalMode::DrawHud(GameContext& ctx) {
         if (PlayerInputEnabled()) DrawDealDialog(ctx);
     }
 
+    DrawCursorAction(ctx);
+
     if (ctx.debugOverlay) {   // F11: Reborn's information line
         const long civilians = std::count_if(mWorld.Agents().begin(), mWorld.Agents().end(), [this](const Agent& a) {
             return a.team == Team::Civilian && !(mEconomy.Ready() && mEconomy.ManagedBy(a.id));
@@ -69,8 +119,23 @@ void TacticalMode::DrawHud(GameContext& ctx) {
 
 // What the original HUD shows of your gang (the boss's portrait, the info line and the phone come from the
 // conquest mode, see ConquestMode::FillHud).
+const Agent* TacticalMode::HudCapo() {
+    const Agent* capo = mWorld.FindAgent(CapoId());
+    if (capo && capo->alive && !capo->removed) return capo;
+    for (int id : mPlayerIds)
+        if (const Agent* a = mWorld.FindAgent(id); a && a->alive && !a->removed) return a;
+    return nullptr;
+}
+
+const Agent* TacticalMode::FirstSelected() {
+    const Agent* capo = HudCapo();
+    if (capo && capo->selected) return capo;
+    for (const Agent& a : mWorld.Agents())
+        if (a.selected && a.alive && a.team == Team::Player) return &a;
+    return nullptr;
+}
+
 void TacticalMode::FillHud(GameContext& ctx, HudState& state) {
-    (void)ctx;
     state.time = SDL_GetTicks() * 0.001f;
 
     // top left: the capo and his men (the original's leader bar), the Dynasty's children after them
@@ -79,15 +144,16 @@ void TacticalMode::FillHud(GameContext& ctx, HudState& state) {
         if (a.patrolling) return "patroling";
         return "";
     };
-    const Agent* capo = mWorld.FindAgent(CapoId());
-    if (!capo || !capo->alive) capo = nullptr;
+    const Agent* capo = HudCapo();
     for (int id : mPlayerIds) {
         const Agent* a = mWorld.FindAgent(id);
-        if (!a || !a->alive || a->removed) continue;
-        if (!capo) capo = a;
-        if (a != capo) state.crew.push_back({a, status(*a)});
+        if (!a || !a->alive || a->removed || a == capo) continue;
+        state.crew.push_back({a, status(*a)});
     }
-    if (capo) state.capo = {capo, status(*capo)};
+    if (capo) {
+        state.capo = {capo, status(*capo)};
+        state.capoPortrait = ctx.renderer.PortraitTexture(capo->id);
+    }
     if (mDynastyStarted)
         for (const Dynasty::Child& c : mDynasty.Children())
             if (const Agent* a = mWorld.FindAgent(c.id); a && a->alive && !a->removed &&
@@ -99,7 +165,9 @@ void TacticalMode::FillHud(GameContext& ctx, HudState& state) {
     state.money = mFamily.money;
     for (int i = 0; i < Family::kAmmoTypes && i < (int)state.ammo.size(); ++i) state.ammo[(size_t)i] = mFamily.ammo[(size_t)i];
 
-    // top right: the goods (no production yet - milestone 7.3b - so the original's four kinds of chapter 1 at 0)
+    // top right: the minimap and the goods (no production yet - milestone 9b - so the original's four kinds of
+    // chapter 1 at 0)
+    if (mMinimapVisible) state.minimapTexture = mMinimap.Texture();
     if (ActiveEconomy())
         for (const char* good : {"q_food", "liquor", "jewellery", "spare_parts"}) state.goods.push_back({good, 0});
 
@@ -111,6 +179,7 @@ void TacticalMode::FillHud(GameContext& ctx, HudState& state) {
     });
     if (!state.selected.empty()) {
         const Agent& first = *state.selected.front();
+        state.selectedPortrait = ctx.renderer.PortraitTexture(first.id);
         state.selectedKills = first.kills;
         if (first.weapon && first.weapon->ammoPool >= 0 && first.weapon->ammoPool < 3) state.activePool = first.weapon->ammoPool;
     }
@@ -141,8 +210,108 @@ void TacticalMode::HandleHudActions(GameContext& ctx, const HudActions& actions)
         break;
     case HudFunction::None: break;
     }
+    if (actions.minimapClicked) {   // the camera looks there
+        Vec3 there;
+        if (mMinimap.ToWorld(actions.minimapU, actions.minimapV, there)) {
+            ctx.camera.target = there;
+            ctx.camera.ClampToBounds();
+        }
+    }
     if (actions.bossClicked) HudBossClicked();
     if (actions.phoneClicked) HudPhoneClicked();
+}
+
+// The original's minimap (ui/hud/minimap.h): the walk grid as the city map, the fog of war lifted around your men,
+// people as dots, the camera's view, and what the mode marks.
+void TacticalMode::UpdateMinimap(GameContext& ctx) {
+    if (!mMinimapVisible) return;
+    const NavGrid& nav = mWorld.Nav();
+    if (mMinimapDirty || !mMinimap.HasMap()) {
+        mMinimapDirty = false;
+        std::vector<uint8_t> shades((size_t)nav.CellsX() * nav.CellsZ(), 0);
+        const int perTile = (int)std::lround(kTileSize / NavGrid::kCellSize);
+        for (int z = 0; z < nav.CellsZ(); ++z)
+            for (int x = 0; x < nav.CellsX(); ++x)
+                if (nav.Walkable(x, z))   // pavements light, roads a little darker
+                    shades[(size_t)z * nav.CellsX() + x] = nav.Road(x / perTile, z / perTile) ? 190 : 235;
+        // buildings are black blocks, open or not (the original shows no rooms)
+        for (const LevelBuilding& b : ctx.level.Buildings()) {
+            const float halfX = b.tilesX * kTileSize * 0.5f, halfZ = b.tilesZ * kTileSize * 0.5f;
+            const int x0 = std::max(0, (int)((b.centre.x - halfX) / NavGrid::kCellSize));
+            const int x1 = std::min(nav.CellsX(), (int)((b.centre.x + halfX) / NavGrid::kCellSize));
+            const int z0 = std::max(0, (int)((b.centre.z - halfZ) / NavGrid::kCellSize));
+            const int z1 = std::min(nav.CellsZ(), (int)((b.centre.z + halfZ) / NavGrid::kCellSize));
+            for (int z = z0; z < z1; ++z)
+                for (int x = x0; x < x1; ++x) shades[(size_t)z * nav.CellsX() + x] = 0;
+        }
+        mMinimap.SetMap(nav.CellsX(), nav.CellsZ(), NavGrid::kCellSize, std::move(shades));
+    }
+    std::vector<Minimap::Dot> dots;
+    std::vector<const Agent*> gang;
+    for (const Agent& a : mWorld.Agents()) {
+        if (!a.alive || a.removed || a.InVehicle()) continue;
+        if (a.team == Team::Player) {
+            mMinimap.Reveal(a.position, kMinimapReveal);
+            gang.push_back(&a);
+        }
+    }
+    for (const Agent& a : mWorld.Agents()) {
+        if (!a.alive || a.removed || a.InVehicle() || a.team == Team::Player) continue;
+        if (mMinimap.Explored(a.position) < 0.5f) continue;
+        if (a.team == Team::Enemy) {   // only near your men
+            const bool seen = std::any_of(gang.begin(), gang.end(), [&a](const Agent* g) {
+                return DistanceXZ(g->position, a.position) < kMinimapEnemySight;
+            });
+            if (seen) dots.push_back({a.position, 230, 30, 30, 2.2f});
+        } else {   // everybody else: small white dots, as in the original
+            dots.push_back({a.position, 235, 235, 235, 1.1f});
+        }
+    }
+    for (const Agent* a : gang) dots.push_back({a->position, 40, 225, 40, a->selected ? 3.f : 2.5f});
+    for (const Car& car : mWorld.Cars())
+        if (!car.traffic && mMinimap.Explored(car.vehicle.position) >= 0.5f) dots.push_back({car.vehicle.position, 40, 225, 40, 3.f});
+
+    // what the screen shows: the window corners on the ground
+    std::array<Vec3, 4> view;
+    int w = 0, h = 0;
+    SDL_GetWindowSize(ctx.window, &w, &h);
+    const int corners[4][2] = {{0, 0}, {w, 0}, {w, h}, {0, h}};
+    bool viewOk = w > 0 && h > 0;
+    for (int i = 0; i < 4 && viewOk; ++i) viewOk = PickGround(ctx, corners[i][0], corners[i][1], view[(size_t)i]);
+
+    std::vector<Minimap::Marker> markers;
+    AppendMinimapMarkers(ctx, markers);
+    mMinimap.Compose(ctx.camera.target, ctx.camera.yaw, dots, markers, viewOk ? &view : nullptr, SDL_GetTicks() * 0.001f);
+}
+
+void TacticalMode::UpdateInteriorFocus(GameContext& ctx, float dt) {
+    // the building (and its business partner) the selected man stands in, if it is open
+    std::vector<int> inside;
+    if (const Agent* man = FirstSelected(); man && !man->InVehicle()) {
+        const std::vector<LevelBuilding>& buildings = ctx.level.Buildings();
+        for (int id : mOpenBuildings) {
+            if (id < 0 || id >= (int)buildings.size()) continue;
+            const LevelBuilding& b = buildings[id];
+            const float halfX = b.tilesX * kTileSize * 0.5f, halfZ = b.tilesZ * kTileSize * 0.5f;
+            if (std::fabs(man->position.x - b.centre.x) < halfX && std::fabs(man->position.z - b.centre.z) < halfZ) {
+                inside.push_back(id);
+                if (const int partner = ctx.level.BuildingPartner(id); partner >= 0) inside.push_back(partner);
+                break;
+            }
+        }
+    }
+    // fade in and out (0.4 s); while fading out the last building stays lit
+    const float target = inside.empty() ? 0.f : 1.f;
+    mInteriorDarkness += (target - mInteriorDarkness) * std::min(1.f, dt * kInteriorFadeSpeed);
+    if (!inside.empty()) mFocusBuildings = inside;
+    if (mInteriorDarkness < 0.01f) mFocusBuildings.clear();
+    std::vector<std::array<float, 4>> areas;
+    for (int id : mFocusBuildings) {
+        const LevelBuilding& b = ctx.level.Buildings()[id];
+        const float halfX = b.tilesX * kTileSize * 0.5f, halfZ = b.tilesZ * kTileSize * 0.5f;
+        areas.push_back({b.centre.x - halfX, b.centre.z - halfZ, b.centre.x + halfX, b.centre.z + halfZ});
+    }
+    ctx.renderer.SetInteriorFocus(mFocusBuildings, areas, mInteriorDarkness);
 }
 
 void TacticalMode::ReloadSelected() {

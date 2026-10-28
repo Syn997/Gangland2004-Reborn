@@ -9,7 +9,8 @@
 //      images  data/user_interface/**.png / .tga / .dds
 //      fonts   data/fonts/ansi/<face>/<size>.mmf   (Font("impact", 19) picks the closest size)
 //
-//  Immediate mode: widgets are functions that draw and return whether they were clicked.
+//  Immediate mode: widgets are functions that draw and return whether they were clicked. Their labels are
+//  English and shown in the player's language (core/localization.h: Tr).
 //
 //      ui.Begin(window, mouse);
 //      if (ui.Button("START", 690, 680, 200, 48)) StartGame();
@@ -25,6 +26,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace reborn {
 
@@ -69,6 +71,9 @@ struct UiTheme {
     int widgetFontSize = 19;
 };
 
+/// Decodes a picture of the game (PNG / TGA / DDS through the Vfs) into RGBA8, top row first.
+bool LoadImageRgba(const std::string& vfsPath, std::vector<uint8_t>& rgba, int& width, int& height);
+
 class Ui {
 public:
     static constexpr float kCanvasWidth = 1024.f, kCanvasHeight = 768.f;
@@ -96,6 +101,8 @@ public:
     /// the file was rewritten or deleted.
     const UiImage* ImageFile(const std::string& diskPath);
     void ForgetFile(const std::string& diskPath);
+    /// Drops every cached picture (after a language change: the copy's pictures replace some originals).
+    void ForgetImages();
 
     // --- drawing (canvas units)
     void SetAdditive(bool additive);

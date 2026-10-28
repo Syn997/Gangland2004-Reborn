@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <queue>
 #include <unordered_map>
 
@@ -141,10 +142,70 @@ bool NavGrid::RoadAt(const Vec3& p) const {
     return Road(t.first, t.second);
 }
 
+float NavGrid::CellHeight(int cellX, int cellZ) const {
+    cellX = std::clamp(cellX, 0, std::max(0, mCellsX - 1));
+    cellZ = std::clamp(cellZ, 0, std::max(0, mCellsZ - 1));
+    if (!mFloor.empty()) {
+        const float floor = mFloor[(size_t)cellZ * mCellsX + cellX];
+        if (!std::isnan(floor)) return floor;
+    }
+    const int tx = (int)(cellX * kCellSize / kTileSize), tz = (int)(cellZ * kCellSize / kTileSize);
+    if (tx < 0 || tz < 0 || tx >= mTilesX || tz >= mTilesZ) return 0;
+    return mTileHeight[tz * mTilesX + tx];
+}
+
 float NavGrid::HeightAt(const Vec3& p) const {
-    const TileCoord t = TileOf(p);
-    if (t.first < 0 || t.second < 0 || t.first >= mTilesX || t.second >= mTilesZ) return 0;
-    return mTileHeight[t.second * mTilesX + t.first];
+    if (mCellsX == 0) return 0;
+    if (mFloor.empty()) {   // no building opened: the ground tiles
+        const TileCoord t = TileOf(p);
+        if (t.first < 0 || t.second < 0 || t.first >= mTilesX || t.second >= mTilesZ) return 0;
+        return mTileHeight[t.second * mTilesX + t.first];
+    }
+    // bilinear between the four nearest cell centres
+    const float fx = p.x / kCellSize - 0.5f, fz = p.z / kCellSize - 0.5f;
+    const int x0 = (int)std::floor(fx), z0 = (int)std::floor(fz);
+    const float tx = fx - x0, tz = fz - z0;
+    const float a = CellHeight(x0, z0) * (1 - tx) + CellHeight(x0 + 1, z0) * tx;
+    const float b = CellHeight(x0, z0 + 1) * (1 - tx) + CellHeight(x0 + 1, z0 + 1) * tx;
+    return a * (1 - tz) + b * tz;
+}
+
+void NavGrid::AddFloorHeights(const LevelBuilding& building) {
+    std::vector<uint8_t> bytes;
+    MmoModel model;
+    if (!GetVfs().Read(building.model, bytes) || !model.Parse(bytes.data(), bytes.size())) return;
+    const MmoLayer* floor = model.FindLayer("inside height");
+    if (!floor || floor->faces.empty()) return;
+    if (mFloor.empty()) mFloor.assign((size_t)mCellsX * mCellsZ, std::numeric_limits<float>::quiet_NaN());
+    int cells = 0;
+    float lowest = 1e9f;
+    for (const MmoFace& face : floor->faces) {
+        Vec3 v[3];
+        for (int i = 0; i < 3; ++i) {
+            const float* p = floor->vertices[face.index[i]].pos;
+            v[i] = building.world.TransformPoint(Vec3(p[0], p[1], p[2]));
+        }
+        // every cell centre inside the triangle (seen from above) takes its height there
+        const float minX = std::min({v[0].x, v[1].x, v[2].x}), maxX = std::max({v[0].x, v[1].x, v[2].x});
+        const float minZ = std::min({v[0].z, v[1].z, v[2].z}), maxZ = std::max({v[0].z, v[1].z, v[2].z});
+        const float area = (v[1].x - v[0].x) * (v[2].z - v[0].z) - (v[2].x - v[0].x) * (v[1].z - v[0].z);
+        if (std::fabs(area) < 1e-6f) continue;
+        for (int z = std::max(0, CellOf(minZ)); z <= std::min(mCellsZ - 1, CellOf(maxZ)); ++z)
+            for (int x = std::max(0, CellOf(minX)); x <= std::min(mCellsX - 1, CellOf(maxX)); ++x) {
+                const float px = (x + 0.5f) * kCellSize, pz = (z + 0.5f) * kCellSize;
+                const float w1 = ((px - v[0].x) * (v[2].z - v[0].z) - (v[2].x - v[0].x) * (pz - v[0].z)) / area;
+                const float w2 = ((v[1].x - v[0].x) * (pz - v[0].z) - (px - v[0].x) * (v[1].z - v[0].z)) / area;
+                const float w0 = 1 - w1 - w2;
+                constexpr float kEdge = -0.02f;   // cells right on an edge count
+                if (w0 < kEdge || w1 < kEdge || w2 < kEdge) continue;
+                const float height = v[0].y * w0 + v[1].y * w1 + v[2].y * w2;
+                float& cell = mFloor[(size_t)z * mCellsX + x];
+                if (std::isnan(cell)) ++cells;
+                cell = std::isnan(cell) ? height : std::max(cell, height);
+                lowest = std::min(lowest, height);
+            }
+    }
+    if (cells > 0) LogInfo("NavGrid: building %d floor heights for %d cells (lowest %.2f m)", building.id, cells, lowest);
 }
 
 bool NavGrid::LineOfSight(const Vec3& a, const Vec3& b) const {
@@ -214,6 +275,7 @@ bool NavGrid::OpenBuilding(const LevelBuilding& building) {
             }
         LogInfo("NavGrid: opened building %d (%s) from %s, %d cells", building.id, building.name.c_str(),
                 building.costMap.c_str(), opened);
+        AddFloorHeights(building);
         return opened > 0;
     }
     // no cost map: the model's layers (floor, furniture, door)
@@ -308,6 +370,7 @@ bool NavGrid::OpenBuilding(const LevelBuilding& building) {
             }
         }
     LogInfo("NavGrid: opened building %d (%s), %d cells", building.id, building.name.c_str(), opened);
+    AddFloorHeights(building);
     return opened > 0;
 }
 

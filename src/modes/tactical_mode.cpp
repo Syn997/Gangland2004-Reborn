@@ -245,6 +245,7 @@ bool TacticalMode::OpenBuildingNow(GameContext& ctx, int buildingId) {
     if (std::find(mOpenBuildings.begin(), mOpenBuildings.end(), buildingId) != mOpenBuildings.end()) return true;
     if (!mWorld.OpenBuilding(buildings[buildingId])) return false;
     mOpenBuildings.push_back(buildingId);
+    mMinimapDirty = true;   // the walk grid changed: the minimap is drawn again from it
     // a business is one interior: its other part (the restaurant in front of a speak-easy) opens with it -
     // the back part's only door leads through the front part
     if (const int partner = ctx.level.BuildingPartner(buildingId); partner >= 0) OpenBuildingNow(ctx, partner);
@@ -326,6 +327,11 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
     }
     Renderer& renderer = ctx.renderer;
     mWorld.AppendDraws(renderer, IsNight(ctx.clock.hour), mTime);
+    // the HUD's live portraits: the capo (top left) and the first selected man (bottom left)
+    if (const Agent* capo = HudCapo()) mWorld.AppendPortrait(renderer, *capo);
+    if (const Agent* first = FirstSelected(); first && first != HudCapo()) mWorld.AppendPortrait(renderer, *first);
+    UpdateMinimap(ctx);
+    UpdateInteriorFocus(ctx, dt);
     if (ActiveEconomy()) QueueRecruitMarkers(ctx);
 
     // the order marker grows and fades

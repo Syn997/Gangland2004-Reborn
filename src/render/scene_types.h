@@ -101,4 +101,14 @@ struct CharacterDraw {
     float highlight = 0;                                    // adds emissive glow (selection)
 };
 
+/// A character drawn alone into a small picture (the HUD's portraits): the camera looks from `eye` at `target`
+/// (model space of the character, who stands at the origin facing his own way). Renderer::PortraitTexture(key)
+/// gives the picture after Draw().
+struct PortraitDraw {
+    int key = 0;                                            // e.g. the agent id
+    CharacterDraw character;                                // position / yaw are ignored
+    Vec3 eye, target;
+    float fovY = 0.6f;                                      // radians
+};
+
 }  // namespace reborn

@@ -158,6 +158,11 @@ public:
 
     void Update(float dt);
     void AppendDraws(Renderer& renderer, bool night, float time);
+    /// The man the mouse points at gets the original's corner brackets (0 = nobody).
+    void SetHighlighted(int agentId) { mHighlighted = agentId; }
+    /// The man's live portrait for the HUD (Renderer::PortraitTexture(agent.id) after drawing): the original's
+    /// camera from his animation's crwcampos.
+    void AppendPortrait(Renderer& renderer, const Agent& agent);
 
     // --- orders
     void MoveTo(Agent& agent, const Vec3& target, bool run);
@@ -284,6 +289,7 @@ private:
     std::unordered_map<int, Car*> mCarById;
     std::vector<BloodPool> mBlood;
     std::vector<GasCloud> mGas;
+    int mHighlighted = 0;
     void UpdateGas(float dt);
     int mNextId = 1;
     Random mRandom;

@@ -204,15 +204,18 @@ void TacticalMode::DrawDealDialog(GameContext& ctx) {
     Ui& ui = ctx.ui;
     // the original store manager dialog (512 x 256 artwork): picture on the left, the two offers as
     // cards, the red "never mind" bar at the bottom. Coordinates are in the artwork's pixels.
-    const float scale = 1.5f, w = 512 * scale, h = 256 * scale;
-    const float x = (Ui::kCanvasWidth - w) * 0.5f, y = Ui::kCanvasHeight - h - 30;
+    // The box comes from the HUD layout ("DealDialog"), so it has the original's size next to the HUD.
+    const HudLayout::CanvasRect box = HudBoxes().ToCanvas(HudBoxes().Box("DealDialog"));
+    const float scale = box.w / 512, w = box.w, h = box.h, x = box.x, y = box.y;
+    const float ts = scale / 0.9f;   // text scale
+    HudBoxes().Claim(HudBoxes().Box("DealDialog"));
     mDealRect = {x, y, w, h};
     auto px = [&](float v) { return x + v * scale; };
     auto py = [&](float v) { return y + v * scale; };
     ui.Draw(ui.Image(kDealBackground), x, y, w, h);
     const UiFont* title = ui.Font("impact", 22);
-    ui.TextCentered(title, b.frontPart->name.empty() ? "Store Manager" : b.frontPart->name, px(102), py(30), {1, 0.82f, 0.38f, 1});
-    ui.TextCentered(title, "Store Manager", px(102), py(200), {0.95f, 0.95f, 0.95f, 1});
+    ui.TextCentered(title, b.frontPart->name.empty() ? "Store Manager" : b.frontPart->name, px(102), py(30), {1, 0.82f, 0.38f, 1}, ts);
+    ui.TextCentered(title, "Store Manager", px(102), py(200), {0.95f, 0.95f, 0.95f, 1}, ts);
 
     // the two cards; the 256 x 256 card images hold the card in their upper left 148 x 188 pixels
     const DealState extort = mEconomy.CanExtort(b, kPlayerFamily);
@@ -230,8 +233,8 @@ void TacticalMode::DrawDealDialog(GameContext& ctx) {
         const float shade = enabled ? (hover ? 1.f : 0.88f) : 0.45f;
         ui.Draw(ui.Image(folder + image), cx, cy, cw, ch, {shade, shade, shade, 1}, 0, 0, 148.f / 256.f, 188.f / 256.f);
         if (!caption.empty()) {
-            ui.Rect(cx + 8, cy + ch - 34, cw - 16, 26, {0, 0, 0, 0.7f});
-            ui.TextCentered(ui.Font("impact", 20), caption, cx + cw * 0.5f, cy + ch - 33, {1, 0.85f, 0.35f, 1});
+            ui.Rect(cx + 5 * scale, cy + ch - 23 * scale, cw - 10 * scale, 17 * scale, {0, 0, 0, 0.7f});
+            ui.TextCentered(ui.Font("impact", 20), caption, cx + cw * 0.5f, cy + ch - 22 * scale, {1, 0.85f, 0.35f, 1}, ts);
         }
         if (hover) {
             const UiColor edge{1, 0.85f, 0.35f, 1};
@@ -280,12 +283,37 @@ void TacticalMode::DrawDealDialog(GameContext& ctx) {
     // "Never mind, I'm leaving!"
     const float bx = px(231), by = py(214), bw = 216 * scale, bh = 26 * scale;
     const bool hover = ui.Hover(bx, by, bw, bh);
-    ui.TextCentered(ui.Font(GetFontTable().Get("NPCDialog", "Buttons")), "Never mind, I'm leaving!", bx + bw * 0.5f, by + 7,
-                    hover ? UiColor{1, 0.9f, 0.5f, 1} : UiColor{1, 1, 1, 1});
+    ui.TextCentered(ui.Font(GetFontTable().Get("NPCDialog", "Buttons")), "Never mind, I'm leaving!", bx + bw * 0.5f, by + 5 * scale,
+                    hover ? UiColor{1, 0.9f, 0.5f, 1} : UiColor{1, 1, 1, 1}, ts);
     if (hover && ui.Clicked()) mDealBusiness = -1;
 }
 
 // ================================================================================================ recruiting
+
+bool TacticalMode::HireOne() {
+    Economy* economy = ActiveEconomy();
+    if (!economy || !mFeatures.recruiting) return false;
+    for (Business& b : economy->Businesses()) {
+        if (!Economy::CanHireIn(b, 0)) continue;
+        for (const Business::Recruit& r : b.recruits) {
+            Agent* recruit = mWorld.FindAgent(r.agentId);
+            if (!recruit || !recruit->alive) continue;
+            const int cost = recruit->type->Stats().recruitCost;
+            if (mFamily.money < cost) return false;
+            // a man whose weapon has no ammunition in the family's stock is no help (Streetgirl: chemicals)
+            const WeaponDef* weapon = recruit->weapon;
+            if (weapon && weapon->NeedsAmmo() && mFamily.ammo[std::clamp(weapon->ammoPool, 0, 5)] < weapon->ammoUsage) continue;
+            mFamily.money -= cost;
+            economy->TakeRecruit(recruit->id);
+            recruit->team = Team::Player;
+            recruit->stationary = false;
+            mPlayerIds.push_back(recruit->id);
+            LogInfo("hired %s for $%d in %s", recruit->type->Id().c_str(), cost, b.Name().c_str());
+            return true;
+        }
+    }
+    return false;
+}
 
 int TacticalMode::ReloadFromStock(Agent& agent, const WeaponDef& weapon) {
     // only your family pays, and only with the weapons system switched on

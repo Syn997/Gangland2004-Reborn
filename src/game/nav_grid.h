@@ -57,6 +57,9 @@ public:
     Vec3 RandomWalkable(Random& random, const Vec3& centre, float radius) const;
     /// Waypoints from `from` to (the walkable point nearest) `to`; empty if unreachable.
     std::vector<Vec3> FindPath(const Vec3& from, const Vec3& to, int maxExpandedNodes = 160000) const;
+    /// Ground height under a point: the floor of an opened building (its model's "inside height" layer - sunken
+    /// shops, steps, raised parts), else the ground tile's height. Smooth between cells (bilinear), so people walk
+    /// up and down steps.
     float HeightAt(const Vec3& p) const;
 
     // --- road tiles
@@ -73,11 +76,15 @@ private:
     bool InGrid(int cellX, int cellZ) const { return cellX >= 0 && cellZ >= 0 && cellX < mCellsX && cellZ < mCellsZ; }
     void MarkGroundTiles(const Level& level);
     void BlockAccessoryFootprints(const Level& level);
+    /// The building's floor heights from its model's "inside height" layer (the original's walk surface).
+    void AddFloorHeights(const LevelBuilding& building);
+    float CellHeight(int cellX, int cellZ) const;
 
     int mCellsX = 0, mCellsZ = 0, mTilesX = 0, mTilesZ = 0;
     std::vector<uint8_t> mWalkable;      // per cell
     std::vector<uint8_t> mRoad;          // per tile
     std::vector<float> mTileHeight;      // per tile
+    std::vector<float> mFloor;           // per cell: an opened building's floor height (NaN = none)
     std::vector<TileCoord> mRoadTiles;
 };
 

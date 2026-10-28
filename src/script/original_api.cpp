@@ -5,8 +5,10 @@
 #include "script/original_api.h"
 
 #include "core/log.h"
+#include "core/localization.h"
 #include "core/random.h"
 #include "core/strings.h"
+#include "game/building_cost_map.h"
 #include "game/character_library.h"
 #include "game/economy.h"
 #include "game/family.h"
@@ -162,8 +164,9 @@ int FwGetGameTime(lua_State* L) {
 }
 
 int FwLocalize(lua_State* L) {
-    // fw.localize(text, category, arg1, arg2 ...) -> text with %1, %2 ... replaced
-    std::string text = StringArg(L, 1);
+    // fw.localize(text, category, arg1, arg2 ...) -> the text in the copy's language (data/locale/*.lcl, the English
+    // text is the key) with %1, %2 ... replaced
+    std::string text = GetLocalization().Get(lua_isstring(L, 2) ? lua_tostring(L, 2) : "", StringArg(L, 1));
     const int args = lua_gettop(L);
     for (int i = args; i >= 3; --i) {   // %10 before %1
         const std::string key = "%" + std::to_string(i - 2);
@@ -708,6 +711,23 @@ int CmdInOffice(lua_State* L) {
     a->pathIndex = 0;
     a->position = Vec3(point.x + toRoom.x * 0.75f, a->position.y, point.z + toRoom.z * 0.75f);
     a->yaw = std::atan2(toRoom.x, toRoom.z);
+    // the original's own place for him: the work spot of the office's cost map (bit 2: his chair behind the desk),
+    // facing the desk ("workzone") - the IN_OFFICE animation sits him down there
+    for (int id : {office, building, level.BuildingPartner(building)}) {
+        if (id < 0) continue;
+        const LevelBuilding& part = level.Buildings()[id];
+        BuildingCostMap costMap;
+        Vec3 chair, desk;
+        if (!costMap.Load(part) || !costMap.WorkSpot(chair)) continue;
+        chair = BuildingCostMap::ToWorld(part, chair);
+        a->position = Vec3(chair.x, a->position.y, chair.z);
+        if (level.LayerBoxCentre(id, "workzone", desk)) {
+            const Vec3 toDesk(desk.x - chair.x, 0, desk.z - chair.z);   // facing = (-sin yaw, -cos yaw)
+            a->yaw = std::atan2(-toDesk.x, -toDesk.z);
+        }
+        LogInfo("inoffice: %s sits in building %d at %.1f, %.1f", a->name.c_str(), id, chair.x, chair.z);
+        break;
+    }
     a->idleState = "in_office";
     a->stationary = true;
     return 0;

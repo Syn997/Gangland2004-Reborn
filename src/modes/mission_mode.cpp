@@ -27,6 +27,7 @@
 
 #include "audio/audio.h"
 #include "core/ini_file.h"
+#include "core/localization.h"
 #include "core/log.h"
 #include "core/strings.h"
 #include "game/character_library.h"
@@ -37,6 +38,8 @@
 #include "render/camera.h"
 #include "render/renderer.h"
 #include "script/mission_script.h"
+#include "ui/hud/npc_dialog.h"
+#include "ui/hud/splash_screen.h"
 #include "ui/ui.h"
 
 #include <algorithm>
@@ -50,7 +53,6 @@ namespace fs = std::filesystem;
 namespace reborn {
 
 namespace {
-const char* const kDialogBackground = "data/user_interface/dialogs/dialog_npc_background.png";
 const char* const kWinBanner = "data/user_interface/winlose/winlarge.png";
 const char* const kLoseBanner = "data/user_interface/winlose/loselarge.png";
 const char* const kMarkerModel = "data/models/general/cursor/cursor_move.mmo";
@@ -88,6 +90,8 @@ public:
         mRealTime += dt;
         TacticalMode::Update(ctx, dt);   // the world stands still while a modal is open (TimeScale)
         QueueMarker(ctx);
+        if (mModal.kind == Modal::Dialog)
+            if (const Agent* speaker = Speaker()) mWorld.AppendPortrait(ctx.renderer, *speaker);
 
         if (mTestRun && mModal.kind != Modal::None && mRealTime - mModal.openedAt > kTestModalSeconds) CloseModal(ctx);
         if (mModal.kind != Modal::None) return;
@@ -288,6 +292,7 @@ public:
     // --- family
     void AddMoney(int amount) override { mFamily.money += amount; }
     int Money() override { return mFamily.money; }
+    bool Hire() override { return HireOne(); }
     void AddAmmo(int pool, int amount) override {
         if (pool >= 0 && pool < Family::kAmmoTypes) mFamily.ammo[pool] = std::max(0, mFamily.ammo[pool] + amount);
     }
@@ -489,57 +494,44 @@ private:
 
     void DrawSplash(GameContext& ctx) {
         Ui& ui = ctx.ui;
+        if (mModal.kind != Modal::End) {
+            // the original's splash screen (a click or Space goes on, like START; see HandleEvent)
+            DrawSplashScreen(ui, {mModal.image, Tr(mModal.title), Tr(mModal.text), true});
+            return;
+        }
         ui.Rect(ui.VisibleLeft(), ui.VisibleTop(), ui.VisibleWidth(), ui.VisibleHeight(), {0, 0, 0, 0.85f});
-        const UiImage* image = mModal.image.empty() ? nullptr : ui.Image(mModal.image);
-        // the game's splash pictures use the upper 1024 x 768 of a 1024 x 1024 texture
-        if (image) ui.Draw(image, 0, 0, Ui::kCanvasWidth, Ui::kCanvasHeight, {}, 0, 0, 1, 768.f / 1024.f);
+        if (const UiImage* image = mModal.image.empty() ? nullptr : ui.Image(mModal.image))
+            ui.Draw(image, 0, 0, Ui::kCanvasWidth, Ui::kCanvasHeight, {}, 0, 0, 1, 768.f / 1024.f);
 
         const UiFont* headline = ui.Font("impact", 29);
         const UiFont* body = ui.Font(GetFontTable().Get("SplashScreen", "Text"));
-        if (mModal.kind == Modal::End) {
-            // the original "YOU WIN!" / "YOU LOSE!" lettering (512 x 128)
-            if (const UiImage* banner = ui.Image(mWon ? kWinBanner : kLoseBanner))
-                ui.Draw(banner, 512 - 384, 190, 768, 192);
-            ui.TextCentered(headline, mWon ? "MISSION COMPLETE" : "MISSION FAILED", 512, 400, {1, 0.82f, 0.35f, 1});
-            ui.TextCentered(body, mModal.text, 512, 450, {0.95f, 0.93f, 0.88f, 1});
-            ui.TextCentered(ui.Font("impact", 21), "CLICK TO RETURN TO THE MENU", 512, 690,
-                            {1, 0.85f, 0.4f, 0.6f + 0.4f * std::sin(mRealTime * 4)});
-            return;
-        }
-        if (!mModal.text.empty() || !mModal.title.empty()) {
-            ui.Rect(40, 480, 944, 236, {0, 0, 0, 0.62f});
-            float y = 494;
-            if (!mModal.title.empty()) {
-                ui.Text(headline, mModal.title, 64, y, {1, 0.78f, 0.32f, 1});
-                y += 40;
-            }
-            ui.TextBox(body, mModal.text, 64, y, 896, {0.95f, 0.93f, 0.88f, 1}, 0.95f);
-        }
-        ui.TextCentered(ui.Font("impact", 21), "CLICK TO CONTINUE", 512, 730,
+        // the original "YOU WIN!" / "YOU LOSE!" lettering (512 x 128)
+        if (const UiImage* banner = ui.Image(mWon ? kWinBanner : kLoseBanner)) ui.Draw(banner, 512 - 384, 190, 768, 192);
+        ui.TextCentered(headline, mWon ? "MISSION COMPLETE" : "MISSION FAILED", 512, 400, {1, 0.82f, 0.35f, 1});
+        ui.TextCentered(body, mModal.text, 512, 450, {0.95f, 0.93f, 0.88f, 1});
+        ui.TextCentered(ui.Font("impact", 21), Tr("CLICK TO RETURN TO THE MENU"), 512, 690,
                         {1, 0.85f, 0.4f, 0.6f + 0.4f * std::sin(mRealTime * 4)});
     }
 
+    /// The man who speaks in the open dialog: his name ("Vincenzo Mangano") or his character type
+    /// ("VINCENZO") is the dialog's title or its first word; null if he is not in the city.
+    const Agent* Speaker() {
+        const std::string title = ToUpper(mModal.title), first = title.substr(0, title.find(' '));
+        for (const Agent& a : mWorld.Agents())
+            if (a.alive && !a.removed && (ToUpper(a.name) == title || ToUpper(a.type->Id()) == first)) return &a;
+        return nullptr;
+    }
+
     void DrawDialog(GameContext& ctx) {
-        Ui& ui = ctx.ui;
-        // the original NPC dialog box (512 x 256): picture frame on the left, text area on the right,
-        // red button bar at the bottom. Coordinates below are in the artwork's pixels.
-        const float scale = 1.5f, w = 512 * scale, h = 256 * scale;
-        const float x = (Ui::kCanvasWidth - w) * 0.5f, y = Ui::kCanvasHeight - h - 40;
-        auto at = [&](float px, float py) { return std::pair<float, float>(x + px * scale, y + py * scale); };
-        ui.Rect(ui.VisibleLeft(), ui.VisibleTop(), ui.VisibleWidth(), ui.VisibleHeight(), {0, 0, 0, 0.35f});
-        ui.Draw(ui.Image(kDialogBackground), x, y, w, h);
-        if (!mModal.image.empty())
-            if (const UiImage* portrait = ui.Image(mModal.image)) {
-                const auto [px, py] = at(38, 100);
-                ui.Draw(portrait, px, py, 128 * scale, 128 * scale);
-            }
-        const auto [nameX, nameY] = at(212, 16);
-        const auto [textX, textY] = at(212, 44);
-        const auto [okX, okY] = at(339, 219);
-        ui.Text(ui.Font("impact", 26), mModal.title, nameX, nameY, {1, 0.82f, 0.38f, 1});
-        ui.TextBox(ui.Font(GetFontTable().Get("NPCDialog", "Texts")), mModal.text, textX, textY, 286 * scale, {0.92f, 0.95f, 0.98f, 1},
-                   0.82f);
-        ui.TextCentered(ui.Font("impact", 21), "OK", okX, okY, {1, 0.95f, 0.85f, 1});
+        // the original talk dialog (any click or Space closes it, see HandleEvent): the speaker's live
+        // portrait, else the script's picture
+        NpcDialog dialog;
+        if (const Agent* speaker = Speaker()) dialog.portraitTexture = ctx.renderer.PortraitTexture(speaker->id);
+        dialog.portraitImage = mModal.image;
+        dialog.name = mModal.title;
+        dialog.text = mModal.text;
+        dialog.buttons = {"OK"};
+        DrawNpcDialog(HudBoxes(), dialog);
     }
 
     std::unique_ptr<MissionScript> mScript;

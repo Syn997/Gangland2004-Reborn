@@ -10,6 +10,7 @@
 //   data/user_interface/map_selection/conquest/*.png                        chapter pictures (from the levels)
 #include "app/app.h"
 
+#include "core/localization.h"
 #include "core/log.h"
 #include "core/strings.h"
 
@@ -62,7 +63,7 @@ void App::DrawProfileCard(const Profile* profile, int number, float x, float y, 
     if (!profile) {   // the "new profile" slot
         mUi->Draw(mUi->Image(kProfileArt + frame), x, y, kCardW, kCardH, {1, 1, 1, 0.75f});
         mUi->TextCentered(mUi->Font(kHeadingFont, 50), "+", x + kCardW * 0.5f, y + 22, hover ? kGold : kCyan);
-        mUi->TextCentered(mUi->Font(kHeadingFont, 21), "CREATE PROFILE", x + kCardW * 0.5f, y + 86, hover ? kGold : kText);
+        mUi->TextCentered(mUi->Font(kHeadingFont, 21), Tr("CREATE PROFILE"), x + kCardW * 0.5f, y + 86, hover ? kGold : kText);
         return;
     }
     mUi->Draw(mUi->Image(kProfileArt + frame), x, y, kCardW, kCardH);
@@ -155,11 +156,11 @@ void App::DrawCreateProfile() {
     mUi->Panel(x, y, w, h);
     const UiFont* label = mUi->Font(kHeadingFont, 21);
 
-    mUi->Text(label, "NAME", x + 40, y + 34, kCyan);
+    mUi->Text(label, Tr("NAME"), x + 40, y + 34, kCyan);
     const bool caret = std::fmod(mTime, 1.f) < 0.55f;
     mUi->TextField(mNameInput, x + 40, y + 64, w - 80, 46, true, caret);
 
-    mUi->Text(label, "PORTRAIT", x + 40, y + 140, kCyan);
+    mUi->Text(label, Tr("PORTRAIT"), x + 40, y + 140, kCyan);
     const std::vector<std::string>& portraits = ProfilePortraits();
     const float size = 104, gap = (w - 80 - size * 4) / 3;
     for (size_t i = 0; i < portraits.size(); ++i) {
@@ -173,7 +174,7 @@ void App::DrawCreateProfile() {
         if (hover && mUi->Clicked()) mPortraitChoice = (int)i;
     }
 
-    mUi->Text(label, "DIFFICULTY", x + 40, y + 330, kCyan);
+    mUi->Text(label, Tr("DIFFICULTY"), x + 40, y + 330, kCyan);
     const int step = mUi->Selector("Difficulty", DifficultyName(mNewDifficulty), x + 40, y + 362, w - 80, 44);
     if (step) mNewDifficulty = (Difficulty)(((int)mNewDifficulty + step + 3) % 3);
     const char* explanation = mNewDifficulty == Difficulty::Easy   ? "Your gang takes less damage, enemies go down faster."
@@ -196,7 +197,7 @@ void App::DrawCampaign() {
         return;
     }
     const std::vector<CampaignMission>& missions = mCampaign.Missions();
-    mUi->Text(mUi->Font(kHeadingFont, 50), "CAMPAIGN", 34, 22, kGold, 0.9f);
+    mUi->Text(mUi->Font(kHeadingFont, 50), Tr("CAMPAIGN"), 34, 22, kGold, 0.9f);
     char progress[96];
     std::snprintf(progress, sizeof(progress), "%s  -  %s  -  %d / %zu chapters", profile->name.c_str(),
                   DifficultyName(profile->difficulty), mCampaign.CompletedCount(*profile), missions.size());
@@ -243,12 +244,12 @@ void App::DrawCampaign() {
         mUi->Draw(mUi->Image(m->cardImage), cx + 4, cy + 4, cardW - 8, cardH - 8, tint);
         if (profile->HasCompleted(m->id)) {
             mUi->Rect(cx + 4, cy + cardH - 28, cardW - 8, 24, {0, 0, 0, 0.6f});
-            mUi->TextCentered(mUi->Font(kHeadingFont, 17), "COMPLETED", cx + cardW * 0.5f, cy + cardH - 26, kGreen);
+            mUi->TextCentered(mUi->Font(kHeadingFont, 17), Tr("COMPLETED"), cx + cardW * 0.5f, cy + cardH - 26, kGreen);
         } else if (m->Available() && !unlocked) {
             mUi->Draw(mUi->Image(kLockedArt), cx + 18, cy + 10, cardW - 36, cardH - 20);
         } else if (!m->Available()) {
             mUi->Rect(cx + 4, cy + cardH - 28, cardW - 8, 24, {0, 0, 0, 0.6f});
-            mUi->TextCentered(mUi->Font(kHeadingFont, 17), "COMING SOON", cx + cardW * 0.5f, cy + cardH - 26, kDim);
+            mUi->TextCentered(mUi->Font(kHeadingFont, 17), Tr("COMING SOON"), cx + cardW * 0.5f, cy + cardH - 26, kDim);
         }
         char caption[64];
         std::snprintf(caption, sizeof(caption), "%d. %s", m->number, m->name.c_str());

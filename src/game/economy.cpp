@@ -4,6 +4,7 @@
 #include "core/ini_file.h"
 #include "core/log.h"
 #include "core/strings.h"
+#include "game/building_cost_map.h"
 #include "game/level.h"
 #include "game/save_game.h"
 #include "game/world.h"
@@ -94,6 +95,16 @@ void Economy::Init(const Level& level, World& world, uint32_t seed) {
             toRoom = toRoom * (1.f / length);
             b.counter = point + toRoom * 0.75f;
             b.counterYaw = std::atan2(-toRoom.x, -toRoom.z);   // looks into the room (facing = (-sin, -cos))
+            // the original's own spot for him: the marked cell of the front part's cost map (behind the counter)
+            BuildingCostMap costMap;
+            Vec3 spot;
+            const LevelBuilding& front = buildings[b.front];
+            if (costMap.Load(front) && costMap.WorkSpot(spot)) {
+                b.counter = BuildingCostMap::ToWorld(front, spot);
+                b.counterFromCostMap = true;
+                Vec3 toEntrance(b.entrance.x - b.counter.x, 0, b.entrance.z - b.counter.z);   // he looks at the door
+                b.counterYaw = std::atan2(-toEntrance.x, -toEntrance.z);
+            }
             b.customerSpot = b.counter;   // found on the walk grid once the building is open (FindCustomerSpot)
             b.hasCounter = true;
         }
@@ -334,6 +345,26 @@ void Economy::FindCustomerSpot(Business& b) {
     // the manager usually stands behind his bar: the spot is the nearest place in front of it that can be
     // reached from the street
     const NavGrid& nav = mWorld->Nav();
+    if (b.counterFromCostMap) {
+        // he stands on the original's work spot facing the door: the customer stands across the counter, on the
+        // way to the door (not in the staff area behind it, which is also reachable)
+        Vec3 toDoor(b.entrance.x - b.counter.x, 0, b.entrance.z - b.counter.z);
+        const float length = Length(toDoor);
+        if (length > 0.5f) {
+            toDoor = toDoor * (1.f / length);
+            const Vec3 side(-toDoor.z, 0, toDoor.x);
+            for (float d = 1.5f; d <= std::min(6.f, length); d += 0.25f)
+                for (float s : {0.f, 0.6f, -0.6f}) {
+                    const Vec3 p = b.counter + toDoor * d + side * s;
+                    if (!nav.WalkableAt(p) || !InBusiness(b, p)) continue;
+                    const std::vector<Vec3> path = nav.FindPath(b.entrance, p, 20000);
+                    if (!path.empty() && DistanceXZ(path.back(), p) < 0.8f) {
+                        b.customerSpot = p;
+                        return;
+                    }
+                }
+        }
+    }
     float best = 1e9f;
     for (float radius = 1.f; radius <= 4.f; radius += 0.5f)
         for (int step = 0; step < 16; ++step) {

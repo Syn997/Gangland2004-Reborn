@@ -52,6 +52,7 @@ enum class HudFunction { None, Medikit, Reload, Stand, PrimaryAttack, Target };
 struct HudState {
     // top left
     HudMan capo;                 // agent null: no leader bar
+    unsigned capoPortrait = 0;   // GL texture of his live portrait (Renderer::PortraitTexture), 0 = his icon
     std::vector<HudMan> crew;
     // left column (family stock): shown when `showStock`
     bool showStock = false;
@@ -59,9 +60,11 @@ struct HudState {
     std::array<int, 6> ammo{};   // the family's pools (game/family.h): 0-2 bullets, 3 medikits, 4 explosives, 5 chemicals
     int activePool = 0;          // the bullet pool of the selected man's weapon (marked)
     // top right
+    unsigned minimapTexture = 0;          // ui/hud/minimap.h (0 = no minimap: ui.showminimap(false))
     std::vector<HudGood> goods;
     // bottom left
     std::vector<const Agent*> selected;   // the first one gets the big panel
+    unsigned selectedPortrait = 0;        // his live portrait, 0 = his icon
     int selectedKills = 0;
     bool targetMode = false;              // the target button is pressed
     // bottom right
@@ -79,6 +82,8 @@ struct HudActions {
     HudFunction function = HudFunction::None;
     bool bossClicked = false;        // the boss's portrait
     bool phoneClicked = false;
+    bool minimapClicked = false;     // ... at (minimapU, minimapV) of its picture (Minimap::ToWorld)
+    float minimapU = 0, minimapV = 0;
 };
 
 class Hud {
@@ -97,11 +102,12 @@ private:
     void DrawLeaderBar(const HudState& state, HudActions& actions);
     void DrawStock(const HudState& state);
     void DrawGoods(const HudState& state);
+    void DrawMinimap(const HudState& state, HudActions& actions);
     void DrawSelected(const HudState& state, HudActions& actions);
     void DrawFunctionBar(const HudState& state, HudActions& actions);
     void DrawBossCorner(const HudState& state, HudActions& actions);
     void DrawMessages(const HudState& state);
-    void Portrait(const Agent& agent, const std::string& frame, const HudBox& box, const HudBox& face,
+    void Portrait(const Agent& agent, unsigned picture, const std::string& frame, const HudBox& box, const HudBox& face,
                   const HudBox& health, bool selected);
     void ManClicked(const Agent* agent, HudActions& actions);
     /// A man's 32 x 32 icon (an empty blue box if the game has none for his type).

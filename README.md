@@ -8,16 +8,6 @@ Reborn contains **no game content**. It reads the files of an installed copy of 
 |---|---|---|
 | original artwork, *Reborn* title | lit windows, haze, moon light | every character type and car |
 
-# Unofficial fan project
-
-Gangland Reborn is an independent, unofficial reimplementation project. It is not affiliated with, endorsed by, or sponsored by the original developers, publisher, or any current rights holder of Gangland.
-
-Gangland and its associated intellectual property remain the property of their respective rights holders. This project does not include the original game's assets or software. Users must obtain and provide their own game files.
-
-## Original game files
-
-Gangland Reborn does not distribute the original game's archives, executable, scripts, models, textures, maps or other game content. The engine loads supported files from a user's own Gangland installation. Users are responsible for obtaining and using those files lawfully.
-
 ## Status
 
 | Milestone | Content | State |
@@ -38,7 +28,13 @@ Gangland Reborn does not distribute the original game's archives, executable, sc
 | 7.7 | Before milestone 8 (from the review): building interiors and doors from the original's own cost maps (0.625 m walk grid like the original - no more walking through walls), a business opens as one interior; the game modes split into smaller files (HUD, economy, dynasty, rules, boss, tests) |; no more light-blue holes in buildings (interiors always drawn, buildings you have been in are shown cut open) | done |
 | 8 | Side-by-side test of the first mission in the original and in Reborn: the information shown during the mission (icon sizes, selected units, panels) must look very similar - the selected units in a modern 2026 style; the differences become the next to-dos (plan: docs/milestone8_gui_plan.md) | in progress |
 | 8a | The original's HUD in the four corners, placed to the pixel from the original's screenshots: capo and his men top left, money / medikits / explosives / poison / the three bullet stocks in the left column, the goods top right, the selected man (weapon, magazine, kills, function bar, target button) bottom left, Vincenzo's portrait with blinking eyes and the gold objective line bottom right, the phone only while it rings; fonts from the game's fonts.ini (Impact); HUD size setting; Reborn's bars only with F11 | done |
+| 8c | Language: Reborn speaks the language of your game copy - the texts of data/locale/*.lcl (scripts, messages, menus) and its voices and pictures (the file moves of the same file); German copy = German, English copy = English; "Language" in the settings switches to the original English | done |
+| 8d | Live 3D portraits in the HUD like the original: the capo and the selected man are rendered from the original's own portrait camera (character.ini `crwcampos`) into their frames | done |
+| 8e | The original's round minimap top right: the city where your men have been (fog of war), people as dots, the boss as a red cross-hair, alerts and the job's targets pulsing, the camera's view; the rim with "N" turns with the camera; click it to look there | done |
+| 8f | Inside buildings like the original: sunken floors and stairs (the arms dealer's shop is 1 m below the street - people walk down), see-through glass counters, the store manager behind his counter and Vincenzo on his office chair (the cost maps' work spots), green arrows at the job's building, the street darkens while your man is inside | done |
+| 8g | Dialogs and screens like the original: the boss's talk dialog with his live portrait and the green "I'm on it!" button, the loading / splash screen with the level's story and START, the deal dialog at the HUD's size; the camera as close as the original's; dashed red rings under your selected men, corner brackets under the man the mouse points at, the original's cursor icons (attack, talk, hire, marry, enter vehicle) | done |
 | 9 | The family system: boss, capos and soldiers like the original, 50-100 men per boss, AI families with the original's managers and personalities | planned |
+| 9b | Goods: the original's resources - businesses produce food, liquor, jewellery, spare parts, antiques, clothes, stolen goods and information (businessproperties `Production`), gambling dens and speak-easies use up liquor, International Connections jobs cost goods; shown in the HUD's goods column | planned |
 | 10 | Free mode: the whole original game with rival bot families, random boss missions, take over the safehouse, random encounters, original map and enemy options, win conditions (none / defeat all bosses / endless) | planned |
 | 11 | Free mode test and a short trailer | planned |
 | 12 | The remaining campaign missions, one at a time, each tested | planned |
@@ -187,6 +183,9 @@ The scenarios add their own controls; the bottom bar lists them (F11 in the game
 --size WxH, --fullscreen   window size / borderless fullscreen for this run (settings.ini is the default)
 --list                     list all levels
 --lua-test                 load every original Lua script and report
+--model-info <model.mmo>   layers (faces, heights, materials) and materials of a model
+--locale-test              the game copy's language file: texts, file moves, a few examples in both languages
+--language auto|english    this run in the copy's language or in English (settings.ini: [Interface] Language)
 --dump-nav out.bmp         with --level/--scenario: save the walkable grid as an image (1 px = 0.625 m)
 --test-path ax,az,bx,bz    with --dump-nav: can somebody walk from a to b (with the scenario's open buildings)?
 --check-doors              every building model with an interior: its door layers, cost map and street door

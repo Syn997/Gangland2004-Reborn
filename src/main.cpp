@@ -100,6 +100,8 @@ int main(int argc, char** argv) {
     if (!options.dumpNavPath.empty()) return DumpNavGrid(options);
     if (options.listBuildings) return ListBuildings(options);
     if (options.checkDoors) return CheckDoors(options);
+    if (!options.modelInfo.empty()) return ModelInfo(options);
+    if (options.localeTest) return LocaleTest(options);
     if (options.listLevels) {
         const std::vector<std::string> levels = ListLevels();
         for (size_t i = 0; i < levels.size(); ++i) LogInfo("%2zu  %s", i, levels[i].c_str());
