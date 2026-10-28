@@ -142,6 +142,7 @@ private:
     BuildingVisibility mBuildingViews;   // closed / cut away / open, every frame
     RtsCamera mCamera;
     RenderSettings mRenderSettings;
+    bool mDebugOverlay = false;   // F11: Reborn's information bars over the original HUD
     GameClock mClock;
     Scenario mScenario;
     std::unique_ptr<GameMode> mMode;

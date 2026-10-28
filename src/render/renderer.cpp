@@ -81,6 +81,10 @@ std::vector<SelectedLayer> SelectLayers(const GpuModel& model, const StaticObjec
             if (number == wall) result.push_back({&layer, topOrAlways});
             continue;
         }
+        if (name == "ground" && object.buildingId >= 0) {
+            result.push_back({&layer, Part::Underlay});
+            continue;
+        }
         if (IsNeverDrawn(name)) continue;
         if (object.buildingId >= 0) {   // building parts (checked before the helper words: "workzone", "door")
             if (name == "workzone physics" || name == "operate physics") continue;
@@ -176,14 +180,17 @@ void Renderer::BuildItems(const RenderSettings& settings) {
         base.building = object.buildingId;
 
         // one item per part, so a building can switch parts on and off every frame
-        Item parts[5];
-        for (int i = 0; i < 5; ++i) {
+        constexpr int kParts = 6;
+        Item parts[kParts];
+        for (int i = 0; i < kParts; ++i) {
             parts[i] = base;
             parts[i].part = (Part)i;
             // the original draws interiors without normals, i.e. unlit at their full texture colour
             parts[i].receivesShadows = (Part)i != Part::Interior;
             parts[i].emissive = (Part)i == Part::Interior ? 1.f : 0.f;
         }
+        parts[(int)Part::Underlay].world = Mat4::Translate(Vec3(0, -0.04f, 0)) * object.world;
+        parts[(int)Part::Underlay].shade = 0.22f;
         for (const SelectedLayer& selected : SelectLayers(*model, object, settings.showHelperLayers)) {
             Item& item = parts[(int)selected.part];
             (IsWaterLayer(selected.layer->name) ? item.waterLayers : item.layers).push_back(selected.layer);
@@ -214,15 +221,16 @@ bool Renderer::PartVisible(const Item& item) const {
     BuildingView view = BuildingView::Closed;
     if (mOpenAll) view = BuildingView::Open;
     else if (item.building >= 0 && item.building < (int)mBuildingViews.size()) view = mBuildingViews[item.building];
-    // a building without a ceiling lid cannot be cut away (the sky would show through): drawn whole
+    // a building without a ceiling lid cannot be cut away (the background would show through): drawn whole
     if (view == BuildingView::CutAway &&
         (item.building >= (int)mBuildingHasLid.size() || !mBuildingHasLid[item.building]))
         view = BuildingView::Closed;
     switch (item.part) {
     case Part::Top: return view == BuildingView::Closed;
-    case Part::Interior: return view == BuildingView::Open;
+    case Part::Interior: return true;   // always loaded and drawn: a closed building's open sides show it
     case Part::Ceiling: return view == BuildingView::CutAway;
     case Part::ClosedDoor: return view != BuildingView::Open;
+    case Part::Underlay: return view == BuildingView::Open;
     default: return true;
     }
 }
@@ -246,7 +254,8 @@ void Renderer::DrawStaticItems(ShaderProgram& program, BlendMode blend, bool nig
         for (const GpuLayer* layer : item.layers)
             for (const DrawBatch& batch : layer->batches) {
                 glBindTexture(GL_TEXTURE_2D, batch.texture->id);
-                if (!shadowPass) program.Set("uColor", batch.color[0], batch.color[1], batch.color[2], 1.f);
+                if (!shadowPass)
+                    program.Set("uColor", batch.color[0] * item.shade, batch.color[1] * item.shade, batch.color[2] * item.shade, 1.f);
                 DrawBatchElements(batch);
                 ++mDrawCalls;
             }
@@ -402,7 +411,9 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     }
 
     glViewport(0, 0, width, height);
-    glClearColor(light.fogColor.x, light.fogColor.y, light.fogColor.z, 1);
+    // the background only shows through gaps between models (and past the edge of the map): a dark shade of the fog,
+    // not the light sky blue that looked like holes in the buildings
+    glClearColor(light.fogColor.x * 0.3f, light.fogColor.y * 0.3f, light.fogColor.z * 0.3f, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);   // the original data mixes winding orders; draw both sides

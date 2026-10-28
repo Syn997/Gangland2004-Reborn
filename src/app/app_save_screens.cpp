@@ -258,7 +258,7 @@ void App::DrawLoadGame() {
                   kListX + 10, y + 30, kDim);
     }
     if (mSaves.empty())
-        mUi->TextBox(mUi->Font("palatinolinotype", 20), "No saved games yet. Save during a mission from the pause "
+        mUi->TextBox(mUi->Font("impact", 20), "No saved games yet. Save during a mission from the pause "
                      "menu (Esc), with F5, or let the missions autosave.", kListX + 12, kListY + 12, kListW - 24, kText, 0.9f);
 
     // --- details (right)
@@ -324,7 +324,7 @@ void App::DrawSaveGame() {
         const std::string moment = mMode ? mMode->SaveTitle() : "";
         mUi->Text(mUi->Font("impact", 23), mScenario.name, 560, kListY + 20, kGold);
         if (!moment.empty()) mUi->Text(mUi->Font("impact", 19), moment, 560, kListY + 52, kText);
-        mUi->TextBox(mUi->Font("palatinolinotype", 20), "Creates a new saved game with a picture of the current moment. "
+        mUi->TextBox(mUi->Font("impact", 20), "Creates a new saved game with a picture of the current moment. "
                      "F5 quick saves at any time, F9 loads the quick save.", 560, kListY + 92, 416, kText, 0.9f);
     }
 

@@ -17,6 +17,8 @@
 //      --dump-nav <out.bmp>     with --level or --scenario: save the walk grid as an image and exit
 //                               (white = pavement, grey = road, black = blocked; 1 pixel = 1 m)
 //      --list-buildings         with --level or --scenario: print every building (id, name, position)
+//      --check-doors            every interior model: door layers, the original's cost map, its street door
+//      --test-path ax,az,bx,bz  with --dump-nav: is b reachable from a (the scenario's buildings opened)?
 //
 //  Automated tests (used to check every build; renders off-screen at fixed 30 fps):
 //      --shot <out.bmp>         run, save a screenshot, exit
@@ -53,6 +55,8 @@ struct AppOptions {
     bool listLevels = false, luaTest = false;
     std::string dumpNavPath;
     bool listBuildings = false;
+    std::string testPath;         // --test-path ax,az,bx,bz (with --dump-nav): is b reachable from a?
+    bool checkDoors = false;      // --check-doors: door layers of every interior model
 
     // automated test run
     std::string shotPath, shotScreen;

@@ -44,6 +44,7 @@ struct WeaponDef {
     int ammoUsage = 0;           // per shot
     std::string description;     // [Display] DescName
     std::string usedBy;          // [Display] UsedBy
+    std::string ammoIcon;        // [Properties] AmmoIcon: its picture in the HUD (characterinfo/<icon>.png)
 
     bool NeedsAmmo() const { return ammoPool >= 0 && ammoUsage > 0 && magazine > 0; }
 

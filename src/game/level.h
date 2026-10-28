@@ -43,6 +43,8 @@ struct LevelBuilding {
     float yaw = 0;                     // radians, quarter turns
     int tilesX = 0, tilesZ = 0;        // footprint size in tiles (world axes)
     Mat4 world = Mat4::Identity();     // model -> world
+    std::string costMap;               // the original's walk data of the interior (game/building_cost_map.h)
+    bool costMapMirror = false;
 };
 
 class Level {
@@ -56,8 +58,9 @@ public:
     const TileCatalog& Catalog() const { return mCatalog; }
     const std::vector<LevelObject>& Objects() const { return mObjects; }
     const std::vector<LevelBuilding>& Buildings() const { return mBuildings; }
-    /// A walkable spot 1.5 m in front of a building's door ("door closed" layer, else the "path"
-    /// walkway, else the front wall's centre). False for an unknown id.
+    /// A walkable spot 1.5 m in front of a building's street door: the gap in the outline of the original's
+    /// cost map (game/building_cost_map.h), else the "door closed" layer, else the front wall's centre.
+    /// False for an unknown id.
     bool BuildingEntrance(int buildingId, Vec3& outside) const;
     /// Where somebody working in the building stands: the centre of its "operate" layer (the original's
     /// work point, e.g. the boss's place in his office), else of its "workzone". False if it has neither.

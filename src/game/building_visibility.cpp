@@ -27,6 +27,7 @@ void BuildingVisibility::Init(const Level& level) {
     const std::vector<LevelBuilding>& buildings = level.Buildings();
     mRooms.assign(buildings.size(), Room{});
     mViews.assign(buildings.size(), BuildingView::Closed);
+    mExplored.assign(buildings.size(), false);
 
     // the room box in model space, once per model
     struct Box {
@@ -84,6 +85,13 @@ int BuildingVisibility::BuildingAt(const Vec3& p) const {
 
 void BuildingVisibility::Update(const RtsCamera& camera, const std::vector<Vec3>& viewers, bool cutAway) {
     std::fill(mViews.begin(), mViews.end(), BuildingView::Closed);
+    // a building your units stand in is explored from now on (with the other half of its business)
+    for (const Vec3& p : viewers) {
+        const int building = BuildingAt(p);
+        if (building < 0) continue;
+        mExplored[building] = true;
+        if (mRooms[building].partner >= 0) mExplored[mRooms[building].partner] = true;
+    }
 
     if (cutAway) {
         // the cutting point: the camera's ground target pulled towards the camera
@@ -100,7 +108,8 @@ void BuildingVisibility::Update(const RtsCamera& camera, const std::vector<Vec3>
             for (size_t i = 0; i < mRooms.size(); ++i) {
                 const Vec3& c = mRooms[i].centre;
                 const float side = -(direction.x * (c.x - cut.x) + direction.z * (c.z - cut.z));
-                if (side > 0) mViews[i] = BuildingView::CutAway;
+                // explored: cut open, its inside shown; not yet: only cut down to the ground floor and its lid
+                if (side > 0) mViews[i] = mExplored[i] ? BuildingView::Open : BuildingView::CutAway;
             }
         }
     }

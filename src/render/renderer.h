@@ -19,10 +19,14 @@
 //      part          drawn when the building is      layers
 //      always        any                             facade "wall<N>", windows, signs ...
 //      top           Closed                          generated upper floors, roof, upper wall signs
-//      interior      Open                            "inside", "workzone", "operate", "mirror",
-//                                                    "animated object", "door open"
+//      interior      always                          "inside", "workzone", "operate", "mirror",
+//                                                    "animated object", "door open" (a closed building's open
+//                                                    sides show it; covered by walls, roof or lid otherwise)
 //      ceiling       CutAway                         "ceiling" (the lid over the ground floor)
 //      closed door   Closed / CutAway                "door closed"
+//      underlay      Open                            "ground", darkened and a little lower: the floor plate under
+//                                                    the parts of the footprint that have no room (a cut-open
+//                                                    building would show the sky there)
 //
 //  Like the original, interiors are drawn unlit (it uploads them without normals: full texture colour,
 //  no sun shadows), and the "ground" and "outside shadow" layers are never drawn.
@@ -72,7 +76,7 @@ public:
     size_t DrawCalls() const { return mDrawCalls; }
 
     /// Which part of a building an item is (see the table at the top).
-    enum class Part : uint8_t { Always, Top, Interior, Ceiling, ClosedDoor };
+    enum class Part : uint8_t { Always, Top, Interior, Ceiling, ClosedDoor, Underlay };
 
 private:
     // A static object with its model resolved and its layers chosen (one item per part and blend mode).
@@ -87,6 +91,7 @@ private:
         int building = -1;                          // StaticObject::buildingId
         Part part = Part::Always;
         bool receivesShadows = true;                // false for interiors (see above)
+        float shade = 1.f;                          // colour multiplier (the dark underlay)
     };
     bool PartVisible(const Item& item) const;
 

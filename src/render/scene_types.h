@@ -31,7 +31,8 @@ enum class Visibility { Always, DayOnly, NightOnly };
 
 /// How a building is shown this frame (decided by game/building_visibility.h, like the original):
 ///   Closed   the whole building: walls, upper floors, roof
-///   CutAway  between the camera and what it looks at: ground floor only, closed by its ceiling lid
+///   CutAway  between the camera and what it looks at: ground floor only, closed by its ceiling lid (explored
+///            buildings are shown Open instead)
 ///   Open     one of your units is inside: ground floor walls and the interior (no lid, door open)
 enum class BuildingView : uint8_t { Closed, CutAway, Open };
 

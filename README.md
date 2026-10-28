@@ -35,7 +35,9 @@ Gangland Reborn does not distribute the original game's archives, executable, sc
 | 7.4 | The boss's telephone and side jobs: the original chapter scripts run in Reborn. Chapter 1 (Little Italy) is played from the campaign through the game's own scripts - Vincenzo's jobs (face to face - the phone only once you are the boss, fixed in 7.6), both T-Gun missions - with stun weapons, medikits (F1), Big Mamma's healing, gas grenades, patrols and guards, the original's boss modes (income share, "You are the Boss now!") and win/lose rules, and saving | done |
 | 7.5 | Dynasty: beauties in the streets (engage one with your capo), the wedding at the church, the wife in your safehouse, children (50 s "do not disturb", the original's XP rules) growing into Enforcer / Lawyer / Seductress leaders; saved with the game, Lua `getspouse` / `getcapochildren` | done |
 | 7.6 | Review (docs/review_7_6.md): what must be rewritten before the next milestones; the boss talks to you face to face (the phone only once you are the boss); faster lookups for big families | done |
-| 8 | Side-by-side test of the first mission in the original and in Reborn: the information shown during the mission (icon sizes, selected units, panels) must look very similar - the selected units in a modern 2026 style; the differences become the next to-dos | planned |
+| 7.7 | Before milestone 8 (from the review): building interiors and doors from the original's own cost maps (0.625 m walk grid like the original - no more walking through walls), a business opens as one interior; the game modes split into smaller files (HUD, economy, dynasty, rules, boss, tests) |; no more light-blue holes in buildings (interiors always drawn, buildings you have been in are shown cut open) | done |
+| 8 | Side-by-side test of the first mission in the original and in Reborn: the information shown during the mission (icon sizes, selected units, panels) must look very similar - the selected units in a modern 2026 style; the differences become the next to-dos (plan: docs/milestone8_gui_plan.md) | in progress |
+| 8a | The original's HUD in the four corners, placed to the pixel from the original's screenshots: capo and his men top left, money / medikits / explosives / poison / the three bullet stocks in the left column, the goods top right, the selected man (weapon, magazine, kills, function bar, target button) bottom left, Vincenzo's portrait with blinking eyes and the gold objective line bottom right, the phone only while it rings; fonts from the game's fonts.ini (Impact); HUD size setting; Reborn's bars only with F11 | done |
 | 9 | The family system: boss, capos and soldiers like the original, 50-100 men per boss, AI families with the original's managers and personalities | planned |
 | 10 | Free mode: the whole original game with rival bot families, random boss missions, take over the safehouse, random encounters, original map and enemy options, win conditions (none / defeat all bosses / endless) | planned |
 | 11 | Free mode test and a short trailer | planned |
@@ -164,11 +166,12 @@ Every run writes `reborn.log` next to the exe. Check it first when something goe
 | T | time speed (off, 1, 2, 4, 8 hours per second) |
 | N / B | one hour later / earlier |
 | F2 / F3 / F4 | shadows / open every building (debug) / helper layers |
+| F11 | Reborn's information bars (scenario, clock, help line, civilians / cars) over the original HUD |
 | F5 / F9 | quick save / quick load |
 | F12 | screenshot |
 | Esc | pause menu (resume, save, load, settings, restart, main menu) |
 
-The scenarios add their own controls; the bottom bar lists them. In the movement and shoot-out scenarios: left click or drag to select, right click to walk (double: run), right click an enemy to attack, right click your car to get in, X to get out.
+The scenarios add their own controls; the bottom bar lists them (F11 in the game modes with the original HUD). In the movement and shoot-out scenarios: left click or drag to select, right click to walk (double: run), right click an enemy to attack, right click your car to get in, X to get out.
 
 ### Command line
 
@@ -184,7 +187,9 @@ The scenarios add their own controls; the bottom bar lists them. In the movement
 --size WxH, --fullscreen   window size / borderless fullscreen for this run (settings.ini is the default)
 --list                     list all levels
 --lua-test                 load every original Lua script and report
---dump-nav out.bmp         with --level/--scenario: save the walkable grid as an image (1 px = 1 m)
+--dump-nav out.bmp         with --level/--scenario: save the walkable grid as an image (1 px = 0.625 m)
+--test-path ax,az,bx,bz    with --dump-nav: can somebody walk from a to b (with the scenario's open buildings)?
+--check-doors              every building model with an interior: its door layers, cost map and street door
 --list-buildings           with --level/--scenario: list every building (id, name, position, rotation)
 --shot out.bmp [--screen main|player|newprofile|campaign|load|settings|scenarios|freeroam|loading]
                [--seconds S] [--click x,y[@S]] [--key S:F5]

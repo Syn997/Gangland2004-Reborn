@@ -12,6 +12,7 @@
 #include "core/log.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace reborn {
@@ -104,6 +105,11 @@ void App::DrawSettings() {
     row();
     if (mUi->Selector("Building cut-away", OnOff(mSettings.cutAway), x, y, w, rowH))
         mSettings.cutAway = !mSettings.cutAway;
+    row();
+    char hudSize[16];
+    std::snprintf(hudSize, sizeof hudSize, "%d%%", (int)std::lround(mSettings.hudScale * 100));
+    if (int step = mUi->Selector("HUD size", hudSize, x, y, w, rowH))   // 75% .. 200% in steps of 25%
+        mSettings.hudScale = std::clamp(std::round(mSettings.hudScale * 4 + step) / 4.f, 0.75f, 2.f);
     row();
 
     // --- audio

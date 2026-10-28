@@ -20,6 +20,7 @@
 
 #include "render/gl_api.h"
 #include "render/shader.h"
+#include "ui/font_table.h"
 
 #include <memory>
 #include <string>
@@ -44,6 +45,7 @@ struct UiFont {
     GLuint texture = 0;          // single-channel coverage atlas
     int atlasWidth = 0, atlasHeight = 0;
     float size = 0;              // line height in pixels
+    int nominal = 0;             // the size in the file name (data/fonts/ansi/impact/19.mmf -> 19)
     Glyph glyphs[256] = {};
 };
 
@@ -88,6 +90,8 @@ public:
     /// Colour from one image, alpha from the brightness of another (the game's logo + glow mask).
     const UiImage* ImageMasked(const std::string& colorPath, const std::string& maskPath);
     UiFont* Font(const std::string& face, int size);
+    /// The font fonts.ini names for a kind of text: ui.Font(GetFontTable().Get("NPCDialog", "Texts")).
+    UiFont* Font(const FontSpec& spec) { return Font(spec.face, spec.size); }
     /// An image from a file on disk (save game thumbnails); ForgetFile() drops the cached copy after
     /// the file was rewritten or deleted.
     const UiImage* ImageFile(const std::string& diskPath);

@@ -93,6 +93,7 @@ struct Agent {
     bool busy = false;                   // "do not disturb": cannot be selected or ordered
     bool invulnerable = false;           // takes no damage (the wife while a child is on the way)
     int xp = 0;                          // experience (children inherit it; levels come with milestone 13)
+    int kills = 0;                       // men he killed (the HUD's skull; saved with the game)
     bool removed = false;                // taken out of the game (a child that grew up): not drawn, not hit
 
     // movement

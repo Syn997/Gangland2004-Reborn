@@ -57,6 +57,7 @@ struct BusinessPart {
     std::string type, name;            // BusinessType, Name
     int cost = 0;
     int tileStandard = -1, tileLeftCorner = -1, tileRightCorner = -1;
+    std::string buildingMapFile;       // BuildingMapFile: the interior's cost map (game/building_cost_map.h)
     int civilianEnter = 0, civilianStay = 0, baseRevenue = 0;
     int maxHoodlums = 0, tableRecruitSize = 0, liquorUsage = 0;
     bool npcBuilding = false;

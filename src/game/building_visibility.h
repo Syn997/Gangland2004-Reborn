@@ -10,13 +10,13 @@
 //              point 4 m towards the camera (or uses a point 14 m in front of a camera closer than
 //              18 m) and cuts every building whose centre lies on the camera's side of it. Only the
 //              ground floor is drawn, closed by its "ceiling" lid, so the street behind stays visible.
+//              Reborn: a building one of your units has been inside during this session (explored) is
+//              cut open instead - shown Open, with its interior.
 //  * Closed    everything else: the complete building.
 //
 //  A two-part business (a "_front" and a "_back" model, e.g. the 2x4 safehouse or a restaurant with its
 //  speak-easy) is one building in the original: both halves always share the state of either.
 //
-//  The original only cuts buildings the player has explored (its fog of war); Reborn has no fog of
-//  war yet, so every building counts as explored.
 // =====================================================================================================
 #pragma once
 
@@ -42,6 +42,8 @@ public:
     const std::vector<BuildingView>& Views() const { return mViews; }
     /// The building whose room contains `point`, or -1.
     int BuildingAt(const Vec3& point) const;
+    /// One of your units has been inside it during this session (Init starts a new session).
+    bool Explored(int building) const { return building >= 0 && building < (int)mExplored.size() && mExplored[building]; }
 
 private:
     struct Room {
@@ -52,6 +54,7 @@ private:
     };
     std::vector<Room> mRooms;
     std::vector<BuildingView> mViews;
+    std::vector<bool> mExplored;
 };
 
 }  // namespace reborn

@@ -185,6 +185,8 @@ GameContext App::Context() {
                     [this](bool won) { ReportMissionResult(won); }};
     if (const Profile* profile = ActiveProfile()) ctx.difficulty = (int)profile->difficulty;
     if (mOptions.difficulty >= 0) ctx.difficulty = mOptions.difficulty;
+    ctx.hudScale = mSettings.hudScale;
+    ctx.debugOverlay = mDebugOverlay;
     return ctx;
 }
 
@@ -415,6 +417,7 @@ void App::HandleKey(SDL_Keycode key) {
     case SDLK_F2: mRenderSettings.shadows = mSettings.shadows = !mSettings.shadows; break;
     case SDLK_F3: mRenderSettings.openAllBuildings = !mRenderSettings.openAllBuildings; break;
     case SDLK_F4: mRenderSettings.showHelperLayers = !mRenderSettings.showHelperLayers; break;
+    case SDLK_F11: mDebugOverlay = !mDebugOverlay; break;
     case SDLK_F12: {
         char name[64];
         std::snprintf(name, sizeof(name), "screenshot_%u.bmp", (unsigned)SDL_GetTicks());

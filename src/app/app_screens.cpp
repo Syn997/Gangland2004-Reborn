@@ -24,7 +24,7 @@ const UiColor kPanel{0, 0, 0, 0.55f};
 
 const char* const kHeadingFont = "impact";
 constexpr float kToastSeconds = 2.5f;
-const char* const kBodyFont = "palatinolinotype";
+const char* const kBodyFont = "impact";   // fonts.ini [PrePlayMenu] Text = 20 Impact
 
 // main menu / pause menu button column
 constexpr float kButtonX = 362, kButtonWidth = 300, kButtonHeight = 46, kButtonGap = 55;
@@ -205,22 +205,27 @@ void App::DrawHud() {
     const UiFont* small = mUi->Font(kHeadingFont, 17);
     const float left = mUi->VisibleLeft(), width = mUi->VisibleWidth();
 
-    // top bar: scenario name and clock
-    mUi->Rect(left, 0, width, 30, {0, 0, 0, 0.45f});
-    const int hours = (int)mClock.hour, minutes = (int)((mClock.hour - hours) * 60);
-    char clock[32];
-    std::snprintf(clock, sizeof(clock), "%02d:%02d%s", hours, minutes, mClock.speed > 0 ? "  >>" : "");
-    mUi->Text(font, mScenario.name, 12, 4, kGold);
-    mUi->Text(font, clock, 1012 - mUi->TextWidth(font, clock), 4, kText);
+    // Reborn's own bars (scenario name, clock, help line): modes with the original's HUD show them only with
+    // the debug overlay (F11)
+    const bool bars = !mMode || !mMode->OwnsHud() || mDebugOverlay;
+    if (bars) {   // top bar: scenario name and clock
+        mUi->Rect(left, 0, width, 30, {0, 0, 0, 0.45f});
+        const int hours = (int)mClock.hour, minutes = (int)((mClock.hour - hours) * 60);
+        char clock[32];
+        std::snprintf(clock, sizeof(clock), "%02d:%02d%s", hours, minutes, mClock.speed > 0 ? "  >>" : "");
+        mUi->Text(font, mScenario.name, 12, 4, kGold);
+        mUi->Text(font, clock, 1012 - mUi->TextWidth(font, clock), 4, kText);
+    }
 
     if (mMode) {
         GameContext ctx = Context();
         mMode->DrawHud(ctx);
     }
 
-    // bottom bar: controls
-    mUi->Rect(left, Ui::kCanvasHeight - 26, width, 26, {0, 0, 0, 0.45f});
-    mUi->TextCentered(small, mMode ? mMode->HelpLine() : "", 512, Ui::kCanvasHeight - 23, kDim);
+    if (bars) {   // bottom bar: controls
+        mUi->Rect(left, Ui::kCanvasHeight - 26, width, 26, {0, 0, 0, 0.45f});
+        mUi->TextCentered(small, mMode ? mMode->HelpLine() : "", 512, Ui::kCanvasHeight - 23, kDim);
+    }
 }
 
 void App::DrawPause() {

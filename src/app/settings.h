@@ -14,6 +14,8 @@
 //      [Graphics]
 //      Shadows    = 1
 //      CutAway    = 1                   buildings between camera and target show only their ground floor
+//      [Interface]
+//      HudScale   = 1.0                 size of the in-game HUD, 0.75 .. 2 (1 = as the original at 1600 x 1200)
 //      [Audio]
 //      Music      = 0.7
 //      Effects    = 1.0
@@ -47,6 +49,7 @@ struct Settings {
     bool cutAway = true;   // the original's building cut-away (see game/building_visibility.h)
     float musicVolume = 0.7f;
     float effectsVolume = 1.f;
+    float hudScale = 1.f;  // size of the in-game HUD (1 = the original's at 1600 x 1200; ui/hud/hud_layout.h)
 
     bool Load(const std::string& diskPath);
     bool Save(const std::string& diskPath) const;

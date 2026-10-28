@@ -2,14 +2,15 @@
 //  game/nav_grid.h - Where people can walk and cars can drive, derived from the original map data
 // =====================================================================================================
 //  Two layers:
-//    walk grid (1 m cells)   walkable = ground tile Cost 1 (pavement), 2 (crossing) or 4 (road),
+//    walk grid (0.625 m cells, the original's: 8 per tile)   walkable = ground tile Cost 1 (pavement), 2 (crossing) or 4 (road),
 //                            minus buildings, water, tiles marked with a red cross in the editor, and
 //                            the "path" layer footprint of every accessory (lamps, benches ...)
 //    road tiles (5 m)        Cost 4 or 2; cars route over these
 //
-//  Buildings are closed (blocked) unless a game mode opens one with OpenBuilding(): then the floor
-//  inside its walls becomes walkable, its furniture ("collision N" layers) stays blocked and a corridor
-//  is cut through the door ("door closed" layer).
+//  Buildings are closed (blocked) unless a game mode opens one with OpenBuilding(): then the original's
+//  cost map of the interior (game/building_cost_map.h) is copied in cell for cell - walls, furniture and the
+//  real doorways. Buildings without one fall back to the model: the floor inside its walls, its furniture
+//  ("collision N" layers) blocked and a corridor cut through the door ("door closed" layer).
 //
 //  Paths: A* over the walk grid (8 neighbours, no corner cutting) followed by string pulling, so
 //  units walk straight lines instead of grid steps. Cars use a breadth-first search over road tiles.
@@ -35,7 +36,7 @@ using TileCoord = std::pair<int, int>;
 
 class NavGrid {
 public:
-    static constexpr float kCellSize = 1.0f;   // metres
+    static constexpr float kCellSize = 0.625f;   // metres: the original's map cell (8 per 5 m tile)
 
     void Build(const Level& level);
 
@@ -47,7 +48,7 @@ public:
     /// The whole segment is walkable with 0.3 m clearance.
     bool LineWalkable(const Vec3& a, const Vec3& b) const;
     /// Nothing blocks a shot from a to b: no wall, building or furniture cell between them
-    /// (the first and last 0.6 m are ignored, a shooter may stand right behind a table).
+    /// (the first and last 0.3 m are ignored, a shooter may stand right behind a table).
     bool LineOfSight(const Vec3& a, const Vec3& b) const;
     /// Makes the inside of a building walkable (see the header comment). False if the model has no interior.
     bool OpenBuilding(const LevelBuilding& building);
@@ -55,7 +56,7 @@ public:
     /// A random walkable point within `radius` (returns `centre` if none was found).
     Vec3 RandomWalkable(Random& random, const Vec3& centre, float radius) const;
     /// Waypoints from `from` to (the walkable point nearest) `to`; empty if unreachable.
-    std::vector<Vec3> FindPath(const Vec3& from, const Vec3& to, int maxExpandedNodes = 60000) const;
+    std::vector<Vec3> FindPath(const Vec3& from, const Vec3& to, int maxExpandedNodes = 160000) const;
     float HeightAt(const Vec3& p) const;
 
     // --- road tiles

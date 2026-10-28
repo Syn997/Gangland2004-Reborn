@@ -267,6 +267,7 @@ void World::Kill(Agent& victim, Agent* killer) {
     victim.animationTime = 0;
     victim.deadTime = 0;
     GetAudio().PlaySound(kDieSounds[mRandom.Index(3)], 0.8f);
+    if (killer && killer != &victim) ++killer->kills;
     if (onDeath) onDeath(victim, killer);
 }
 

@@ -95,7 +95,7 @@ public:
             ui.Rect(ui.VisibleLeft(), Ui::kCanvasHeight - h, ui.VisibleWidth(), bottomEdge - (Ui::kCanvasHeight - h), {0, 0, 0, 1});
         }
         // captions, centred in the lower bar
-        const UiFont* font = ui.Font("palatinolinotype", 26);
+        const UiFont* font = ui.Font("impact", 26);
         for (const Caption& c : mCaptions) {
             const float age = mScriptTime - c.time;
             if (age < 0 || age > c.duration) continue;

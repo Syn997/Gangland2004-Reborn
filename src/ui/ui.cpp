@@ -224,6 +224,7 @@ UiFont* Ui::Font(const std::string& face, int size) {
     }
     std::unique_ptr<UiFont> font;
     if (best > 0) font = LoadFont(directory + std::to_string(best) + ".mmf");
+    if (font) font->nominal = best;
     if (!font) LogWarn("font not found: %s", key.c_str());
     return mFonts.emplace(key, std::move(font)).first->second.get();
 }

@@ -1,0 +1,115 @@
+// modes/tactical_test.cpp - TacticalMode: automated test runs (see tactical_mode.h, tactical_internal.h)
+#include "modes/tactical_mode.h"
+#include "modes/tactical_internal.h"
+
+#include "audio/audio.h"
+#include "core/ini_file.h"
+#include "core/log.h"
+#include "core/strings.h"
+#include "game/character_library.h"
+#include "game/level.h"
+#include "game/profiles.h"
+#include "game/save_game.h"
+#include "game/scenario.h"
+#include "game/weapons.h"
+#include "modes/view_helpers.h"
+#include "render/camera.h"
+#include "render/lighting.h"
+#include "render/renderer.h"
+#include "ui/ui.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+namespace reborn {
+
+using namespace tactical;
+// ================================================================================================ test sequence
+
+void TacticalMode::StartTestSequence(const IniFile& ini) {
+    mTest.active = true;
+    mTest.hasMove = ParseXZ(ini.Get("test", "moveto"), mTest.moveTo);
+    mTest.run = ini.GetInt("test", "run", 0) != 0;
+    mTest.board = ini.GetInt("test", "board", 0) != 0;
+    mTest.hasDrive = ParseXZ(ini.Get("test", "driveto"), mTest.driveTo);
+    mTest.unload = ini.GetInt("test", "unload", 0) != 0;
+    mTest.follow = ini.GetInt("test", "followcamera", 0) != 0;
+    mTest.step = TestStep::Walk;
+    if (mTest.hasMove)
+        for (Agent& a : mWorld.Agents())
+            if (a.team == Team::Player) mWorld.MoveTo(a, mTest.moveTo, mTest.run);
+}
+
+void TacticalMode::UpdateTestSequence(GameContext& ctx) {
+    std::vector<Agent*> gang;
+    for (Agent& a : mWorld.Agents())
+        if (a.team == Team::Player && a.alive) gang.push_back(&a);
+    Car* car = PlayerCar();
+    auto everyone = [&](auto predicate) { return std::all_of(gang.begin(), gang.end(), predicate); };
+
+    if (mTest.step == TestStep::Walk && everyone([](Agent* a) { return !a->IsMoving(); })) {
+        mTest.step = TestStep::Board;
+        if (mTest.board && car)
+            for (Agent* a : gang) mWorld.Board(*a, *car);
+    } else if (mTest.step == TestStep::Board &&
+               everyone([](Agent* a) { return a->InVehicle() || (!a->IsMoving() && !a->boardingVehicleId); })) {
+        mTest.step = TestStep::Drive;
+        if (mTest.hasDrive && car) mWorld.DriveTo(*car, mTest.driveTo);
+    } else if (mTest.step == TestStep::Drive && car && car->routeIndex >= car->route.size() &&
+               std::fabs(car->vehicle.speed) < 0.1f) {
+        mTest.step = TestStep::Done;
+        if (mTest.unload) {
+            car->selected = true;
+            UnloadSelectedCars();
+        }
+    }
+    if (mTest.follow) {
+        Vec3 centre;
+        if (car && !car->passengers.empty()) ctx.camera.target = car->vehicle.position;
+        else if (SelectionCentre(centre, true)) ctx.camera.target = centre;
+    }
+}
+
+// ================================================================================================ dynasty test
+
+/// [Test] Dynasty = 1 (automated runs): the capo engages the nearest beauty, marries her at the nearest
+/// priest and has a child with her - the whole chain without a player.
+void TacticalMode::TestDynasty() {
+    if (mWorldTime - mTestDynastyAt < 2.f) return;
+    mTestDynastyAt = mWorldTime;
+    Agent* capo = mWorld.FindAgent(CapoId());
+    if (!capo || !capo->alive || capo->busy) return;
+    if (mProposalBeauty) {
+        if (mWorldTime - mProposalOpenedAt < 3.f) return;   // (long enough for a screenshot)
+        LogInfo("autotest dynasty: accepting the proposal");
+        AcceptProposal();
+        return;
+    }
+    auto nearest = [&](auto predicate) {
+        Agent* best = nullptr;
+        float d = 1e9f;
+        for (Agent& a : mWorld.Agents())
+            if (a.alive && predicate(a) && DistanceXZ(a.position, capo->position) < d) d = DistanceXZ(a.position, capo->position), best = &a;
+        return best;
+    };
+    if (!mDynasty.SpouseId()) {
+        if (mPendingBeauty) return;
+        if (Agent* her = nearest([&](const Agent& a) { return mDynasty.BeautyOf(a.id) != nullptr; })) {
+            LogInfo("autotest dynasty: walking to a beauty %.0f m away", DistanceXZ(her->position, capo->position));
+            ApproachBeauty(*capo, *her, true);
+        }
+    } else if (!mDynasty.Married()) {
+        Agent* priest = nearest([](const Agent& a) { return ToUpper(a.type->Id()) == "PRIEST"; });
+        if (!priest || mDynasty.InCeremony(priest->id) || capo->IsMoving()) return;
+        if (DistanceXZ(capo->position, priest->position) < Dynasty::kCeremonyDistance) return;   // the blessing
+        const std::string why = mDynasty.StartWedding(priest->id, DynastyView());
+        LogInfo("autotest dynasty: wedding %s", why.empty() ? "started" : why.c_str());
+    } else if (mDynasty.Children().empty() && mDynasty.Grown().empty() && !capo->IsMoving()) {
+        const std::string why = mDynasty.StartChild(DynastyView());
+        if (!why.empty() && why != "Do not disturb!") LogInfo("autotest dynasty: child: %s", why.c_str());
+    }
+}
+
+}  // namespace reborn

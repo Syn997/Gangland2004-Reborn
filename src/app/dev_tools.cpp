@@ -5,6 +5,7 @@
 #include "core/strings.h"
 #include "core/vfs.h"
 #include "formats/mmo_model.h"
+#include "game/building_cost_map.h"
 #include "game/business_catalog.h"
 #include "game/level.h"
 #include "game/nav_grid.h"
@@ -12,6 +13,7 @@
 
 #include <SDL.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 
@@ -60,6 +62,76 @@ int ListBuildings(const AppOptions& options) {
     return 0;
 }
 
+/// --check-doors: every building model with an interior in every level - its door layers, how many separate doors
+/// they hold (vertices more than 1.5 m apart) and where each sits against the room's walls (development aid).
+int CheckDoors(const AppOptions& options) {
+    (void)options;
+    std::vector<std::string> seen;
+    for (const std::string& levelPath : ListLevels()) {
+        Level level;
+        if (!level.Load(levelPath)) continue;
+        for (const LevelBuilding& b : level.Buildings()) {
+            if (std::find(seen.begin(), seen.end(), b.model) != seen.end()) continue;
+            seen.push_back(b.model);
+            std::vector<uint8_t> bytes;
+            MmoModel model;
+            if (!GetVfs().Read(b.model, bytes) || !model.Parse(bytes.data(), bytes.size())) continue;
+            const MmoLayer* floor = model.FindLayer("inside physics");
+            if (!floor) floor = model.FindLayer("inside height");
+            if (!floor) floor = model.FindLayer("inside");
+            if (!floor) continue;
+            float minX = 1e9f, maxX = -1e9f, minZ = 1e9f, maxZ = -1e9f;
+            for (const MmoVertex& v : floor->vertices) {
+                minX = std::min(minX, v.pos[0]); maxX = std::max(maxX, v.pos[0]);
+                minZ = std::min(minZ, v.pos[2]); maxZ = std::max(maxZ, v.pos[2]);
+            }
+            std::string layers;
+            for (const MmoLayer& l : model.layers)
+                if (ToLower(l.name).find("door") != std::string::npos || ToLower(l.name).find("entr") != std::string::npos)
+                    layers += " [" + l.name + "]";
+            LogInfo("MODEL %s  room x %.1f..%.1f z %.1f..%.1f  %s", b.model.c_str(), minX, maxX, minZ, maxZ,
+                    layers.empty() ? "NO DOOR LAYER" : layers.c_str());
+            BuildingCostMap costMap;
+            Vec3 gap, out;
+            if (costMap.Load(b) && costMap.Entrance(gap, out))
+                LogInfo("    cost map %s%s %dx%d: street door at %.1f,%.1f, out %.1f,%.1f", b.costMap.c_str(),
+                        b.costMapMirror ? " (mirrored)" : "", costMap.Columns(), costMap.Rows(), gap.x, gap.z, out.x, out.z);
+            else
+                LogInfo("    NO COST MAP (%s)", b.costMap.empty() ? "no file" : b.costMap.c_str());
+            if (layers.empty()) {   // what it has instead
+                std::string all;
+                for (const MmoLayer& l : model.layers) all += " [" + l.name + "]";
+                LogInfo("    layers:%s", all.c_str());
+            }
+            for (const MmoLayer& l : model.layers) {
+                if (ToLower(l.name).find("door") == std::string::npos) continue;
+                // group the vertices into separate doors
+                std::vector<std::vector<Vec3>> groups;
+                for (const MmoVertex& v : l.vertices) {
+                    const Vec3 p(v.pos[0], v.pos[1], v.pos[2]);
+                    bool placed = false;
+                    for (auto& g : groups)
+                        for (const Vec3& q : g)
+                            if (!placed && DistanceXZ(p, q) < 1.5f) { g.push_back(p); placed = true; }
+                    if (!placed) groups.push_back({p});
+                }
+                for (const auto& g : groups) {
+                    float gx0 = 1e9f, gx1 = -1e9f, gz0 = 1e9f, gz1 = -1e9f, gy1 = -1e9f;
+                    for (const Vec3& q : g) {
+                        gx0 = std::min(gx0, q.x); gx1 = std::max(gx1, q.x); gz0 = std::min(gz0, q.z); gz1 = std::max(gz1, q.z);
+                        gy1 = std::max(gy1, q.y);
+                    }
+                    const float cx = (gx0 + gx1) * 0.5f, cz = (gz0 + gz1) * 0.5f;
+                    LogInfo("    %-12s door at %5.1f,%5.1f  size %.1f x %.1f  top %.1f  walls: -z %.1f +z %.1f -x %.1f +x %.1f",
+                            l.name.c_str(), cx, cz, gx1 - gx0, gz1 - gz0, gy1, std::fabs(cz - minZ), std::fabs(cz - maxZ),
+                            std::fabs(cx - minX), std::fabs(cx - maxX));
+                }
+            }
+        }
+    }
+    return 0;
+}
+
 int DumpNavGrid(const AppOptions& options) {
     const std::string levelPath = LevelFromOptions(options);
     Level level;
@@ -77,6 +149,16 @@ int DumpNavGrid(const AppOptions& options) {
             if (index >= 0 && index < (int)level.Buildings().size()) nav.OpenBuilding(level.Buildings()[index]);
         }
 
+    // --test-path ax,az,bx,bz: can somebody walk from a to b (with the buildings opened)?
+    if (!options.testPath.empty()) {
+        float v[4];
+        if (ParseFloats(options.testPath, v, 4) == 4) {
+            const std::vector<Vec3> path = nav.FindPath(Vec3(v[0], 0, v[1]), Vec3(v[2], 0, v[3]));
+            LogInfo("path %.1f,%.1f -> %.1f,%.1f: %zu waypoints%s", v[0], v[1], v[2], v[3], path.size(),
+                    path.empty() ? " - UNREACHABLE" : "");
+            for (const Vec3& p : path) LogInfo("    %.1f, %.1f", p.x, p.z);
+        }
+    }
     SDL_Surface* image = SDL_CreateRGBSurfaceWithFormat(0, nav.CellsX(), nav.CellsZ(), 24, SDL_PIXELFORMAT_RGB24);
     if (!image) return 1;
     for (int z = 0; z < nav.CellsZ(); ++z) {

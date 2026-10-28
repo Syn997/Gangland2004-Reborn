@@ -59,6 +59,7 @@
 #include "game/economy.h"
 #include "game/family.h"
 #include "game/world.h"
+#include "ui/hud/hud.h"
 
 #include <string>
 #include <vector>
@@ -74,6 +75,7 @@ public:
     bool HandleEvent(GameContext& ctx, const SDL_Event& event) override;
     void DrawHud(GameContext& ctx) override;
     std::string HelpLine() const override;
+    bool OwnsHud() const override { return true; }
 
     // saved games: player units, enemies, allies and the player's cars (civilians and traffic are
     // spawned fresh), opened buildings; see game/save_game.h
@@ -99,8 +101,16 @@ protected:
     /// Makes one more building walkable inside during play (it is drawn open while your units are in it).
     bool OpenBuildingNow(GameContext& ctx, int buildingId);
 
-    /// The original's family layer (money, leaders ...), switched on by the scenario's [Features].
-    void DrawFamilyHud(GameContext& ctx);
+    /// The original's HUD (ui/hud/hud.h): fills what it shows. Derived modes add the boss's portrait, the
+    /// info line, the phone ... and call this first.
+    virtual void FillHud(GameContext& ctx, HudState& state);
+    /// The boss's portrait / the ringing phone on the HUD was clicked.
+    virtual void HudBossClicked() {}
+    virtual void HudPhoneClicked() {}
+    /// The HUD's function bar: put back what is left in the magazine and load a full one from the stock.
+    void ReloadSelected();
+    /// The HUD's "stand": the selected men stop walking and fighting.
+    void StopSelected();
     /// Switches one of the systems on or off during play (Lua reborn.setfeature; saved with the game).
     bool SetFeature(GameContext& ctx, const std::string& name, bool on);
     bool HasFeature(const std::string& name) const;
@@ -153,7 +163,10 @@ private:
     Agent* AgentUnderCursor(GameContext& ctx, int windowX, int windowY);
     void UnloadSelectedCars();
     void DrawSelectionBox(GameContext& ctx);
-    void DrawSelectionPanel(GameContext& ctx);
+    /// Reborn's information about a selected car (who is inside); the original HUD has no car panel.
+    void DrawCarPanel(GameContext& ctx);
+    /// Acts on what was clicked on the HUD.
+    void HandleHudActions(GameContext& ctx, const HudActions& actions);
 
     // economy (game/economy.h): business panel, store manager dialog, money popping up
     void StartEconomy(GameContext& ctx, const IniFile* save);
@@ -216,6 +229,9 @@ private:
         TestStep step = TestStep::Walk;
     };
     TestSequence mTest;
+
+    Hud mHud;
+    bool mTargetMode = false;    // the HUD's target button: the next left click attacks
 
     Vec3 mMarker;
     float mMarkerTime = -10;

@@ -1,0 +1,118 @@
+// =====================================================================================================
+//  ui/hud/hud.h - The in-game HUD in the original's layout (the four corners, see hud_layout.h)
+// =====================================================================================================
+//      top left      the capo (portrait, health) and his men (32 px icons, health, what they do)
+//      left column   money, medikits, explosives, chemicals, the three kinds of bullets (family stock)
+//      top right     the minimap (milestone 8e) and the family's goods
+//      bottom left   the selected man: portrait, weapon and magazine, kills, the function bar, target button
+//      bottom right  the boss's portrait (blinking eyes) and the info line; the phone while it rings
+//      middle        on-screen messages
+//
+//  The HUD only draws: the game mode fills a HudState every frame and acts on the HudActions it gets
+//  back (selecting a man, using a medikit ...). Pictures and fonts are the original's
+//  (data/user_interface/..., data/user_interface/fonts.ini).
+//
+//      HudState state;  ... fill ...
+//      HudActions actions = mHud.Draw(ctx.ui, state, ctx.hudScale);
+//      if (actions.select) ...
+//      if (mHud.Contains(mouseX, mouseY)) ... the click belongs to the HUD, not the city
+// =====================================================================================================
+#pragma once
+
+#include "ui/hud/hud_layout.h"
+
+#include <array>
+#include <string>
+#include <vector>
+
+namespace reborn {
+
+class CharacterType;
+struct Agent;
+struct WeaponDef;
+
+/// One man on the HUD.
+struct HudMan {
+    const Agent* agent = nullptr;
+    std::string status;   // leaderbar/statusicons/<status>.png ("driving", "patroling" ...), empty = none
+};
+
+struct HudGood {
+    std::string icon;   // data/user_interface/resourcebar/<icon>.png
+    int count = 0;
+};
+
+struct HudMessage {
+    std::string text;
+    float alpha = 1;
+};
+
+enum class HudFunction { None, Medikit, Reload, Stand, PrimaryAttack, Target };
+
+struct HudState {
+    // top left
+    HudMan capo;                 // agent null: no leader bar
+    std::vector<HudMan> crew;
+    // left column (family stock): shown when `showStock`
+    bool showStock = false;
+    int money = 0;
+    std::array<int, 6> ammo{};   // the family's pools (game/family.h): 0-2 bullets, 3 medikits, 4 explosives, 5 chemicals
+    int activePool = 0;          // the bullet pool of the selected man's weapon (marked)
+    // top right
+    std::vector<HudGood> goods;
+    // bottom left
+    std::vector<const Agent*> selected;   // the first one gets the big panel
+    int selectedKills = 0;
+    bool targetMode = false;              // the target button is pressed
+    // bottom right
+    std::string bossPortrait;             // data/user_interface/telephoneview/vincenzo.png; empty = none
+    std::string infoLine;                 // TelephoneView InfoLine (gold)
+    bool phoneRinging = false;
+    // middle
+    std::vector<HudMessage> messages;
+    float time = 0;                       // real seconds (animations)
+};
+
+struct HudActions {
+    const Agent* select = nullptr;   // clicked a portrait / icon: select only him
+    bool focus = false;              // ... double click: also look at him
+    HudFunction function = HudFunction::None;
+    bool bossClicked = false;        // the boss's portrait
+    bool phoneClicked = false;
+};
+
+class Hud {
+public:
+    HudActions Draw(Ui& ui, const HudState& state, float userScale);
+    /// True if the window pixel lies on the HUD (as drawn last frame).
+    bool Contains(int windowX, int windowY) const { return mLayout.Contains(windowX, windowY); }
+    HudLayout& Layout() { return mLayout; }
+
+    /// The 32 x 32 icon of a character type (functionbar/character_icons_32x32/<type>.png), empty if none.
+    static std::string CharacterIcon(const CharacterType* type);
+    /// The weapon's picture in the character panel (its AmmoIcon: characterinfo/<icon>.png).
+    static std::string WeaponIcon(const WeaponDef* weapon);
+
+private:
+    void DrawLeaderBar(const HudState& state, HudActions& actions);
+    void DrawStock(const HudState& state);
+    void DrawGoods(const HudState& state);
+    void DrawSelected(const HudState& state, HudActions& actions);
+    void DrawFunctionBar(const HudState& state, HudActions& actions);
+    void DrawBossCorner(const HudState& state, HudActions& actions);
+    void DrawMessages(const HudState& state);
+    void Portrait(const Agent& agent, const std::string& frame, const HudBox& box, const HudBox& face,
+                  const HudBox& health, bool selected);
+    void ManClicked(const Agent* agent, HudActions& actions);
+    /// A man's 32 x 32 icon (an empty blue box if the game has none for his type).
+    void ManIcon(const Agent& agent, const HudBox& box, bool selected);
+
+    HudLayout mLayout;
+    Ui* mUi = nullptr;
+    std::string mTooltip;
+    const Agent* mLastClicked = nullptr;
+    float mLastClickTime = -10, mTime = 0;
+    float mNextBlink = 3, mBlinkStart = -10;
+};
+
+}  // namespace reborn

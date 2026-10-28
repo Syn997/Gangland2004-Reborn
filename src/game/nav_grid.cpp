@@ -1,6 +1,8 @@
 // game/nav_grid.cpp - see nav_grid.h
 #include "game/nav_grid.h"
 
+#include "game/building_cost_map.h"
+
 #include "core/log.h"
 #include "core/strings.h"
 #include "core/vfs.h"
@@ -146,7 +148,7 @@ float NavGrid::HeightAt(const Vec3& p) const {
 }
 
 bool NavGrid::LineOfSight(const Vec3& a, const Vec3& b) const {
-    constexpr float kStep = 0.25f, kIgnoreEnds = 0.6f;
+    constexpr float kStep = 0.2f, kIgnoreEnds = 0.3f;   // the walls are one 0.625 m cell thick
     const float dx = b.x - a.x, dz = b.z - a.z;
     const float length = std::sqrt(dx * dx + dz * dz);
     for (float d = kIgnoreEnds; d < length - kIgnoreEnds; d += kStep) {
@@ -157,6 +159,64 @@ bool NavGrid::LineOfSight(const Vec3& a, const Vec3& b) const {
 }
 
 bool NavGrid::OpenBuilding(const LevelBuilding& building) {
+    // the original's own walk data: the interior's cost map, cell for cell (same 0.625 m cells as this grid)
+    BuildingCostMap costMap;
+    if (costMap.Load(building)) {
+        const float c = std::cos(-building.yaw), s = std::sin(-building.yaw);
+        const float half = std::max(building.tilesX, building.tilesZ) * kTileSize * 0.5f;
+        const int x0 = std::max(0, CellOf(building.centre.x - half)), x1 = std::min(mCellsX - 1, CellOf(building.centre.x + half - 0.01f));
+        const int z0 = std::max(0, CellOf(building.centre.z - half)), z1 = std::min(mCellsZ - 1, CellOf(building.centre.z + half - 0.01f));
+        int opened = 0;
+        for (int z = z0; z <= z1; ++z)
+            for (int x = x0; x <= x1; ++x) {
+                const float wx = (x + 0.5f) * kCellSize - building.centre.x, wz = (z + 0.5f) * kCellSize - building.centre.z;
+                const float mx = c * wx + s * wz, mz = -s * wx + c * wz;   // RotateY(-yaw)
+                int column, row;
+                if (!costMap.CellAt(mx, mz, column, row) || !costMap.Walkable(column, row)) continue;
+                if (!mWalkable[z * mCellsX + x]) {
+                    mWalkable[z * mCellsX + x] = 1;
+                    ++opened;
+                }
+            }
+        // doorsteps: a gap in the outline leads out; where the cells right outside it are blocked (a kerb,
+        // a step, the edge of the next ground tile) the way out is opened up to 2 m, until it meets walkable
+        // ground (Reborn's ground marking is coarser than the original's map)
+        const float cy = std::cos(building.yaw), sy = std::sin(building.yaw);
+        auto toWorld = [&](const Vec3& m) {   // RotateY(yaw)
+            return Vec3(cy * m.x + sy * m.z + building.centre.x, 0, -sy * m.x + cy * m.z + building.centre.z);
+        };
+        const int columns = costMap.Columns(), rows = costMap.Rows();
+        for (int row = 0; row < rows; ++row)
+            for (int column = 0; column < columns; ++column) {
+                if (!costMap.Walkable(column, row)) continue;
+                std::vector<Vec3> outs;   // model-space directions out of the footprint
+                if (row == rows - 1) outs.push_back({0, 0, -1});
+                if (row == 0) outs.push_back({0, 0, 1});
+                if (column == 0) outs.push_back({1, 0, 0});
+                if (column == columns - 1) outs.push_back({-1, 0, 0});
+                for (const Vec3& dir : outs) {
+                    const Vec3 start = costMap.CellCentre(column, row);
+                    std::vector<int> carve;
+                    bool reached = false;
+                    for (int step = 1; step <= 3 && !reached; ++step) {
+                        const Vec3 w = toWorld(start + dir * (step * kCellSize));
+                        const int cx = CellOf(w.x), cz = CellOf(w.z);
+                        if (!InGrid(cx, cz)) break;
+                        if (mWalkable[cz * mCellsX + cx]) reached = true;
+                        else carve.push_back(cz * mCellsX + cx);
+                    }
+                    if (!reached) continue;
+                    for (int index : carve) {
+                        mWalkable[index] = 1;
+                        ++opened;
+                    }
+                }
+            }
+        LogInfo("NavGrid: opened building %d (%s) from %s, %d cells", building.id, building.name.c_str(),
+                building.costMap.c_str(), opened);
+        return opened > 0;
+    }
+    // no cost map: the model's layers (floor, furniture, door)
     std::vector<uint8_t> bytes;
     MmoModel model;
     if (!GetVfs().Read(building.model, bytes) || !model.Parse(bytes.data(), bytes.size())) return false;

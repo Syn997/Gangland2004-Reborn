@@ -1,0 +1,196 @@
+// ui/hud/hud_layout.cpp - see hud_layout.h
+#include "ui/hud/hud_layout.h"
+
+#include "core/ini_file.h"
+#include "core/log.h"
+#include "core/strings.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace reborn {
+
+namespace {
+
+using A = HudAnchor;
+
+/// The original's HUD, measured from gangland.exe screenshots at 1600 x 1196 (window client area): the icons
+/// were found by matching the game's own pictures against the screenshot (exact to the pixel).
+/// Bottom anchors count from the bottom edge (1196) to the box's top.
+const std::vector<std::pair<const char*, HudBox>>& Defaults() {
+    static const std::vector<std::pair<const char*, HudBox>> boxes = {
+        // --- top left: the capo (leaderbar/boss_background.png, 128 x 128 with the frame in its left part)
+        {"CapoPortrait", {A::TopLeft, 4, 2, 128, 128}},
+        {"CapoFace", {A::TopLeft, 7, 5, 86, 86}},          // the picture inside the frame's blue window
+        {"CapoHealth", {A::TopLeft, 9, 97, 82, 4}},        // green bar in the frame's black strip
+        // his men: 32 x 32 icons to the right, a health bar and a status box under each
+        {"CrewIcon", {A::TopLeft, 108, 4, 32, 32}},
+        {"CrewHealth", {A::TopLeft, 108, 37, 32, 4}},
+        {"CrewStatus", {A::TopLeft, 108, 42, 32, 32}},
+        {"CrewStep", {A::TopLeft, 36, 0, 0, 0}},           // x = distance between two men
+        // --- left column: money, medikits, explosives, chemicals, the three kinds of bullets
+        {"Money", {A::TopLeft, 2, 144, 32, 32}},
+        {"Medikits", {A::TopLeft, 2, 195, 32, 32}},
+        {"Explosives", {A::TopLeft, 2, 228, 32, 32}},
+        {"Chemicals", {A::TopLeft, 2, 261, 32, 32}},
+        {"AmmoPool0", {A::TopLeft, 2, 312, 32, 32}},
+        {"AmmoPool1", {A::TopLeft, 2, 345, 32, 32}},
+        {"AmmoPool2", {A::TopLeft, 2, 378, 32, 32}},
+        {"ColumnText", {A::TopLeft, 40, 7, 0, 0}},         // the number: x / y from the icon's top left
+        // --- top right: the minimap (milestone 8e) and the goods under it
+        {"Minimap", {A::TopRight, 246, 0, 256, 256}},
+        {"Goods", {A::TopRight, 38, 252, 32, 32}},         // first good; the next ones 40 px lower
+        {"GoodsStep", {A::TopRight, 0, 40, 0, 0}},
+        {"GoodsText", {A::TopRight, 54, 7, 0, 0}},         // right end of the number (x from the right edge)
+        // --- bottom left: the selected man
+        {"SelectedPortrait", {A::BottomLeft, 4, 179, 128, 128}},
+        {"SelectedFace", {A::BottomLeft, 7, 176, 86, 86}},
+        {"SelectedHealth", {A::BottomLeft, 9, 82, 82, 4}},
+        {"WeaponIcon", {A::BottomLeft, 97, 180, 32, 32}},
+        {"KillsIcon", {A::BottomLeft, 97, 146, 32, 32}},
+        {"PanelText", {A::BottomLeft, 37, 7, 0, 0}},       // number next to an icon: x / y from its top left
+        {"OtherSelected", {A::BottomLeft, 4, 209, 32, 32}},   // more selected men: a row above the portrait
+        {"FunctionBar", {A::BottomLeft, 2, 53, 32, 32}},   // first button; the next ones 33 px to the right
+        {"FunctionStep", {A::BottomLeft, 33, 0, 0, 0}},
+        {"TargetButton", {A::BottomLeft, 167, 53, 32, 32}},
+        {"Tooltip", {A::BottomLeft, 4, 78, 0, 0}},
+        // --- bottom right: the boss's portrait and the info line (objective, "I need to talk to you.")
+        {"BossPortrait", {A::BottomRight, 131, 128, 128, 128}},
+        {"BossEyeLeft", {A::BottomRight, 131 - 41, 128 - 32, 16, 16}},   // vincenzoparts/l1-4 (blinking)
+        {"BossEyeRight", {A::BottomRight, 131 - 61, 128 - 32, 16, 16}},
+        {"InfoLine", {A::BottomRight, 18, 181, 0, 0}},     // right end of the text
+        {"Phone", {A::BottomRight, 200, 84, 64, 64}},       // only while it rings
+        // --- the middle
+        {"Messages", {A::TopCentre, 0, 200, 0, 0}},        // on-screen messages (OnScreenMessageList)
+        {"MessageStep", {A::TopCentre, 0, 38, 0, 0}},
+    };
+    return boxes;
+}
+
+HudAnchor ParseAnchor(const std::string& text, HudAnchor fallback) {
+    const std::string t = ToLower(Trim(text));
+    if (t == "topleft") return A::TopLeft;
+    if (t == "topright") return A::TopRight;
+    if (t == "bottomleft") return A::BottomLeft;
+    if (t == "bottomright") return A::BottomRight;
+    if (t == "topcentre" || t == "topcenter") return A::TopCentre;
+    return fallback;
+}
+
+bool IsRight(HudAnchor a) { return a == A::TopRight || a == A::BottomRight; }
+bool IsBottom(HudAnchor a) { return a == A::BottomLeft || a == A::BottomRight; }
+
+}  // namespace
+
+HudBox HudBox::Moved(float dx, float dy) const {
+    HudBox b = *this;
+    b.x += IsRight(anchor) ? -dx : dx;
+    b.y += IsBottom(anchor) ? -dy : dy;
+    return b;
+}
+
+void HudLayout::Load() {
+    mBoxes.clear();
+    for (const auto& [name, box] : Defaults()) mBoxes[ToLower(name)] = box;
+    IniFile ini;
+    if (!ini.Load("data/reborn/hud_layout.ini")) return;
+    int changed = 0;
+    for (const IniFile::Section& section : ini.Sections()) {
+        auto it = mBoxes.find(section.name);
+        if (it == mBoxes.end()) continue;
+        HudBox& b = it->second;
+        b.anchor = ParseAnchor(section.Get("anchor"), b.anchor);
+        b.x = section.GetFloat("x", b.x);
+        b.y = section.GetFloat("y", b.y);
+        b.w = section.GetFloat("w", b.w);
+        b.h = section.GetFloat("h", b.h);
+        ++changed;
+    }
+    LogInfo("hud: %d boxes moved by data/reborn/hud_layout.ini", changed);
+}
+
+const HudBox& HudLayout::Box(const std::string& name) const {
+    static const HudBox kEmpty;
+    auto it = mBoxes.find(ToLower(name));
+    return it != mBoxes.end() ? it->second : kEmpty;
+}
+
+void HudLayout::Begin(Ui& ui, float userScale) {
+    if (mBoxes.empty()) Load();
+    mUi = &ui;
+    mWindowWidth = ui.VisibleWidth() * ui.Scale();
+    mWindowHeight = ui.VisibleHeight() * ui.Scale();
+    mScale = mWindowHeight / kReferenceHeight * std::clamp(userScale, 0.5f, 3.f);
+    mClaimedLastFrame.swap(mClaimed);
+    mClaimed.clear();
+}
+
+HudLayout::CanvasRect HudLayout::ToCanvas(const HudBox& b) const {
+    float px = b.x * mScale, py = b.y * mScale;
+    if (IsRight(b.anchor)) px = mWindowWidth - px;
+    if (b.anchor == A::TopCentre) px = mWindowWidth * 0.5f + px;
+    if (IsBottom(b.anchor)) py = mWindowHeight - py;
+    const float s = mScale / mUi->Scale();
+    return {mUi->VisibleLeft() + px / mUi->Scale(), mUi->VisibleTop() + py / mUi->Scale(), b.w * s, b.h * s};
+}
+
+void HudLayout::Image(const std::string& path, const HudBox& box, UiColor color, float u0, float v0, float u1, float v1) {
+    const CanvasRect r = ToCanvas(box);
+    if (const UiImage* image = mUi->Image(path)) mUi->Draw(image, r.x, r.y, r.w, r.h, color, u0, v0, u1, v1);
+    Claim(box);
+}
+
+void HudLayout::Rect(const HudBox& box, UiColor color) {
+    const CanvasRect r = ToCanvas(box);
+    mUi->Rect(r.x, r.y, r.w, r.h, color);
+    Claim(box);
+}
+
+const UiFont* HudLayout::Font(const FontSpec& spec, float& uiScale) {
+    const float pixels = spec.size * mScale;   // wanted size on screen
+    const UiFont* font = mUi->Font(spec.face, std::max(1, (int)std::lround(pixels)));
+    if (!font) return nullptr;
+    const float nominal = font->nominal > 0 ? (float)font->nominal : font->size;
+    uiScale = pixels / nominal / mUi->Scale();
+    return font;
+}
+
+float HudLayout::TextWidth(const FontSpec& spec, const std::string& text) {
+    float uiScale = 1;
+    const UiFont* font = Font(spec, uiScale);
+    return font ? mUi->TextWidth(font, text, uiScale) * mUi->Scale() / mScale : 0;
+}
+
+void HudLayout::Text(const FontSpec& spec, const std::string& text, const HudBox& at, HudAlign align, UiColor color,
+                     bool shadow) {
+    if (text.empty()) return;
+    float uiScale = 1;
+    const UiFont* font = Font(spec, uiScale);
+    if (!font) return;
+    const CanvasRect r = ToCanvas(at);
+    const float width = mUi->TextWidth(font, text, uiScale);
+    const float x = align == HudAlign::Left ? r.x : align == HudAlign::Right ? r.x - width : r.x - width * 0.5f;
+    if (shadow) {
+        const float one = mScale / mUi->Scale();   // one reference pixel
+        mUi->Text(font, text, x + one, r.y + one, {0, 0, 0, color.a * 0.85f}, uiScale);
+    }
+    mUi->Text(font, text, x, r.y, color, uiScale);
+}
+
+bool HudLayout::Hover(const HudBox& box) const {
+    const CanvasRect r = ToCanvas(box);
+    return mUi->Hover(r.x, r.y, r.w, r.h);
+}
+
+void HudLayout::Claim(const HudBox& box) {
+    const CanvasRect r = ToCanvas(box);
+    mClaimed.push_back({mUi->ToPixelX(r.x), mUi->ToPixelY(r.y), r.w * mUi->Scale(), r.h * mUi->Scale()});
+}
+
+bool HudLayout::Contains(int windowX, int windowY) const {
+    for (const CanvasRect& r : mClaimedLastFrame)
+        if (windowX >= r.x && windowX < r.x + r.w && windowY >= r.y && windowY < r.y + r.h) return true;
+    return false;
+}
+
+}  // namespace reborn

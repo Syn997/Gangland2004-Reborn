@@ -111,8 +111,7 @@ public:
     }
 
     void DrawHud(GameContext& ctx) override {
-        TacticalMode::DrawHud(ctx);
-        DrawObjectives(ctx);
+        TacticalMode::DrawHud(ctx);   // the objective is the HUD's info line (FillHud)
         DrawTimer(ctx);
         DrawMessages(ctx);
         if (mModal.kind == Modal::Splash || mModal.kind == Modal::End) DrawSplash(ctx);
@@ -435,33 +434,20 @@ private:
 
     // ------------------------------------------------------------------------------------------ drawing
 
-    void DrawObjectives(GameContext& ctx) {
-        if (mObjectives.empty()) return;
-        Ui& ui = ctx.ui;
-        const UiFont* title = ui.Font("impact", 19);
-        const UiFont* font = ui.Font("palatinolinotype", 20);
-        const float x = 12, width = 330;
-        float y = 60;
-        ui.Rect(x - 6, y - 6, width, 26 + 24.f * mObjectives.size(), {0, 0, 0, 0.55f});
-        ui.Text(title, "OBJECTIVES", x, y, {1, 0.78f, 0.32f, 1});
-        y += 24;
-        for (const Objective& o : mObjectives) {
-            const char* mark = o.state == ObjectiveState::Done ? "[x] " : o.state == ObjectiveState::Failed ? "[!] " : "[ ] ";
-            const UiColor color = o.state == ObjectiveState::Done     ? UiColor{0.55f, 0.9f, 0.45f, 1}
-                                  : o.state == ObjectiveState::Failed ? UiColor{1.f, 0.4f, 0.3f, 1}
-                                                                      : UiColor{0.95f, 0.93f, 0.88f, 1};
-            std::string line = mark + o.text;
-            // distance to the marker, next to the objective it belongs to
-            if (o.state == ObjectiveState::Open && mMarkerVisible && o.id == mCurrentObjective) {
-                Vec3 centre;
-                if (SelectionCentre(centre, true)) {
-                    char distance[32];
-                    std::snprintf(distance, sizeof(distance), "  (%d m)", (int)DistanceXZ(centre, mMarkerPosition));
-                    line += distance;
-                }
-            }
-            ui.Text(font, line, x, y, color, 0.85f);
-            y += 24;
+    /// The HUD's info line (bottom right, as the original's objective): the current objective, with the
+    /// distance to its marker.
+    void FillHud(GameContext& ctx, HudState& state) override {
+        TacticalMode::FillHud(ctx, state);
+        const Objective* shown = nullptr;
+        for (const Objective& o : mObjectives)
+            if (o.state == ObjectiveState::Open && (!shown || o.id == mCurrentObjective)) shown = &o;
+        if (!shown) return;
+        state.infoLine = shown->text;
+        Vec3 centre;
+        if (mMarkerVisible && shown->id == mCurrentObjective && SelectionCentre(centre, true)) {
+            char distance[32];
+            std::snprintf(distance, sizeof(distance), "  (%d m)", (int)DistanceXZ(centre, mMarkerPosition));
+            state.infoLine += distance;
         }
     }
 
@@ -509,7 +495,7 @@ private:
         if (image) ui.Draw(image, 0, 0, Ui::kCanvasWidth, Ui::kCanvasHeight, {}, 0, 0, 1, 768.f / 1024.f);
 
         const UiFont* headline = ui.Font("impact", 29);
-        const UiFont* body = ui.Font("palatinolinotype", 20);
+        const UiFont* body = ui.Font(GetFontTable().Get("SplashScreen", "Text"));
         if (mModal.kind == Modal::End) {
             // the original "YOU WIN!" / "YOU LOSE!" lettering (512 x 128)
             if (const UiImage* banner = ui.Image(mWon ? kWinBanner : kLoseBanner))
@@ -551,7 +537,7 @@ private:
         const auto [textX, textY] = at(212, 44);
         const auto [okX, okY] = at(339, 219);
         ui.Text(ui.Font("impact", 26), mModal.title, nameX, nameY, {1, 0.82f, 0.38f, 1});
-        ui.TextBox(ui.Font("palatinolinotype", 20), mModal.text, textX, textY, 286 * scale, {0.92f, 0.95f, 0.98f, 1},
+        ui.TextBox(ui.Font(GetFontTable().Get("NPCDialog", "Texts")), mModal.text, textX, textY, 286 * scale, {0.92f, 0.95f, 0.98f, 1},
                    0.82f);
         ui.TextCentered(ui.Font("impact", 21), "OK", okX, okY, {1, 0.95f, 0.85f, 1});
     }

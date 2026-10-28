@@ -36,6 +36,7 @@ void ReadPart(const IniFile::Section& s, BusinessPart& part) {
     part.name = Trim(s.Get("name"));
     part.cost = s.GetInt("cost");
     part.tileStandard = s.GetInt("tileidstandard", -1);
+    part.buildingMapFile = s.Get("buildingmapfile");
     part.tileLeftCorner = s.GetInt("tileidleftcorner", -1);
     part.tileRightCorner = s.GetInt("tileidrightcorner", -1);
     part.civilianEnter = s.GetInt("civilianenterprobability");

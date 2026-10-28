@@ -1,6 +1,8 @@
 // game/level.cpp - see level.h
 #include "game/level.h"
 
+#include "game/building_cost_map.h"
+
 #include "core/log.h"
 #include "core/strings.h"
 #include "core/vfs.h"
@@ -63,6 +65,14 @@ bool Level::Load(const std::string& levelIniPath) {
 
     mObjects = BuildCity(mMap, mCatalog, mBuildings);
     mBusinesses.Load();
+    // the interiors' walk data (the business part's BuildingMapFile, else found by the model's name)
+    int costMaps = 0;
+    for (LevelBuilding& b : mBuildings) {
+        const BusinessPart* part = mBusinesses.PartForTile(b.tileId);
+        b.costMap = FindCostMapFile(b.model, part ? part->buildingMapFile : std::string(), b.costMapMirror);
+        costMaps += !b.costMap.empty();
+    }
+    LogInfo("Buildings: %zu, %d with the original's interior cost map", mBuildings.size(), costMaps);
     mPartners.assign(mBuildings.size(), -1);
     for (const LevelBuilding& b : mBuildings)
         if (mPartners[b.id] < 0) {
@@ -80,6 +90,24 @@ bool Level::BuildingEntrance(int buildingId, Vec3& outside) const {
     if (buildingId < 0 || buildingId >= (int)mBuildings.size()) return false;
     const LevelBuilding& building = mBuildings[buildingId];
 
+    // the original's cost map knows where the street door is
+    BuildingCostMap costMap;
+    Vec3 gap, out;
+    if (costMap.Load(building) && costMap.Entrance(gap, out)) {
+        outside = building.world.TransformPoint(gap + out * 1.5f);
+        // the back part of a business (a speak-easy, a gambling den) opens into its front part: the way in is
+        // the front part's street door
+        const int partner = BuildingPartner(buildingId);
+        if (partner >= 0 && InsideBuilding(partner, outside)) {
+            Vec3 front;
+            BuildingCostMap partnerMap;
+            if (partnerMap.Load(mBuildings[partner]) && partnerMap.Entrance(gap, out) &&
+                !InsideBuilding(buildingId, front = mBuildings[partner].world.TransformPoint(gap + out * 1.5f))) {
+                outside = front;
+            }
+        }
+        return true;
+    }
     // the door in model space; the front of every building model is -Z
     Vec3 door(0, 0, -kTileSize * building.tilesZ * 0.5f);
     std::vector<uint8_t> bytes;

@@ -23,6 +23,8 @@ AppOptions ParseCommandLine(int argc, char** argv) {
         else if (arg == "--lua-test") o.luaTest = true;
         else if (arg == "--dump-nav") o.dumpNavPath = value();
         else if (arg == "--list-buildings") o.listBuildings = true;
+        else if (arg == "--check-doors") o.checkDoors = true;
+        else if (arg == "--test-path") o.testPath = value();
         else if (arg == "--shot-every") o.shotEvery = (float)std::atof(value().c_str());
         else if (arg == "--shot") o.shotPath = value();
         else if (arg == "--screen") o.shotScreen = value();

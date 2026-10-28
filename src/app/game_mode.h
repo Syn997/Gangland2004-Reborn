@@ -60,6 +60,8 @@ struct GameContext {
     /// Only during Start(): the saved game being loaded (null for a fresh start).
     const IniFile* restore = nullptr;
     int difficulty = 1;   // 0 easy, 1 normal, 2 hard (from the player's profile)
+    float hudScale = 1;   // the player's HUD size (Settings: [Interface] HudScale; ui/hud/hud_layout.h)
+    bool debugOverlay = false;   // F11: Reborn's information bars on top of the original HUD
 };
 
 class GameMode {
@@ -71,7 +73,7 @@ public:
     /// Called every frame before drawing; fill ctx.renderer.characters / dynamics here
     /// (the App empties both lists right before calling this).
     virtual void Update(GameContext& ctx, float dt) { (void)ctx; (void)dt; }
-    /// 2D overlay on the 1024 x 768 canvas, after the App's top and bottom bars.
+    /// 2D overlay on the 1024 x 768 canvas, after the App's top and bottom bars (if the mode keeps them).
     virtual void DrawHud(GameContext& ctx) { (void)ctx; }
     /// Return true to consume the event (the App then ignores it).
     virtual bool HandleEvent(GameContext& ctx, const SDL_Event& event) { (void)ctx; (void)event; return false; }
@@ -79,6 +81,9 @@ public:
     virtual std::string HelpLine() const {
         return "WASD scroll  -  wheel zoom  -  right drag rotate  -  T time  -  F12 screenshot  -  Esc menu";
     }
+    /// True: the mode draws the original's HUD (ui/hud/hud.h) and the App leaves out its own top and bottom
+    /// bars (scenario name, clock, help line) unless the debug overlay is on (F11).
+    virtual bool OwnsHud() const { return false; }
     /// False hands the keyboard camera controls to the mode.
     virtual bool CameraControlsEnabled() const { return true; }
     /// True while the mode plays its own music (the App then leaves the level's music alone).

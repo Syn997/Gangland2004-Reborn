@@ -15,5 +15,7 @@ int DumpNavGrid(const AppOptions& options);
 /// --list-buildings: prints every building of the level of --scenario / --level with its id (used by
 /// scenarios to open a building), name, footprint centre, size and whether it has an interior.
 int ListBuildings(const AppOptions& options);
+/// --check-doors: the door layers of every building model with an interior (development aid).
+int CheckDoors(const AppOptions& options);
 
 }  // namespace reborn

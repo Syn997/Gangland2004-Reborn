@@ -26,7 +26,7 @@ add_subdirectory(third_party)
 
 # ---------------------------------------------------------------------------------------------- engine
 # One folder per module; see docs/architecture.md for what each one does.
-set(REBORN_MODULES app audio core formats game modes render script ui)
+set(REBORN_MODULES app audio core formats game modes render script ui ui/hud)
 set(REBORN_SOURCES main.cpp)
 foreach(module IN LISTS REBORN_MODULES)
     file(GLOB module_sources CONFIGURE_DEPENDS

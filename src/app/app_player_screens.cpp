@@ -28,7 +28,7 @@ const UiColor kCyan{0.35f, 0.9f, 1.f, 1.f};
 const UiColor kGreen{0.45f, 1.f, 0.35f, 1.f};
 
 const char* const kHeadingFont = "impact";
-const char* const kBodyFont = "palatinolinotype";
+const char* const kBodyFont = "impact";   // fonts.ini [PrePlayMenu] Text = 20 Impact
 const std::string kProfileArt = "data/user_interface/preplay/profileview/";
 const std::string kMapArt = "data/user_interface/preplay/map/";
 const char* const kLockedArt = "data/user_interface/preplay/singleplayer/mapblocked.png";
