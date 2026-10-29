@@ -38,8 +38,10 @@ namespace reborn {
 class Minimap {
 public:
     static constexpr int kSize = 256;            // picture size (the original's minimap.png)
-    static constexpr float kMapRadius = 94.f;    // pixels of map inside the glass
-    static constexpr float kMetresPerPixel = 0.75f;   // the original's scale (judged from its screenshots)
+    static constexpr float kMapRadius = 95.f;    // pixels of map inside the glass (a 190 x 190 window at 33, 33)
+    // gangland.exe 0x461100 / 0x4644d0: the map texture has 1 px per metre (5 per tile) and the 190 px disc shows
+    // 128 of them
+    static constexpr float kMetresPerPixel = 128.f / 190.f;
     static constexpr float kFogCell = 2.5f;      // metres per fog of war cell
 
     struct Dot {
@@ -66,6 +68,15 @@ public:
     void ClearFog();
     /// 0 = never seen, 1 = explored.
     float Explored(const Vec3& position) const { return Fog(position.x, position.z); }
+    // the fog of war itself: one byte per kFogCell square (0 = never seen .. 255 = explored), rows along +Z; the
+    // city view darkens what was never seen with it (Renderer::SetExploration). The version grows with every change.
+    const std::vector<uint8_t>& FogCells() const { return mFog; }
+    int FogWidth() const { return mFogX; }
+    int FogHeight() const { return mFogZ; }
+    unsigned FogVersion() const { return mFogVersion; }
+    /// The explored parts as text for saved games (16 levels, run-length coded) and back.
+    std::string SaveFog() const;
+    void LoadFog(const std::string& text);
 
     /// Draws the picture for this frame (camera target and yaw, see render/camera.h). `view`: the corners of what
     /// the screen shows on the ground (may be null).
@@ -96,6 +107,7 @@ private:
     std::vector<uint8_t> mShades;
     int mFogX = 0, mFogZ = 0;
     std::vector<uint8_t> mFog;
+    unsigned mFogVersion = 0;
 
     bool mArtLoaded = false;
     Rgba mGlass, mRim, mBoss, mBossArrow, mAlert, mFavor, mProspect;

@@ -329,7 +329,7 @@ public:
         a->pathIndex = 0;
         a->position = Vec3(point.x + toRoom.x * kInFront, a->position.y, point.z + toRoom.z * kInFront);
         a->yaw = std::atan2(toRoom.x, toRoom.z);   // facing = -toRoom (towards the stand)
-        a->idleState = "in_office";
+        mWorld.SitDown(*a);
         return true;
     }
     void SetDirection(int id, const std::string& direction) override {

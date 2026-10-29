@@ -230,6 +230,7 @@ bool App::FinishLoading() {
     }
     mRenderer->SetStaticScene(mLevel.RenderObjects());
     mRenderer->SetInteriorFocus({}, {}, 0);   // nobody inside a building yet
+    mRenderer->SetExploration(nullptr, 0, 0, 1, 0);   // no fog of war until a mode with your men sets it
     mBuildingViews.Init(mLevel);
     mRenderer->dynamics.clear();
     mRenderer->characters.clear();

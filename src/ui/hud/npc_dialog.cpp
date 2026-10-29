@@ -12,14 +12,20 @@ const char* const kPanel = "data/user_interface/telephoneview/dialogbackgroundne
 const char* const kWindows = "data/user_interface/telephoneview/dialogbackgroundnew_windows.png";
 const char* const kButton = "data/user_interface/telephoneview/buttonnew.png";
 
-// the windows inside the 512 x 256 picture (pixels of dialogbackgroundnew_windows.png)
-// the left window holds an office backdrop (y 22..208) and a black strip for the name (y 210..234)
-constexpr float kPortraitX = 18, kPortraitY = 26, kPortraitW = 168, kPortraitH = 182;
-constexpr float kNameY = 222;                     // middle of the name strip
+// Inside the 512 x 256 dialog, from its constructor (gangland.exe 0x441ad0, "InformationDialog"):
+//   the speaker's character render window   178 x 186 at (13, 23)   (in front of the windows' office backdrop)
+//   his name (InformationDialog*Headlines)  at (13, 210), as wide as the portrait
+//   buttons (buttonnew.png, 127 x 25: globals 0x685d6c / 0x685d70, margin 0x685d74 = 20) at y 200:
+//   the first at x 500 - 20 - 127 = 353, the second at x 20 + 200 = 220; their text green (0, 255, 0)
+// The text window's text is placed by the text itself (not in the constructor): measured from screenshots.
+constexpr float kPortraitX = 13, kPortraitY = 23, kPortraitW = 178, kPortraitH = 186;
+constexpr float kNameX = 13, kNameY = 210, kNameH = 25;
 constexpr float kTextX = 222, kTextY = 36, kTextW = 266;
-constexpr float kButtonRight = 488, kButtonY = 202, kButtonW = 124, kButtonH = 24, kButtonGap = 8;
+constexpr float kButtonX[2] = {353, 220};
+constexpr float kButtonY = 200, kButtonW = 127, kButtonH = 25;
 
-constexpr float kTextShrink = 0.78f, kNameShrink = 0.9f;
+// fonts.ini's sizes are the original's font files; text measured on its screen is a little smaller
+constexpr float kFontShrink = 0.87f;
 constexpr float kLineSpacing = 17.f / 15.f;   // 17 px between lines
 
 const UiColor kTextColor{0.96f, 0.96f, 0.96f, 1};
@@ -45,25 +51,27 @@ int DrawNpcDialog(HudLayout& layout, const NpcDialog& dialog) {
         layout.Image(dialog.portraitImage, portrait);
     }
 
-    // fonts.ini's sizes are the original's font files; its text measured on screen is 3/4 of that size
-    FontSpec texts = GetFontTable().Get("NPCDialog", "Texts"), buttons = GetFontTable().Get("NPCDialog", "Buttons");
-    texts.size = (int)std::lround(texts.size * kTextShrink);
-    buttons.size = (int)std::lround(buttons.size * kNameShrink);
-    layout.Text(buttons, dialog.name, inside(kPortraitX + kPortraitW * 0.5f, kNameY - buttons.size * 0.5f, 0, 0),
+    auto shrunk = [](FontSpec font) {
+        font.size = (int)std::lround(font.size * kFontShrink);
+        return font;
+    };
+    const FontTable& fonts = GetFontTable();
+    const FontSpec headline = shrunk(fonts.Get("InformationDialog", "Headlines"));
+    const FontSpec text = shrunk(fonts.Get("InformationDialog", "MainText"));
+    const FontSpec buttons = shrunk(fonts.Get("InformationDialog", "Buttons"));
+    layout.Text(headline, dialog.name, inside(kNameX + kPortraitW * 0.5f, kNameY + (kNameH - headline.size) * 0.5f, 0, 0),
                 HudAlign::Centre, kTextColor);
-    layout.TextBox(texts, dialog.text, inside(kTextX, kTextY, kTextW, 0), kTextColor, kLineSpacing);
+    layout.TextBox(text, dialog.text, inside(kTextX, kTextY, kTextW, 0), kTextColor, kLineSpacing);
 
     int clicked = -1;
-    float right = kButtonRight;
-    for (size_t i = 0; i < dialog.buttons.size(); ++i) {
-        const float w = std::max(kButtonW, layout.TextWidth(texts, dialog.buttons[i]) + 24);
-        const HudBox b = inside(right - w, kButtonY, w, kButtonH);
+    for (size_t i = 0; i < dialog.buttons.size() && i < 2; ++i) {
+        const HudBox b = inside(kButtonX[i], kButtonY, kButtonW, kButtonH);
         const bool hover = layout.Hover(b);
         layout.Image(kButton, b, hover ? UiColor{0.75f, 1, 0.7f, 1} : UiColor{0.5f, 1, 0.45f, 1});
-        layout.Text(texts, dialog.buttons[i], inside(right - w * 0.5f, kButtonY + (kButtonH - texts.size) * 0.5f, 0, 0),
+        layout.Text(buttons, dialog.buttons[i],
+                    inside(kButtonX[i] + kButtonW * 0.5f, kButtonY + (kButtonH - buttons.size) * 0.5f, 0, 0),
                     HudAlign::Centre, hover ? UiColor{0.8f, 1, 0.7f, 1} : kGreen);
         if (layout.Clicked(b)) clicked = (int)i;
-        right -= w + kButtonGap;
     }
     return clicked;
 }

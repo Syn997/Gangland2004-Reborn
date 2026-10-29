@@ -103,6 +103,9 @@ struct Agent {
     float speed = 0;                // m/s this frame
     float wanderTimer = 0;          // civilians: seconds until they think about strolling again
     bool stationary = false;        // civilians with something to do (store managers, customers): no strolling
+    bool seated = false;            // on his chair (the boss in office, World::SitDown): nobody pushes him and
+                                    // nobody walks through him until he stands up (any MoveTo)
+    int boardRetries = 0;           // walking after a car that was still rolling when he reached it
 
     bool IsMoving() const { return pathIndex < path.size(); }
     bool Paralyzed() const { return paralyzed > 0; }
@@ -128,8 +131,12 @@ struct Car {
     float cruiseSpeed = 6.5f;       // m/s
     std::vector<int> passengers;    // agent ids inside
     int seats = 4;
+    bool npcDriver = false;         // a traffic car's own driver is still inside (he gets out when you take it)
+    float stillTime = 0;            // seconds standing still
+    bool obstacleOn = false;        // standing for long: its footprint blocks the walk grid (people walk around it)
+    Vec3 obstaclePosition, obstacleForward;
 
-    bool HasDriver() const { return traffic || !passengers.empty(); }
+    bool HasDriver() const { return traffic || npcDriver || !passengers.empty(); }
 };
 
 struct WorldTuning {
@@ -173,8 +180,13 @@ public:
     void GiveWeapon(Agent& agent, const std::string& weaponId);
     /// Makes a building's inside walkable (see NavGrid::OpenBuilding).
     bool OpenBuilding(const LevelBuilding& building);
-    /// Sends the agent to the car's door; it gets in on arrival (if a seat is free).
+    /// Sends the agent to the car's door; it gets in on arrival (if a seat is free). A car of the traffic stops
+    /// and is taken: its driver gets out when the first man gets in and runs away.
     void Board(Agent& agent, Car& car);
+    /// The original's boss at work: he sits where he is (his chair) - a round wall around him for the others'
+    /// paths, nobody pushes him. StandUp (also every MoveTo) ends it.
+    void SitDown(Agent& agent);
+    void StandUp(Agent& agent);
     /// Lets everybody out on the kerb side of the car.
     void Unload(Car& car);
     /// Where people get in and out (driver's side, next to the car).
@@ -268,6 +280,10 @@ private:
     void AppendWeaponDraw(Renderer& renderer, const Agent& agent);
     void TryEnterVehicle(Agent& agent);
     void UpdateCar(Car& car, float dt);
+    /// A car that stands still is an obstacle in the walk grid (paths go around it); a moving one is not.
+    void UpdateCarObstacle(Car& car, float dt);
+    /// True if the point lies on a car's body (people cannot walk through cars).
+    bool OnCar(const Vec3& point) const;
     void PlanTrafficRoute(Car& car);
     /// Something in the car's way (behind it when `reverse`); `pedestrian` is set if a person blocks.
     struct Obstacle {
@@ -290,6 +306,12 @@ private:
     std::vector<BloodPool> mBlood;
     std::vector<GasCloud> mGas;
     int mHighlighted = 0;
+    struct Seat {
+        int agentId;
+        Vec3 position;
+    };
+    std::vector<Seat> mSeats;             // the obstacles of World::SitDown
+    std::vector<Vec3> mDriversToSpawn;    // car thieves' victims, spawned after the agents' update (deque safety)
     void UpdateGas(float dt);
     int mNextId = 1;
     Random mRandom;

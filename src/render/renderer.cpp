@@ -401,6 +401,8 @@ void Renderer::ApplyFrameUniforms(ShaderProgram& p, const Mat4& viewProj, const 
     p.Set("uWater", 0.f);
     p.Set("uTexture", 0);
     p.Set("uShadowMap", 1);
+    p.Set("uExplored", 2);
+    p.Set("uExploredScale", mExplorationOn ? mExploredScaleX : 0.f, mExplorationOn ? mExploredScaleZ : 0.f, 0.f, 0.f);
 }
 
 // ---------------------------------------------------------------------------------------- passes
@@ -428,6 +430,29 @@ void Renderer::RenderShadowMap(const Mat4& shadowViewProj, bool night) {
 
     glDisable(GL_POLYGON_OFFSET_FILL);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+void Renderer::SetExploration(const std::vector<uint8_t>* cells, int width, int height, float cellSize,
+                              unsigned version) {
+    mExplorationOn = cells && !cells->empty() && width > 0 && height > 0;
+    if (!mExplorationOn || version == mExploredVersion) return;
+    mExploredVersion = version;
+    mExploredScaleX = 1.f / (width * cellSize);
+    mExploredScaleZ = 1.f / (height * cellSize);
+    std::vector<uint8_t> rgba((size_t)width * height * 4);
+    for (size_t i = 0; i < cells->size() && i * 4 < rgba.size(); ++i)
+        rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = rgba[i * 4 + 3] = (*cells)[i];
+    if (!mExploredTexture) {
+        glGenTextures(1, &mExploredTexture);
+        glBindTexture(GL_TEXTURE_2D, mExploredTexture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);   // soft edges between the cells
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    glBindTexture(GL_TEXTURE_2D, mExploredTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
 }
 
 void Renderer::Draw(const RtsCamera& camera, int width, int height, const RenderSettings& settings,
@@ -459,6 +484,8 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     glDisable(GL_CULL_FACE);   // the original data mixes winding orders; draw both sides
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, mShadowTexture);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, mExplorationOn ? mExploredTexture : 0);
     glActiveTexture(GL_TEXTURE0);
 
     const Mat4 viewProj = camera.Projection((float)width / (float)std::max(1, height)) * camera.View();
@@ -553,6 +580,7 @@ void Renderer::RenderPortraits() {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         const Mat4 viewProj = Mat4::Perspective(p.fovY, 1.f, 0.05f, 20.f) * Mat4::LookAt(p.eye, p.target, Vec3(0, 1, 0));
         ApplyFrameUniforms(mCharacterProgram, viewProj, Mat4::Identity(), p.eye, studio, false, 0, 1.f);
+        mCharacterProgram.Set("uExploredScale", 0.f, 0.f, 0.f, 0.f);   // portraits stand at the origin: no fog of war
         one[0] = p.character;
         one[0].position = Vec3();
         one[0].yaw = 0;

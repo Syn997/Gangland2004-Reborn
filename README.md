@@ -8,6 +8,16 @@ Reborn contains **no game content**. It reads the files of an installed copy of 
 |---|---|---|
 | original artwork, *Reborn* title | lit windows, haze, moon light | every character type and car |
 
+# Unofficial fan project
+
+Gangland Reborn is an independent, unofficial reimplementation project. It is not affiliated with, endorsed by, or sponsored by the original developers, publisher, or any current rights holder of Gangland.
+
+Gangland and its associated intellectual property remain the property of their respective rights holders. This project does not include the original game's assets or software. Users must obtain and provide their own game files.
+
+## Original game files
+
+Gangland Reborn does not distribute the original game's archives, executable, scripts, models, textures, maps or other game content. The engine loads supported files from a user's own Gangland installation. Users are responsible for obtaining and using those files lawfully.
+
 ## Status
 
 | Milestone | Content | State |
@@ -33,6 +43,9 @@ Reborn contains **no game content**. It reads the files of an installed copy of 
 | 8e | The original's round minimap top right: the city where your men have been (fog of war), people as dots, the boss as a red cross-hair, alerts and the job's targets pulsing, the camera's view; the rim with "N" turns with the camera; click it to look there | done |
 | 8f | Inside buildings like the original: sunken floors and stairs (the arms dealer's shop is 1 m below the street - people walk down), see-through glass counters, the store manager behind his counter and Vincenzo on his office chair (the cost maps' work spots), green arrows at the job's building, the street darkens while your man is inside | done |
 | 8g | Dialogs and screens like the original: the boss's talk dialog with his live portrait and the green "I'm on it!" button, the loading / splash screen with the level's story and START, the deal dialog at the HUD's size; the camera as close as the original's; dashed red rings under your selected men, corner brackets under the man the mouse points at, the original's cursor icons (attack, talk, hire, marry, enter vehicle) | done |
+| 8h | Bugs from the side-by-side test: the boss on his chair cannot be pushed off it and nobody walks through him (a round wall around his chair); take any car of the traffic (it stops, the driver runs away scared), F lets everybody out; cars measured by their body, not their headlight beams (traffic stopped 10 m before people); new scenario 12 "Take a Car" | done |
+| 8i | The original's fog of war on the city: what your men have never seen stays black (the minimap's explored map, saved with the game; `[Scenario] FogOfWar = 0` turns it off); driving explores too; people cannot walk through cars any more (a parked car blocks the walk grid, paths go around it) | done |
+| 8b | Numbers from gangland.exe (Ghidra): the talk dialog centred on the screen with the original's portrait window, name and button places (127 x 25 at 353 / 220, y 200) and InformationDialog fonts; START is the original's Main_Button (128 x 32, 140 / 40 px from the corner); cursor icons at (3, 3) under the arrow; the job's green arrows 3 m up and pulsing (sin(5 t) * 0.2 + 1.1); minimap 128 m across its 190 px disc | done |
 | 9 | The family system: boss, capos and soldiers like the original, 50-100 men per boss, AI families with the original's managers and personalities | planned |
 | 9b | Goods: the original's resources - businesses produce food, liquor, jewellery, spare parts, antiques, clothes, stolen goods and information (businessproperties `Production`), gambling dens and speak-easies use up liquor, International Connections jobs cost goods; shown in the HUD's goods column | planned |
 | 10 | Free mode: the whole original game with rival bot families, random boss missions, take over the safehouse, random encounters, original map and enemy options, win conditions (none / defeat all bosses / endless) | planned |
@@ -167,7 +180,7 @@ Every run writes `reborn.log` next to the exe. Check it first when something goe
 | F12 | screenshot |
 | Esc | pause menu (resume, save, load, settings, restart, main menu) |
 
-The scenarios add their own controls; the bottom bar lists them (F11 in the game modes with the original HUD). In the movement and shoot-out scenarios: left click or drag to select, right click to walk (double: run), right click an enemy to attack, right click your car to get in, X to get out.
+The scenarios add their own controls; the bottom bar lists them (F11 in the game modes with the original HUD). In the movement and shoot-out scenarios: left click or drag to select, right click to walk (double: run), right click an enemy to attack, right click a car to get in (a car of the traffic stops, its driver gets out and runs away - the car is yours), F (or X) to get out.
 
 ### Command line
 

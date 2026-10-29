@@ -71,7 +71,9 @@ bool TacticalMode::Start(GameContext& ctx) {
         mWorld.SetNextId(ctx.restore->GetInt("world", "nextid", 1));
         mTime = ctx.restore->GetFloat("world", "time", 0);
         mWorldTime = ctx.restore->GetFloat("world", "worldtime", mTime);
+        mRestoredFog = ctx.restore->Get("world", "explored");
     }
+    mFogOfWar = ini.GetInt("scenario", "fogofwar", 1) != 0;
     if (mFeatures.economy) StartEconomy(ctx, ctx.restore);
 
     const uint32_t seed = (uint32_t)ini.GetInt("units", "seed", 7);
@@ -143,6 +145,7 @@ void TacticalMode::WriteSave(SaveWriter& out) {
     std::string open;
     for (int id : mOpenBuildings) open += (open.empty() ? "" : ",") + std::to_string(id);
     out.Set("OpenBuildings", open);
+    if (mMinimap.HasMap()) out.Set("Explored", mMinimap.SaveFog());
 
     // the gang first (in order: the first one leads), then everybody else who matters
     std::vector<const Agent*> units;
@@ -211,6 +214,7 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
             a->idleState = SaveValue(section, "idle", "idle");
             a->family = section.GetInt("family", -1);
             a->stationary = section.GetInt("stationary", 0) != 0;
+            if (a->idleState == "in_office") mWorld.SitDown(*a);   // back on his chair
             a->xp = section.GetInt("xp", 0);
             a->kills = section.GetInt("kills", 0);
             const std::string list = SaveValue(section, "list");
@@ -396,7 +400,7 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
             if (SelectionCentre(centre)) ctx.camera.target = centre;
             return true;
         }
-        if (e.key.keysym.sym == SDLK_x) {
+        if (e.key.keysym.sym == SDLK_f || e.key.keysym.sym == SDLK_x) {   // get out of the selected car
             UnloadSelectedCars();
             return true;
         }
@@ -412,7 +416,7 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
 
 std::string TacticalMode::HelpLine() const {
     return "Left click / drag: select  -  right click: move, attack, get in  -  double right click: run  -  "
-           "X: get out  -  F1: medikit  -  Space: centre";
+           "F: get out of the car  -  F1: medikit  -  Space: centre";
 }
 
 void TacticalMode::HealSelected() {
@@ -450,7 +454,7 @@ Agent* TacticalMode::AgentUnderCursor(GameContext& ctx, int windowX, int windowY
     Agent* agent = mWorld.AgentAt(ground, 1.2f);
     Vec3 below;
     if (!agent && PickGround(ctx, windowX, windowY + 25, below)) agent = mWorld.AgentAt(below, 1.0f);
-    return agent && agent->alive ? agent : nullptr;
+    return agent && agent->alive && Seen(agent->position) ? agent : nullptr;   // nobody hides in the dark
 }
 
 void TacticalMode::ClickSelect(GameContext& ctx, int windowX, int windowY, bool addToSelection) {
@@ -550,11 +554,12 @@ void TacticalMode::GiveOrder(GameContext& ctx, int windowX, int windowY, bool ru
             return;
         }
 
-    // right click on your own car: get in
+    // right click on a car: get in - a car of the traffic is taken, its driver runs away
     Car* clickedCar = mWorld.CarAt(target);
-    if (clickedCar && !clickedCar->traffic && !units.empty()) {
+    if (clickedCar && !units.empty()) {
+        const bool steal = clickedCar->traffic || clickedCar->npcDriver;
         for (Agent* a : units) mWorld.Board(*a, *clickedCar);
-        Say("Get in the car!");
+        Say(steal ? "Take that car!" : "Get in the car!");
         return;
     }
 
@@ -588,6 +593,7 @@ void TacticalMode::UnloadSelectedCars() {
         const std::vector<int> passengers = car.passengers;
         mWorld.Unload(car);
         car.selected = false;
+        car.vehicle.speed = 0;   // they stop to get out
         for (int id : passengers)
             if (Agent* a = mWorld.FindAgent(id)) a->selected = true;
         Say("Everybody out");

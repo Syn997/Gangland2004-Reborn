@@ -8,8 +8,8 @@
 //
 //      headline   orange, fonts.ini [SplashScreen] Headline (26 Impact), at (173, 824)
 //      text       white, [SplashScreen] Text (21 Impact), from (173, 867), 1230 wide
-//      START      a small button in the bottom right corner (1462..1588 x 1161..1188), [SplashScreen]
-//                 StatusText; "LOADING..." in its place while the level loads
+//      START      preplay/Main_Button_Normal.png, 128 x 32 at 140 / 40 px from the right / bottom edge
+//                 (gangland.exe 0x47c270), PrePlayMenu*Buttons; "LOADING..." in its place while the level loads
 //
 //      SplashScreen s{picture, Tr(headline), Tr(text), levelLoaded};
 //      if (DrawSplashScreen(ui, s)) start();

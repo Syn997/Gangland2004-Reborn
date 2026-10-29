@@ -12,14 +12,15 @@
 //
 //  Every element is a box: an anchor corner and its distance from that corner, in reference pixels:
 //      x  = from the left edge (Left anchors) / from the right edge to the box's left side (Right anchors)
-//           / from the middle of the screen (TopCentre)
+//           / from the middle of the screen (TopCentre, Centre)
 //      y  = from the top edge (Top anchors)   / from the bottom edge to the box's top (Bottom anchors)
+//           / from the middle of the screen (Centre)
 //
 //  The boxes have built-in defaults (HudLayout::Defaults) and can be moved by a mod with
 //  data/reborn/hud_layout.ini:
 //
 //      [CapoPortrait]
-//      Anchor = TopLeft          TopLeft | TopRight | BottomLeft | BottomRight | TopCentre
+//      Anchor = TopLeft          TopLeft | TopRight | BottomLeft | BottomRight | TopCentre | Centre
 //      X = 4
 //      Y = 2
 //      W = 128
@@ -39,7 +40,7 @@
 
 namespace reborn {
 
-enum class HudAnchor { TopLeft, TopRight, BottomLeft, BottomRight, TopCentre };
+enum class HudAnchor { TopLeft, TopRight, BottomLeft, BottomRight, TopCentre, Centre };
 enum class HudAlign { Left, Right, Centre };
 
 struct HudBox {

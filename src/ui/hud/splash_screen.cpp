@@ -36,20 +36,21 @@ bool DrawSplashScreen(Ui& ui, const SplashScreen& splash) {
     ui.TextBox(textFont, splash.text, x + 1, 867 * kToCanvas + 1, 1230 * kToCanvas, shadow, textScale);
     ui.TextBox(textFont, splash.text, x, 867 * kToCanvas, 1230 * kToCanvas, {1, 1, 1, 1}, textScale);
 
-    const float bx = 1462 * kToCanvas, by = 1161 * kToCanvas, bw = 126 * kToCanvas, bh = 27 * kToCanvas;
+    // START (gangland.exe 0x47c270): preplay/Main_Button_Normal.png (Over while pointed at), 128 x 32 at 140 / 40
+    // pixels from the right / bottom edge, PrePlayMenu*Buttons
+    const float bx = (1600 - 140) * kToCanvas, by = (1200 - 40) * kToCanvas, bw = 128 * kToCanvas, bh = 32 * kToCanvas;
     const float statusScale = ScaleFor(statusFont, 17);
     if (!splash.ready) {
-        ui.TextCentered(statusFont, Tr("LOADING..."), bx + bw * 0.5f, by + 3, kStartColour, statusScale);
+        ui.TextCentered(statusFont, Tr("LOADING..."), bx + bw * 0.5f, by + 5 * kToCanvas, kStartColour, statusScale);
         return false;
     }
     const bool hover = ui.Hover(bx, by, bw, bh);
-    const UiColor rim = hover ? kStartHover : kStartColour;
-    ui.Rect(bx, by, bw, bh, {0, 0, 0, 0.85f});
-    ui.Rect(bx, by, bw, 1, rim);
-    ui.Rect(bx, by + bh - 1, bw, 1, rim);
-    ui.Rect(bx, by, 1, bh, rim);
-    ui.Rect(bx + bw - 1, by, 1, bh, rim);
-    ui.TextCentered(statusFont, "START", bx + bw * 0.5f, by + 3, rim, statusScale);
+    ui.Draw(ui.Image(hover ? "data/user_interface/preplay/main_button_over.png"
+                           : "data/user_interface/preplay/main_button_normal.png"),
+            bx, by, bw, bh);
+    const UiFont* buttonFont = ui.Font(fonts.Get("PrePlayMenu", "Buttons"));
+    ui.TextCentered(buttonFont, "START", bx + bw * 0.5f, by + 6 * kToCanvas, hover ? kStartHover : kStartColour,
+                    ScaleFor(buttonFont, 17));
     return hover && ui.Clicked();
 }
 

@@ -5,6 +5,7 @@
 #include "ui/ui.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 
 namespace reborn {
@@ -54,6 +55,7 @@ void Minimap::ClearFog() {
     mFogX = std::max(1, (int)std::ceil(mCellsX * mCellSize / kFogCell));
     mFogZ = std::max(1, (int)std::ceil(mCellsZ * mCellSize / kFogCell));
     mFog.assign((size_t)mFogX * mFogZ, 0);
+    ++mFogVersion;
 }
 
 void Minimap::Reveal(const Vec3& p, float radius) {
@@ -65,8 +67,43 @@ void Minimap::Reveal(const Vec3& p, float radius) {
             const float dx = (x + 0.5f) * kFogCell - p.x, dz = (z + 0.5f) * kFogCell - p.z;
             const float seen = 1.f - Smooth(radius - kRevealSoftness, radius, std::sqrt(dx * dx + dz * dz));
             uint8_t& cell = mFog[(size_t)z * mFogX + x];
-            cell = std::max(cell, (uint8_t)(seen * 255));
+            const uint8_t value = (uint8_t)(seen * 255);
+            if (value > cell) {
+                cell = value;
+                ++mFogVersion;
+            }
         }
+}
+
+std::string Minimap::SaveFog() const {
+    // "<level><count>," per run: level 0-f (16 steps of the 0..255 value), count in decimal
+    std::string out;
+    static const char* const kHex = "0123456789abcdef";
+    for (size_t i = 0; i < mFog.size();) {
+        const int level = mFog[i] >> 4;
+        size_t run = 1;
+        while (i + run < mFog.size() && (mFog[i + run] >> 4) == level) ++run;
+        out += kHex[level];
+        out += std::to_string(run);
+        out += ',';
+        i += run;
+    }
+    return out;
+}
+
+void Minimap::LoadFog(const std::string& text) {
+    if (mFog.empty()) return;
+    size_t cell = 0, pos = 0;
+    while (pos < text.size() && cell < mFog.size()) {
+        const char c = text[pos];
+        const int level = c >= 'a' ? c - 'a' + 10 : c - '0';
+        const size_t comma = text.find(',', pos);
+        if (level < 0 || level > 15 || comma == std::string::npos) break;
+        const size_t run = (size_t)std::strtoul(text.c_str() + pos + 1, nullptr, 10);
+        for (size_t k = 0; k < run && cell < mFog.size(); ++k) mFog[cell++] = (uint8_t)(level * 17);
+        pos = comma + 1;
+    }
+    ++mFogVersion;
 }
 
 float Minimap::Fog(float x, float z) const {

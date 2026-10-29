@@ -18,6 +18,7 @@ const char* const kSelectionRingModel = "data/models/general/characters/characte
 // the original's marks on the ground: a dashed ring in the family colour under the selected men
 // (team_color_s.mmo, white texture tinted), corner brackets under the man the mouse points at
 // (character_selection.mmo: layers "own" green, "npc" yellow, "enemy" red)
+constexpr float kChairRadius = 0.7f;   // the round wall around a seated man (World::SitDown)
 const char* const kSelectedRingModel = "data/models/general/characters/team_color/team_color_s.mmo";
 const Vec3 kPlayerFamilyColour(1.f, 0.12f, 0.08f);
 const char* const kStunStarsModel = "data/models/general/effects/Stun_star/Stun_stars.mmo";
@@ -50,11 +51,18 @@ void World::Init(const Level& level) {
 }
 
 void World::Clear() {
+    for (const Car& car : mCars)
+        if (car.obstacleOn)
+            mNav.AddObstacleBox(car.obstaclePosition, car.obstacleForward, car.vehicle.type->halfLength,
+                                car.vehicle.type->halfWidth, -1);
     mAgents.clear();
     mCars.clear();
     mAgentById.clear();
     mCarById.clear();
     mBlood.clear();
+    for (const Seat& seat : mSeats) mNav.AddObstacle(seat.position, kChairRadius, -1);
+    mSeats.clear();
+    mDriversToSpawn.clear();
     mNextId = 1;
 }
 
@@ -94,6 +102,7 @@ Car* World::SpawnCar(const std::string& vehicleType, const Vec3& position, float
     car.vehicle.position = position;
     car.vehicle.yaw = yaw;
     car.traffic = traffic;
+    car.npcDriver = traffic;
     car.cruiseSpeed = std::min(type->maxSpeed * 0.75f, 7.5f);
     mCars.push_back(car);
     mCarById[mCars.back().id] = &mCars.back();
@@ -163,6 +172,7 @@ Car* World::FindCar(int id) {
 
 void World::MoveTo(Agent& agent, const Vec3& target, bool run) {
     if (!agent.alive) return;
+    if (agent.seated) StandUp(agent);
     agent.healing = false;   // a new order ends healing
     agent.patrolling = false;   // ... and a standing patrol or guard post
     agent.patientId = 0;     // ... and a healer's round
@@ -182,17 +192,35 @@ Vec3 World::DoorPosition(const Car& car) const {
 
 void World::Board(Agent& agent, Car& car) {
     if (!agent.alive || agent.InVehicle()) return;
+    if (car.traffic) {   // taking a car of the traffic: it stops (its driver is still inside)
+        car.traffic = false;
+        car.route.clear();
+        car.routeIndex = 0;
+    }
     MoveTo(agent, DoorPosition(car), agent.running);
     agent.boardingVehicleId = car.id;
+    agent.boardRetries = 0;
     if (agent.path.empty()) TryEnterVehicle(agent);   // already standing at the door
 }
 
 void World::TryEnterVehicle(Agent& agent) {
-    constexpr float kReach = 3.f;   // metres from the door
+    constexpr float kReach = 3.f;        // metres from the door
+    constexpr int kMaxRetries = 3;       // the car was still rolling: walk after it again
     Car* car = FindCar(agent.boardingVehicleId);
     agent.boardingVehicleId = 0;
     if (!car || (int)car->passengers.size() >= car->seats) return;
-    if (DistanceXZ(agent.position, DoorPosition(*car)) > kReach) return;
+    if (DistanceXZ(agent.position, DoorPosition(*car)) > kReach) {
+        if (agent.boardRetries++ < kMaxRetries && DistanceXZ(agent.position, car->vehicle.position) < 30.f) {
+            agent.path = mNav.FindPath(agent.position, DoorPosition(*car));
+            agent.pathIndex = 0;
+            if (!agent.path.empty()) agent.boardingVehicleId = car->id;
+        }
+        return;
+    }
+    if (car->npcDriver) {   // the driver gets out and runs (spawned after this update)
+        car->npcDriver = false;
+        mDriversToSpawn.push_back(DoorPosition(*car));
+    }
     agent.vehicleId = car->id;
     agent.selected = false;
     agent.path.clear();
@@ -268,7 +296,71 @@ void World::Update(float dt) {
     for (BloodPool& b : mBlood) b.age += dt;
     UpdateGas(dt);
     for (Agent& a : mAgents) UpdateAgent(a, dt);
-    for (Car& c : mCars) UpdateCar(c, dt);
+    for (Car& c : mCars) {
+        UpdateCar(c, dt);
+        UpdateCarObstacle(c, dt);
+    }
+    // drivers thrown out of their cars run away, scared
+    for (const Vec3& door : mDriversToSpawn) {
+        const Vec3 at = mNav.NearestWalkable(door, 6.f);
+        Agent* driver = Spawn("CIVILIAN_MALE", Team::Civilian, at, mRandom.Range(0, 2 * kPi));
+        if (!driver) continue;
+        const Vec3 away = mNav.RandomWalkable(mRandom, at, 30.f);
+        MoveTo(*driver, DistanceXZ(away, at) > 8.f ? away : mNav.NearestWalkable(at + Vec3(20, 0, 0), 10.f), true);
+        driver->fleeing = true;
+    }
+    mDriversToSpawn.clear();
+}
+
+void World::UpdateCarObstacle(Car& car, float dt) {
+    constexpr float kParkedSeconds = 1.5f;   // waiting at a crossing does not change the walk grid
+    const Vehicle& v = car.vehicle;
+    const bool still = std::fabs(v.speed) < 0.05f;
+    car.stillTime = still ? car.stillTime + dt : 0.f;
+    if (car.obstacleOn && !still) {
+        mNav.AddObstacleBox(car.obstaclePosition, car.obstacleForward, v.type->halfLength, v.type->halfWidth, -1);
+        car.obstacleOn = false;
+    } else if (!car.obstacleOn && car.stillTime > kParkedSeconds) {
+        car.obstaclePosition = v.position;
+        car.obstacleForward = v.Forward();
+        mNav.AddObstacleBox(car.obstaclePosition, car.obstacleForward, v.type->halfLength, v.type->halfWidth, +1);
+        car.obstacleOn = true;
+    }
+}
+
+bool World::OnCar(const Vec3& p) const {
+    constexpr float kMargin = 0.25f;   // a man's half width
+    for (const Car& car : mCars) {
+        const Vehicle& v = car.vehicle;
+        const Vec3 forward = v.Forward();
+        const float dx = p.x - v.position.x, dz = p.z - v.position.z;
+        if (std::fabs(dx) > 8.f || std::fabs(dz) > 8.f) continue;
+        const float along = dx * forward.x + dz * forward.z, across = dx * -forward.z + dz * forward.x;
+        if (std::fabs(along) < v.type->halfLength + kMargin && std::fabs(across) < v.type->halfWidth + kMargin) return true;
+    }
+    return false;
+}
+
+void World::SitDown(Agent& agent) {
+    if (agent.seated) StandUp(agent);
+    agent.path.clear();
+    agent.pathIndex = 0;
+    agent.seated = true;
+    agent.stationary = true;
+    agent.idleState = "in_office";
+    mNav.AddObstacle(agent.position, kChairRadius, +1);
+    mSeats.push_back({agent.id, agent.position});
+}
+
+void World::StandUp(Agent& agent) {
+    agent.seated = false;
+    agent.idleState = "idle";
+    for (size_t i = 0; i < mSeats.size(); ++i)
+        if (mSeats[i].agentId == agent.id) {
+            mNav.AddObstacle(mSeats[i].position, kChairRadius, -1);
+            mSeats.erase(mSeats.begin() + (long)i);
+            return;
+        }
 }
 
 void World::Remove(Agent& agent) {
@@ -337,9 +429,10 @@ void World::UpdateAgent(Agent& a, float dt) {
         }
     }
 
-    // personal space: push away from anyone closer than personalSpace
+    // personal space: push away from anyone closer than personalSpace (a seated man is not pushed off his chair)
     const float space = mTuning.personalSpace;
     for (const Agent& other : mAgents) {
+        if (a.seated) break;
         if (&other == &a || !other.alive || other.InVehicle()) continue;
         const float dx = a.position.x - other.position.x, dz = a.position.z - other.position.z;
         const float d2 = dx * dx + dz * dz;
@@ -349,11 +442,13 @@ void World::UpdateAgent(Agent& a, float dt) {
         }
     }
 
-    // move, sliding along blocked cells
+    // move, sliding along blocked cells and cars (a man a car stopped on may walk off it)
+    const bool onCar = OnCar(a.position);
+    auto free = [&](const Vec3& p) { return mNav.WalkableAt(p) && (onCar || !OnCar(p)); };
     const Vec3 next = a.position + velocity * dt;
-    if (mNav.WalkableAt(next)) a.position = next;
-    else if (mNav.WalkableAt(Vec3(next.x, 0, a.position.z))) a.position.x = next.x;
-    else if (mNav.WalkableAt(Vec3(a.position.x, 0, next.z))) a.position.z = next.z;
+    if (free(next)) a.position = next;
+    else if (free(Vec3(next.x, 0, a.position.z))) a.position.x = next.x;
+    else if (free(Vec3(a.position.x, 0, next.z))) a.position.z = next.z;
     a.position.y = mNav.HeightAt(a.position);
     a.speed = Length(Vec3(velocity.x, 0, velocity.z));
 

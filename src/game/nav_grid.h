@@ -43,7 +43,9 @@ public:
     // --- walk grid
     int CellsX() const { return mCellsX; }
     int CellsZ() const { return mCellsZ; }
-    bool Walkable(int cellX, int cellZ) const { return InGrid(cellX, cellZ) && mWalkable[cellZ * mCellsX + cellX]; }
+    bool Walkable(int cellX, int cellZ) const {
+        return InGrid(cellX, cellZ) && mWalkable[cellZ * mCellsX + cellX] && !mObstacle[cellZ * mCellsX + cellX];
+    }
     bool WalkableAt(const Vec3& p) const { return Walkable(CellOf(p.x), CellOf(p.z)); }
     /// The whole segment is walkable with 0.3 m clearance.
     bool LineWalkable(const Vec3& a, const Vec3& b) const;
@@ -52,6 +54,11 @@ public:
     bool LineOfSight(const Vec3& a, const Vec3& b) const;
     /// Makes the inside of a building walkable (see the header comment). False if the model has no interior.
     bool OpenBuilding(const LevelBuilding& building);
+    /// A round obstacle on top of the map (a man on his chair): `+1` adds it, `-1` takes it away again. Kept apart
+    /// from the map's own cells, so opening a building does not clear it.
+    void AddObstacle(const Vec3& centre, float radius, int delta);
+    /// A rectangular obstacle (a parked car): `forward` along `halfLength`, its side along `halfWidth`.
+    void AddObstacleBox(const Vec3& centre, const Vec3& forward, float halfLength, float halfWidth, int delta);
     Vec3 NearestWalkable(const Vec3& p, float maxRadius = 8.f) const;
     /// A random walkable point within `radius` (returns `centre` if none was found).
     Vec3 RandomWalkable(Random& random, const Vec3& centre, float radius) const;
@@ -82,6 +89,7 @@ private:
 
     int mCellsX = 0, mCellsZ = 0, mTilesX = 0, mTilesZ = 0;
     std::vector<uint8_t> mWalkable;      // per cell
+    std::vector<uint8_t> mObstacle;      // per cell: how many obstacles cover it (AddObstacle)
     std::vector<uint8_t> mRoad;          // per tile
     std::vector<float> mTileHeight;      // per tile
     std::vector<float> mFloor;           // per cell: an opened building's floor height (NaN = none)

@@ -4,6 +4,7 @@
 
 #include "audio/audio.h"
 #include "core/ini_file.h"
+#include "core/localization.h"
 #include "core/log.h"
 #include "core/strings.h"
 #include "game/character_library.h"
@@ -56,7 +57,7 @@ std::string TacticalMode::CursorAction(GameContext& ctx, int windowX, int window
     }
     Vec3 ground;
     if (PickGround(ctx, windowX, windowY, ground))
-        if (const Car* car = mWorld.CarAt(ground); car && !car->traffic) return "entervehicle";
+        if (const Car* car = mWorld.CarAt(ground)) return car->traffic || car->npcDriver ? "steal_car" : "entervehicle";
     return "";
 }
 
@@ -69,11 +70,10 @@ void TacticalMode::DrawCursorAction(GameContext& ctx) {
     }
     const std::string action = CursorAction(ctx, mx, my);
     if (action.empty()) return;
-    // a 32 x 32 icon at the lower right of the cursor's tip, in the HUD's size
+    // like the original's cursor (gangland.exe 0x466910): a 32 x 32 icon at (3, 3) under the 32 x 32 arrow
     Ui& ui = ctx.ui;
-    const float size = 32 * mHud.Layout().Scale() / ui.Scale(), offset = 18 * mHud.Layout().Scale() / ui.Scale();
     if (const UiImage* icon = ui.Image("data/user_interface/targeticons/" + action + ".png"))
-        ui.Draw(icon, ui.MouseX() + offset, ui.MouseY() + offset, size, size);
+        ui.Draw(icon, ui.MouseX() + 3, ui.MouseY() + 3, 32, 32);
 }
 
 void TacticalMode::DrawHud(GameContext& ctx) {
@@ -221,6 +221,10 @@ void TacticalMode::HandleHudActions(GameContext& ctx, const HudActions& actions)
     if (actions.phoneClicked) HudPhoneClicked();
 }
 
+bool TacticalMode::Seen(const Vec3& position) const {
+    return !mFogOfWar || !mMinimap.HasMap() || mMinimap.Explored(position) > 0.3f;
+}
+
 // The original's minimap (ui/hud/minimap.h): the walk grid as the city map, the fog of war lifted around your men,
 // people as dots, the camera's view, and what the mode marks.
 void TacticalMode::UpdateMinimap(GameContext& ctx) {
@@ -245,16 +249,23 @@ void TacticalMode::UpdateMinimap(GameContext& ctx) {
                 for (int x = x0; x < x1; ++x) shades[(size_t)z * nav.CellsX() + x] = 0;
         }
         mMinimap.SetMap(nav.CellsX(), nav.CellsZ(), NavGrid::kCellSize, std::move(shades));
+        if (!mRestoredFog.empty()) {   // a saved game: what was explored before
+            mMinimap.LoadFog(mRestoredFog);
+            mRestoredFog.clear();
+        }
     }
     std::vector<Minimap::Dot> dots;
     std::vector<const Agent*> gang;
     for (const Agent& a : mWorld.Agents()) {
-        if (!a.alive || a.removed || a.InVehicle()) continue;
-        if (a.team == Team::Player) {
-            mMinimap.Reveal(a.position, kMinimapReveal);
-            gang.push_back(&a);
-        }
+        if (!a.alive || a.removed || a.team != Team::Player) continue;
+        mMinimap.Reveal(a.position, kMinimapReveal);   // in a car too: it carries him along
+        if (!a.InVehicle()) gang.push_back(&a);
     }
+    // the city itself: black where your men have never been (only with men of yours in it)
+    const bool fog = mFogOfWar && std::any_of(mWorld.Agents().begin(), mWorld.Agents().end(),
+                                              [](const Agent& a) { return a.alive && a.team == Team::Player; });
+    ctx.renderer.SetExploration(fog ? &mMinimap.FogCells() : nullptr, mMinimap.FogWidth(), mMinimap.FogHeight(),
+                                Minimap::kFogCell, mMinimap.FogVersion());
     for (const Agent& a : mWorld.Agents()) {
         if (!a.alive || a.removed || a.InVehicle() || a.team == Team::Player) continue;
         if (mMinimap.Explored(a.position) < 0.5f) continue;
@@ -349,7 +360,7 @@ void TacticalMode::StopSelected() {
 void TacticalMode::DrawHealthBars(GameContext& ctx) {
     Ui& ui = ctx.ui;
     for (const Agent& a : mWorld.Agents()) {
-        if (!a.alive || a.InVehicle() || a.team == Team::Civilian) continue;
+        if (!a.alive || a.InVehicle() || a.team == Team::Civilian || !Seen(a.position)) continue;
         const bool interesting = a.selected || a.targetId || a.health < a.maxHealth;
         if (!interesting) continue;
         float x, y;
@@ -383,6 +394,7 @@ void TacticalMode::DrawCarPanel(GameContext& ctx) {
                 ui.Text(small, "  " + a->name, x, row, {0.85f, 0.85f, 0.85f, 1});
                 row += 22;
             }
+        if (!car.passengers.empty()) ui.Text(small, Tr("[F] Get out"), x + 200, y + 2, {1, 0.85f, 0.4f, 1});
         break;
     }
 }

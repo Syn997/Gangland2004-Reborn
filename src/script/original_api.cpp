@@ -728,8 +728,7 @@ int CmdInOffice(lua_State* L) {
         LogInfo("inoffice: %s sits in building %d at %.1f, %.1f", a->name.c_str(), id, chair.x, chair.z);
         break;
     }
-    a->idleState = "in_office";
-    a->stationary = true;
+    W(L).SitDown(*a);   // on his chair: nobody pushes him off, nobody walks through him
     return 0;
 }
 

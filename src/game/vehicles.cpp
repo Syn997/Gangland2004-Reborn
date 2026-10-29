@@ -1,0 +1,205 @@
+// game/vehicles.cpp - see vehicles.h
+#include "game/vehicles.h"
+
+#include "core/ini_file.h"
+#include "core/log.h"
+#include "core/strings.h"
+#include "core/vfs.h"
+#include "formats/mmo_model.h"
+#include "render/model_cache.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace reborn {
+
+namespace {
+
+const char* const kVehiclePropertiesDir = "data/text/vehicleproperties/";
+
+/// Centre of a layer's bounding box; `radius` receives half its height (wheel radius).
+Vec3 LayerCentre(const MmoModel& model, const std::string& layerName, float* radius) {
+    const MmoLayer* layer = model.FindLayer(layerName);
+    if (!layer || layer->vertices.empty()) return {};
+    float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+    for (const MmoVertex& v : layer->vertices)
+        for (int k = 0; k < 3; ++k) {
+            lo[k] = std::min(lo[k], v.pos[k]);
+            hi[k] = std::max(hi[k], v.pos[k]);
+        }
+    if (radius) *radius = (hi[1] - lo[1]) * 0.5f;
+    return {(lo[0] + hi[0]) * 0.5f, (lo[1] + hi[1]) * 0.5f, (lo[2] + hi[2]) * 0.5f};
+}
+
+}  // namespace
+
+VehicleLibrary& GetVehicles() {
+    static VehicleLibrary library;
+    return library;
+}
+
+namespace {
+
+const char* const kVehicleModelDir = "data/models/vehicles/";
+
+std::string FileStem(const std::string& path) {
+    const size_t slash = path.find_last_of('/');
+    std::string file = slash == std::string::npos ? path : path.substr(slash + 1);
+    const size_t dot = file.find_last_of('.');
+    return dot == std::string::npos ? file : file.substr(0, dot);
+}
+
+/// Vehicle types: every property ini with a model ("police" -> policecruiser.mmo), plus vehicle
+/// models no ini refers to (they drive with default properties). Lower-case id -> property ini
+/// path ("" = defaults) and model path.
+struct VehicleIndexEntry {
+    std::string propertiesIni, model;
+};
+
+std::map<std::string, VehicleIndexEntry> BuildVehicleIndex() {
+    std::map<std::string, VehicleIndexEntry> index;
+    std::map<std::string, std::string> idByModel;
+    for (const std::string& path : GetVfs().List(kVehiclePropertiesDir)) {
+        if (!EndsWith(path, ".ini")) continue;
+        IniFile ini;
+        if (!ini.Load(path)) continue;
+        const std::string model = Vfs::Normalize(ini.Get("visual", "objectfile"));
+        if (model.empty() || !GetVfs().Exists(model)) continue;   // descriptor.ini is a template
+        const std::string id = FileStem(path);
+        index[id] = {path, model};
+        idByModel[model] = id;
+    }
+    for (const std::string& model : GetVfs().List(kVehicleModelDir))
+        if (EndsWith(model, ".mmo") && !idByModel.count(model)) index[FileStem(model)] = {"", model};
+    return index;
+}
+
+const std::map<std::string, VehicleIndexEntry>& VehicleIndex() {
+    static const std::map<std::string, VehicleIndexEntry> index = BuildVehicleIndex();
+    return index;
+}
+
+/// Accepts a type id ("police") or a model name ("policecruiser").
+const VehicleIndexEntry* FindVehicle(const std::string& id) {
+    const auto& index = VehicleIndex();
+    auto it = index.find(id);
+    if (it != index.end()) return &it->second;
+    for (const auto& entry : index)
+        if (FileStem(entry.second.model) == id) return &entry.second;
+    return nullptr;
+}
+
+}  // namespace
+
+std::vector<std::string> VehicleLibrary::AvailableIds() {
+    std::vector<std::string> ids;
+    for (const auto& entry : VehicleIndex()) ids.push_back(entry.first);
+    return ids;
+}
+
+VehicleType* VehicleLibrary::Get(const std::string& idIn, ModelCache& models) {
+    const std::string id = ToLower(idIn);
+    auto it = mTypes.find(id);
+    if (it != mTypes.end()) return it->second.get();
+
+    std::unique_ptr<VehicleType> type;
+    if (const VehicleIndexEntry* entry = FindVehicle(id)) {
+        type = std::make_unique<VehicleType>();
+        type->id = id;
+        type->model = entry->model;
+        IniFile ini;
+        if (!entry->propertiesIni.empty() && ini.Load(entry->propertiesIni)) {
+            type->maxSpeed = ini.GetFloat("engine", "maxenginespeed", type->maxSpeed);
+            type->minSpeed = ini.GetFloat("engine", "minenginespeed", type->minSpeed);
+            type->acceleration = ini.GetFloat("engine", "engineacceleration", type->acceleration);
+            type->slowDown = ini.GetFloat("engine", "engineslowdown", type->slowDown);
+            type->maxSteerAngle = ini.GetFloat("steering", "maxsteerangle", type->maxSteerAngle);
+            type->turnSpeed = ini.GetFloat("steering", "turnspeed", type->turnSpeed);
+        }
+        type->gpu = models.Get(type->model);
+        MeasureModel(*type);
+        if (!type->gpu) {
+            LogWarn("vehicle %s has no model", id.c_str());
+            type.reset();
+        }
+    } else {
+        LogWarn("unknown vehicle type %s", id.c_str());
+    }
+    return mTypes.emplace(id, std::move(type)).first->second.get();
+}
+
+void VehicleLibrary::MeasureModel(VehicleType& type) {
+    // wheel pivots and size are measured from the model's layers
+    std::vector<uint8_t> bytes;
+    MmoModel mmo;
+    if (!GetVfs().Read(type.model, bytes) || !mmo.Parse(bytes.data(), bytes.size())) return;
+    type.frontLeftPivot = LayerCentre(mmo, "frontwheelleft", &type.wheelRadius);
+    type.frontRightPivot = LayerCentre(mmo, "frontwheelright", nullptr);
+    type.rearPivot = LayerCentre(mmo, "rearwheels", nullptr);
+    type.halfLength = std::max(std::fabs(mmo.boundsMin[0]), std::fabs(mmo.boundsMax[0]));
+    // the body's footprint: the model's bounds also hold the headlight beams ("light", metres ahead of the car)
+    if (const MmoLayer* footprint = mmo.FindLayer("collisioncar")) {
+        float lo = 1e9f, hi = -1e9f, back = 1e9f, front = -1e9f;
+        for (const MmoVertex& v : footprint->vertices) {
+            lo = std::min(lo, v.pos[2]);
+            hi = std::max(hi, v.pos[2]);
+            back = std::min(back, v.pos[0]);
+            front = std::max(front, v.pos[0]);
+        }
+        type.halfWidth = (hi - lo) * 0.5f;
+        if (front > back) type.halfLength = std::max(std::fabs(back), std::fabs(front));
+    }
+}
+
+void Vehicle::Integrate(float dt) {
+    if (!type) return;
+    const float wheelBase = std::max(1.f, type->frontLeftPivot.x - type->rearPivot.x);
+    yaw += speed * std::tan(steerAngle * kPi / 180.f) / wheelBase * dt;
+    position += Forward() * (speed * dt);
+    wheelSpin -= speed / std::max(0.1f, type->wheelRadius) * dt;
+}
+
+void Vehicle::AppendDraws(std::vector<DynamicDraw>& out, bool night) const {
+    if (!type || !type->gpu) return;
+    const GpuModel* model = type->gpu;
+    const Mat4 body = World();
+
+    DynamicDraw bodyDraw;
+    bodyDraw.model = model;
+    bodyDraw.world = body;
+    bodyDraw.tint = tint;
+    if (const GpuLayer* layer = model->Layer(night ? "night" : "day")) bodyDraw.layers.push_back(layer);
+    else if (const GpuLayer* day = model->Layer("day")) bodyDraw.layers.push_back(day);
+    out.push_back(bodyDraw);
+
+    // wheels: spin around the axle (Z) through the wheel centre, front wheels also steer (Y)
+    auto wheel = [&](const char* layerName, const Vec3& pivot, float steerDegrees) {
+        const GpuLayer* layer = model->Layer(layerName);
+        if (!layer) return;
+        DynamicDraw w;
+        w.model = model;
+        w.layers = {layer};
+        w.world = body * Mat4::Translate(pivot) * Mat4::RotateY(steerDegrees * kPi / 180.f) *
+                  Mat4::RotateZ(wheelSpin) * Mat4::Translate(pivot * -1.f);
+        out.push_back(w);
+    };
+    wheel("frontwheelleft", type->frontLeftPivot, steerAngle);
+    wheel("frontwheelright", type->frontRightPivot, steerAngle);
+    wheel("rearwheels", type->rearPivot, 0);
+
+    if (night || lightsOn) {
+        for (const char* lightLayer : {"light", "lightcar"}) {
+            const GpuLayer* layer = model->Layer(lightLayer);
+            if (!layer) continue;
+            DynamicDraw light;
+            light.model = model;
+            light.layers = {layer};
+            light.world = body;
+            light.blend = BlendMode::Additive;
+            light.emissive = std::string(lightLayer) == "lightcar" ? 1.f : 0.f;
+            out.push_back(light);
+        }
+    }
+}
+
+}  // namespace reborn

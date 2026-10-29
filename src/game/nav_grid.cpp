@@ -70,6 +70,7 @@ void NavGrid::Build(const Level& level) {
     mCellsX = (int)(mTilesX * kTileSize / kCellSize);
     mCellsZ = (int)(mTilesZ * kTileSize / kCellSize);
     mWalkable.assign((size_t)mCellsX * mCellsZ, 0);
+    mObstacle.assign((size_t)mCellsX * mCellsZ, 0);
     mRoad.assign((size_t)mTilesX * mTilesZ, 0);
     mTileHeight.assign((size_t)mTilesX * mTilesZ, 0.f);
     mRoadTiles.clear();
@@ -372,6 +373,34 @@ bool NavGrid::OpenBuilding(const LevelBuilding& building) {
     LogInfo("NavGrid: opened building %d (%s), %d cells", building.id, building.name.c_str(), opened);
     AddFloorHeights(building);
     return opened > 0;
+}
+
+void NavGrid::AddObstacle(const Vec3& centre, float radius, int delta) {
+    const int x0 = CellOf(centre.x - radius), x1 = CellOf(centre.x + radius);
+    const int z0 = CellOf(centre.z - radius), z1 = CellOf(centre.z + radius);
+    for (int z = z0; z <= z1; ++z)
+        for (int x = x0; x <= x1; ++x) {
+            if (!InGrid(x, z)) continue;
+            const float cx = (x + 0.5f) * kCellSize - centre.x, cz = (z + 0.5f) * kCellSize - centre.z;
+            if (cx * cx + cz * cz > radius * radius) continue;
+            uint8_t& count = mObstacle[(size_t)z * mCellsX + x];
+            count = (uint8_t)std::clamp((int)count + delta, 0, 255);
+        }
+}
+
+void NavGrid::AddObstacleBox(const Vec3& centre, const Vec3& forward, float halfLength, float halfWidth, int delta) {
+    const float reach = std::sqrt(halfLength * halfLength + halfWidth * halfWidth);
+    const int x0 = CellOf(centre.x - reach), x1 = CellOf(centre.x + reach);
+    const int z0 = CellOf(centre.z - reach), z1 = CellOf(centre.z + reach);
+    for (int z = z0; z <= z1; ++z)
+        for (int x = x0; x <= x1; ++x) {
+            if (!InGrid(x, z)) continue;
+            const float dx = (x + 0.5f) * kCellSize - centre.x, dz = (z + 0.5f) * kCellSize - centre.z;
+            const float along = dx * forward.x + dz * forward.z, across = dx * -forward.z + dz * forward.x;
+            if (std::fabs(along) > halfLength || std::fabs(across) > halfWidth) continue;
+            uint8_t& count = mObstacle[(size_t)z * mCellsX + x];
+            count = (uint8_t)std::clamp((int)count + delta, 0, 255);
+        }
 }
 
 bool NavGrid::LineWalkable(const Vec3& a, const Vec3& b) const {

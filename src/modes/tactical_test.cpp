@@ -36,6 +36,7 @@ void TacticalMode::StartTestSequence(const IniFile& ini) {
     mTest.hasDrive = ParseXZ(ini.Get("test", "driveto"), mTest.driveTo);
     mTest.unload = ini.GetInt("test", "unload", 0) != 0;
     mTest.follow = ini.GetInt("test", "followcamera", 0) != 0;
+    mTest.steal = ini.GetInt("test", "stealcar", 0) != 0;
     mTest.step = TestStep::Walk;
     if (mTest.hasMove)
         for (Agent& a : mWorld.Agents())
@@ -46,16 +47,29 @@ void TacticalMode::UpdateTestSequence(GameContext& ctx) {
     std::vector<Agent*> gang;
     for (Agent& a : mWorld.Agents())
         if (a.team == Team::Player && a.alive) gang.push_back(&a);
-    Car* car = PlayerCar();
+    Car* car = mTest.carId ? mWorld.FindCar(mTest.carId) : PlayerCar();
     auto everyone = [&](auto predicate) { return std::all_of(gang.begin(), gang.end(), predicate); };
 
     if (mTest.step == TestStep::Walk && everyone([](Agent* a) { return !a->IsMoving(); })) {
         mTest.step = TestStep::Board;
+        if (mTest.steal && !gang.empty()) {   // the nearest car of the traffic
+            float best = 1e9f;
+            for (Car& c : mWorld.Cars())
+                if (c.traffic && DistanceXZ(c.vehicle.position, gang.front()->position) < best) {
+                    best = DistanceXZ(c.vehicle.position, gang.front()->position);
+                    car = &c;
+                }
+            if (car) LogInfo("autotest: stealing the %s %.0f m away", car->vehicle.type->id.c_str(), best);
+        }
+        if (car) mTest.carId = car->id;
         if (mTest.board && car)
             for (Agent* a : gang) mWorld.Board(*a, *car);
     } else if (mTest.step == TestStep::Board &&
                everyone([](Agent* a) { return a->InVehicle() || (!a->IsMoving() && !a->boardingVehicleId); })) {
         mTest.step = TestStep::Drive;
+        if (car)
+            LogInfo("autotest: %zu of %zu men in the %s (%s)", car->passengers.size(), gang.size(), car->vehicle.type->id.c_str(),
+                    car->npcDriver ? "a stranger still at the wheel" : "no stranger at the wheel");
         if (mTest.hasDrive && car) mWorld.DriveTo(*car, mTest.driveTo);
     } else if (mTest.step == TestStep::Drive && car && car->routeIndex >= car->route.size() &&
                std::fabs(car->vehicle.speed) < 0.1f) {
@@ -63,6 +77,7 @@ void TacticalMode::UpdateTestSequence(GameContext& ctx) {
         if (mTest.unload) {
             car->selected = true;
             UnloadSelectedCars();
+            LogInfo("autotest: everybody out (%zu left inside)", car->passengers.size());
         }
     }
     if (mTest.follow) {

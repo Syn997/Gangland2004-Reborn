@@ -75,6 +75,10 @@ public:
     /// darker, like the original. `darkness` 0..1 fades it in; `areas` are the buildings' footprints (x0, z0, x1, z1)
     /// for the people.
     void SetInteriorFocus(const std::vector<int>& buildings, const std::vector<std::array<float, 4>>& areas, float darkness);
+    /// The original's fog of war on the city: what nobody of yours has seen stays black. `cells` one byte per
+    /// `cellSize` square (0 = never seen, 255 = explored), rows along +Z; null turns it off. Uploaded only when
+    /// `version` changes.
+    void SetExploration(const std::vector<uint8_t>* cells, int width, int height, float cellSize, unsigned version);
     void Draw(const RtsCamera& camera, int width, int height, const RenderSettings& settings,
               const Lighting& lighting);
 
@@ -141,6 +145,10 @@ private:
 
     ShaderProgram mWorldProgram, mCharacterProgram, mShadowProgram, mCharacterShadowProgram;
     GLuint mShadowFramebuffer = 0, mShadowTexture = 0;
+    GLuint mExploredTexture = 0;           // SetExploration
+    bool mExplorationOn = false;
+    unsigned mExploredVersion = ~0u;
+    float mExploredScaleX = 0, mExploredScaleZ = 0;   // world metres -> texture coordinates
     GLuint mPortraitFramebuffer = 0, mPortraitDepth = 0;
     std::map<int, GLuint> mPortraitTextures;   // key -> colour texture
     static constexpr int kShadowMapSize = 4096;

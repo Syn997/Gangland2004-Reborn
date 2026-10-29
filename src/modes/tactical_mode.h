@@ -246,6 +246,8 @@ private:
     struct TestSequence {
         bool active = false, hasMove = false, run = false, board = false, hasDrive = false, unload = false;
         bool follow = false;
+        bool steal = false;    // [Test] StealCar = 1: board the nearest car of the traffic instead of your own
+        int carId = 0;         // the car the gang boards
         Vec3 moveTo, driveTo;
         TestStep step = TestStep::Walk;
     };
@@ -256,6 +258,10 @@ private:
     Minimap mMinimap;
     bool mMinimapVisible = true;  // ui.showminimap
     bool mMinimapDirty = true;    // the walk grid changed (a building opened): new map picture
+    bool mFogOfWar = true;        // [Scenario] FogOfWar = 0 turns the original's black unexplored city off
+    std::string mRestoredFog;     // a saved game's explored parts, applied once the minimap has its map
+    /// False where your men have never been (with the fog of war on): nothing there is shown.
+    bool Seen(const Vec3& position) const;
     void UpdateMinimap(GameContext& ctx);
     /// Like the original: while the selected man is inside an opened building, the world outside it darkens.
     void UpdateInteriorFocus(GameContext& ctx, float dt);

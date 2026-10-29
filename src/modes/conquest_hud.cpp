@@ -71,8 +71,10 @@ void ConquestMode::QueueMarkers(GameContext& ctx) {
             DynamicDraw d;
             d.model = arrows;
             for (const GpuLayer& layer : arrows->layers) d.layers.push_back(&layer);
-            const float bob = 0.12f * std::sin(mRealTime * 3.f);
-            d.world = Mat4::Translate(door + Vec3(0, bob, 0)) * Mat4::RotateY(std::atan2(-out.x, -out.z));
+            // gangland.exe 0x4e3310: 3 m up, pulsing in size: sin(time * 5) * 0.2 + 1.1
+            const float pulse = std::sin(mRealTime * 5.f) * 0.2f + 1.1f;
+            d.world = Mat4::Translate(door + Vec3(0, 3.f, 0)) * Mat4::RotateY(std::atan2(-out.x, -out.z)) *
+                      Mat4::Scale(pulse);
             d.emissive = 0.6f;
             ctx.renderer.dynamics.push_back(d);
         }

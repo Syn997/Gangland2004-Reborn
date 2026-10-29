@@ -19,7 +19,8 @@
 //      dialog.buttons = {Tr("I'm on it!")};
 //      const int clicked = DrawNpcDialog(hud.Layout(), dialog);      // -1 = none this frame
 //
-//  The box is a HudLayout box ("NpcDialog", TopCentre) so it scales with the rest of the HUD.
+//  The box is a HudLayout box ("NpcDialog", Centre: the original centres the dialog on the screen,
+//  gangland.exe 0x442263) so it scales with the rest of the HUD. At most two buttons (the original has two places).
 // =====================================================================================================
 #pragma once
 
@@ -34,7 +35,7 @@ struct NpcDialog {
     unsigned portraitTexture = 0;   // a rendered portrait (Renderer::PortraitTexture); wins over the picture
     std::string portraitImage;      // a picture (VFS path); empty = none
     std::string name, text;
-    std::vector<std::string> buttons;   // right to left order is reversed: the first is the rightmost
+    std::vector<std::string> buttons;   // the first is the right one, the second the left one
 };
 
 /// Draws the dialog (between HudLayout::Begin and the end of the Ui frame); returns the button clicked this frame.

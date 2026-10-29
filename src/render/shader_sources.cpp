@@ -80,8 +80,16 @@ uniform float uAlphaRef;        // fragments with less alpha are discarded
 uniform float uBlendMode;
 uniform float uWater;           // 0 = no water, 1/2 = water layer of either flow direction
 uniform float uTime;            // seconds
+uniform sampler2D uExplored;    // the fog of war (Renderer::SetExploration): 0 = never seen
+uniform vec4 uExploredScale;    // xy: world metres -> texture coordinates; 0 = no fog of war
 
 out vec4 oColor;
+
+// The original's fog of war: what your men have never seen is black. Glowing marks (markers, rings) stay.
+float Explored() {
+    if (uExploredScale.x <= 0.0 || uEmissive >= 0.5) return 1.0;
+    return texture(uExplored, vWorld.xz * uExploredScale.xy).r;
+}
 
 // `diffuse` = how directly the sun hits the surface; grazing light needs a larger depth bias
 // against shadow acne (stripes), steep light a small one so contact shadows stay tight.
@@ -120,11 +128,12 @@ void main() {
     vec3 color = tex.rgb * uColor.rgb * light;
 
     float fog = clamp(1.0 - exp(-uFogDensity * length(vWorld - uEye)), 0.0, 1.0);
+    float seen = Explored();
     if (uBlendMode > 1.5) {                     // additive: fade out in the haze instead of tinting
-        oColor = vec4(tex.rgb * uColor.rgb * (1.0 - fog), tex.a);
+        oColor = vec4(tex.rgb * uColor.rgb * (1.0 - fog) * seen, tex.a);
         return;
     }
-    oColor = vec4(mix(color, uFogColor, fog), uBlendMode > 0.5 ? tex.a * uColor.a : 1.0);
+    oColor = vec4(mix(color, uFogColor, fog) * seen, uBlendMode > 0.5 ? tex.a * uColor.a : 1.0);
 }
 )GLSL";
 

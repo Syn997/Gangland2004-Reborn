@@ -351,7 +351,9 @@ void TacticalMode::DrawRecruitLabels(GameContext& ctx) {
         for (const Business::Recruit& r : b.recruits) {
             const Agent* a = mWorld.FindAgent(r.agentId);
             float x, y;
-            if (!a || !a->alive || !ProjectToCanvas(ctx, a->position + Vec3(0, a->type->Height() + 0.9f, 0), x, y)) continue;
+            if (!a || !a->alive || !Seen(a->position) ||
+                !ProjectToCanvas(ctx, a->position + Vec3(0, a->type->Height() + 0.9f, 0), x, y))
+                continue;
             const std::string text = "FOR HIRE " + Dollars(a->type->Stats().recruitCost);
             const float w = ui.TextWidth(font, text) + 10;
             ui.Rect(x - w * 0.5f, y - 2, w, 19, {0, 0, 0, 0.55f});

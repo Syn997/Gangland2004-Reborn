@@ -64,7 +64,7 @@ const std::vector<std::pair<const char*, HudBox>>& Defaults() {
         {"Messages", {A::TopCentre, 0, 200, 0, 0}},        // on-screen messages (OnScreenMessageList)
         {"MessageStep", {A::TopCentre, 0, 38, 0, 0}},
         // the talk dialog (telephoneview/dialogbackgroundnew*.png), the store manager's deal dialog
-        {"NpcDialog", {A::TopCentre, -256, 515, 512, 256}},
+        {"NpcDialog", {A::Centre, -256, -128, 512, 256}},   // centred (gangland.exe 0x442263)
         {"DealDialog", {A::TopCentre, -256, 515, 512, 256}},
     };
     return boxes;
@@ -77,6 +77,7 @@ HudAnchor ParseAnchor(const std::string& text, HudAnchor fallback) {
     if (t == "bottomleft") return A::BottomLeft;
     if (t == "bottomright") return A::BottomRight;
     if (t == "topcentre" || t == "topcenter") return A::TopCentre;
+    if (t == "centre" || t == "center") return A::Centre;
     return fallback;
 }
 
@@ -131,7 +132,8 @@ void HudLayout::Begin(Ui& ui, float userScale) {
 HudLayout::CanvasRect HudLayout::ToCanvas(const HudBox& b) const {
     float px = b.x * mScale, py = b.y * mScale;
     if (IsRight(b.anchor)) px = mWindowWidth - px;
-    if (b.anchor == A::TopCentre) px = mWindowWidth * 0.5f + px;
+    if (b.anchor == A::TopCentre || b.anchor == A::Centre) px = mWindowWidth * 0.5f + px;
+    if (b.anchor == A::Centre) py = mWindowHeight * 0.5f + py;
     if (IsBottom(b.anchor)) py = mWindowHeight - py;
     const float s = mScale / mUi->Scale();
     return {mUi->VisibleLeft() + px / mUi->Scale(), mUi->VisibleTop() + py / mUi->Scale(), b.w * s, b.h * s};
