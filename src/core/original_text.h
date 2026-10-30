@@ -59,6 +59,10 @@ inline constexpr uint32_t kSafehouseLost = 0x68dddc;
 inline constexpr uint32_t kSafehouseTaken = 0x68ddc0;
 // experience (0x4c9d60)
 inline constexpr uint32_t kMaxXp = 0x68c058;
+inline constexpr uint32_t kGainedLevel = 0x68c024;       // "%s ..." a man of yours
+inline constexpr uint32_t kCombatLevel = 0x68c038;       // "%s ... %d" the hero
+inline constexpr uint32_t kBusinessLevel = 0x68c000;
+inline constexpr uint32_t kLeadershipLevel = 0x68bfdc;
 // the function bar's help lines
 inline constexpr uint32_t kHelpMedikit = 0x6858d0;
 inline constexpr uint32_t kHelpReload = 0x6858bc;

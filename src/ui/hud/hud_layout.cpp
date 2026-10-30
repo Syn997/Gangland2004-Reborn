@@ -23,11 +23,15 @@ const std::vector<std::pair<const char*, HudBox>>& Defaults() {
         {"CapoPortrait", {A::TopLeft, 4, 2, 128, 128}},
         {"CapoFace", {A::TopLeft, 7, 5, 86, 86}},          // the picture inside the frame's blue window
         {"CapoHealth", {A::TopLeft, 9, 97, 82, 4}},        // green bar in the frame's black strip
+        {"CapoXp", {A::TopLeft, 9, 106, 82, 4}},           // yellow: the way to the next level (0x4524c0)
+        {"CapoStar", {A::TopLeft, 8, 8, 16, 16}},          // leaderbar/staranim.dds, a second one 16 px right
         // the caposottos: leaderbar/child_background.png panels (92 x 116 of the 128 x 128 picture) right of the
         // capo, 94 px apart (0x44ff60: at 94 / 188 / 282 in the bar); portrait 86 x 70 at 4, 6 (0x450fc3)
         {"CaposottoPanel", {A::TopLeft, 98, 2, 128, 128}},
         {"CaposottoFace", {A::TopLeft, 102, 8, 86, 70}},
         {"CaposottoHealth", {A::TopLeft, 105, 87, 80, 5}},   // in the panel's black strip (0x409df0: 7, 85)
+        {"CaposottoXp", {A::TopLeft, 105, 97, 80, 5}},       // 0x409df0: 7, 96, yellow
+        {"CaposottoStar", {A::TopLeft, 103, 10, 16, 16}},    // 0x409df0: 5, 9
         {"CaposottoStep", {A::TopLeft, 94, 0, 0, 0}},        // x = distance between two panels, the men move on as much
         // his men: 32 x 32 icons to the right, a health bar and a status box under each
         {"CrewIcon", {A::TopLeft, 108, 4, 32, 32}},
@@ -52,6 +56,8 @@ const std::vector<std::pair<const char*, HudBox>>& Defaults() {
         {"SelectedPortrait", {A::BottomLeft, 4, 179, 128, 128}},
         {"SelectedFace", {A::BottomLeft, 7, 176, 86, 86}},
         {"SelectedHealth", {A::BottomLeft, 9, 82, 82, 4}},
+        {"SelectedXp", {A::BottomLeft, 9, 73, 82, 4}},
+        {"SelectedStar", {A::BottomLeft, 8, 171, 16, 16}},
         {"WeaponIcon", {A::BottomLeft, 97, 180, 32, 32}},
         {"KillsIcon", {A::BottomLeft, 97, 146, 32, 32}},
         {"PanelText", {A::BottomLeft, 37, 7, 0, 0}},       // number next to an icon: x / y from its top left

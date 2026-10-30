@@ -649,6 +649,21 @@ int CmdRemoveContract(lua_State* L) {
 
 int CmdNothing(lua_State*) { return 0; }
 
+int CmdAddCombatXp(lua_State* L) {
+    // charactercmd.addcombatxp(character, xp): experience for a leader (heroes, heirs; 0x584680)
+    Agent* a = UnitArg(L, 1);
+    if (a && a->alive && leaders::CanLead(a->type)) W(L).AddXp(*a, (float)luaL_checknumber(L, 2));
+    return 0;
+}
+
+int CharGetLevel(lua_State* L) {
+    // character.getlevel(character): his level, 0-based like the original (0x582870)
+    Agent* a = UnitArg(L, 1);
+    if (!a) return 0;
+    lua_pushnumber(L, a->level);
+    return 1;
+}
+
 int WorldWinLoseCheckOtherFamilies(lua_State* L) {
     // world.winlose_checkotherfamilies(on) (FUN_0058c330: world+0xE4)
     Api(L).checkOtherFamilies = lua_toboolean(L, 1) != 0;
@@ -1081,6 +1096,7 @@ int WorldFamilySetup(lua_State* L) {
     Agent* capo = W(L).Spawn(f->F().ai ? "HOODLUM_LEADER" : "HERO", f->F().ai ? Team::Enemy : Team::Player, at, 0);
     if (!capo) return 0;
     f->F().capo = capo->id;
+    capo->xp = Host(L).HostCapoStartXp(f->id);   // the hero's experience from the chapters before (0x509140)
     JoinFamily(L, *f, *capo, true);
     capo->selected = !f->F().ai;
     return 0;
@@ -1283,10 +1299,10 @@ void OriginalApi::Register(lua_State* L, OriginalRuntime& runtime) {
         {"character", "getposition", CharGetPosition}, {"character", "getlife", CharGetLife},
         {"character", "isactive", CharIsActive}, {"character", "gettype", CharGetType},
         {"character", "getuiname", CharGetUiName}, {"character", "getfamily", CharGetFamily},
-        {"character", "getvisualtype", CharGetVisualType}, {"character", "issuperunit", CharIsSuperUnit},
+        {"character", "getvisualtype", CharGetVisualType}, {"character", "getlevel", CharGetLevel}, {"character", "issuperunit", CharIsSuperUnit},
         {"character", "hascontract", CmdHasContract},
         {"charactercmd", "setcontract", CmdSetContract}, {"charactercmd", "hascontract", CmdHasContract},
-        {"charactercmd", "removecontract", CmdRemoveContract}, {"charactercmd", "addcombatxp", CmdNothing},
+        {"charactercmd", "removecontract", CmdRemoveContract}, {"charactercmd", "addcombatxp", CmdAddCombatXp},
         {"charactercmd", "setavailabletounitmanager", CmdNothing}, {"charactercmd", "setweapon", CmdSetWeapon},
         {"charactercmd", "setposition", CmdSetPosition}, {"charactercmd", "setdirection", CmdSetDirection},
         {"charactercmd", "setname", CmdSetName}, {"charactercmd", "setnpcbosscontrolled", CmdSetNpcBossControlled},

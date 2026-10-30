@@ -298,16 +298,22 @@ void TacticalMode::UpdateLeaders(GameContext& ctx) {
     Agent* capo = mWorld.FindAgent(CapoId());
     if (!capo || !capo->alive) return;
     if (mCapoXpCap < 0) mCapoXpCap = capo->xp + std::max(0, ctx.level.Info().GetInt("logic", "maxcapoxp", 1000000));
-    if (capo->xp > mCapoXpCap) {
-        capo->xp = mCapoXpCap;
-        if (!mCapoXpCapSaid) Say(OriginalText(text::kMaxXp));
+    capo->maxXp = std::max(1, mCapoXpCap);
+    if (capo->xp > mCapoXpCap) capo->xp = mCapoXpCap;
+    if (capo->xp >= mCapoXpCap && !mCapoXpCapSaid && capo->team == Team::Player) {
+        Say(OriginalText(text::kMaxXp));
         mCapoXpCapSaid = true;
     }
 }
 
+int TacticalMode::HeroExperience() const {
+    const Agent* capo = mWorld.FindAgent(CapoId());
+    return capo ? capo->xp : -1;
+}
+
 /// The recruiter learns: the man's hit points (0x4978f0). Reborn: the capo hires.
 void TacticalMode::HiredBy(const Agent& recruit) {
-    if (Agent* capo = mWorld.FindAgent(CapoId()); capo && capo->alive) capo->xp += (int)std::lround(recruit.health);
+    if (Agent* capo = mWorld.FindAgent(CapoId()); capo && capo->alive) mWorld.AddXp(*capo, recruit.health);
 }
 
 bool TacticalMode::CanLeadAnother(const Agent& recruit) const {

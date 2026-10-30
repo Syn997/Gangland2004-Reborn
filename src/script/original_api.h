@@ -97,6 +97,8 @@ public:
     virtual std::vector<int> HostCapoChildren(int family) { (void)family; return {}; }
     /// The family's leaders against the men they command (game/leaders.h).
     virtual leaders::Count HostLeaders(int family) { (void)family; return {}; }
+    /// The experience the family's capo starts with (the campaign hero's, kept in the profile).
+    virtual int HostCapoStartXp(int family) { (void)family; return 0; }
 };
 
 class OriginalApi {

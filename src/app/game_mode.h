@@ -104,6 +104,8 @@ public:
     virtual std::string SaveTitle() const { return ""; }
     /// Seconds of play, shown in the save list.
     virtual float PlayTime() const { return 0; }
+    /// The experience of the player's hero (the capo) right now, -1 if the mode has none (campaign profile).
+    virtual int HeroExperience() const { return -1; }
 };
 
 class GameModeRegistry {

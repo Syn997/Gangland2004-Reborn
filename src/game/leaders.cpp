@@ -15,12 +15,13 @@ namespace reborn::leaders {
 namespace {
 
 // The heroes' experience tables in gangland.exe: (track, threshold) pairs that each hero's constructor adds in
-// order (0x4a7270 MARIO, 0x4a5a20 ANGELO, 0x4a77e0 ROMANO, 0x4a7af0 SONNY); track 1 is leadership (+0x2b8).
+// order (0x4a7270 MARIO, 0x4a5a20 ANGELO, 0x4a77e0 ROMANO, 0x4a7af0 SONNY); track 0 combat (+0x2a0, vfunc
+// +0x5c), 1 leadership (+0x2b8, vfunc +0xc8), 2 business (+0x2d0, vfunc +0xc4).
 struct HeroTable {
     const char* type;
     uint32_t pairs;   // address of the first pair
     int count;        // number of pairs
-    std::array<int, 6> leadership{};
+    std::array<std::array<int, 6>, 3> tracks{};
     bool loaded = false;
 };
 HeroTable kHeroes[] = {
@@ -34,13 +35,16 @@ void LoadTable(HeroTable& h) {
     if (h.loaded) return;
     h.loaded = true;
     const std::vector<int32_t> pairs = OriginalInts(h.pairs, 2 * h.count);
-    size_t n = 0;
-    for (size_t i = 0; i + 1 < pairs.size() && n < h.leadership.size(); i += 2)
-        if (pairs[i] == 1) h.leadership[n++] = pairs[i + 1];
-    if (n < h.leadership.size()) {   // no gangland.exe: the hero never passes a threshold
-        LogWarn("leaders: %s's experience table not found in gangland.exe", h.type);
-        h.leadership.fill(1 << 30);
+    std::array<size_t, 3> n{};
+    for (size_t i = 0; i + 1 < pairs.size(); i += 2) {
+        const int track = pairs[i];
+        if (track >= 0 && track < 3 && n[(size_t)track] < 6) h.tracks[(size_t)track][n[(size_t)track]++] = pairs[i + 1];
     }
+    for (size_t t = 0; t < 3; ++t)
+        if (n[t] < 6) {   // no gangland.exe: the hero never passes a threshold
+            LogWarn("leaders: %s's experience table %zu not found in gangland.exe", h.type, t);
+            h.tracks[t].fill(1 << 30);
+        }
 }
 
 // the heirs (vtables 0x670ee0 FAMILYHENCHMAN, 0x671074 LAWYER, 0x671390 SEDUCTRESS, 0x671204 NPCBOSS)
@@ -86,14 +90,28 @@ int LeadershipLevel(const Agent& agent) {
     const HeroTable* hero = HeroOf(agent.type);
     if (!hero) return 0;
     int level = 0;
-    while (level < 6 && agent.xp >= hero->leadership[(size_t)level]) ++level;
+    while (level < 6 && agent.xp >= hero->tracks[1][(size_t)level]) ++level;
+    return level;
+}
+
+int HeroThreshold(const CharacterType* type, int track, int index) {
+    const HeroTable* hero = HeroOf(type);
+    if (!hero || track < 0 || track > 2 || index < 0 || index > 5) return -1;
+    return hero->tracks[(size_t)track][(size_t)index];
+}
+
+int HeroLevel(const Agent& agent, int track) {
+    const HeroTable* hero = HeroOf(agent.type);
+    if (!hero || track < 0 || track > 2) return 0;
+    int level = 0;
+    while (level < 6 && agent.xp >= hero->tracks[(size_t)track][(size_t)level]) ++level;
     return level;
 }
 
 int LeadershipXp(const CharacterType* type, int level) {
     const HeroTable* hero = HeroOf(type);
     if (!hero || level < 0 || level > 6) return -1;
-    return level == 0 ? 0 : hero->leadership[(size_t)level - 1];
+    return level == 0 ? 0 : hero->tracks[1][(size_t)level - 1];
 }
 
 int MenLedBy(const Agent& leader, bool asCapo, BossMode mode) {

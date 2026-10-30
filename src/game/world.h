@@ -94,7 +94,9 @@ struct Agent {
     // the Dynasty (game/dynasty.h)
     bool busy = false;                   // "do not disturb": cannot be selected or ordered
     bool invulnerable = false;           // takes no damage (the wife while a child is on the way)
-    int xp = 0;                          // experience: damage dealt, men hired (game/leaders.h); children inherit it
+    int xp = 0;                          // experience: damage dealt, men hired (game/character_levels.h)
+    int level = 0;                       // 0-based (Character+0xA0): 3 levels, heroes 6
+    int maxXp = 0;                       // > 0: experience stops here (the capo: the map's MaxCapoXP)
     int kills = 0;                       // men he killed (the HUD's skull; saved with the game)
     bool removed = false;                // taken out of the game (a child that grew up): not drawn, not hit
 
@@ -225,6 +227,9 @@ public:
     void Remove(Agent& agent);
     /// Damage from outside the fight (scripts: charactercmd.damage); kills at 0 health.
     void Hurt(Agent& victim, float amount, Agent* attacker = nullptr) { Damage(victim, amount, attacker); }
+    /// Experience for a man (game/character_levels.h); a family's men level up, onLevelUp tells.
+    void AddXp(Agent& agent, float amount);
+    std::function<void(Agent& agent, const char* kind, int level)> onLevelUp;
     WorldTuning& Tuning() { return mTuning; }
 
     // --- saved games: objects keep their ids, so missions can refer to them after loading

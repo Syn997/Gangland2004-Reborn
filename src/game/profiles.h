@@ -23,6 +23,7 @@
 // =====================================================================================================
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,9 @@ struct Profile {
     std::string portrait = "mario";
     Difficulty difficulty = Difficulty::Normal;
     std::vector<std::string> completed;   // campaign mission ids (level ini paths, lower case)
+    /// The experience the hero earned in each chapter (mission id -> XP), like the original's profile
+    /// ([level_N_D] hero_xp, 0x5095c0): a chapter starts the hero with the sum of the chapters before it.
+    std::map<std::string, int> heroXp;
     std::string created, lastPlayed;
     std::string folder;                   // disk folder of the profile and its saves
 

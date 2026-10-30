@@ -32,6 +32,7 @@
 #include "core/math_types.h"
 #include "render/scene_types.h"
 
+#include <array>
 #include <map>
 #include <memory>
 #include <string>
@@ -70,8 +71,12 @@ struct CharacterStats {
     float hitPoints = 200;
     float walkSpeed = 1.65f, runSpeed = 4.5f;   // m/s
     float visualRange = 30;                     // metres
-    float accuracy = 100;                       // percent, multiplies the weapon's accuracy
-    float damageTaken = 100;                    // percent of incoming damage that hurts ("Armor")
+    float accuracy = 100;                       // [Levels] Accuracy1 (aim error at level 1, lower is better)
+    float damageTaken = 100;                    // [Levels] Armor1: percent of incoming damage that hurts
+    // [Levels] per level 1-6 (game/character_levels.h); missing ones as the original: 100 / 100 / 0
+    std::array<float, 6> accuracyLevels{100, 100, 100, 100, 100, 100};
+    std::array<float, 6> armorLevels{100, 100, 100, 100, 100, 100};
+    std::array<int, 6> loyaltyLevels{};
     float woundedBelow = 30;                    // percent of hit points: wounded animations below this
     int recruitCost = 0;                        // $ to hire one (RecruitCost)
     int foodUpkeep = 0, liquorCost = 0;         // FoodUpkeep, LiquorCost

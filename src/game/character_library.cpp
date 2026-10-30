@@ -377,8 +377,14 @@ void CharacterType::LoadStats() {
         mStats.runSpeed = ini.GetFloat("properties", "runspeed", mStats.runSpeed / kCentimetres) * kCentimetres;
         mStats.visualRange = ini.GetFloat("properties", "visualrange", mStats.visualRange);
         mStats.woundedBelow = ini.GetFloat("properties", "deterioationlimit", mStats.woundedBelow);   // sic
-        mStats.accuracy = ini.GetFloat("levels", "accuracy1", mStats.accuracy);
-        mStats.damageTaken = ini.GetFloat("levels", "armor1", mStats.damageTaken);
+        for (int n = 0; n < 6; ++n) {   // 0x4b4de0 reads AccuracyN / ArmorN / LoyaltyN, N = 1-6
+            const std::string i = std::to_string(n + 1);
+            mStats.accuracyLevels[(size_t)n] = ini.GetFloat("levels", "accuracy" + i, 100.f);
+            mStats.armorLevels[(size_t)n] = ini.GetFloat("levels", "armor" + i, 100.f);
+            mStats.loyaltyLevels[(size_t)n] = ini.GetInt("levels", "loyalty" + i, 0);
+        }
+        mStats.accuracy = mStats.accuracyLevels[0];
+        mStats.damageTaken = mStats.armorLevels[0];
         mStats.recruitCost = ini.GetInt("properties", "recruitcost", 0);
         mStats.foodUpkeep = ini.GetInt("properties", "foodupkeep", 0);
         mStats.liquorCost = ini.GetInt("properties", "liquorcost", 0);

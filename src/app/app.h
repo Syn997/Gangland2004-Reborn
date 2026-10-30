@@ -113,6 +113,9 @@ private:
     void DrawCampaign();
     void StartCampaignMission(const CampaignMission& mission);
     void ReportMissionResult(bool won);
+    /// The hero's experience from the profile's chapters before this one, and a chapter scenario with it.
+    int HeroXpBefore(const std::string& missionId);
+    Scenario ChapterScenario(const std::string& level);
 
     // --- app_settings_screen.cpp
     void DrawSettings();

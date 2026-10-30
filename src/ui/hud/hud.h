@@ -110,6 +110,8 @@ private:
     void DrawFunctionBar(const HudState& state, HudActions& actions);
     void DrawBossCorner(const HudState& state, HudActions& actions);
     void DrawMessages(const HudState& state);
+    /// The level stars and the yellow experience bar of a leader / the selected man (game/character_levels.h).
+    void LevelMarks(const Agent& agent, const HudBox& bar, const HudBox& star);
     void Portrait(const Agent& agent, unsigned picture, const std::string& frame, const HudBox& box, const HudBox& face,
                   const HudBox& health, bool selected);
     void ManClicked(const Agent* agent, HudActions& actions);

@@ -84,6 +84,7 @@ public:
     bool CanSave(std::string& reason) const override;
     void WriteSave(SaveWriter& out) override;
     float PlayTime() const override { return mTime; }
+    int HeroExperience() const override;
     void AppendViewers(std::vector<Vec3>& out) const override;
 
 protected:
@@ -235,6 +236,8 @@ private:
     float mProposalOpenedAt = 0;
     bool mTestDynasty = false;               // [Test] Dynasty = 1: the automated run marries and has a child
     float mTestReportFamiliesAt = -1;        // [Test] ReportFamilies = seconds: log who is left of each family
+    float mTestReportXpAt = -1;              // [Test] ReportXp = seconds: log everybody's experience and level
+    float mTestAddXpAt = -1, mTestAddXp = 0; // [Test] AddXp = seconds, xp: each of your men gets it three times
     float mTestDynastyAt = 0;
 
     struct MoneyPop {

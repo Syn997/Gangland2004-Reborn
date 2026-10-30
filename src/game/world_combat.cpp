@@ -17,6 +17,7 @@
 #include "audio/audio.h"
 #include "core/log.h"
 #include "core/strings.h"
+#include "game/character_levels.h"
 #include "game/character_library.h"
 #include "game/level.h"
 #include "game/weapons.h"
@@ -224,7 +225,9 @@ void World::FireShot(Agent& shooter, Agent& target) {
         return;
     }
     const float distance = DistanceXZ(shooter.position, target.position);
-    float chance = weapon.accuracy / 100.f * shooter.type->Stats().accuracy / 100.f;
+    // the shooter's aim error at his level (lower is better, 0x4aaf60): level 1 of a common man (100) aims as the
+    // weapon says, better men hit more often. Reborn keeps a hit chance until milestone 9D aims the shots.
+    float chance = weapon.accuracy / 100.f * 100.f / std::max(10.f, levels::Accuracy(shooter));
     // guns lose accuracy with distance; a punch or a swing either reaches or it does not
     if (!weapon.IsMelee()) chance *= 1.f - 0.5f * std::clamp(distance / std::max(0.1f, weapon.range), 0.f, 1.f);
     if (BehindCover(target, shooter)) chance *= 0.5f;
@@ -248,13 +251,19 @@ void World::Damage(Agent& victim, float amount, Agent* attacker) {
                              : victim.team == Team::Enemy ? mTuning.enemyDamageTaken
                                                           : 1.f;
     const float before = victim.health;
-    victim.health -= amount * victim.type->Stats().damageTaken / 100.f * mTuning.damageScale * difficulty;
+    // his level's armour takes its share (0x4aa910: ArmorN percent of the damage hurts)
+    victim.health -= amount * levels::Armor(victim) / 100.f * mTuning.damageScale * difficulty;
     // the attacker learns from it: experience = the damage, at most what the victim had left (0x4aa180)
-    if (attacker && attacker != &victim) attacker->xp += (int)std::lround(std::min(before, before - victim.health));
+    if (attacker && attacker != &victim) AddXp(*attacker, std::min(before, before - victim.health));
     if (attacker && onHit) onHit(victim, *attacker);
     // fight back when hit out of the blue
     if (attacker && victim.Armed() && victim.team != Team::Civilian && !victim.targetId) victim.targetId = attacker->id;
     if (victim.health <= 0) Kill(victim, attacker);
+}
+
+void World::AddXp(Agent& agent, float amount) {
+    // a family's men level up (Character+0x1AC set); civilians only collect experience
+    levels::AddXp(agent, amount, agent.team != Team::Civilian, onLevelUp);
 }
 
 void World::Kill(Agent& victim, Agent* killer) {

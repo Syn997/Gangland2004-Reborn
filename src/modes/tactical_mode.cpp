@@ -3,6 +3,7 @@
 #include "modes/tactical_internal.h"
 
 #include "audio/audio.h"
+#include "core/original_text.h"
 #include "core/ini_file.h"
 #include "core/log.h"
 #include "core/strings.h"
@@ -96,6 +97,11 @@ bool TacticalMode::Start(GameContext& ctx) {
     if (mFeatures.dynasty) StartDynasty(ctx, ctx.restore);
     mTestDynasty = ctx.automatedTest && ini.GetInt("test", "dynasty", 0) != 0;
     mTestReportFamiliesAt = ctx.automatedTest ? ini.GetFloat("test", "reportfamilies", -1) : -1.f;
+    mTestReportXpAt = ctx.automatedTest ? ini.GetFloat("test", "reportxp", -1) : -1.f;
+    if (const std::vector<std::string> add = SplitList(ini.Get("test", "addxp")); ctx.automatedTest && add.size() == 2) {
+        mTestAddXpAt = (float)std::atof(add[0].c_str());
+        mTestAddXp = (float)std::atof(add[1].c_str());
+    }
 
     mWorld.onBoard = [this](Agent& agent, Car& car) {
         if (agent.team != Team::Player) return;
@@ -117,6 +123,19 @@ bool TacticalMode::Start(GameContext& ctx) {
     };
     mWorld.onHit = [this](Agent& victim, Agent&) {
         if (mDynastyStarted) mDynasty.OnHit(victim, mWorldTime);
+    };
+    // your men's level-ups are announced with the reward sound (0x4c9d60)
+    mWorld.onLevelUp = [this](Agent& agent, const char* kind, int level) {
+        LogInfo("levels: %s (%s) %s level %d, %d XP", agent.name.c_str(), agent.type->Id().c_str(), kind, level, agent.xp);
+        if (agent.team != Team::Player) return;
+        const bool hero = leaders::KindOf(agent.type) == leaders::Kind::Hero;
+        const std::string kindText = kind;
+        const uint32_t message = !hero ? text::kGainedLevel
+                              : kindText == "business"   ? text::kBusinessLevel
+                              : kindText == "leadership" ? text::kLeadershipLevel
+                                                         : text::kCombatLevel;
+        Say(OriginalFormat(message, {agent.name, std::to_string(level)}));
+        GetAudio().PlaySound(kCollectSound, 0.7f);
     };
     if (ctx.automatedTest && !ctx.restore) StartTestSequence(ini);
     return true;
@@ -180,6 +199,7 @@ void TacticalMode::WriteSave(SaveWriter& out) {
         out.Set("Family", a->family);
         out.Set("Stationary", a->stationary);
         out.Set("Xp", a->xp);
+        if (a->level) out.Set("Level", a->level);
         if (a->kills) out.Set("Kills", a->kills);
         const bool gang = std::find(mPlayerIds.begin(), mPlayerIds.end(), a->id) != mPlayerIds.end();
         const bool enemy = std::find(mEnemyIds.begin(), mEnemyIds.end(), a->id) != mEnemyIds.end();
@@ -222,6 +242,7 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
             a->stationary = section.GetInt("stationary", 0) != 0;
             if (a->idleState == "in_office") mWorld.SitDown(*a);   // back on his chair
             a->xp = section.GetInt("xp", 0);
+            a->level = section.GetInt("level", 0);
             a->kills = section.GetInt("kills", 0);
             const std::string list = SaveValue(section, "list");
             if (list == "player") mPlayerIds.push_back(a->id);
@@ -330,6 +351,19 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
     }
     // [Test] HurtType = seconds, type, damage: the first living character of that type (e.g. the boss)
     // [Test] ReportFamilies = seconds: how many men of each family are still alive (family wars)
+    if (mTestAddXpAt >= 0 && mWorldTime > mTestAddXpAt) {
+        mTestAddXpAt = -1;
+        for (int id : mPlayerIds)
+            if (Agent* a = mWorld.FindAgent(id); a && a->alive)
+                for (int i = 0; i < 3; ++i) mWorld.AddXp(*a, mTestAddXp);
+    }
+    if (mTestReportXpAt >= 0 && mWorldTime > mTestReportXpAt) {
+        mTestReportXpAt = -1;
+        for (const Agent& a : mWorld.Agents())
+            if (a.xp > 0)
+                LogInfo("autotest: xp %s (%s, %s) %d XP, level %d", a.name.c_str(), a.type->Id().c_str(), TeamName(a.team),
+                        a.xp, a.level + 1);
+    }
     if (mTestReportFamiliesAt >= 0 && mWorldTime > mTestReportFamiliesAt) {
         mTestReportFamiliesAt = -1;
         std::map<int, std::pair<int, int>> count;   // family -> alive, dead

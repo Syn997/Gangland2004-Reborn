@@ -138,14 +138,40 @@ void App::HandleStartupOptions() {
         const std::string level = ChapterLevel(o.startChapter);
         if (level.empty()) LogError("no chapter %d", o.startChapter);
         else {
-            const Profile* profile = ActiveProfile();
             mCampaignMissionId = ToLower(level);
-            StartScenario(MakeChapterScenario(level, profile ? profile->name : std::string()));
+            StartScenario(ChapterScenario(level));
         }
     } else if (!o.startScenario.empty()) {
         Scenario s;
-        if (LoadScenarioFile(o.startScenario, "command line", s)) StartScenario(s);
-        else LogError("scenario not found: %s", o.startScenario.c_str());
+        if (LoadScenarioFile(o.startScenario, "command line", s)) {
+            // automated chapter tests can count for the profile's campaign ([Test] Campaign = 1)
+            if (!s.chapter.empty() && s.ini.GetInt("test", "campaign", 0) != 0) {
+                mCampaignMissionId = ToLower(s.chapter);
+                const int xp = HeroXpBefore(s.chapter);
+                s.ini = [&] {
+                    IniFile copy = s.ini;
+                    std::string text;
+                    bool family = false;
+                    for (const IniFile::Section& sec : copy.Sections()) {
+                        if (sec.name.empty()) continue;
+                        text += "[" + sec.name + "]\n";
+                        if (sec.name == "family") {
+                            family = true;
+                            text += "capoxp = " + std::to_string(xp) + "\n";
+                        }
+                        for (const auto& [k, v] : sec.values)
+                            if (!(sec.name == "family" && k == "capoxp")) text += k + " = " + v + "\n";
+                    }
+                    if (!family) text += "[family]\ncapoxp = " + std::to_string(xp) + "\n";
+                    IniFile out;
+                    out.Parse(text);
+                    return out;
+                }();
+            }
+            StartScenario(s);
+        } else {
+            LogError("scenario not found: %s", o.startScenario.c_str());
+        }
     } else if (!o.startLevel.empty()) {
         const bool numeric = o.startLevel.find_first_not_of("0123456789") == std::string::npos;
         Scenario s = numeric && !mLevels.empty() ? mLevels[std::atoi(o.startLevel.c_str()) % mLevels.size()]

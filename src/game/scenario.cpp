@@ -72,7 +72,7 @@ std::string ChapterLevel(int number) {
     return {};
 }
 
-Scenario MakeChapterScenario(const std::string& levelIniPath, const std::string& familyName) {
+Scenario MakeChapterScenario(const std::string& levelIniPath, const std::string& familyName, int capoXp) {
     Scenario s;
     s.source = "Gangland";
     s.chapter = levelIniPath;
@@ -86,7 +86,8 @@ Scenario MakeChapterScenario(const std::string& levelIniPath, const std::string&
     text += "[Units]\nPlayer = NONE\nCivilians = " + std::to_string(info.GetInt("logic", "numcivilians", 45)) +
             "\nTraffic = " + std::to_string(info.GetInt("logic", "numvehicles", 6)) + "\n";
     text += "[Features]\nFamily = 1\nEconomy = 1\nRecruiting = 1\nDynasty = 1\n";
-    if (!familyName.empty()) text += "[Family]\nName = " + familyName + "\n";
+    text += "[Family]\nCapoXp = " + std::to_string(std::max(0, capoXp)) + "\n";
+    if (!familyName.empty()) text += "Name = " + familyName + "\n";
     text += "[Conquest]\nMapSetup = " + info.Get("logic", "setup") + "\nBossGraph = " + info.Get("logic", "bossgraph") +
             "\nWorld = " + info.Get("logic", "worldscript") + "\nAIFamilies = " + std::to_string(rivals) + "\n";
     s.ini.Parse(text);

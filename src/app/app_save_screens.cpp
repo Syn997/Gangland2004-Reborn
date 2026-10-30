@@ -190,7 +190,8 @@ bool App::LoadSavedGame(const std::string& path) {
     const std::string chapter = SaveValue(save, "save", "chapter");
     if (!chapter.empty()) {   // a campaign chapter: rebuilt from the original files
         const std::string profileName = SaveValue(save, "save", "profile");
-        scenario = MakeChapterScenario(chapter, profileName == kGuestFolder ? std::string() : profileName);
+        if (mProfiles.Find(profileName)) SelectProfile(profileName);
+        scenario = ChapterScenario(chapter);
     } else if (!LoadScenarioFile(scenarioPath, "Saved game", scenario)) {
         Toast("The scenario of this save is missing.");
         LogError("load: scenario %s not found", scenarioPath.c_str());

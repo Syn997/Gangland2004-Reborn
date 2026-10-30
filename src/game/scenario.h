@@ -62,8 +62,9 @@ bool LoadScenarioFile(const std::string& diskPath, const std::string& source, Sc
 
 /// A campaign chapter straight from the original files: conquest mode, the level's own scripts
 /// ([Logic] Setup / WorldScript / BossGraph), its people and cars ([Logic] NumCivilians / NumVehicles) and its
-/// rival families (NumPlayers - 1, none if [AIPlayers] Disabled). `familyName`: the player's family.
-Scenario MakeChapterScenario(const std::string& levelIniPath, const std::string& familyName = "");
+/// rival families (NumPlayers - 1, none if [AIPlayers] Disabled). `familyName`: the player's family; `capoXp`: the
+/// experience the hero brings from the chapters before (the profile's, see game/profiles.h).
+Scenario MakeChapterScenario(const std::string& levelIniPath, const std::string& familyName = "", int capoXp = 0);
 /// The level ini of campaign chapter `number` (1 = the first Conquest map of data/maps/singleplayer.ini), or "".
 std::string ChapterLevel(int number);
 

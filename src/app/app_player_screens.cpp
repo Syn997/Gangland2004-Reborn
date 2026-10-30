@@ -284,18 +284,41 @@ void App::DrawCampaign() {
     if (mUi->Button("BACK", 34, 700, 200, 48)) GoBack();
 }
 
-void App::StartCampaignMission(const CampaignMission& mission) {
-    // the chapter straight from the original files; your family carries your profile's name
+int App::HeroXpBefore(const std::string& missionId) {
+    // the original sums the hero_xp of every chapter before this one (0x509140)
     const Profile* profile = ActiveProfile();
-    Scenario scenario = MakeChapterScenario(mission.level, profile ? profile->name : std::string());
+    if (!profile) return 0;
+    int xp = 0;
+    for (const CampaignMission& m : mCampaign.Missions()) {
+        if (m.id == ToLower(missionId)) break;
+        if (auto it = profile->heroXp.find(m.id); it != profile->heroXp.end()) xp += it->second;
+    }
+    return xp;
+}
+
+Scenario App::ChapterScenario(const std::string& level) {
+    const Profile* profile = ActiveProfile();
+    return MakeChapterScenario(level, profile ? profile->name : std::string(), HeroXpBefore(level));
+}
+
+void App::StartCampaignMission(const CampaignMission& mission) {
+    // the chapter straight from the original files; your family carries your profile's name and the hero what he
+    // learnt in the chapters before
+    Scenario scenario = ChapterScenario(mission.level);
     mCampaignMissionId = mission.id;
     StartScenario(scenario);
 }
 
 void App::ReportMissionResult(bool won) {
     Profile* profile = ActiveProfile();
-    if (!won || !profile || mCampaignMissionId.empty() || profile->HasCompleted(mCampaignMissionId)) return;
-    profile->completed.push_back(ToLower(mCampaignMissionId));
+    if (!won || !profile || mCampaignMissionId.empty()) return;
+    // what the hero learnt in this chapter is kept for the next ones (the original's EndOfLevel, 0x5095c0)
+    if (mMode && mMode->HeroExperience() >= 0) {
+        const int earned = std::max(0, mMode->HeroExperience() - HeroXpBefore(mCampaignMissionId));
+        profile->heroXp[ToLower(mCampaignMissionId)] = earned;
+        LogInfo("campaign: the hero earned %d XP in %s", earned, mCampaignMissionId.c_str());
+    }
+    if (!profile->HasCompleted(mCampaignMissionId)) profile->completed.push_back(ToLower(mCampaignMissionId));
     mProfiles.Save(*profile);
     LogInfo("campaign: %s completed %s", profile->name.c_str(), mCampaignMissionId.c_str());
 }

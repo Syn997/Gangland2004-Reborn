@@ -2,6 +2,7 @@
 #include "ui/hud/hud.h"
 
 #include "core/original_text.h"
+#include "game/character_levels.h"
 #include "core/localization.h"
 #include "core/strings.h"
 #include "core/vfs.h"
@@ -101,6 +102,23 @@ void Hud::Portrait(const Agent& agent, unsigned picture, const std::string& fram
     if (agent.busy) mLayout.Image(folder + "donotdisturb.png", box, {1, 1, 1, 0.9f});
 }
 
+void Hud::LevelMarks(const Agent& agent, const HudBox& bar, const HudBox& star) {
+    // the way to the next level: a yellow bar (0x4524c0, colour 0xffd200), full at the top level
+    int done = 0, needed = 0;
+    levels::Progress(agent, done, needed);
+    mLayout.Rect(bar, {0, 0, 0, 0.8f});
+    HudBox fill = bar;
+    fill.w *= needed > 0 ? (float)done / (float)needed : 1.f;
+    mLayout.Rect(fill, {1.f, 0.82f, 0.f, 1.f});
+    // the level as stars: one from level 2, a second from level 4; white, gold or orange by level
+    if (agent.level <= 0) return;
+    const int l = agent.level;
+    const UiColor color = l == 2 || l == 5 ? UiColor{0.78f, 0.59f, 0.2f, 1} : l == 3 ? UiColor{1.f, 0.42f, 0.f, 1} : kWhite;
+    const std::string stars = std::string(kUi) + "leaderbar/staranim.dds";   // 16 frames of 16 x 16
+    mLayout.Image(stars, star, color, 0, 0, 1.f / 16.f, 1);
+    if (l > 2) mLayout.Image(stars, star.Moved(star.w, 0), color, 0, 0, 1.f / 16.f, 1);
+}
+
 void Hud::ManIcon(const Agent& agent, const HudBox& box, bool selected) {
     const std::string icon = CharacterIcon(agent.type);
     if (icon.empty()) mLayout.Rect(box, {0.05f, 0.12f, 0.2f, 1});   // the frame's blue, empty
@@ -132,6 +150,7 @@ void Hud::DrawLeaderBar(const HudState& state, HudActions& actions) {
     const Agent& capo = *state.capo.agent;
     const HudBox& box = mLayout.Box("CapoPortrait");
     Portrait(capo, state.capoPortrait, "boss", box, mLayout.Box("CapoFace"), mLayout.Box("CapoHealth"), capo.selected);
+    LevelMarks(capo, mLayout.Box("CapoXp"), mLayout.Box("CapoStar"));
     HudBox clickArea = box;
     clickArea.w = 92;   // the frame fills the left part of its 128 x 128 picture
     if (mLayout.Hover(clickArea)) mTooltip = capo.name;
@@ -148,6 +167,7 @@ void Hud::DrawLeaderBar(const HudState& state, HudActions& actions) {
         const HudBox panel = mLayout.Box("CaposottoPanel").Moved(shift, 0);
         Portrait(a, picture, "child", panel, mLayout.Box("CaposottoFace").Moved(shift, 0),
                  mLayout.Box("CaposottoHealth").Moved(shift, 0), a.selected);
+        LevelMarks(a, mLayout.Box("CaposottoXp").Moved(shift, 0), mLayout.Box("CaposottoStar").Moved(shift, 0));
         HudBox click = panel;
         click.w = 92;
         click.h = 116;
@@ -240,6 +260,7 @@ void Hud::DrawSelected(const HudState& state, HudActions& actions) {
     const FontSpec& font = GetFontTable().Get("CharacterInfo", "Text");
     const HudBox& textAt = mLayout.Box("PanelText");
     Portrait(a, state.selectedPortrait, "boss", mLayout.Box("SelectedPortrait"), mLayout.Box("SelectedFace"), mLayout.Box("SelectedHealth"), true);
+    LevelMarks(a, mLayout.Box("SelectedXp"), mLayout.Box("SelectedStar"));
     HudBox portraitArea = mLayout.Box("SelectedPortrait");
     portraitArea.w = 92;
     if (mLayout.Hover(portraitArea)) mTooltip = a.name;

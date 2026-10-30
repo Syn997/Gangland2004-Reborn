@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -124,6 +125,10 @@ bool ProfileStore::LoadProfile(const std::string& folder, Profile& p) const {
     p.created = ini.Get("profile", "created");
     p.lastPlayed = ini.Get("profile", "lastplayed", p.created);
     for (const std::string& id : SplitList(ini.Get("campaign", "completed"))) p.completed.push_back(ToLower(id));
+    for (const std::string& entry : SplitList(ini.Get("campaign", "heroxp"))) {   // id=xp, ...
+        const size_t eq = entry.rfind('=');
+        if (eq != std::string::npos) p.heroXp[ToLower(Trim(entry.substr(0, eq)))] = std::atoi(entry.substr(eq + 1).c_str());
+    }
     return true;
 }
 
@@ -185,6 +190,9 @@ bool ProfileStore::Save(const Profile& p) const {
         << "LastPlayed = " << p.lastPlayed << "\n\n"
         << "[Campaign]\n"
         << "Completed = " << completed << "\n";
+    std::string xp;
+    for (const auto& [id, value] : p.heroXp) xp += (xp.empty() ? "" : ", ") + id + "=" + std::to_string(value);
+    out << "HeroXp = " << xp << "\n";
     return true;
 }
 

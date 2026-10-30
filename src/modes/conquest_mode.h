@@ -100,6 +100,7 @@ public:
     int HostGetSpouse(int family, bool& married) override;
     std::vector<int> HostCapoChildren(int family) override;
     leaders::Count HostLeaders(int family) override;
+    int HostCapoStartXp(int family) override;
 
 protected:
     bool PlayerInputEnabled() const override { return !Modal(); }

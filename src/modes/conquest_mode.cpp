@@ -388,6 +388,11 @@ void ConquestMode::UpdateLeaders(GameContext& ctx) {
         if (f.id != 0 && !f.lost) f.F().capo = leaders::Update(f.F(), mWorld, f.F().capo, f.F().members);
 }
 
+int ConquestMode::HostCapoStartXp(int family) {
+    // [Family] CapoXp: the campaign gives the hero what he learnt in the chapters before
+    return family == 0 && mContext ? std::max(0, mContext->scenario.ini.GetInt("family", "capoxp", 0)) : 0;
+}
+
 leaders::Count ConquestMode::HostLeaders(int family) {
     for (ScriptFamily& f : mFamilies) {
         if (f.id != family) continue;

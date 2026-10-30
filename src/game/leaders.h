@@ -54,6 +54,10 @@ bool IsSuperUnit(const CharacterType* type);
 bool IsSuperUnit(const std::string& typeId);
 /// A hero's leadership level 0-6 from his experience (other characters: 0).
 int LeadershipLevel(const Agent& agent);
+/// A hero's threshold `index` (0-5) of experience table `track` (0 combat, 1 leadership, 2 business); -1 for others.
+int HeroThreshold(const CharacterType* type, int track, int index);
+/// How many thresholds of `track` the hero's experience has passed (0-6; others: 0).
+int HeroLevel(const Agent& agent, int track);
 /// The experience a hero needs for this leadership level (0 for level 0, -1 if he cannot reach it).
 int LeadershipXp(const CharacterType* type, int level);
 /// How many men this leader commands; `asCapo`: he is the family's capo (heirs lead more then).
