@@ -1,6 +1,8 @@
 // app/dev_tools.cpp - see dev_tools.h
 #include "app/dev_tools.h"
 
+#include "core/original_text.h"
+
 #include "core/localization.h"
 #include "core/log.h"
 #include "core/strings.h"
@@ -182,20 +184,22 @@ int LocaleTest(const AppOptions& options) {
     loc.Select("auto");
     LogInfo("locale test: copy language %s, %zu entries, %zu file moves", loc.CopyLanguage().c_str(), loc.Entries(),
             loc.Redirects());
-    static const std::pair<const char*, const char*> kSamples[] = {
-        {"objective", "Do as Vincenzo orders!"}, {"missionshortdescription", "Extort the Arms Dealer!"},
-        {"onscreenmessage", "Only Vincenzo can use the phone!!"}, {"", "SAVE GAME"}, {"", "[F1] Use medic-kit"}};
+    // texts of the game, read from gangland.exe (core/original_text.h)
+    static const uint32_t kSamples[] = {text::kOnlyBossPhones, text::kLeaderInOffice, text::kHelpMedikit, text::kYouDied,
+                                        text::kEngaged};
     int translated = 0;
-    for (const auto& [category, english] : kSamples) {
-        const std::string text = loc.Get(category, english);
-        translated += text != english;
-        LogInfo("locale test:   %-28s -> %s", english, text.c_str());
+    for (uint32_t address : kSamples) {
+        const std::string english = OriginalTextRaw(address);
+        const std::string text = loc.Get("", english);
+        translated += !english.empty() && text != english;
+        LogInfo("locale test:   %-28s -> %s", english.c_str(), text.c_str());
     }
     const bool voiceMoved = GetVfs().Exists("data/locale/speech/01-01-01.ogg") &&
                             GetVfs().Origin("data/sound/voice/01-01-01.ogg") == GetVfs().Origin("data/locale/speech/01-01-01.ogg");
     LogInfo("locale test: voices %s", voiceMoved ? "data/sound/voice/ -> data/locale/speech/" : "original");
     loc.Select("english");
-    const bool english = loc.Get("objective", "Do as Vincenzo orders!") == "Do as Vincenzo orders!";
+    const std::string sample = OriginalTextRaw(text::kOnlyBossPhones);
+    const bool english = !sample.empty() && loc.Get("", sample) == sample;
     LogInfo("locale test: english setting gives the original texts: %s", english ? "yes" : "NO");
     const bool ok = english && (!loc.HasTranslation() || translated == (int)std::size(kSamples));
     LogInfo("locale test: %s", ok ? "passed" : "FAILED");

@@ -13,6 +13,8 @@
 #pragma once
 
 #include "core/random.h"
+#include "game/family.h"
+#include "game/leaders.h"
 
 #include <array>
 #include <deque>
@@ -29,22 +31,11 @@ class Level;
 class OriginalRuntime;
 class World;
 
-/// A family as the original scripts see it.
+/// A family as the original scripts see it: the family itself (game/family.h, milestone 9.2) plus the state only
+/// the original's scripts and rules need.
 struct ScriptFamily {
     int id = 0;
-    std::string name;
-    bool ai = false;
-    int capo = 0;                      // unit id of the family's capo (the leader in the field)
-    int boss = 0;                      // unit id of the boss (0: none)
-    bool npcBossControlled = false;    // the boss is run by the game (Vincenzo in chapter 1)
-    std::string bossMode = "ALL";      // NOBOSS | ALL | PARTIAL | WAR (getbossmode answers in lower case)
-    int* money = nullptr;              // where the family's money lives (the player's: the game mode's Family)
-    std::array<int, 6>* ammo = nullptr;
-    int ownMoney = 0;
-    std::array<int, 6> ownAmmo{};
-    int kills = 0;
-    int spouse = 0;
-    std::vector<int> members;          // unit ids (soldiers, workers, the household ...)
+    Family* core = nullptr;            // the family: name, boss, capo, members, money, ammunition, spouse, kills
     std::deque<std::string> events;    // mission events for the boss's job scripts ("StartMission" ...)
     std::string description;           // mission.setdescription: the current job's short text
     bool lost = false, won = false;
@@ -56,8 +47,10 @@ struct ScriptFamily {
     float safehouseLostAt = -1;         // game seconds when its last safehouse was lost (-1: has one)
     std::array<int, 6> jobAmmoPaid{}, replayAmmoCredit{};
 
-    int& Money() { return money ? *money : ownMoney; }
-    std::array<int, 6>& Ammo() { return ammo ? *ammo : ownAmmo; }
+    Family& F() { return *core; }
+    const Family& F() const { return *core; }
+    int& Money() { return core->money; }
+    std::array<int, 6>& Ammo() { return core->ammo; }
 };
 
 class OriginalHost {
@@ -72,7 +65,7 @@ public:
 
     // --- what the player sees
     virtual void HostMessage(int family, const std::string& text) = 0;
-    /// The boss talks (on the phone). withOk: the job offer ("I'm on it!" answers StartMission).
+    /// The boss talks (on the phone). withOk: the job offer (text 0x694e28 answers StartMission).
     virtual void HostBossDialog(int family, const std::string& text, bool withOk) = 0;
     virtual void HostDescription(int family, const std::string& text) = 0;
     virtual void HostSplash(const std::string& image, const std::string& text, const std::string& music,
@@ -102,6 +95,8 @@ public:
     virtual void HostSetSpouse(int family, int unit) { (void)family; (void)unit; }
     virtual int HostGetSpouse(int family, bool& married) { (void)family; married = false; return 0; }
     virtual std::vector<int> HostCapoChildren(int family) { (void)family; return {}; }
+    /// The family's leaders against the men they command (game/leaders.h).
+    virtual leaders::Count HostLeaders(int family) { (void)family; return {}; }
 };
 
 class OriginalApi {

@@ -19,6 +19,7 @@
 #include "ui/ui.h"
 
 #include <algorithm>
+#include <map>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -72,6 +73,8 @@ bool TacticalMode::Start(GameContext& ctx) {
         mTime = ctx.restore->GetFloat("world", "time", 0);
         mWorldTime = ctx.restore->GetFloat("world", "worldtime", mTime);
         mRestoredFog = ctx.restore->Get("world", "explored");
+        mWorld.Relations().Load(ctx.restore->Get("world", "alliances"));
+        mCapoXpCap = ctx.restore->GetInt("world", "capoxpcap", -1);
     }
     mFogOfWar = ini.GetInt("scenario", "fogofwar", 1) != 0;
     if (mFeatures.economy) StartEconomy(ctx, ctx.restore);
@@ -92,6 +95,7 @@ bool TacticalMode::Start(GameContext& ctx) {
     }
     if (mFeatures.dynasty) StartDynasty(ctx, ctx.restore);
     mTestDynasty = ctx.automatedTest && ini.GetInt("test", "dynasty", 0) != 0;
+    mTestReportFamiliesAt = ctx.automatedTest ? ini.GetFloat("test", "reportfamilies", -1) : -1.f;
 
     mWorld.onBoard = [this](Agent& agent, Car& car) {
         if (agent.team != Team::Player) return;
@@ -146,6 +150,8 @@ void TacticalMode::WriteSave(SaveWriter& out) {
     for (int id : mOpenBuildings) open += (open.empty() ? "" : ",") + std::to_string(id);
     out.Set("OpenBuildings", open);
     if (mMinimap.HasMap()) out.Set("Explored", mMinimap.SaveFog());
+    out.Set("Alliances", mWorld.Relations().Save());
+    out.Set("CapoXpCap", mCapoXpCap);
 
     // the gang first (in order: the first one leads), then everybody else who matters
     std::vector<const Agent*> units;
@@ -287,7 +293,8 @@ void TacticalMode::SpawnEnemies(const IniFile& ini) {
         const float facing = parts.size() > 3 ? (float)std::atof(parts[3].c_str()) * kDegrees : 0.f;
         Agent* a = mWorld.Spawn(parts[0], Team::Enemy, position, facing);
         if (!a) continue;
-        if (parts.size() > 4) mWorld.GiveWeapon(*a, parts[4]);
+        if (parts.size() > 4 && !parts[4].empty()) mWorld.GiveWeapon(*a, parts[4]);
+        if (parts.size() > 5) a->family = std::max(1, std::atoi(parts[5].c_str()));   // a rival family (1, 2 ...)
         mEnemyIds.push_back(a->id);
     }
 }
@@ -307,6 +314,7 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
     mTime += dt;
     mWorldTime += dt * TimeScale();
     mWorld.Update(dt * TimeScale());
+    UpdateLeaders(ctx);
     if (ActiveEconomy()) UpdateEconomy(ctx, dt * TimeScale());
     if (mDynastyStarted && mFeatures.dynasty) UpdateDynasty(ctx);
     // ammunition arrived (shop, mission reward): units that ran dry can reload again
@@ -321,6 +329,18 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
         if (Agent* leader = mWorld.FindAgent(mPlayerIds.front())) mWorld.Hurt(*leader, mTestHurtDamage);
     }
     // [Test] HurtType = seconds, type, damage: the first living character of that type (e.g. the boss)
+    // [Test] ReportFamilies = seconds: how many men of each family are still alive (family wars)
+    if (mTestReportFamiliesAt >= 0 && mWorldTime > mTestReportFamiliesAt) {
+        mTestReportFamiliesAt = -1;
+        std::map<int, std::pair<int, int>> count;   // family -> alive, dead
+        for (const Agent& a : mWorld.Agents()) {
+            const int family = FamilyRelations::CombatFamily(a);
+            if (family < 0) continue;
+            (a.alive ? count[family].first : count[family].second)++;
+        }
+        for (const auto& [family, n] : count)
+            LogInfo("autotest: family %d: %d alive, %d dead", family, n.first, n.second);
+    }
     if (mTestHurtTypeAt >= 0 && mWorldTime > mTestHurtTypeAt) {
         mTestHurtTypeAt = -1;
         for (Agent& a : mWorld.Agents())
@@ -333,6 +353,9 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
     mWorld.AppendDraws(renderer, IsNight(ctx.clock.hour), mTime);
     // the HUD's live portraits: the capo (top left) and the first selected man (bottom left)
     if (const Agent* capo = HudCapo()) mWorld.AppendPortrait(renderer, *capo);
+    for (int i = 0; i < leaders::kShownCaposottos; ++i)   // the leader bar's caposottos
+        if (const Agent* a = mWorld.FindAgent(mFamily.caposottos[(size_t)i]); a && a->alive && !a->removed)
+            mWorld.AppendPortrait(renderer, *a);
     if (const Agent* first = FirstSelected(); first && first != HudCapo()) mWorld.AppendPortrait(renderer, *first);
     UpdateMinimap(ctx);
     UpdateInteriorFocus(ctx, dt);
@@ -404,7 +427,7 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
             UnloadSelectedCars();
             return true;
         }
-        if (e.key.keysym.sym == SDLK_F1) {   // the original's "[F1] Use medic-kit"
+        if (e.key.keysym.sym == SDLK_F1) {   // the original's medikit key
             HealSelected();
             return true;
         }

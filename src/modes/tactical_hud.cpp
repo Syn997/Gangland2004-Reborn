@@ -145,9 +145,16 @@ void TacticalMode::FillHud(GameContext& ctx, HudState& state) {
         return "";
     };
     const Agent* capo = HudCapo();
+    for (int i = 0; i < leaders::kShownCaposottos; ++i)   // the leaders under him (game/leaders.h)
+        if (const Agent* a = mWorld.FindAgent(mFamily.caposottos[(size_t)i]); a && a->alive && !a->removed && a != capo) {
+            state.caposottos.push_back({a, status(*a)});
+            state.caposottoPortraits.push_back(ctx.renderer.PortraitTexture(a->id));
+        }
     for (int id : mPlayerIds) {
         const Agent* a = mWorld.FindAgent(id);
         if (!a || !a->alive || a->removed || a == capo) continue;
+        if (std::any_of(state.caposottos.begin(), state.caposottos.end(), [a](const HudMan& m) { return m.agent == a; }))
+            continue;
         state.crew.push_back({a, status(*a)});
     }
     if (capo) {

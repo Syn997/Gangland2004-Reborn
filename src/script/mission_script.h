@@ -8,9 +8,9 @@
 //
 //      splashscreen(levelsetting("Startup", "SplashImage"), levelsetting("Startup", "SplashText"),
 //                   levelsetting("Startup", "SplashMusic"), levelsetting("Startup", "SplashHeadline"))
-//      setobjective("vincenzo", "Go and see your uncle Vincenzo")
-//      waituntil(function() return distance(players()[1], vincenzo) < 4 end)
-//      completeobjective("vincenzo")
+//      setobjective("meet", "Meet your contact at the docks")
+//      waituntil(function() return distance(players()[1], contact) < 4 end)
+//      completeobjective("meet")
 //
 //  The full function list with arguments is in docs/modding.md ("Mission scripts"); the Lua side of
 //  the runtime (wait, waituntil, the scheduler) is kPrelude in mission_script.cpp.

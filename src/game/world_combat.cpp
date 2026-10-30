@@ -66,9 +66,8 @@ void World::Attack(Agent& attacker, Agent& target, bool ordered) {
 }
 
 bool World::AreEnemies(const Agent& a, const Agent& b) const {
-    auto side = [](Team t) { return t == Team::Enemy ? 1 : (t == Team::Player || t == Team::Ally) ? 0 : -1; };
-    const int sa = side(a.team), sb = side(b.team);
-    return sa >= 0 && sb >= 0 && sa != sb;
+    // families at war (game/family_relations.h): rival families fight each other too
+    return mRelations.Hostile(FamilyRelations::CombatFamily(a), FamilyRelations::CombatFamily(b));
 }
 
 // ------------------------------------------------------------------------------------------ animation choice
@@ -107,14 +106,14 @@ Agent* World::FindVisibleEnemy(const Agent& agent) {
     const float reach = agent.team == Team::Enemy ? sight : std::min(sight, agent.weapon->range);
     Agent* best = nullptr;
     float bestDistance = reach;
-    for (Agent& other : mAgents) {
-        if (!other.alive || other.InVehicle() || !AreEnemies(agent, other)) continue;
+    mGrid.ForEachNear(agent.position.x, agent.position.z, reach, [&](Agent& other) {
+        if (!other.alive || other.InVehicle() || !AreEnemies(agent, other)) return;
         const float d = DistanceXZ(agent.position, other.position);
         if (d < bestDistance && mNav.LineOfSight(agent.position, other.position)) {
             bestDistance = d;
             best = &other;
         }
-    }
+    });
     return best;
 }
 
@@ -248,7 +247,10 @@ void World::Damage(Agent& victim, float amount, Agent* attacker) {
     const float difficulty = victim.team == Team::Player ? mTuning.playerDamageTaken
                              : victim.team == Team::Enemy ? mTuning.enemyDamageTaken
                                                           : 1.f;
+    const float before = victim.health;
     victim.health -= amount * victim.type->Stats().damageTaken / 100.f * mTuning.damageScale * difficulty;
+    // the attacker learns from it: experience = the damage, at most what the victim had left (0x4aa180)
+    if (attacker && attacker != &victim) attacker->xp += (int)std::lround(std::min(before, before - victim.health));
     if (attacker && onHit) onHit(victim, *attacker);
     // fight back when hit out of the blue
     if (attacker && victim.Armed() && victim.team != Team::Civilian && !victim.targetId) victim.targetId = attacker->id;
@@ -272,24 +274,24 @@ void World::Kill(Agent& victim, Agent* killer) {
 }
 
 void World::AlertEnemies(const Agent& shooter, float radius) {
-    for (Agent& e : mAgents) {
-        if (e.team != Team::Enemy || !e.alive || e.InVehicle() || e.targetId || !e.Armed()) continue;
-        if (!AreEnemies(e, shooter) || DistanceXZ(e.position, shooter.position) > radius) continue;
+    mGrid.ForEachNear(shooter.position.x, shooter.position.z, radius, [&](Agent& e) {
+        if (e.team != Team::Enemy || !e.alive || e.InVehicle() || e.targetId || !e.Armed()) return;
+        if (!AreEnemies(e, shooter) || DistanceXZ(e.position, shooter.position) > radius) return;
         e.targetId = shooter.id;   // UpdateCombat walks him to a spot where he can shoot
-    }
+    });
 }
 
 void World::ScareCivilians(const Vec3& noise, float radius) {
-    for (Agent& c : mAgents) {
-        if (c.team != Team::Civilian || !c.alive || c.InVehicle() || c.fleeing) continue;
+    mGrid.ForEachNear(noise.x, noise.z, radius, [&](Agent& c) {
+        if (c.team != Team::Civilian || !c.alive || c.InVehicle() || c.fleeing) return;
         Vec3 away = c.position - noise;
         away.y = 0;
         const float d = Length(away);
-        if (d > radius) continue;
+        if (d > radius) return;
         away = d > 0.1f ? away * (1.f / d) : Vec3(1, 0, 0);
         MoveTo(c, mNav.NearestWalkable(c.position + away * 25.f, 10.f), true);
         c.fleeing = true;
-    }
+    });
 }
 
 // ------------------------------------------------------------------------------------------ drawing

@@ -94,6 +94,8 @@ private:
     void DrawScenarioList(bool freeRoam);
     /// The level's splash screen; true when START was clicked.
     bool DrawLoading();
+    /// The game modes zoom and tilt like the original (config/user.ini [Camera]).
+    void ApplyOriginalCameraLimits();
     void DrawHud();
     void DrawPause();
     void DrawToastAndFps();

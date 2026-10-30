@@ -145,6 +145,7 @@ void App::PerformPendingSave() {
     out.Set("Title", mScenario.name + (moment.empty() ? "" : " - " + moment));
     out.Set("Profile", profile ? profile->name : std::string(kGuestFolder));
     out.Set("Scenario", scenario);
+    if (mScenario.file.empty() && !mScenario.chapter.empty()) out.Set("Chapter", mScenario.chapter);   // no file of its own
     out.Set("Campaign", mCampaignMissionId);
     out.Set("Created", NowText());
     out.Set("PlayTime", mMode->PlayTime());
@@ -186,7 +187,11 @@ bool App::LoadSavedGame(const std::string& path) {
     std::string scenarioPath = SaveValue(save, "save", "scenario");
     if (fs::u8path(scenarioPath).is_relative()) scenarioPath = (fs::u8path(mOptions.rebornRoot) / fs::u8path(scenarioPath)).u8string();
     Scenario scenario;
-    if (!LoadScenarioFile(scenarioPath, "Saved game", scenario)) {
+    const std::string chapter = SaveValue(save, "save", "chapter");
+    if (!chapter.empty()) {   // a campaign chapter: rebuilt from the original files
+        const std::string profileName = SaveValue(save, "save", "profile");
+        scenario = MakeChapterScenario(chapter, profileName == kGuestFolder ? std::string() : profileName);
+    } else if (!LoadScenarioFile(scenarioPath, "Saved game", scenario)) {
         Toast("The scenario of this save is missing.");
         LogError("load: scenario %s not found", scenarioPath.c_str());
         return false;

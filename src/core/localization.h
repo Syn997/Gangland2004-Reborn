@@ -25,7 +25,7 @@
 //  localization.cpp; they are used when the copy's language is German.
 //
 //      GetLocalization().Select("auto");
-//      ui.Text(font, Tr("Only Vincenzo can use the phone!!"), ...);
+//      ui.Text(font, Tr(english), ...);   // english: a text of the game (core/original_text.h)
 //      fw.localize(text, category)  ->  GetLocalization().Get(category, text)
 // =====================================================================================================
 #pragma once

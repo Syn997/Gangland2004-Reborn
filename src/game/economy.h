@@ -30,7 +30,7 @@
 //
 //  Recruits (milestone 7.3): businesses your family owns or extorts have men for hire at their tables -
 //  up to TableRecruitSize per part, picked from the part's Recruit1..3 lists by Attraction (the original
-//  keeps them in per-part table lists, business +0x90 / +0x9c, and refuses "Not recruitable" elsewhere).
+//  keeps them in per-part table lists, business +0x90 / +0x9c, and refuses text 0x6948e0 elsewhere).
 //  They carry the original "for hire" marker; hiring costs the character's RecruitCost.
 // =====================================================================================================
 #pragma once

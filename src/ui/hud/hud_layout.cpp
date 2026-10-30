@@ -23,6 +23,12 @@ const std::vector<std::pair<const char*, HudBox>>& Defaults() {
         {"CapoPortrait", {A::TopLeft, 4, 2, 128, 128}},
         {"CapoFace", {A::TopLeft, 7, 5, 86, 86}},          // the picture inside the frame's blue window
         {"CapoHealth", {A::TopLeft, 9, 97, 82, 4}},        // green bar in the frame's black strip
+        // the caposottos: leaderbar/child_background.png panels (92 x 116 of the 128 x 128 picture) right of the
+        // capo, 94 px apart (0x44ff60: at 94 / 188 / 282 in the bar); portrait 86 x 70 at 4, 6 (0x450fc3)
+        {"CaposottoPanel", {A::TopLeft, 98, 2, 128, 128}},
+        {"CaposottoFace", {A::TopLeft, 102, 8, 86, 70}},
+        {"CaposottoHealth", {A::TopLeft, 105, 87, 80, 5}},   // in the panel's black strip (0x409df0: 7, 85)
+        {"CaposottoStep", {A::TopLeft, 94, 0, 0, 0}},        // x = distance between two panels, the men move on as much
         // his men: 32 x 32 icons to the right, a health bar and a status box under each
         {"CrewIcon", {A::TopLeft, 108, 4, 32, 32}},
         {"CrewHealth", {A::TopLeft, 108, 37, 32, 4}},
@@ -54,7 +60,7 @@ const std::vector<std::pair<const char*, HudBox>>& Defaults() {
         {"FunctionStep", {A::BottomLeft, 33, 0, 0, 0}},
         {"TargetButton", {A::BottomLeft, 167, 53, 32, 32}},
         {"Tooltip", {A::BottomLeft, 4, 78, 0, 0}},
-        // --- bottom right: the boss's portrait and the info line (objective, "I need to talk to you.")
+        // --- bottom right: the boss's portrait and the info line (objective, text 0x694db0)
         {"BossPortrait", {A::BottomRight, 131, 128, 128, 128}},
         {"BossEyeLeft", {A::BottomRight, 131 - 41, 128 - 32, 16, 16}},   // vincenzoparts/l1-4 (blinking)
         {"BossEyeRight", {A::BottomRight, 131 - 61, 128 - 32, 16, 16}},

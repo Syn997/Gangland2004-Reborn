@@ -116,7 +116,7 @@ bool App::Init(const AppOptions& options, const ModManager& mods) {
     CollectScenarios(mods);
     mProfiles.Open((fs::u8path(mOptions.rebornRoot) / "savefiles").u8string());
     mProfileName = mProfiles.LastUsed();
-    mCampaign.Load(mOptions.rebornRoot);
+    mCampaign.Load();
     RefreshSaves(true);
     HandleStartupOptions();
     if (mScreen != Screen::Loading) GetAudio().PlayMusic(kMenuMusic);
@@ -134,6 +134,14 @@ void App::HandleStartupOptions() {
     }
     if (!o.loadSave.empty()) {
         if (!LoadSavedGame(o.loadSave)) LogError("could not load %s", o.loadSave.c_str());
+    } else if (o.startChapter > 0) {
+        const std::string level = ChapterLevel(o.startChapter);
+        if (level.empty()) LogError("no chapter %d", o.startChapter);
+        else {
+            const Profile* profile = ActiveProfile();
+            mCampaignMissionId = ToLower(level);
+            StartScenario(MakeChapterScenario(level, profile ? profile->name : std::string()));
+        }
     } else if (!o.startScenario.empty()) {
         Scenario s;
         if (LoadScenarioFile(o.startScenario, "command line", s)) StartScenario(s);
@@ -259,6 +267,7 @@ bool App::FinishLoading() {
     GameContext ctx = Context();
     if (mRestorePending) ctx.restore = &mRestoreData;
     if (!mMode->Start(ctx)) LogWarn("scenario start reported problems: %s", mScenario.name.c_str());
+    if (mMode->OwnsHud()) ApplyOriginalCameraLimits();
 
     if (mRestorePending) {   // time of day and camera as they were saved
         mRestorePending = false;
@@ -362,6 +371,27 @@ bool App::WorldVisible() const {
 
 // ------------------------------------------------------------------------------------------ input
 
+void App::ApplyOriginalCameraLimits() {
+    // The original (Game::StartGame, gangland.exe 0x5afee0) reads config/user.ini [Camera] PitchMin = 0.5,
+    // PitchMax = 1.5, ZoomMin = 0.16, ZoomMax = 0.5. Its camera stays 30 m above the ground and zooms by changing
+    // its field of view (zoom = the view angle in radians; the start view is 0.4 at pitch 0.8). Reborn keeps a
+    // 50 degree view and moves the camera instead: the same picture size comes at
+    //     distance = 30 / sin(0.8) * tan(zoom / 2) / tan(25 deg)       (0.16 -> 7.2 m, 0.4 -> 18 m, 0.5 -> 22.9 m)
+    IniFile user;
+    user.Load("config/user.ini");
+    const float zoomMin = user.GetFloat("camera", "zoommin", 0.16f), zoomMax = user.GetFloat("camera", "zoommax", 0.5f);
+    const float slant = 30.f / std::sin(0.8f), halfView = std::tan(mCamera.fovY * 0.5f);
+    auto distanceFor = [&](float zoom) { return slant * std::tan(std::clamp(zoom, 0.02f, 2.f) * 0.5f) / halfView; };
+    mCamera.minDistance = distanceFor(zoomMin);
+    mCamera.maxDistance = std::max(mCamera.minDistance + 1.f, distanceFor(zoomMax));
+    mCamera.minPitch = std::clamp(user.GetFloat("camera", "pitchmin", 0.5f), 0.1f, 1.5f);
+    mCamera.maxPitch = std::clamp(user.GetFloat("camera", "pitchmax", 1.5f), mCamera.minPitch, 1.5f);
+    mCamera.ClampZoom();
+    mCamera.fixedHeight = true;   // the original's eye: 30 m above the ground, zoom narrows the view
+    LogInfo("camera: zoom %.1f - %.1f m, pitch %.2f - %.2f (config/user.ini)", mCamera.minDistance, mCamera.maxDistance,
+            mCamera.minPitch, mCamera.maxPitch);
+}
+
 void App::UpdateCameraFromInput(float dt) {
     if (!mMode->CameraControlsEnabled() || mOptions.AutomatedTest()) return;
     const Uint8* keys = SDL_GetKeyboardState(nullptr);
@@ -375,7 +405,7 @@ void App::UpdateCameraFromInput(float dt) {
     if (keys[SDL_SCANCODE_Q]) mCamera.Rotate(1.5f * dt, 0);
     if (keys[SDL_SCANCODE_E]) mCamera.Rotate(-1.5f * dt, 0);
     if (keys[SDL_SCANCODE_R]) mCamera.Rotate(0, 0.8f * dt);
-    if (keys[SDL_SCANCODE_F]) mCamera.Rotate(0, -0.8f * dt);
+    if (keys[SDL_SCANCODE_F] && !mMode->OwnsHud()) mCamera.Rotate(0, -0.8f * dt);   // F: "get out" in the game modes
     if (mWheel != 0) mCamera.Zoom(mWheel > 0 ? 0.9f : 1.1f);
 
     // scroll when the mouse touches the window edge (like the original)

@@ -50,6 +50,7 @@ private:
         Vec3 centre;                         // footprint centre
         float minX = 0, maxX = 0, minZ = 0, maxZ = 0;   // world-space box of the room
         bool hasRoom = false;
+        float footMinX = 0, footMaxX = 0, footMinZ = 0, footMaxZ = 0;   // the building's tiles (what can block)
         int partner = -1;   // the other half of a two-part business (front + back share one state)
     };
     std::vector<Room> mRooms;

@@ -40,6 +40,36 @@ std::unique_ptr<GpuModel> ModelCache::Load(const std::string& vfsPath) {
     std::copy(mmo.boundsMin, mmo.boundsMin + 3, model->boundsMin);
     std::copy(mmo.boundsMax, mmo.boundsMax + 3, model->boundsMax);
 
+    // A building's "inside" can reach far past its own walls: the 2x4 fronts, the 2x2 shops and restaurants carry a
+    // copy of the back room 5 - 10 m beyond their back wall, which Reborn would draw on the street in front of them
+    // (the original never shows it; the partner has its own interior). Faces outside the floor plate ("ground",
+    // which also covers the front steps) are dropped from "inside".
+    float plateMin[2] = {0, 0}, plateMax[2] = {0, 0};
+    bool hasPlate = false;
+    for (const MmoLayer& layer : mmo.layers) {
+        if (layer.name != "ground" || layer.vertices.empty()) continue;
+        hasPlate = true;
+        plateMin[0] = plateMax[0] = layer.vertices.front().pos[0];
+        plateMin[1] = plateMax[1] = layer.vertices.front().pos[2];
+        for (const MmoVertex& v : layer.vertices) {
+            plateMin[0] = std::min(plateMin[0], v.pos[0]);
+            plateMax[0] = std::max(plateMax[0], v.pos[0]);
+            plateMin[1] = std::min(plateMin[1], v.pos[2]);
+            plateMax[1] = std::max(plateMax[1], v.pos[2]);
+        }
+    }
+    constexpr float kPlateMargin = 0.6f;   // signs, door frames and window sills stick out a little
+    auto onPlate = [&](const MmoLayer& layer, const MmoFace& f) {
+        float x = 0, z = 0;
+        for (uint16_t index : f.index) {
+            if (index >= layer.vertices.size()) return true;
+            x += layer.vertices[index].pos[0] / 3.f;
+            z += layer.vertices[index].pos[2] / 3.f;
+        }
+        return x >= plateMin[0] - kPlateMargin && x <= plateMax[0] + kPlateMargin && z >= plateMin[1] - kPlateMargin &&
+               z <= plateMax[1] + kPlateMargin;
+    };
+
     // All layers go into one vertex buffer; within a layer, faces are grouped by material.
     std::vector<MmoVertex> vertices;
     std::vector<uint32_t> indices;
@@ -58,7 +88,9 @@ std::unique_ptr<GpuModel> ModelCache::Load(const std::string& vfsPath) {
 
         std::vector<const MmoFace*> faces;
         faces.reserve(layer.faces.size());
-        for (const MmoFace& f : layer.faces) faces.push_back(&f);
+        const bool clip = hasPlate && layer.name == "inside";
+        for (const MmoFace& f : layer.faces)
+            if (!clip || onPlate(layer, f)) faces.push_back(&f);
         std::stable_sort(faces.begin(), faces.end(),
                          [](const MmoFace* a, const MmoFace* b) { return a->material < b->material; });
 

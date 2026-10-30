@@ -513,7 +513,7 @@ private:
                         {1, 0.85f, 0.4f, 0.6f + 0.4f * std::sin(mRealTime * 4)});
     }
 
-    /// The man who speaks in the open dialog: his name ("Vincenzo Mangano") or his character type
+    /// The man who speaks in the open dialog: his name or his character type
     /// ("VINCENZO") is the dialog's title or its first word; null if he is not in the city.
     const Agent* Speaker() {
         const std::string title = ToUpper(mModal.title), first = title.substr(0, title.find(' '));

@@ -3,6 +3,7 @@
 #include "modes/conquest_internal.h"
 
 #include "audio/audio.h"
+#include "core/original_text.h"
 #include "core/ini_file.h"
 #include "core/log.h"
 #include "core/strings.h"
@@ -70,19 +71,19 @@ void ConquestMode::UpdateJobs(float dt) {
 }
 
 Agent* ConquestMode::BossAgent() {
-    Agent* boss = mWorld.FindAgent(mFamilies.front().boss);
+    Agent* boss = mWorld.FindAgent(mFamilies.front().F().bossId);
     return boss && boss->alive ? boss : nullptr;
 }
 
 bool ConquestMode::UnderBoss() const {
-    const BossMode mode = ParseBossMode(mFamilies.front().bossMode);
+    const BossMode mode = mFamilies.front().F().bossMode;
     const Agent* boss = const_cast<ConquestMode*>(this)->BossAgent();
     return boss && (mode == BossMode::All || mode == BossMode::Partial);
 }
 
 void ConquestMode::UpdateBossTalk() {
     const Agent* boss = BossAgent();
-    const Agent* capo = mWorld.FindAgent(mFamilies.front().capo);
+    const Agent* capo = mWorld.FindAgent(mFamilies.front().F().capo);
     if (!boss || !capo || !capo->alive || capo->InVehicle()) return;
     const float d = DistanceXZ(capo->position, boss->position);
     if (d > kLeaveDistance) {
@@ -108,7 +109,7 @@ void ConquestMode::UpdateBossTalk() {
 }
 
 void ConquestMode::StopJobsWithoutBoss() {
-    const BossMode mode = ParseBossMode(mFamilies.front().bossMode);
+    const BossMode mode = mFamilies.front().F().bossMode;
     if (mode != BossMode::NoBoss && mode != BossMode::War) return;
     if (!mJobHandle && !mNextJob && mCalls.empty()) return;
     LogInfo("conquest: no boss above you any more - his jobs end");
@@ -122,7 +123,7 @@ void ConquestMode::StopJobsWithoutBoss() {
 bool ConquestMode::LeaderInOffice() {
     Economy* economy = ActiveEconomy();
     if (!economy) return false;
-    std::vector<int> leaders{mFamilies.front().capo};
+    std::vector<int> leaders{mFamilies.front().F().capo};
     if (mDynastyStarted) leaders.insert(leaders.end(), mDynasty.Grown().begin(), mDynasty.Grown().end());
     for (int id : leaders)
         if (const Agent* a = mWorld.FindAgent(id); a && a->alive && !a->InVehicle())
@@ -156,11 +157,11 @@ void ConquestMode::CloseCall(bool accept) {
 void ConquestMode::PhoneClicked() {
     // FUN_00480570: with a boss above you only he uses the phone; as the boss you need a leader in office
     if (UnderBoss()) {
-        Notice("Only " + mBossName + " can use the phone!!");
+        Notice(OriginalText(text::kOnlyBossPhones));
         return;
     }
     if (!LeaderInOffice()) {
-        Notice("You need a leader in office to answer the phone!");
+        Notice(OriginalText(text::kLeaderInOffice));
         return;
     }
     if (!mCalls.empty()) {

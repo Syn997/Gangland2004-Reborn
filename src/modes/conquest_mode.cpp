@@ -42,12 +42,11 @@ bool ConquestMode::Start(GameContext& ctx) {
 
     const IniFile* restore = ctx.restore;   // a saved game: no map setup, everything comes from the save
 
-    // the families: yours (its money and ammunition are the HUD's) and the AI rivals
+    // the families (game/family.h): yours - the HUD's money and ammunition - and the AI rivals; the scripts see
+    // them through ScriptFamily views
     ScriptFamily you;
     you.id = 0;
-    you.name = mFamily.name;
-    you.money = &mFamily.money;
-    you.ammo = &mFamily.ammo;
+    you.core = &mFamily;
     if (!restore) {
         mFamily.money = 0;   // the map setup gives the start money (family.addmoney)
         mFamily.ammo = {};
@@ -57,11 +56,10 @@ bool ConquestMode::Start(GameContext& ctx) {
     for (int i = 1; i <= rivals; ++i) {
         ScriptFamily ai;
         ai.id = i;
-        ai.ai = true;
-        ai.name = "Family " + std::to_string(i);
+        ai.core = &mFamilySystem.Ensure(i);   // ai = true, "Family <i>"
         mFamilies.push_back(ai);
     }
-    mBossName = ini.Get("conquest", "boss", "The boss");
+    mBossName = ini.Get("conquest", "boss");   // empty: the boss's own name, once the map setup made him
     mPortrait = ini.Get("conquest", "portrait", "data/user_interface/telephoneview/vincenzo.png");
 
     mApi = std::make_unique<OriginalApi>(*this);
@@ -82,17 +80,22 @@ bool ConquestMode::Start(GameContext& ctx) {
     if (restore) RestoreConquest(*restore);
     else if (!setup.empty()) mRuntime->RunNow(setup, 0, {}, 10);
     AdoptPlayerUnits(ctx);
+    if (mBossName.empty()) {
+        const Agent* boss = mWorld.FindAgent(mFamilies.front().F().bossId);
+        mBossName = boss && !boss->name.empty() ? boss->name : "The boss";
+    }
+    LogInfo("conquest: the boss is %s", mBossName.c_str());
     for (const ScriptFamily& f : mFamilies) {
-        mEconomy.SetFamilyName(f.id, f.id == 0 ? f.name : FamilyDisplayName(f));
-        LogInfo("conquest: family %d %s capo %d boss %d, %zu members, $%d", f.id, f.ai ? "(AI)" : "(you)", f.capo,
-                f.boss, f.members.size(), const_cast<ScriptFamily&>(f).Money());
+        mEconomy.SetFamilyName(f.id, f.id == 0 ? f.F().name : FamilyDisplayName(f));
+        LogInfo("conquest: family %d %s capo %d boss %d, %zu members, $%d", f.id, f.F().ai ? "(AI)" : "(you)", f.F().capo,
+                f.F().bossId, f.F().members.size(), const_cast<ScriptFamily&>(f).Money());
         std::string types;
-        for (int id : f.members)
+        for (int id : f.F().members)
             if (const Agent* a = mWorld.FindAgent(id)) types += " " + a->type->Id();
         LogInfo("conquest:   members:%s", types.c_str());
     }
 
-    // 2. the chapter's own rules (objective, "Vincenzo must survive!" ...) run for the whole game
+    // 2. the chapter's own rules (the objective, the chapter's losing conditions ...) run for the whole game
     if (const std::string world = ini.Get("conquest", "world"); !world.empty())
         mWorldScript = mRuntime->Start(world, 0, {});
 
@@ -149,23 +152,25 @@ void ConquestMode::WriteSave(SaveWriter& out) {
     out.Set("CheckSafehouseLost", mApi->checkSafehouseLost);
     for (ScriptFamily& f : mFamilies) {
         out.Section("ConquestFamily" + std::to_string(f.id));
-        out.Set("Name", f.name);
-        out.Set("Capo", f.capo);
-        out.Set("Boss", f.boss);
-        out.Set("NpcBoss", f.npcBossControlled);
-        out.Set("BossMode", f.bossMode);
-        out.Set("Kills", f.kills);
-        out.Set("Spouse", f.spouse);
-        out.Set("Members", join(f.members));
+        out.Set("Name", f.F().name);
+        out.Set("Capo", f.F().capo);
+        out.Set("Boss", f.F().bossId);
+        out.Set("NpcBoss", f.F().bossIsNpc);
+        out.Set("BossMode", BossModeName(f.F().bossMode));
+        out.Set("Kills", f.F().kills);
+        out.Set("Spouse", f.F().spouse);
+        out.Set("Members", join(f.F().members));
+        out.Set("Group", join(f.F().group));
+        out.Set("Caposottos", join(f.F().caposottos));
         out.Set("Lost", f.lost);
         out.Set("JobPaid", f.jobPaid);
         out.Set("HadSafehouse", f.hadSafehouse);
         out.Set("SafehouseLostAt", f.safehouseLostAt);
         out.Set("JobAmmoPaid", join(f.jobAmmoPaid));
         out.Set("Won", f.won);
-        if (f.ai) {   // your money and ammunition are saved with [Family]
-            out.Set("Money", f.ownMoney);
-            out.Set("Ammo", join(f.ownAmmo));
+        if (f.F().ai) {   // your money and ammunition are saved with [Family]
+            out.Set("Money", f.F().money);
+            out.Set("Ammo", join(f.F().ammo));
         }
     }
 }
@@ -188,14 +193,18 @@ void ConquestMode::RestoreConquest(const IniFile& save) {
     mApi->checkSafehouseLost = save.GetInt("conquest", "checksafehouselost", 1) != 0;
     for (ScriptFamily& f : mFamilies) {
         const std::string s = "conquestfamily" + std::to_string(f.id);
-        f.name = SaveValue(save, s, "name", f.name);
-        f.capo = save.GetInt(s, "capo", 0);
-        f.boss = save.GetInt(s, "boss", 0);
-        f.npcBossControlled = save.GetInt(s, "npcboss", 0) != 0;
-        f.bossMode = SaveValue(save, s, "bossmode", "ALL");
-        f.kills = save.GetInt(s, "kills", 0);
-        f.spouse = save.GetInt(s, "spouse", 0);
-        f.members = ids(save.Get(s, "members"));
+        f.F().name = SaveValue(save, s, "name", f.F().name);
+        f.F().capo = save.GetInt(s, "capo", 0);
+        f.F().bossId = save.GetInt(s, "boss", 0);
+        f.F().bossIsNpc = save.GetInt(s, "npcboss", 0) != 0;
+        f.F().bossMode = ParseBossMode(SaveValue(save, s, "bossmode", "ALL"));
+        f.F().kills = save.GetInt(s, "kills", 0);
+        f.F().spouse = save.GetInt(s, "spouse", 0);
+        f.F().members = ids(save.Get(s, "members"));
+        f.F().group = ids(save.Get(s, "group"));
+        const std::vector<int> leaders = ids(save.Get(s, "caposottos"));
+        f.F().caposottos = {};
+        for (size_t i = 0; i < leaders.size() && i < f.F().caposottos.size(); ++i) f.F().caposottos[i] = leaders[i];
         f.lost = save.GetInt(s, "lost", 0) != 0;
         f.won = save.GetInt(s, "won", 0) != 0;
         // what the running job had paid: the restarted job's payments use it up instead of paying again
@@ -205,10 +214,10 @@ void ConquestMode::RestoreConquest(const IniFile& save) {
         f.replayCredit = save.GetInt(s, "jobpaid", 0);
         const std::vector<int> ammoPaid = ids(save.Get(s, "jobammopaid"));
         for (size_t i = 0; i < ammoPaid.size() && i < f.replayAmmoCredit.size(); ++i) f.replayAmmoCredit[i] = ammoPaid[i];
-        if (f.ai) {
-            f.ownMoney = save.GetInt(s, "money", 0);
+        if (f.F().ai) {
+            f.F().money = save.GetInt(s, "money", 0);
             const std::vector<int> ammo = ids(save.Get(s, "ammo"));
-            for (size_t i = 0; i < ammo.size() && i < f.ownAmmo.size(); ++i) f.ownAmmo[i] = ammo[i];
+            for (size_t i = 0; i < ammo.size() && i < f.F().ammo.size(); ++i) f.F().ammo[i] = ammo[i];
         }
     }
 }
@@ -224,7 +233,6 @@ void ConquestMode::Update(GameContext& ctx, float dt) {
     }
     mGameTime += dt;
     mRuntime->Update();
-    mFamily.bossMode = ParseBossMode(mFamilies.front().bossMode);   // the scripts' setbossmode decides the income
     UpdateWinningCriteria();
     StopJobsWithoutBoss();
     UpdateJobs(dt);
@@ -302,7 +310,7 @@ void ConquestMode::HostSplash(const std::string& image, const std::string& text,
 }
 
 void ConquestMode::HostAutosave(const std::string& title) {
-    // fw.autosave: the original saves at the scripts' milestones ("T-gun's got to die!")
+    // fw.autosave: the original saves at the scripts' milestones (after important jobs)
     LogInfo("conquest: autosave '%s'", title.c_str());
     if (mContext && mContext->requestSave && !mTestRun) mContext->requestSave("autosave");
 }
@@ -370,8 +378,27 @@ std::vector<int> ConquestMode::HostCapoChildren(int family) {
 }
 
 std::string ConquestMode::FamilyDisplayName(const ScriptFamily& f) {
-    if (const Agent* boss = mWorld.FindAgent(f.boss ? f.boss : f.capo)) return boss->name;
-    return f.name;
+    if (const Agent* boss = mWorld.FindAgent(f.F().bossId ? f.F().bossId : f.F().capo)) return boss->name;
+    return f.F().name;
+}
+
+void ConquestMode::UpdateLeaders(GameContext& ctx) {
+    TacticalMode::UpdateLeaders(ctx);
+    for (ScriptFamily& f : mFamilies)
+        if (f.id != 0 && !f.lost) f.F().capo = leaders::Update(f.F(), mWorld, f.F().capo, f.F().members);
+}
+
+leaders::Count ConquestMode::HostLeaders(int family) {
+    for (ScriptFamily& f : mFamilies) {
+        if (f.id != family) continue;
+        if (family != 0) return leaders::Tally(f.F(), mWorld, f.F().capo, f.F().group);
+        // yours: the gang and whoever the scripts added to it this frame
+        std::vector<int> group = mPlayerIds;
+        for (int id : f.F().group)
+            if (std::find(group.begin(), group.end(), id) == group.end()) group.push_back(id);
+        return leaders::Tally(f.F(), mWorld, f.F().capo, group);
+    }
+    return {};
 }
 
 void ConquestMode::AdoptPlayerUnits(GameContext& ctx) {
@@ -380,7 +407,7 @@ void ConquestMode::AdoptPlayerUnits(GameContext& ctx) {
     for (Agent& a : mWorld.Agents())
         if (a.alive && a.family < 0 && a.team == Team::Player) {
             a.family = 0;
-            you.members.push_back(a.id);
+            you.F().members.push_back(a.id);
         }
     bool first = mPlayerIds.empty();
     for (const Agent& a : mWorld.Agents())

@@ -27,16 +27,32 @@ struct RtsCamera {
     // the target stays inside these bounds (set to the map size)
     float minX = 0, minZ = 0, maxX = 500, maxZ = 500;
 
-    static constexpr float kMinDistance = 8.f, kMaxDistance = 220.f;
-    static constexpr float kMinPitch = 0.25f, kMaxPitch = 1.45f;
+    // zoom and tilt limits: wide for the viewers and tours; the game modes set the original's
+    // (App::ApplyOriginalCameraLimits: config/user.ini [Camera] ZoomMin / ZoomMax / PitchMin / PitchMax)
+    float minDistance = 8.f, maxDistance = 220.f;
+    float minPitch = 0.25f, maxPitch = 1.45f;
     static constexpr float kNearPlane = 0.5f, kFarPlane = 1500.f;
 
+    // The original's optics (game modes, App::ApplyOriginalCameraLimits): the eye always floats `height` metres
+    // above the ground and zooming narrows the view instead of moving the eye (gangland.exe 0x60d4e0: height 30,
+    // zoom = field of view). `distance` stays the zoom control everybody sets: the picture shows as much as a
+    // fovY camera `distance` metres away would - only the perspective is the original's flatter one, and the
+    // eye never comes down between the houses.
+    bool fixedHeight = false;
+    float height = 30.f;
+
+    /// Metres from the target to the eye.
+    float EyeDistance() const { return fixedHeight ? height / std::max(0.05f, std::sin(pitch)) : distance; }
+    /// The vertical field of view actually used.
+    float ViewFov() const {
+        return fixedHeight ? 2.f * std::atan(distance * std::tan(fovY * 0.5f) / EyeDistance()) : fovY;
+    }
     Vec3 Eye() const {
         const float cp = std::cos(pitch), sp = std::sin(pitch);
-        return target + Vec3(std::sin(yaw) * cp, sp, std::cos(yaw) * cp) * distance;
+        return target + Vec3(std::sin(yaw) * cp, sp, std::cos(yaw) * cp) * EyeDistance();
     }
     Mat4 View() const { return Mat4::LookAt(Eye(), target, {0, 1, 0}); }
-    Mat4 Projection(float aspect) const { return Mat4::Perspective(fovY, aspect, kNearPlane, kFarPlane); }
+    Mat4 Projection(float aspect) const { return Mat4::Perspective(ViewFov(), aspect, kNearPlane, kFarPlane); }
 
     /// Moves the target relative to the view direction (screen right / screen up).
     void Pan(float right, float forward) {
@@ -46,10 +62,15 @@ struct RtsCamera {
         ClampToBounds();
     }
     /// factor < 1 zooms in.
-    void Zoom(float factor) { distance = std::clamp(distance * factor, kMinDistance, kMaxDistance); }
+    void Zoom(float factor) { distance = std::clamp(distance * factor, minDistance, maxDistance); }
     void Rotate(float deltaYaw, float deltaPitch) {
         yaw += deltaYaw;
-        pitch = std::clamp(pitch + deltaPitch, kMinPitch, kMaxPitch);
+        pitch = std::clamp(pitch + deltaPitch, minPitch, maxPitch);
+    }
+    /// Keeps distance and pitch inside the limits (after the limits changed).
+    void ClampZoom() {
+        distance = std::clamp(distance, minDistance, maxDistance);
+        pitch = std::clamp(pitch, minPitch, maxPitch);
     }
     void ClampToBounds() {
         target.x = std::clamp(target.x, minX, maxX);

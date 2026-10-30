@@ -173,14 +173,18 @@ void App::DrawScenarioList(bool freeRoam) {
 }
 
 bool App::DrawLoading() {
-    // the original's splash screen (ui/hud/splash_screen.h) with the level's [Startup] picture and story;
-    // scenarios without one describe themselves
+    // the original's splash screen (ui/hud/splash_screen.h) with the level's [Startup] picture and story for the
+    // campaign (missions, chapters, free roam); Reborn's own scenarios describe themselves on the same picture
     IniFile ini;
     ini.Load(mScenario.level);
     SplashScreen splash;
     splash.image = ini.Get("startup", "splashimage");
-    splash.headline = Tr(ini.Get("startup", "splashheadline"));
-    splash.text = Tr(ini.Get("startup", "splashtext"));
+    const bool campaignStory = mScenario.IsFreeRoam() || mScenario.type == "mission" || mScenario.type == "conquest" ||
+                               mCampaign.Find(mCampaignMissionId);
+    if (campaignStory) {
+        splash.headline = Tr(ini.Get("startup", "splashheadline"));
+        splash.text = Tr(ini.Get("startup", "splashtext"));
+    }
     if (const CampaignMission* mission = mCampaign.Find(mCampaignMissionId); mission && splash.headline.empty()) {
         splash.headline = "CONQUEST " + std::to_string(mission->number) + "  -  " + mission->area;
         splash.text = mission->name + ".";

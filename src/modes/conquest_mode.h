@@ -14,12 +14,12 @@
 //      StartJob   = Mission3_3                                         optional: begin the chain at this job
 //
 //  Talking to the boss (gangland.exe: the phone FUN_00480570, the missions' LuaMission 0x673d58):
-//    * Under a boss (boss mode ALL / PARTIAL) there are no phone calls - "Only Vincenzo can use the phone!!".
-//      When he has something to say ("I need to talk to you."), he is marked; walk your capo up to him and
+//    * Under a boss (boss mode ALL / PARTIAL) there are no phone calls - text 0x68931c.
+//      When he has something to say (text 0x694db0), he is marked; walk your capo up to him and
 //      his dialog opens: a job offer has "I'M ON IT!" (the job starts) and "LATER". Coming back to him while a
-//      job runs is the report (the scripts answer "Talk to Vincenzo" this way).
+//      job runs is the report (the scripts' "report to the boss" objective is answered this way).
 //    * Once you are the boss (NOBOSS) the telephone works - with a leader in office (in your safehouse),
-//      otherwise "You need a leader in office to answer the phone!". The boss's job chain ends then
+//      otherwise text 0x689340. The boss's job chain ends then
 //      (the MissionManager stops the missions in boss modes NOBOSS and WAR, FUN_00580360).
 //  The job's short description is the HUD's info line (bottom right, next to the boss); its targets get markers.
 // =====================================================================================================
@@ -99,18 +99,21 @@ public:
     void HostSetSpouse(int family, int unit) override;
     int HostGetSpouse(int family, bool& married) override;
     std::vector<int> HostCapoChildren(int family) override;
+    leaders::Count HostLeaders(int family) override;
 
 protected:
     bool PlayerInputEnabled() const override { return !Modal(); }
-    int CapoId() const override { return mFamilies.empty() ? TacticalMode::CapoId() : mFamilies.front().capo; }
+    int CapoId() const override { return mFamilies.empty() ? TacticalMode::CapoId() : mFamilies.front().F().capo; }
+    /// Your leaders (TacticalMode), then the rival families' caposottos and capos.
+    void UpdateLeaders(GameContext& ctx) override;
     void Notice(const std::string& text) override { HostMessage(0, text); }
-    /// The boss's portrait and the info line (his objective / "I need to talk to you."), the phone while it
+    /// The boss's portrait and the info line (his objective / text 0x694db0), the phone while it
     /// rings, the scripts' messages.
     void FillHud(GameContext& ctx, HudState& state) override;
     void HudBossClicked() override {
         if (!Modal()) PhoneClicked();
     }
-    /// The minimap: the boss (red square), his "I need to talk to you." (blue), alerts, the job's targets.
+    /// The minimap: the boss (red square), his text 0x694db0 (blue), alerts, the job's targets.
     void AppendMinimapMarkers(GameContext& ctx, std::vector<Minimap::Marker>& markers) override;
     void HudPhoneClicked() override {
         if (!Modal()) PhoneClicked();
@@ -168,16 +171,16 @@ private:
     void FamilyRulesOnHit(Agent& victim, Agent& attacker);
 
     /// gangland.exe 0x4a7480 + Family::SetBossMode(NOBOSS) (0x4f70a0): the boss is dead. The family has no boss
-    /// any more; for you that means "Vincenzo is dead! You are the Boss now!" (if your capo lives), and the
+    /// any more; for you that means text 0x68e01c (if your capo lives), and the
     /// boss's men join your group - each with a chance of 70% while your capo can lead more.
     void BossDied(ScriptFamily& f);
 
     /// The original's World::UpdateWinningCriteria (gangland.exe 0x5bdf00), for every family still in the game:
-    ///  * its capo is dead: "YOU DIED!" - the family has lost
-    ///  * (winlose_checksafehouselost) it has had no safehouse for 5 minutes: "YOU LOST YOUR MAIN SAFEHOUSE!"
-    ///    (the countdown starts with "You've lost your main safehouse!", taking one back stops it)
-    ///  * (winlose_checkotherfamilies) it is the only family left: "ALL THE OTHER BOSSES DIED!" - it has won
-    /// Alliances ("ALLIED VICTORY!") come with the family system (milestone 9).
+    ///  * its capo is dead: text 0x699ca4 - the family has lost
+    ///  * (winlose_checksafehouselost) it has had no safehouse for 5 minutes: text 0x699c84
+    ///    (the countdown starts with text 0x68dddc, taking one back stops it)
+    ///  * (winlose_checkotherfamilies) it is the only family left: text 0x699c58 - it has won
+    /// Alliances (text 0x699c74) come with the family system (milestone 9).
     void UpdateWinningCriteria();
 
     void FamilyLost(ScriptFamily& f, const std::string& reason);
@@ -197,7 +200,7 @@ private:
     bool BossWaiting() const { return !mCalls.empty() || mDeclined.active; }
 
     /// The capo walked up to the boss: his waiting dialog opens; while a job runs, coming to him is the report
-    /// (GetMissionStatus - the job scripts answer "Talk to Vincenzo" with it).
+    /// (GetMissionStatus - the job scripts ask for the report with it).
     void UpdateBossTalk();
 
     /// The original's MissionManager (FUN_00580360) stops the boss's missions in boss modes NOBOSS and WAR.
@@ -210,7 +213,7 @@ private:
 
     void OpenCall();
 
-    /// accept: "I'm on it!" on a job offer; otherwise the dialog was closed.
+    /// accept: text 0x694e28 on a job offer; otherwise the dialog was closed.
     void CloseCall(bool accept);
 
     /// Clicking the phone: answer a ringing call, or call the boss about the current job.

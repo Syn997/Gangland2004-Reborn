@@ -27,6 +27,7 @@
 #pragma once
 
 #include <array>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -57,10 +58,14 @@ enum class BossMode {
 BossMode ParseBossMode(const std::string& name);   // "NOBOSS", "all" ... (unknown: All)
 const char* BossModeName(BossMode mode);           // "NOBOSS", "ALL", "PARTIAL", "WAR"
 
+/// One family (milestone 9.2: the only place a family's data lives - the HUD, the economy, the Dynasty and the
+/// original scripts' ScriptFamily view all read this object; see FamilySystem below).
 struct Family {
     static constexpr int kAmmoTypes = 6;
     static constexpr int kMedikitPool = 3;   // ammo[3]: medikits (medickit.ini AmmoPool = 3)
 
+    int id = 0;                   // 0 = the human player's family, 1.. = rivals
+    bool ai = false;              // run by the game
     std::string name = "Family";
     int money = 0;
     std::array<int, kAmmoTypes> ammo{};
@@ -73,11 +78,35 @@ struct Family {
     int bossId = 0;               // agent id of the boss (an NPC boss such as Vincenzo, or 0)
     bool bossIsNpc = false;       // the boss is controlled by the game, not by the player
     std::vector<int> safehouses;  // building ids
+    int capo = 0;                 // agent id of the capo, the leader in the field (the player's hero)
+    std::array<int, 5> caposottos{};   // agent ids of the leaders under the capo, 0 = free (game/leaders.h)
+    std::vector<int> members;     // agent ids: soldiers, workers, the household
+    std::vector<int> group;       // the members the leaders command (family.addmember; the player: his gang)
+    int spouse = 0;               // agent id of the capo's wife (the Dynasty)
+    int kills = 0;                // enemies the family killed
 
     /// The original's starting family, then the scenario's [Family] section on top.
     void InitFromScenario(const IniFile& scenario);
     void Write(SaveWriter& out) const;
     void Read(const IniFile& save);
+};
+
+/// All families of a game. Family 0 (the player's) always exists; the others are added by the scenario or the
+/// original scripts. Families keep their address (std::deque) - views hold pointers to them.
+class FamilySystem {
+public:
+    FamilySystem() { mFamilies.emplace_back(); }
+    Family& Player() { return mFamilies.front(); }
+    const Family& Player() const { return mFamilies.front(); }
+    /// The family with this id, null if there is none.
+    Family* Find(int id);
+    /// The family with this id, added when it does not exist yet (ai = true for ids above 0).
+    Family& Ensure(int id);
+    std::deque<Family>& All() { return mFamilies; }
+    const std::deque<Family>& All() const { return mFamilies; }
+
+private:
+    std::deque<Family> mFamilies;
 };
 
 }  // namespace reborn

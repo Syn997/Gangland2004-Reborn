@@ -3,6 +3,7 @@
 #include "modes/conquest_internal.h"
 
 #include "audio/audio.h"
+#include "core/original_text.h"
 #include "core/ini_file.h"
 #include "core/log.h"
 #include "core/localization.h"
@@ -54,7 +55,7 @@ void ConquestMode::QueueMarkers(GameContext& ctx) {
     };
     for (int id : mContracts)
         if (const Agent* a = mWorld.FindAgent(id); a && a->alive) add(a->position, Vec3(1.f, 0.25f, 0.2f));
-    if (UnderBoss() && BossWaiting())   // "I need to talk to you."
+    if (UnderBoss() && BossWaiting())   // he wants to talk to you
         if (const Agent* boss = BossAgent()) add(boss->position, Vec3(1.f, 0.85f, 0.3f));
     while (!mAlerts.empty() && mRealTime - mAlerts.front().shownAt > 2.5f) mAlerts.pop_front();
     for (const Alert& alert : mAlerts) add(alert.position, Vec3(0.3f, 0.55f, 1.f));
@@ -100,7 +101,7 @@ void ConquestMode::FillHud(GameContext& ctx, HudState& state) {
     // bottom right: the boss (while you work for him) and what he wants from you
     const bool underBoss = UnderBoss();
     if (underBoss) state.bossPortrait = mPortrait;
-    state.infoLine = underBoss && BossWaiting() ? "I need to talk to you." : mDescription;
+    state.infoLine = underBoss && BossWaiting() ? OriginalText(text::kNeedToTalk) : mDescription;
     // the phone only shows while it rings (as the boss: a leader in your safehouse answers it)
     state.phoneRinging = !underBoss && !mCalls.empty() && !Modal();
     // the scripts' messages (fw.onscreenmessage), 5 seconds each
@@ -131,13 +132,13 @@ void ConquestMode::DrawTimer(GameContext& ctx) {
 }
 
 void ConquestMode::DrawCall(GameContext& ctx) {
-    // the original telephone dialog: the boss's live portrait left, his words right, "I'm on it!"
+    // the original telephone dialog: the boss's live portrait left, his words right, text 0x694e28
     NpcDialog dialog;
     if (const Agent* boss = UnderBoss() ? BossAgent() : nullptr) dialog.portraitTexture = ctx.renderer.PortraitTexture(boss->id);
     dialog.portraitImage = mPortrait;
     dialog.name = mBossName;
     dialog.text = Tr(mOpenCall.text);
-    if (mOpenCall.withOk) dialog.buttons = {Tr("I'm on it!"), Tr("LATER")};
+    if (mOpenCall.withOk) dialog.buttons = {OriginalText(text::kOnIt), Tr("LATER")};
     else dialog.buttons = {"OK"};
     const int clicked = DrawNpcDialog(HudBoxes(), dialog);
     if (clicked == 0) CloseCall(mOpenCall.withOk);

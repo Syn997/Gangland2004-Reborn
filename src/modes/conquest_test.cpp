@@ -49,7 +49,7 @@ void ConquestMode::TestAutopilot() {
         else if (!mCalls.empty()) OpenCall();
     } else if (mJobHandle && ToLower(GetLocalization().English(mDescription.substr(0, mDescription.find(" [")))).find("talk to") != std::string::npos &&
                mRealTime - mLastTestAction > 6.f) {
-        // "Talk to Vincenzo" / "I wanna talk to you!": the job is done - pull back and report to him
+        // the job asks for the report: it is done - pull back and report to him
         mLastTestAction = mRealTime;
         TestRetreat();
         if (underBoss) TestGoToBoss();
@@ -69,7 +69,7 @@ void ConquestMode::TestAutopilot() {
             LogInfo("autopilot: %s uses a medikit (%.0f hp, %d left)", a->type->Id().c_str(), a->health,
                     mFamily.ammo[Family::kMedikitPool]);
     // the camera follows the capo
-    if (const Agent* capo = mWorld.FindAgent(mFamilies.front().capo); capo && capo->alive)
+    if (const Agent* capo = mWorld.FindAgent(mFamilies.front().F().capo); capo && capo->alive)
         mContext->camera.target = capo->position;
 }
 
@@ -82,7 +82,7 @@ int ConquestMode::LiveContracts() {
 
 void ConquestMode::TestGoToBoss() {
     const Agent* boss = BossAgent();
-    Agent* capo = mWorld.FindAgent(mFamilies.front().capo);
+    Agent* capo = mWorld.FindAgent(mFamilies.front().F().capo);
     if (!boss || !capo || !capo->alive) return;
     if (DistanceXZ(capo->position, boss->position) <= kTalkDistance && mAtBoss && mCalls.empty() && mJobHandle) {
         // he is already there: as if he had just come in
@@ -96,7 +96,7 @@ void ConquestMode::TestGoToBoss() {
 }
 
 void ConquestMode::TestRetreat() {
-    const Agent* boss = mWorld.FindAgent(mFamilies.front().boss);
+    const Agent* boss = mWorld.FindAgent(mFamilies.front().F().bossId);
     if (!boss) return;
     for (int id : mPlayerIds)
         if (Agent* a = mWorld.FindAgent(id); a && a->alive && a->team == Team::Player && !a->InVehicle()) {
@@ -118,9 +118,9 @@ std::vector<int> ConquestMode::TestTargets() {
     std::vector<int> ids;
     if (ToLower(GetLocalization().English(mDescription.substr(0, mDescription.find(" [")))).find("kill") == std::string::npos) return ids;
     for (const ScriptFamily& f : mFamilies)
-        if (f.ai) {
-            ids.push_back(f.capo);
-            if (f.boss) ids.push_back(f.boss);
+        if (f.F().ai) {
+            ids.push_back(f.F().capo);
+            if (f.F().bossId) ids.push_back(f.F().bossId);
         }
     return ids;
 }
@@ -139,7 +139,7 @@ void ConquestMode::TestFight() {
         }
     if (!target) return;
     // the men go first, together; the capo (worth the whole chapter) stays behind them
-    const int capoId = mFamilies.front().capo;
+    const int capoId = mFamilies.front().F().capo;
     std::vector<Agent*> men;
     Agent* capo = nullptr;
     for (Agent* a : gang) {

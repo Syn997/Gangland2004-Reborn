@@ -14,6 +14,7 @@ AppOptions ParseCommandLine(int argc, char** argv) {
 
         if (arg == "--game") o.gameRoot = value();
         else if (arg == "--scenario") o.startScenario = value();
+        else if (arg == "--chapter") o.startChapter = std::atoi(value().c_str());
         else if (arg == "--level") o.startLevel = value();
         else if (arg == "--hour") o.hour = (float)std::atof(value().c_str());
         else if (arg == "--cam") o.hasCamera = ParseCameraStart(value(), o.camera);

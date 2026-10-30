@@ -58,6 +58,7 @@
 #include "game/dynasty.h"
 #include "game/economy.h"
 #include "game/family.h"
+#include "game/leaders.h"
 #include "game/world.h"
 #include "ui/hud/hud.h"
 #include "ui/hud/minimap.h"
@@ -139,6 +140,11 @@ protected:
 
     /// The family's capo (the leader in the field): the first unit of the gang. Conquest: the scripts' capo.
     virtual int CapoId() const { return mPlayerIds.empty() ? 0 : mPlayerIds.front(); }
+    /// Your family's leaders (game/leaders.h): the capo and the caposottos against the men of your gang.
+    leaders::Count PlayerLeaders() const { return leaders::Tally(mFamily, mWorld, CapoId(), mPlayerIds); }
+    /// Every update: the caposotto slots, the capo's experience limit (the map's MaxCapoXP). Conquest also
+    /// keeps the rival families' leaders.
+    virtual void UpdateLeaders(GameContext& ctx);
     /// A message the original shows big in the middle of the screen (default: the message line).
     virtual void Notice(const std::string& text) { Say(text); }
     /// Switches the Dynasty on (beauties among the civilians; `save`: a saved game's [Dynasty]).
@@ -147,7 +153,8 @@ protected:
 
     World mWorld;
     GameFeatures mFeatures;
-    Family mFamily;               // the player's family (valid when mFeatures.family)
+    FamilySystem mFamilySystem;   // every family of the game (game/family.h); family 0 is the player's
+    Family& mFamily = mFamilySystem.Player();   // the player's family (valid when mFeatures.family)
     Economy mEconomy;             // valid when mFeatures.economy
     Dynasty mDynasty;             // valid when mFeatures.dynasty
     bool mDynastyStarted = false;
@@ -157,6 +164,12 @@ protected:
     std::string mTestHurtType;
     int mTestHurtFamily = -1;
     std::vector<int> mPlayerIds, mEnemyIds;   // in the order of the scenario file
+    int mCapoXpCap = -1;          // the capo's experience may not pass this (his first + [Logic] MaxCapoXP)
+    bool mCapoXpCapSaid = false;
+    /// The capo hired this man: he gains experience (0x4978f0).
+    void HiredBy(const Agent& recruit);
+    /// Your leaders can command one more man like this one (a specialist: fewer than 8).
+    bool CanLeadAnother(const Agent& recruit) const;
     std::vector<int> mOpenBuildings;
 
 private:
@@ -221,6 +234,7 @@ private:
     int mProposalBeauty = 0;                 // ... and her proposal is open
     float mProposalOpenedAt = 0;
     bool mTestDynasty = false;               // [Test] Dynasty = 1: the automated run marries and has a child
+    float mTestReportFamiliesAt = -1;        // [Test] ReportFamilies = seconds: log who is left of each family
     float mTestDynastyAt = 0;
 
     struct MoneyPop {

@@ -20,6 +20,30 @@ constexpr float kFarCamera = 18.f;       // a camera at least this far from its 
 constexpr float kPullTowardsCamera = 4.f;   // ... cuts in front of a point this much closer to it
 constexpr float kNearCameraPoint = 14.f;    // closer cameras cut in front of a point this far ahead
 constexpr float kRoomMargin = 0.3f;         // a unit in the doorway already counts as inside
+// Reborn: what is in the way of the view. The original only cuts by the line above (its camera is fixed at 30 m);
+// with Reborn's free camera a building beside the target can still cover the lower screen and your men. Rays from
+// the eye to the ground under the lower half of the screen and to every unit of yours find the buildings that
+// stand in the way; those are cut too.
+constexpr float kBlockBottom = 1.0f, kBlockTop = 40.f;   // heights of a building's box that can block
+constexpr float kRayAspect = 1.8f;                      // covers wide screens
+
+/// Does the segment from a to b pass through the box (slab test)?
+bool SegmentHitsBox(const Vec3& a, const Vec3& b, const float lo[3], const float hi[3]) {
+    float t0 = 0, t1 = 1;
+    const float from[3] = {a.x, a.y, a.z}, d[3] = {b.x - a.x, b.y - a.y, b.z - a.z};
+    for (int i = 0; i < 3; ++i) {
+        if (std::fabs(d[i]) < 1e-6f) {
+            if (from[i] < lo[i] || from[i] > hi[i]) return false;
+            continue;
+        }
+        float n = (lo[i] - from[i]) / d[i], f = (hi[i] - from[i]) / d[i];
+        if (n > f) std::swap(n, f);
+        t0 = std::max(t0, n);
+        t1 = std::min(t1, f);
+        if (t0 > t1) return false;
+    }
+    return true;
+}
 
 }  // namespace
 
@@ -38,6 +62,11 @@ void BuildingVisibility::Init(const Level& level) {
     for (size_t i = 0; i < buildings.size(); ++i) {
         const LevelBuilding& b = buildings[i];
         mRooms[i].centre = b.centre;
+        const float halfX = b.tilesX * kTileSize * 0.5f, halfZ = b.tilesZ * kTileSize * 0.5f;
+        mRooms[i].footMinX = b.centre.x - halfX;
+        mRooms[i].footMaxX = b.centre.x + halfX;
+        mRooms[i].footMinZ = b.centre.z - halfZ;
+        mRooms[i].footMaxZ = b.centre.z + halfZ;
         auto it = boxes.find(b.model);
         if (it == boxes.end()) {
             Box box;
@@ -111,6 +140,32 @@ void BuildingVisibility::Update(const RtsCamera& camera, const std::vector<Vec3>
                 // explored: cut open, its inside shown; not yet: only cut down to the ground floor and its lid
                 if (side > 0) mViews[i] = mExplored[i] ? BuildingView::Open : BuildingView::CutAway;
             }
+        }
+    }
+    if (cutAway) {
+        // whatever stands between the eye and the lower half of the screen, or one of your men
+        const Vec3 eye = camera.Eye();
+        const Vec3 forward = Normalize(camera.target - eye);
+        const Vec3 right = Normalize(Cross(forward, Vec3(0, 1, 0)));
+        const Vec3 up = Cross(right, forward);
+        const float tanHalf = std::tan(camera.ViewFov() * 0.5f);
+        std::vector<Vec3> ends;
+        for (float sy : {-1.f, -0.66f, -0.33f, 0.f})
+            for (float sx : {-1.f, -0.5f, 0.f, 0.5f, 1.f}) {
+                const Vec3 dir = forward + right * (sx * tanHalf * kRayAspect) + up * (sy * tanHalf);
+                if (dir.y >= -0.01f) continue;
+                ends.push_back(eye + dir * (-eye.y / dir.y));   // where it meets the ground
+            }
+        for (const Vec3& p : viewers) ends.push_back(p + Vec3(0, 1.f, 0));   // a man's chest
+        for (size_t i = 0; i < mRooms.size(); ++i) {
+            const Room& r = mRooms[i];
+            if (mViews[i] != BuildingView::Closed || r.footMaxX <= r.footMinX) continue;
+            const float lo[3] = {r.footMinX, kBlockBottom, r.footMinZ}, hi[3] = {r.footMaxX, kBlockTop, r.footMaxZ};
+            for (const Vec3& end : ends)
+                if (SegmentHitsBox(eye, end, lo, hi)) {
+                    mViews[i] = mExplored[i] ? BuildingView::Open : BuildingView::CutAway;
+                    break;
+                }
         }
     }
     for (const Vec3& p : viewers) {

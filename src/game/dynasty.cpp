@@ -3,6 +3,7 @@
 
 #include "core/ini_file.h"
 #include "core/log.h"
+#include "core/original_text.h"
 #include "core/strings.h"
 #include "game/character_library.h"
 #include "game/economy.h"
@@ -92,7 +93,7 @@ void Dynasty::AdoptBeauties() {
         // FUN_00492470: base + floor(random * 80) * 100
         Beauty b{a.id, kind, BasePrice(kind) + (int)std::floor(mRandom.Next01() * 80.f) * 100};
         mBeauties[a.id] = b;
-        a.name = "Civilian Beauty";
+        a.name = OriginalText(text::kBeautyName);
     }
 }
 
@@ -103,31 +104,16 @@ const Dynasty::Beauty* Dynasty::BeautyOf(int agentId) const {
 }
 
 std::string Dynasty::ProposalText(const Beauty& b) {
-    char text[512];
-    switch (b.kind) {
-    case Kind::Seductive:
-        std::snprintf(text, sizeof text,
-                      "Hi there bad boy... I just love parties, caviar and men with MONEY. And yesterday I saw this "
-                      "BEAUTIFUL dress that I simply must HAVE. It only costs $%d, and if you buy it for me I'll be "
-                      "yours ETERNALLY.", b.price);
-        break;
-    case Kind::Intellectual:
-        std::snprintf(text, sizeof text,
-                      "Hi Honey! My interests are mathematics, a nice glass of red wine and READING books. Now that "
-                      "we're talking about books I saw a really interesting one at the store yesterday. But it COSTS "
-                      "$%d. Will you buy it for me? If you do I'm yours FOREVER.", b.price);
-        break;
-    default:
-        std::snprintf(text, sizeof text,
-                      "Hi good looking! My interests are WATER SPORTS and para-gliding! But yesterday my surf board "
-                      "broke and I can't AFFORD to get it fixed. Can you PAY for it big guy? It only COSTS $%d, and if "
-                      "you pay I'll be yours FOREVER.", b.price);
-        break;
-    }
-    return text;
+    // her wish and its price (FUN_00492620; one text per look, read from gangland.exe)
+    const uint32_t wish = b.kind == Kind::Seductive      ? text::kBeautyDress
+                          : b.kind == Kind::Intellectual ? text::kBeautyBook
+                                                         : text::kBeautySurfBoard;
+    return OriginalFormat(wish, {std::to_string(b.price)});
 }
 
-std::string Dynasty::AcceptLabel(const Beauty& b) { return b.kind == Kind::Sporty ? "I'll pay!" : "I'll buy it!"; }
+std::string Dynasty::AcceptLabel(const Beauty& b) {
+    return OriginalText(b.kind == Kind::Sporty ? text::kPayIt : text::kBuyIt);
+}
 
 // ================================================================================================ actions
 
@@ -152,7 +138,7 @@ std::string Dynasty::Engage(int beautyId, const FamilyView& family) {
     her->fleeing = false;
     her->name = "Fiancee";
     LogInfo("dynasty: engaged to a %s beauty for $%d (xpboost %.2f)", KindName(mKind), beauty->price, mXpBoost);
-    Say("You're engaged! Get married at the church!", true, true);
+    Say(OriginalText(text::kEngaged), true, true);
     return "";
 }
 
@@ -190,7 +176,7 @@ std::string Dynasty::StartChild(const FamilyView& family) {
     int leaders = 1;
     for (int id : mGrown)
         if (Alive(mWorld->FindAgent(id))) ++leaders;
-    if (!mChildren.empty() || leaders >= kMaxLeaders) return "One child at a time is enough!";
+    if (!mChildren.empty() || leaders >= kMaxLeaders) return "You already have a child to look after.";
     if (!HomeSpot(family, mHome)) return "You need a safehouse for your family.";
     // FUN_0049b3c0: she walks to the safehouse, the sequence starts at state 0
     mChildPhase = 0;
@@ -297,10 +283,10 @@ void Dynasty::UpdateWedding(float time, const FamilyView& family) {
         mMarried = true;
         bride->name = "Wife";
         LogInfo("dynasty: married");
-        Say("YOU'VE GOT A WIFE!", true, true);
+        Say(OriginalText(text::kGotWife), true, true);
     } else {
         LogInfo("dynasty: the marriage was cancelled");
-        Say("YOUR MARRIAGE HAS BEEN CANCELLED!", false, true);
+        Say(OriginalText(text::kMarriageCancelled), false, true);
     }
 }
 
@@ -356,7 +342,7 @@ void Dynasty::UpdateChild(float time, const FamilyView& family) {
     mChildren.push_back({child->id, type, xp, time});
     const bool girl = type == "GIRLSEDUCTRESS";
     LogInfo("dynasty: a child is born: %s with %d XP", type.c_str(), xp);
-    Say(girl ? "You just got a young girl!" : "You just got a young boy!", true, true);
+    Say(OriginalFormat(girl ? text::kChildGirl : text::kChildBoy, {capo->name}), true, true);
 }
 
 void Dynasty::UpdateHousehold(float time, const FamilyView& family) {
@@ -417,7 +403,7 @@ void Dynasty::UpdateHousehold(float time, const FamilyView& family) {
 void Dynasty::OnHit(const Agent& victim, float time) {
     if (!IsSpouse(victim.id) || time - mLastAttackWarning < kAttackWarningSeconds) return;
     mLastAttackWarning = time;
-    Say("Your wife is under attack!", false, true);
+    Say(OriginalText(text::kWifeAttacked), false, true);
 }
 
 void Dynasty::OnDeath(const Agent& victim) {

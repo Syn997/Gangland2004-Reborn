@@ -2,6 +2,8 @@
 #include "modes/tactical_mode.h"
 #include "modes/tactical_internal.h"
 
+#include "core/original_text.h"
+
 #include "audio/audio.h"
 #include "core/ini_file.h"
 #include "core/log.h"
@@ -158,10 +160,10 @@ void TacticalMode::DrawProposal(GameContext& ctx) {
     const Dynasty::Beauty* beauty = mProposalBeauty ? mDynasty.BeautyOf(mProposalBeauty) : nullptr;
     if (!beauty) return;
     Ui& ui = ctx.ui;
-    // the original's proposal (FUN_00492620): "Civilian Beauty", her wish and price, two answers
+    // the original's proposal (FUN_00492620): text 0x689e50, her wish and price, two answers
     const float w = 560, h = 250, x = (Ui::kCanvasWidth - w) * 0.5f, y = Ui::kCanvasHeight - h - 60;
     mProposalRect = {x, y, w, h};
-    ui.Panel(x, y, w, h, "Civilian Beauty");
+    ui.Panel(x, y, w, h, OriginalText(text::kBeautyName));
     ui.TextBox(ui.Font(GetFontTable().Get("NPCDialog", "Texts")), Dynasty::ProposalText(*beauty), x + 20, y + 46, w - 40,
                {0.95f, 0.93f, 0.9f, 1}, 0.9f);
     const bool poor = mFamily.money < beauty->price;
@@ -170,14 +172,14 @@ void TacticalMode::DrawProposal(GameContext& ctx) {
         AcceptProposal();
         return;
     }
-    if (ui.Button("Forget it baby!", x + w - 250, y + h - 56, 220, 40)) {
+    if (ui.Button(OriginalText(text::kForgetIt), x + w - 250, y + h - 56, 220, 40)) {
         if (Agent* her = mWorld.FindAgent(mProposalBeauty)) her->stationary = false;
         mProposalBeauty = 0;
     }
 }
 
 void TacticalMode::DrawBeautyHint(GameContext& ctx) {
-    // the original's cursor text over a beauty: "Marry Me" (with your capo selected)
+    // the original's cursor text over a beauty: text 0x689e60 (with your capo selected)
     const Agent* capo = mWorld.FindAgent(CapoId());
     if (!capo || !capo->selected || mProposalBeauty) return;
     int mx = 0, my = 0;
@@ -185,7 +187,7 @@ void TacticalMode::DrawBeautyHint(GameContext& ctx) {
     const Agent* a = AgentUnderCursor(ctx, mx, my);
     if (!a) return;
     const Dynasty::Beauty* beauty = mDynasty.BeautyOf(a->id);
-    std::string text = beauty ? "Marry Me" : "";
+    std::string text = beauty ? OriginalText(reborn::text::kMarryMe) : "";
     if (!beauty && ToUpper(a->type->Id()) == "PRIEST" && mDynasty.SpouseId() && !mDynasty.Married()) text = "Get married";
     if (!beauty && mDynasty.IsSpouse(a->id) && mDynasty.Married()) text = "Have a child";
     float x, y;

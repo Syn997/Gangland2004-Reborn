@@ -5,7 +5,7 @@
 //
 //  Civilian beauties (World::ActivateCivilian 0x5bb5e0, Civilian Beauty constructor FUN_00492470)
 //      Of the civilians the city activates, 80 % are prospects; of the other 20 %, 63 % are ordinary men
-//      and women and 37 % are a "Civilian Beauty" (character class 0x31) with one of three looks:
+//      and women and 37 % are a text 0x689e50 (character class 0x31) with one of three looks:
 //      SPOUSESEDUCTIVE (0x35), SPOUSEINTELLECTUAL (0x36), SPOUSESPORTY (0x37). Reborn spawns its civilians
 //      once, so 0.2 x 0.37 = 7.4 % of them are beauties (at least one).
 //      Her price is  base + floor(random * 80) * 100  dollars - base 8000 seductive, 5000 intellectual,
@@ -13,25 +13,25 @@
 //      (FUN_00492570), which she passes on to her children.
 //
 //  Engagement (dialog FUN_00492620, family command 0x13 in FUN_004f4a80)
-//      Your capo clicks her: "Civilian Beauty" asks for a dress / a book / a surf board for $price
-//      ("I'll buy it!" / "I'll pay!" - "Forget it baby!"). Paying needs the capo within 4 m (squared
+//      Your capo clicks her: text 0x689e50 asks for a dress / a book / a surf board for $price
+//      (text 0x689f38 / text 0x68a040 - text 0x689e40). Paying needs the capo within 4 m (squared
 //      distance 16) and the money; she becomes your fiancee (family +0x7C, character type SPOUSE 0x34
-//      with her look) and follows the capo: "You're engaged! Get married at the church!".
+//      with her look) and follows the capo: text 0x68dfd8.
 //      [Logic] WifeEngagement = 0 in the map's ini switches beauties off (World+0x91).
 //
 //  Wedding (FUN_004bcc50, FUN_004bc770, priest update FUN_004964b0)
 //      Your capo clicks a PRIEST (the church's store manager) with his fiancee near him (4 m). Capo and
 //      fiancee walk to the priest and face him, the priest blesses them (his BLESS animation). If both are
-//      still alive and within 3 m of him at the end: married (spouse +0x21C) - "YOU'VE GOT A WIFE!" and the
-//      reward sound; otherwise "YOUR MARRIAGE HAS BEEN CANCELLED!" (she stays your fiancee).
+//      still alive and within 3 m of him at the end: married (spouse +0x21C) - text 0x68a240 and the
+//      reward sound; otherwise text 0x68a21c (she stays your fiancee).
 //
 //  Married life (spouse update FUN_0049a530)
-//      The wife lives in your safehouse and keeps the children close. "Your wife is under attack!" at most
+//      The wife lives in your safehouse and keeps the children close. text 0x68a3e8 at most
 //      every 10 s (FUN_0049b540).
 //
 //  Children (FUN_004f66b0, FUN_0049b3c0, FUN_0049a530 child states at spouse +0x200)
-//      Right click your wife with the capo. Only a boss can (boss mode NOBOSS: "Vincenzo is dead! You are the
-//      Boss now!"), with a safehouse, no child at the moment, and fewer than 3 leaders (capo + grown children).
+//      Right click your wife with the capo. Only a boss can (boss mode NOBOSS: the boss above you is dead),
+//      with a safehouse, no child at the moment, and fewer than 3 leaders (capo + grown children).
 //      0: wife and capo walk to the safehouse; 1: when both are there; 2: "do not disturb" for 50 s - the
 //      capo cannot be ordered, the wife takes no damage. Then a child is born in the safehouse, 1/3 each
 //      BOYENFORCER (0x3A), BOYLAWYER (0x38), GIRLSEDUCTRESS (0x39), with  6000 x xpboost  experience,
@@ -72,7 +72,7 @@ public:
     static constexpr float kCeremonyDistance = 3.f;         // capo / fiancee - priest at the end (squared 9)
     static constexpr float kChildSeconds = 50.f;            // "do not disturb" (50000 ms)
     static constexpr float kGrowUpSeconds = 100.f;          // child -> leader (> 100000 ms)
-    static constexpr float kAttackWarningSeconds = 10.f;    // "Your wife is under attack!"
+    static constexpr float kAttackWarningSeconds = 10.f;    // text 0x68a3e8
     static constexpr int kChildXp = 6000;
     static constexpr int kMaxLeaders = 3;                   // capo + grown children (FUN_004f66b0: < 3)
 
@@ -113,9 +113,9 @@ public:
     /// civilians are spawned (also after loading: beauties are civilians and are not saved).
     void AdoptBeauties();
     const Beauty* BeautyOf(int agentId) const;
-    /// The proposal: "Hi there bad boy..." with her price.
+    /// The proposal: text 0x689e6c with her price.
     static std::string ProposalText(const Beauty& beauty);
-    static std::string AcceptLabel(const Beauty& beauty);   // "I'll buy it!" / "I'll pay!"
+    static std::string AcceptLabel(const Beauty& beauty);   // text 0x689f38 / text 0x68a040
 
     // --- the player's actions; each returns what to tell him ("" = it worked)
     std::string Engage(int beautyId, const FamilyView& family);

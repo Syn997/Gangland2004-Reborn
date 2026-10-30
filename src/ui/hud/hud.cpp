@@ -1,6 +1,7 @@
 // ui/hud/hud.cpp - see hud.h
 #include "ui/hud/hud.h"
 
+#include "core/original_text.h"
 #include "core/localization.h"
 #include "core/strings.h"
 #include "core/vfs.h"
@@ -136,12 +137,31 @@ void Hud::DrawLeaderBar(const HudState& state, HudActions& actions) {
     if (mLayout.Hover(clickArea)) mTooltip = capo.name;
     if (mLayout.Clicked(clickArea)) ManClicked(&capo, actions);
 
+    // the caposottos in their child panels
+    const float leaderStep = mLayout.Box("CaposottoStep").x;
+    float shift = 0;
+    for (size_t i = 0; i < state.caposottos.size(); ++i) {
+        const HudMan& man = state.caposottos[i];
+        if (!man.agent) continue;
+        const Agent& a = *man.agent;
+        const unsigned picture = i < state.caposottoPortraits.size() ? state.caposottoPortraits[i] : 0;
+        const HudBox panel = mLayout.Box("CaposottoPanel").Moved(shift, 0);
+        Portrait(a, picture, "child", panel, mLayout.Box("CaposottoFace").Moved(shift, 0),
+                 mLayout.Box("CaposottoHealth").Moved(shift, 0), a.selected);
+        HudBox click = panel;
+        click.w = 92;
+        click.h = 116;
+        if (mLayout.Hover(click)) mTooltip = a.name;
+        if (mLayout.Clicked(click)) ManClicked(&a, actions);
+        shift += leaderStep;
+    }
+
     const float step = mLayout.Box("CrewStep").x;
     for (size_t i = 0; i < state.crew.size(); ++i) {
         const HudMan& man = state.crew[i];
         if (!man.agent) continue;
         const Agent& a = *man.agent;
-        const float dx = step * (float)i;
+        const float dx = shift + step * (float)i;
         const HudBox icon = mLayout.Box("CrewIcon").Moved(dx, 0);
         ManIcon(a, icon, a.selected);
         HudBox bar = mLayout.Box("CrewHealth").Moved(dx, 0);
@@ -255,16 +275,15 @@ void Hud::DrawFunctionBar(const HudState& state, HudActions& actions) {
     struct Button {
         HudFunction function;
         const char* icon;
-        const char* tooltip;
+        uint32_t tooltip;   // the original's help text (core/original_text.h)
     };
-    // the tooltips are the original's help texts (data/locale/*.lcl "helptext")
-    static const Button kButtons[] = {{HudFunction::Medikit, "med_kit", "[F1] Use medic-kit"},
-                                      {HudFunction::Reload, "reload", "[F2] Reload"},
-                                      {HudFunction::Stand, "stand", "[F3] Change to Stand up"},
-                                      {HudFunction::PrimaryAttack, "primaryattack", "[F4] Change to primary attack"}};
+    static const Button kButtons[] = {{HudFunction::Medikit, "med_kit", text::kHelpMedikit},
+                                      {HudFunction::Reload, "reload", text::kHelpReload},
+                                      {HudFunction::Stand, "stand", text::kHelpStand},
+                                      {HudFunction::PrimaryAttack, "primaryattack", text::kHelpPrimaryAttack}};
     const std::string folder = std::string(kUi) + "functionbar/";
     const float step = mLayout.Box("FunctionStep").x;
-    auto button = [&](const HudBox& box, const std::string& icon, const char* tooltip, bool pressed) {
+    auto button = [&](const HudBox& box, const std::string& icon, const std::string& tooltip, bool pressed) {
         const bool hover = mLayout.Hover(box);
         mLayout.Image(folder + icon + ".png", box, hover ? kWhite : UiColor{0.88f, 0.88f, 0.88f, 1});
         if (pressed) {
@@ -277,7 +296,7 @@ void Hud::DrawFunctionBar(const HudState& state, HudActions& actions) {
         return hover && mUi->Clicked();
     };
     for (size_t i = 0; i < std::size(kButtons); ++i)
-        if (button(mLayout.Box("FunctionBar").Moved(step * (float)i, 0), kButtons[i].icon, kButtons[i].tooltip, false))
+        if (button(mLayout.Box("FunctionBar").Moved(step * (float)i, 0), kButtons[i].icon, OriginalTextRaw(kButtons[i].tooltip), false))
             actions.function = kButtons[i].function;
     if (button(mLayout.Box("TargetButton"), "attack", "Attack", state.targetMode)) actions.function = HudFunction::Target;
 }

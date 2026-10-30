@@ -4,6 +4,7 @@
 //  GanglandReborn [options]
 //      --game <folder>          Gangland installation (default: searched from the exe upwards)
 //      --scenario <file.ini>    start a scenario directly
+//      --chapter <n>            start campaign chapter n from the original files (as the campaign screen does)
 //      --level <n | path>       start free roam on level n (see --list) or a level ini
 //      --hour <0-24>            override the start time
 //      --cam x,z,yaw,pitch,dist override the start camera
@@ -43,6 +44,7 @@ struct AppOptions {
     std::string gameRoot;          // Gangland installation
     std::string rebornRoot;        // folder of the executable (scenarios/, mods/, savefiles/, settings.ini)
     std::string startScenario, startLevel;
+    int startChapter = 0;
     float hour = -1.f;
     bool hasCamera = false;
     CameraStart camera;

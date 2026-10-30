@@ -9,14 +9,14 @@
 //                                       live portrait in front of it and his name in the black strip under
 //                                       it, right a black window for the text
 //
-//  and green pill buttons (buttonnew.png, tinted) at the bottom right of the text window: "I'm on it!".
+//  and green pill buttons (buttonnew.png, tinted) at the bottom right of the text window: text 0x694e28.
 //  Fonts: fonts.ini [NPCDialog] Texts / Buttons.
 //
 //      NpcDialog dialog;
 //      dialog.portraitTexture = renderer.PortraitTexture(boss.id);   // or dialog.portraitImage = "....png"
 //      dialog.name = "Vincenzo";
 //      dialog.text = Tr(call.text);
-//      dialog.buttons = {Tr("I'm on it!")};
+//      dialog.buttons = {OriginalText(text::kOnIt)};
 //      const int clicked = DrawNpcDialog(hud.Layout(), dialog);      // -1 = none this frame
 //
 //  The box is a HudLayout box ("NpcDialog", Centre: the original centres the dialog on the screen,

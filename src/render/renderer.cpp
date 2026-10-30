@@ -489,7 +489,9 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     glActiveTexture(GL_TEXTURE0);
 
     const Mat4 viewProj = camera.Projection((float)width / (float)std::max(1, height)) * camera.View();
-    const Vec3 eye = camera.Eye();
+    // the haze is measured from where an orbiting camera of the same zoom would be, so the original's high eye
+    // (RtsCamera::fixedHeight) does not fog the picture more
+    const Vec3 eye = camera.target + (camera.Eye() - camera.target) * (camera.distance / camera.EyeDistance());
 
     // 2. opaque
     ApplyFrameUniforms(mCharacterProgram, viewProj, shadowViewProj, eye, light, useShadows, settings.time,

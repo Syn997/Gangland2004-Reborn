@@ -1,7 +1,8 @@
 // =====================================================================================================
 //  ui/hud/hud.h - The in-game HUD in the original's layout (the four corners, see hud_layout.h)
 // =====================================================================================================
-//      top left      the capo (portrait, health) and his men (32 px icons, health, what they do)
+//      top left      the capo (portrait, health), up to three caposottos (child panels) and the men (32 px
+//                    icons, health, what they do)
 //      left column   money, medikits, explosives, chemicals, the three kinds of bullets (family stock)
 //      top right     the minimap (milestone 8e) and the family's goods
 //      bottom left   the selected man: portrait, weapon and magazine, kills, the function bar, target button
@@ -53,6 +54,8 @@ struct HudState {
     // top left
     HudMan capo;                 // agent null: no leader bar
     unsigned capoPortrait = 0;   // GL texture of his live portrait (Renderer::PortraitTexture), 0 = his icon
+    std::vector<HudMan> caposottos;              // the leaders under the capo (game/leaders.h), at most 3 shown
+    std::vector<unsigned> caposottoPortraits;    // their live portraits, as capoPortrait
     std::vector<HudMan> crew;
     // left column (family stock): shown when `showStock`
     bool showStock = false;

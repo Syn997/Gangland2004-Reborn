@@ -4,10 +4,6 @@ A new engine for **Gangland** (MediaMobsters, 2004), written from scratch in C++
 
 Reborn contains **no game content**. It reads the files of an installed copy of Gangland (the archives in `Data/*.lfm`, the music, the levels, the Lua scripts) and will not start without them. You need your own copy of the game.
 
-| Main menu | Little Italy at night | Character & car gallery |
-|---|---|---|
-| original artwork, *Reborn* title | lit windows, haze, moon light | every character type and car |
-
 # Unofficial fan project
 
 Gangland Reborn is an independent, unofficial reimplementation project. It is not affiliated with, endorsed by, or sponsored by the original developers, publisher, or any current rights holder of Gangland.
@@ -18,6 +14,14 @@ Gangland and its associated intellectual property remain the property of their r
 
 Gangland Reborn does not distribute the original game's archives, executable, scripts, models, textures, maps or other game content. The engine loads supported files from a user's own Gangland installation. Users are responsible for obtaining and using those files lawfully.
 
+## Third-party licenses
+
+Reborn builds on SDL2, Lua 5.0 and stb; their licenses are in [`src/licenses/`](src/licenses/README.md) and are installed next to the program.
+
+| Main menu | Little Italy at night | Character & car gallery |
+|---|---|---|
+| original artwork, *Reborn* title | lit windows, haze, moon light | every character type and car |
+
 ## Status
 
 | Milestone | Content | State |
@@ -26,13 +30,13 @@ Gangland Reborn does not distribute the original game's archives, executable, sc
 | 2 | Main menu, test scenarios, generated upper floors and roofs, characters, cars | done |
 | 3 | Character and car movement: path finding, traffic, getting in and out of cars | done |
 | 4 | Weapons and combat: shooting, cover, wounds, death; open building interiors; cinematic shoot-out scenario | done |
-| 5 | Missions in Lua 5.0 (objectives, splash screens, boss dialogs, timers); the first campaign mission "Meeting Vincenzo" as a scenario | done |
+| 5 | Missions in Lua 5.0 (objectives, splash screens, boss dialogs, timers); the first campaign mission rebuilt as a scenario (removed in 9C: the campaign runs the original scripts) | done |
 | 6 | Player profiles and the campaign (16 original chapters, chapter 1 playable); settings (window / borderless / fullscreen, VSync, frame limit); saving and loading during missions | done |
 | 6.1 | Buildings like the original: closed, cut away in front of the camera, opened when your units walk in, with complete interiors | done |
 | 7.1 | The family (money, ammunition, leader bar, resource bar) switched on per scenario; Vincenzo in his office on the phone with his household, like the original's setup | done |
 | 7.2 | Businesses like the original: customers who walk in and spend, store managers to extort (25%) or buy out (partner, 50%), money collected by your men, business panel; rival families own businesses | done |
 | 7.3 | Recruiting and weapons: men for hire in your businesses, the arms dealer's weapon shop, the family's ammunition stocks | done |
-| 7.4 | The boss's telephone and side jobs: the original chapter scripts run in Reborn. Chapter 1 (Little Italy) is played from the campaign through the game's own scripts - Vincenzo's jobs (face to face - the phone only once you are the boss, fixed in 7.6), both T-Gun missions - with stun weapons, medikits (F1), Big Mamma's healing, gas grenades, patrols and guards, the original's boss modes (income share, "You are the Boss now!") and win/lose rules, and saving | done |
+| 7.4 | The boss's telephone and side jobs: the original chapter scripts run in Reborn. Chapter 1 (Little Italy) is played from the campaign through the game's own scripts - Vincenzo's jobs (face to face - the phone only once you are the boss, fixed in 7.6), both T-Gun missions - with stun weapons, medikits (F1), Big Mamma's healing, gas grenades, patrols and guards, the original's boss modes (income share, taking over when the boss dies) and win/lose rules, and saving | done |
 | 7.5 | Dynasty: beauties in the streets (engage one with your capo), the wedding at the church, the wife in your safehouse, children (50 s "do not disturb", the original's XP rules) growing into Enforcer / Lawyer / Seductress leaders; saved with the game, Lua `getspouse` / `getcapochildren` | done |
 | 7.6 | Review (docs/review_7_6.md): what must be rewritten before the next milestones; the boss talks to you face to face (the phone only once you are the boss); faster lookups for big families | done |
 | 7.7 | Before milestone 8 (from the review): building interiors and doors from the original's own cost maps (0.625 m walk grid like the original - no more walking through walls), a business opens as one interior; the game modes split into smaller files (HUD, economy, dynasty, rules, boss, tests) |; no more light-blue holes in buildings (interiors always drawn, buildings you have been in are shown cut open) | done |
@@ -42,11 +46,16 @@ Gangland Reborn does not distribute the original game's archives, executable, sc
 | 8d | Live 3D portraits in the HUD like the original: the capo and the selected man are rendered from the original's own portrait camera (character.ini `crwcampos`) into their frames | done |
 | 8e | The original's round minimap top right: the city where your men have been (fog of war), people as dots, the boss as a red cross-hair, alerts and the job's targets pulsing, the camera's view; the rim with "N" turns with the camera; click it to look there | done |
 | 8f | Inside buildings like the original: sunken floors and stairs (the arms dealer's shop is 1 m below the street - people walk down), see-through glass counters, the store manager behind his counter and Vincenzo on his office chair (the cost maps' work spots), green arrows at the job's building, the street darkens while your man is inside | done |
-| 8g | Dialogs and screens like the original: the boss's talk dialog with his live portrait and the green "I'm on it!" button, the loading / splash screen with the level's story and START, the deal dialog at the HUD's size; the camera as close as the original's; dashed red rings under your selected men, corner brackets under the man the mouse points at, the original's cursor icons (attack, talk, hire, marry, enter vehicle) | done |
+| 8g | Dialogs and screens like the original: the boss's talk dialog with his live portrait and the green text 0x694e28 button, the loading / splash screen with the level's story and START, the deal dialog at the HUD's size; the camera as close as the original's; dashed red rings under your selected men, corner brackets under the man the mouse points at, the original's cursor icons (attack, talk, hire, marry, enter vehicle) | done |
 | 8h | Bugs from the side-by-side test: the boss on his chair cannot be pushed off it and nobody walks through him (a round wall around his chair); take any car of the traffic (it stops, the driver runs away scared), F lets everybody out; cars measured by their body, not their headlight beams (traffic stopped 10 m before people); new scenario 12 "Take a Car" | done |
 | 8i | The original's fog of war on the city: what your men have never seen stays black (the minimap's explored map, saved with the game; `[Scenario] FogOfWar = 0` turns it off); driving explores too; people cannot walk through cars any more (a parked car blocks the walk grid, paths go around it) | done |
 | 8b | Numbers from gangland.exe (Ghidra): the talk dialog centred on the screen with the original's portrait window, name and button places (127 x 25 at 353 / 220, y 200) and InformationDialog fonts; START is the original's Main_Button (128 x 32, 140 / 40 px from the corner); cursor icons at (3, 3) under the arrow; the job's green arrows 3 m up and pulsing (sin(5 t) * 0.2 + 1.1); minimap 128 m across its 190 px disc | done |
-| 9 | The family system: boss, capos and soldiers like the original, 50-100 men per boss, AI families with the original's managers and personalities | planned |
+| 9 | The family system: boss, capos and soldiers like the original, 50-100 men per boss, AI families with the original's managers and personalities (plan: docs/milestone9_family_plan.md) | in progress |
+| 9.0 | Camera like the original: the eye stays 30 m above the street and zooming narrows the view (gangland.exe 0x60d4e0); zoom and tilt limits from the game's config/user.ini [Camera] (ZoomMin 0.16 / ZoomMax 0.5 / PitchMin 0.5 / PitchMax 1.5 = 7.2 - 22.9 m, gangland.exe 0x5afee0); buildings standing between the camera and the lower half of the screen or your men are cut down to their ground floor | done |
+| 9.3 | Leaders: every family has a capo and up to five caposottos (heroes and grown-up children take a free place by themselves); together they command a limited number of men - a hero 2 + his leadership level (from experience: damage dealt, men hired), an heir 12 / 4 / 6 as capo, 2 as caposotto - which hiring and the scripts' `addmember` respect; specialists up to 8; the leader bar shows three caposottos; Reborn's mission 1 rebuild started the hero alone, as the original (since removed, 9C) | done |
+| 9.2 | One family object: `Family` (game/family.h) holds a family's name, boss, boss mode, capo, members, money, ammunition, safehouses, spouse and kills; `FamilySystem` keeps all families of a game (family 0 = yours); the original scripts' `ScriptFamily` is only a view of it - the player's boss mode is no longer copied between two places | done |
+| 9.1 | Families at war: rival families fight each other unless allied (Lua `family.makealliance / breakalliance`, saved); everybody sorted into 8 m squares so enemy searches, crowds and clicks stay fast with hundreds of people; new scenario 13 "Families at War" (two rival families, 500 people) | done |
+| 9C | Original content only (audit and notes: docs/milestone9c_original_content.md): the game's texts and the heroes' experience tables are read from your own gangland.exe instead of being written into the code; the campaign starts every chapter straight from the game's level files and scripts (no `campaign.ini`, no chapter scenario; `--chapter N`, `[Scenario] Chapter = N` for tests and mods); Reborn's rebuild of the original mission 1 replaced by Reborn's own mission "Collection Day"; Reborn's scenarios use their own names; third-party licenses in `src/licenses/`, disclaimer above | done |
 | 9b | Goods: the original's resources - businesses produce food, liquor, jewellery, spare parts, antiques, clothes, stolen goods and information (businessproperties `Production`), gambling dens and speak-easies use up liquor, International Connections jobs cost goods; shown in the HUD's goods column | planned |
 | 10 | Free mode: the whole original game with rival bot families, random boss missions, take over the safehouse, random encounters, original map and enemy options, win conditions (none / defeat all bosses / endless) | planned |
 | 11 | Free mode test and a short trailer | planned |
@@ -72,8 +81,7 @@ Reborn/
 │   ├── architecture.md     modules and how a frame is made
 │   ├── formats.md          the original file formats (reverse-engineering notes)
 │   └── modding.md          how mods work
-├── campaign.ini            which campaign chapters Reborn can play (chapter -> mission scenario)
-├── scenarios/              test scenarios shown in the menu (*.ini), missions/ holds their Lua scripts
+├── scenarios/              Reborn's own test scenarios shown in the menu (*.ini)
 ├── mods/                   empty; mods go here
 └── src/                    the engine - everything needed to compile is in here
     ├── CMakeLists.txt
@@ -94,7 +102,7 @@ Reborn/
 
 Requirements: **CMake 3.20+** and a C++17 compiler. SDL2, Lua and stb are included in `src/third_party`, so nothing has to be downloaded. OpenGL is loaded at run time, so no GL SDK is needed either.
 
-The result is a single executable, `GanglandReborn(.exe)`, with no DLLs beside it. A post-build step copies `scenarios/` and `campaign.ini` next to it.
+The result is a single executable, `GanglandReborn(.exe)`, with no DLLs beside it. A post-build step copies `scenarios/` next to it.
 
 ### Windows - Visual Studio 2022
 
@@ -146,7 +154,6 @@ G:\gangland\GangLand\
 ├── gangland.exe
 └── Reborn\
     ├── GanglandReborn.exe
-    ├── campaign.ini
     ├── scenarios\
     ├── mods\
     ├── settings.ini         created by the game (display, frame rate, graphics, audio)
@@ -157,7 +164,7 @@ Reborn never writes into the original installation; everything it creates stays 
 
 ### Playing
 
-* **Single player** opens the player selection (the original profile screen): pick or create a profile (name, portrait, difficulty). **Campaign** shows the 16 original Conquest chapters with their pictures and story texts; chapter 1, *Meeting Vincenzo*, can be played, the others say "coming soon". Completed chapters are kept in the profile.
+* **Single player** opens the player selection (the original profile screen): pick or create a profile (name, portrait, difficulty). **Campaign** shows the 16 original Conquest chapters with their pictures and story texts; each is played straight from the game's own level files and scripts, in order (a chapter unlocks when the one before it is completed; chapter 1 is the tested one). Completed chapters are kept in the profile.
 * **Saving:** Esc → *Save game* (new save or overwrite, with a picture of the moment), **F5** quick save, **F9** quick load. Missions also autosave when a new objective begins. *Load game* (main menu and pause menu) lists every save with its picture; *Continue* loads the newest one of the current player.
 * **Settings:** display mode (windowed, borderless fullscreen, exclusive fullscreen), resolution, VSync (off / on / adaptive), frame limit (unlimited, 30 ... 240 FPS), FPS counter, shadows, building cut-away, music and effects volume. A new display mode has to be confirmed within 15 seconds or it switches back.
 
@@ -225,12 +232,16 @@ Camera      = 222,150,0.0,0.85,40
 
 New game modes are a single `.cpp` file in `src/modes/` that registers itself; see [docs/architecture.md](docs/architecture.md).
 
-A campaign chapter becomes playable when `campaign.ini` assigns a mission scenario to its level:
+The campaign needs no Reborn file: its chapters come from the game's `data/maps/singleplayer.ini`, and each
+chapter runs the scripts its level ini names (`[Logic] Setup / WorldScript / BossGraph`). A scenario can start
+from a chapter and change parts of it (tests, mods):
 
 ```ini
-[Mission1]
-Level    = data/maps/Conquest/little_italy/con1/little_italy.ini
-Scenario = scenarios/11_little_italy_original.ini
+[Scenario]
+Chapter = 1            ; the first Conquest map (or a level ini path)
+
+[Test]
+PlayerDamageTaken = 0.15
 ```
 
 ## Code conventions
@@ -244,7 +255,6 @@ Scenario = scenarios/11_little_italy_original.ini
 ## Licenses
 
 * Reborn engine code: chosen by the repository owner.
-* SDL2: zlib license (`src/third_party/SDL2/LICENSE.txt`).
-* Lua 5.0: MIT license (`src/third_party/lua-5.0/lua.h`), with local patches described in `REBORN_PATCHES.md`.
-* stb: public domain / MIT.
+* Third-party libraries (SDL2: zlib, Lua 5.0: MIT, stb: MIT / public domain): the license texts are in
+  [`src/licenses/`](src/licenses/README.md); Lua's local patches are described in `REBORN_PATCHES.md`.
 * Gangland and all its content belong to their respective owners. This repository contains none of it.

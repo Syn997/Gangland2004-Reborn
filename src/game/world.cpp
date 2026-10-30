@@ -63,6 +63,8 @@ void World::Clear() {
     for (const Seat& seat : mSeats) mNav.AddObstacle(seat.position, kChairRadius, -1);
     mSeats.clear();
     mDriversToSpawn.clear();
+    mGrid.Clear();
+    mRelations.Clear();
     mNextId = 1;
 }
 
@@ -72,7 +74,7 @@ Agent* World::Spawn(const std::string& characterType, Team team, const Vec3& pos
     Agent agent;
     agent.id = mNextId++;
     agent.type = type;
-    // the name the original shows ("Big Mamma"), or the character file's
+    // the name the original shows (from the locale), or the character file's
     agent.name = type->Stats().uiName.empty() ? type->Name() : type->Stats().uiName;
     agent.team = team;
     agent.position = mNav.NearestWalkable(position);
@@ -147,6 +149,11 @@ void World::SpawnTraffic(int count, uint32_t seed, ModelCache& models, const std
 // ------------------------------------------------------------------------------------------ orders
 
 Agent* World::FindAgent(int id) {
+    auto it = mAgentById.find(id);
+    return it == mAgentById.end() ? nullptr : it->second;
+}
+
+const Agent* World::FindAgent(int id) const {
     auto it = mAgentById.find(id);
     return it == mAgentById.end() ? nullptr : it->second;
 }
@@ -295,6 +302,7 @@ void World::PlanTrafficRoute(Car& car) {
 void World::Update(float dt) {
     for (BloodPool& b : mBlood) b.age += dt;
     UpdateGas(dt);
+    mGrid.Build(mAgents, mNav.CellsX() * NavGrid::kCellSize, mNav.CellsZ() * NavGrid::kCellSize);
     for (Agent& a : mAgents) UpdateAgent(a, dt);
     for (Car& c : mCars) {
         UpdateCar(c, dt);
@@ -431,16 +439,16 @@ void World::UpdateAgent(Agent& a, float dt) {
 
     // personal space: push away from anyone closer than personalSpace (a seated man is not pushed off his chair)
     const float space = mTuning.personalSpace;
-    for (const Agent& other : mAgents) {
-        if (a.seated) break;
-        if (&other == &a || !other.alive || other.InVehicle()) continue;
-        const float dx = a.position.x - other.position.x, dz = a.position.z - other.position.z;
-        const float d2 = dx * dx + dz * dz;
-        if (d2 < space * space && d2 > 1e-6f) {
-            const float d = std::sqrt(d2);
-            velocity += Vec3(dx / d, 0, dz / d) * ((space - d) * 3.f);
-        }
-    }
+    if (!a.seated)
+        mGrid.ForEachNear(a.position.x, a.position.z, space, [&](const Agent& other) {
+            if (&other == &a || !other.alive || other.InVehicle()) return;
+            const float dx = a.position.x - other.position.x, dz = a.position.z - other.position.z;
+            const float d2 = dx * dx + dz * dz;
+            if (d2 < space * space && d2 > 1e-6f) {
+                const float d = std::sqrt(d2);
+                velocity += Vec3(dx / d, 0, dz / d) * ((space - d) * 3.f);
+            }
+        });
 
     // move, sliding along blocked cells and cars (a man a car stopped on may walk off it)
     const bool onCar = OnCar(a.position);
@@ -466,13 +474,13 @@ void World::UpdateGas(float dt) {
         g.age += dt;
         while (g.nextPulse <= g.age && g.nextPulse <= kLifetime) {
             g.nextPulse += kPulse;
-            for (Agent& a : mAgents) {
-                if (!a.alive || a.InVehicle() || DistanceXZ(a.position, g.position) > kRadius) continue;
+            mGrid.ForEachNear(g.position.x, g.position.z, kRadius, [&](Agent& a) {
+                if (!a.alive || a.InVehicle() || DistanceXZ(a.position, g.position) > kRadius) return;
                 const std::string type = ToUpper(a.type->Id());
-                if (type == "THIEF" || type == "ROMANO" || type == "ANGELO") continue;   // used to it
+                if (type == "THIEF" || type == "ROMANO" || type == "ANGELO") return;   // used to it
                 a.paralyzed = std::max(a.paralyzed, 1.f + mRandom.Range(0.f, 1.f));
                 a.oneShotPlaying = false;
-            }
+            });
         }
     }
     mGas.erase(std::remove_if(mGas.begin(), mGas.end(), [&](const GasCloud& g) { return g.age > kLifetime; }), mGas.end());
@@ -541,15 +549,15 @@ Agent* World::FindPatient(const Agent& healer) {
     constexpr float kSearchRadius = 20.f;
     Agent* best = nullptr;
     float bestDistance = kSearchRadius;
-    for (Agent& other : mAgents) {
-        if (&other == &healer || !other.alive || other.InVehicle() || other.health >= other.maxHealth) continue;
-        if (other.team != healer.team || other.team == Team::Civilian || other.family != healer.family) continue;
+    mGrid.ForEachNear(healer.position.x, healer.position.z, kSearchRadius, [&](Agent& other) {
+        if (&other == &healer || !other.alive || other.InVehicle() || other.health >= other.maxHealth) return;
+        if (other.team != healer.team || other.team == Team::Civilian || other.family != healer.family) return;
         const float d = DistanceXZ(other.position, healer.position);
         if (d < bestDistance) {
             bestDistance = d;
             best = &other;
         }
-    }
+    });
     return best;
 }
 
@@ -767,14 +775,14 @@ void World::UpdateCar(Car& car, float dt) {
 Agent* World::AgentAt(const Vec3& p, float radius) {
     Agent* best = nullptr;
     float bestDistance = radius;
-    for (Agent& a : mAgents) {
-        if (a.InVehicle() || a.removed) continue;
+    mGrid.ForEachNear(p.x, p.z, radius, [&](Agent& a) {
+        if (a.InVehicle() || a.removed) return;
         const float d = DistanceXZ(a.position, p);
         if (d < bestDistance) {
             bestDistance = d;
             best = &a;
         }
-    }
+    });
     return best;
 }
 

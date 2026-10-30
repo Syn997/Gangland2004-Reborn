@@ -2,15 +2,12 @@
 //  game/campaign.h - The single player campaign: the original "Conquest" chapters
 // =====================================================================================================
 //  The chapter list comes from the game itself (data/maps/singleplayer.ini, every Conquest map, with
-//  name, area, card picture and story text from each level's [Lobby] and [Startup]). Which chapters
-//  can be played is decided by Reborn/campaign.ini, which assigns a Reborn mission scenario to a level:
+//  name, area, card picture and story text from each level's [Lobby] and [Startup]). A chapter is played
+//  straight from those files: its level ini names the original scripts that run it ([Logic] Setup,
+//  WorldScript, BossGraph; game/scenario.h MakeChapterScenario). Reborn adds no file of its own.
 //
-//      [Mission1]
-//      Level    = data/maps/conquest/little_italy/con1/little_italy.ini
-//      Scenario = scenarios/10_meeting_vincenzo.ini        relative to the Reborn folder
-//
-//  A chapter without a scenario is shown as "coming soon"; one whose previous chapter is not completed
-//  yet is locked. Progress is kept per profile (game/profiles.h).
+//  A chapter without scripts is shown as "coming soon"; one whose previous chapter is not completed yet is
+//  locked. Progress is kept per profile (game/profiles.h).
 // =====================================================================================================
 #pragma once
 
@@ -25,23 +22,23 @@ struct CampaignMission {
     int number = 0;              // 1 = CONQUEST 1
     std::string id;              // level ini path, lower case
     std::string level;           // level ini path as listed by the game
-    std::string area, name;      // "Little Italy", "Meeting Vincenzo"
+    std::string area, name;      // district and chapter name ([Lobby] Area / Name of the level ini)
     std::string headline, text;  // the level's prologue
     std::string cardImage;       // 256 x 128 map selection picture
     std::string splashImage;     // 1024 x 1024 prologue picture
-    std::string scenarioFile;    // Reborn mission scenario on disk; empty = not available yet
+    bool playable = false;       // the level names the original scripts that run it
 
-    bool Available() const { return !scenarioFile.empty(); }
+    bool Available() const { return playable; }
 };
 
 class Campaign {
 public:
-    /// Reads the chapters from the game and the Reborn assignments from `rebornRoot`/campaign.ini.
-    void Load(const std::string& rebornRoot);
+    /// Reads the chapters from the game (data/maps/singleplayer.ini and the level inis).
+    void Load();
 
     const std::vector<CampaignMission>& Missions() const { return mMissions; }
     const CampaignMission* Find(const std::string& id) const;
-    /// The districts in campaign order ("Little Italy", "The Docks" ...).
+    /// The districts in campaign order (as data/maps/singleplayer.ini orders them).
     std::vector<std::string> Areas() const;
 
     /// Available, and the chapter before it (if any) completed by `profile`.

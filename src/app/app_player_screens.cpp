@@ -285,12 +285,9 @@ void App::DrawCampaign() {
 }
 
 void App::StartCampaignMission(const CampaignMission& mission) {
-    Scenario scenario;
-    if (!LoadScenarioFile(mission.scenarioFile, "Campaign", scenario)) {
-        mStatus = "Mission scenario not found: " + mission.scenarioFile;
-        Toast(mStatus);
-        return;
-    }
+    // the chapter straight from the original files; your family carries your profile's name
+    const Profile* profile = ActiveProfile();
+    Scenario scenario = MakeChapterScenario(mission.level, profile ? profile->name : std::string());
     mCampaignMissionId = mission.id;
     StartScenario(scenario);
 }

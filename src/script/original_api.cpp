@@ -145,9 +145,10 @@ Vec3 BusinessPoint(lua_State* L, const Business& b) {
 /// family's soldiers (the boss's household, guards ...).
 void JoinFamily(lua_State* L, ScriptFamily& f, Agent& a, bool group) {
     a.family = f.id;
-    a.team = f.id == 0 ? (group || a.id == f.capo ? Team::Player : Team::Ally) : Team::Enemy;
+    a.team = f.id == 0 ? (group || a.id == f.F().capo ? Team::Player : Team::Ally) : Team::Enemy;
     a.stationary = false;
-    if (std::find(f.members.begin(), f.members.end(), a.id) == f.members.end()) f.members.push_back(a.id);
+    if (std::find(f.F().members.begin(), f.F().members.end(), a.id) == f.F().members.end()) f.F().members.push_back(a.id);
+    if (group && std::find(f.F().group.begin(), f.F().group.end(), a.id) == f.F().group.end()) f.F().group.push_back(a.id);
     (void)L;
 }
 
@@ -333,37 +334,43 @@ int FamilyGetPlayerInfo(lua_State* L) {
     ScriptFamily* f = FamilyArg(L, 1);
     lua_newtable(L);
     lua_pushstring(L, "ai");
-    lua_pushboolean(L, f && f->ai);
+    lua_pushboolean(L, f && f->F().ai);
     lua_settable(L, -3);
     lua_pushstring(L, "name");
-    lua_pushstring(L, f ? f->name.c_str() : "");
+    lua_pushstring(L, f ? f->F().name.c_str() : "");
     lua_settable(L, -3);
     return 1;
 }
 
 int FamilyGetCapo(lua_State* L) {
     ScriptFamily* f = FamilyArg(L, 1);
-    return PushIdOrNil(L, f ? f->capo : 0);
+    return PushIdOrNil(L, f ? f->F().capo : 0);
 }
 
 int FamilySetCapo(lua_State* L) {
     ScriptFamily* f = FamilyArg(L, 1);
     Agent* a = UnitArg(L, 2);
     if (f && a) {
-        f->capo = a->id;
+        f->F().capo = a->id;
         JoinFamily(L, *f, *a, true);
     }
     return 0;
 }
 
 int FamilyGetCaposottos(lua_State* L) {
-    PushList(L, {});
+    // the leaders under the capo (0x585150: the five slots that are taken)
+    ScriptFamily* f = FamilyArg(L, 1);
+    std::vector<int> ids;
+    if (f)
+        for (int id : f->F().caposottos)
+            if (id) ids.push_back(id);
+    PushList(L, ids);
     return 1;
 }
 
 int FamilyGetKillCount(lua_State* L) {
     ScriptFamily* f = FamilyArg(L, 1);
-    lua_pushnumber(L, f ? f->kills : 0);
+    lua_pushnumber(L, f ? f->F().kills : 0);
     return 1;
 }
 
@@ -382,7 +389,7 @@ int FamilyAddMoney(lua_State* L) {
     int amount = (int)luaL_checknumber(L, 2);
     if (amount > 0 && !lua_toboolean(L, 3)) {
         Family share;
-        share.bossMode = ParseBossMode(f->bossMode);
+        share.bossMode = f->F().bossMode;
         amount = share.Share(amount);
     }
     if (amount > 0) {
@@ -412,10 +419,19 @@ int FamilyAddAmmo(lua_State* L) {
 }
 
 int FamilyAddMember(lua_State* L) {
-    // family.addmember / addsuperunitmember (family, character): joins the capo's group
+    // family.addmember (family, character): joins the capo's group - while the family's leaders can command one
+    // more man (0x586db0); else he stays what he was (the map setups add him as a soldier first)
     ScriptFamily* f = FamilyArg(L, 1);
     Agent* a = UnitArg(L, 2);
-    if (f && a) JoinFamily(L, *f, *a, true);
+    if (f && a && Host(L).HostLeaders(f->id).CanAddMan()) JoinFamily(L, *f, *a, true);
+    return 0;
+}
+
+int FamilyAddSuperUnitMember(lua_State* L) {
+    // family.addsuperunitmember (family, character): a specialist joins the group, at most 8 (0x586eb0)
+    ScriptFamily* f = FamilyArg(L, 1);
+    Agent* a = UnitArg(L, 2);
+    if (f && a && Host(L).HostLeaders(f->id).CanAddSuperUnit()) JoinFamily(L, *f, *a, true);
     return 0;
 }
 
@@ -428,7 +444,8 @@ int FamilyAddSoldier(lua_State* L) {
 }
 
 int FamilyCanAddMember(lua_State* L) {
-    lua_pushboolean(L, FamilyArg(L, 1) != nullptr);
+    ScriptFamily* f = FamilyArg(L, 1);
+    lua_pushboolean(L, f && Host(L).HostLeaders(f->id).CanAddMan());
     return 1;
 }
 
@@ -436,8 +453,8 @@ int FamilyGetSoldiers(lua_State* L) {
     ScriptFamily* f = FamilyArg(L, 1);
     std::vector<int> ids;
     if (f)
-        for (int id : f->members)
-            if (const Agent* a = W(L).FindAgent(id); a && a->alive && id != f->capo && id != f->boss) ids.push_back(id);
+        for (int id : f->F().members)
+            if (const Agent* a = W(L).FindAgent(id); a && a->alive && id != f->F().capo && id != f->F().bossId) ids.push_back(id);
     PushList(L, ids);
     return 1;
 }
@@ -460,14 +477,28 @@ int FamilyGetWantedLevel(lua_State* L) {
 }
 
 int FamilySetBossMode(lua_State* L) {
-    if (ScriptFamily* f = FamilyArg(L, 1)) f->bossMode = ToUpper(StringArg(L, 2));
+    if (ScriptFamily* f = FamilyArg(L, 1)) f->F().bossMode = ParseBossMode(StringArg(L, 2));
+    return 0;
+}
+
+// family.makealliance(a, b) / family.breakalliance(a, b) (gangland.exe's family table, used from chapter 5 on):
+// allied families do not fight each other (game/family_relations.h)
+int FamilyMakeAlliance(lua_State* L) {
+    int a, b;
+    if (ToInt(L, 1, a) && ToInt(L, 2, b)) W(L).Relations().SetAllied(a, b, true);
+    return 0;
+}
+
+int FamilyBreakAlliance(lua_State* L) {
+    int a, b;
+    if (ToInt(L, 1, a) && ToInt(L, 2, b)) W(L).Relations().SetAllied(a, b, false);
     return 0;
 }
 
 int FamilyGetBossMode(lua_State* L) {
     ScriptFamily* f = FamilyArg(L, 1);
     // the engine answers "noboss", "all", "partial" or "war" (FUN_00584e90)
-    lua_pushstring(L, ToLower(f ? f->bossMode : std::string("ALL")).c_str());
+    lua_pushstring(L, ToLower(BossModeName(f ? f->F().bossMode : BossMode::All)).c_str());
     return 1;
 }
 
@@ -476,7 +507,7 @@ int FamilySetSpouse(lua_State* L) {
     ScriptFamily* f = FamilyArg(L, 1);
     Agent* a = UnitArg(L, 2);
     if (!f || !a) return 0;
-    f->spouse = a->id;
+    f->F().spouse = a->id;
     Host(L).HostSetSpouse(f->id, a->id);
     return 0;
 }
@@ -486,9 +517,9 @@ int FamilyGetSpouse(lua_State* L) {
     ScriptFamily* f = FamilyArg(L, 1);
     bool married = false;
     int id = f ? Host(L).HostGetSpouse(f->id, married) : 0;
-    if (!id && f && f->spouse) {
-        const Agent* a = W(L).FindAgent(f->spouse);
-        if (a && a->alive) id = f->spouse, married = true;
+    if (!id && f && f->F().spouse) {
+        const Agent* a = W(L).FindAgent(f->F().spouse);
+        if (a && a->alive) id = f->F().spouse, married = true;
     }
     PushIdOrNil(L, id);
     lua_pushboolean(L, id && married);
@@ -582,7 +613,8 @@ int CharGetVisualType(lua_State* L) {
 }
 
 int CharIsSuperUnit(lua_State* L) {
-    lua_pushboolean(L, 0);
+    // character.issuperunit(type name): assassin, sniper ... (character types 0x16-0x23)
+    lua_pushboolean(L, leaders::IsSuperUnit(StringArg(L, 1)));
     return 1;
 }
 
@@ -687,10 +719,10 @@ int CmdSetNpcBossControlled(lua_State* L) {
     Agent* a = UnitArg(L, 1);
     if (!a) return 0;
     for (ScriptFamily& f : Host(L).HostFamilies())
-        if (std::find(f.members.begin(), f.members.end(), a->id) != f.members.end() &&
+        if (std::find(f.F().members.begin(), f.F().members.end(), a->id) != f.F().members.end() &&
             ToUpper(a->type->Id()) == "NPCBOSS") {
-            f.boss = a->id;
-            f.npcBossControlled = lua_toboolean(L, 2) != 0;
+            f.F().bossId = a->id;
+            f.F().bossIsNpc = lua_toboolean(L, 2) != 0;
         }
     return 0;
 }
@@ -1046,11 +1078,11 @@ int WorldFamilySetup(lua_State* L) {
         if (family.id == CurrentFamily(L)) f = &family;
     if (!f) return 0;
     const Vec3 at((float)luaL_checknumber(L, 1), 0, (float)luaL_checknumber(L, 2));
-    Agent* capo = W(L).Spawn(f->ai ? "HOODLUM_LEADER" : "HERO", f->ai ? Team::Enemy : Team::Player, at, 0);
+    Agent* capo = W(L).Spawn(f->F().ai ? "HOODLUM_LEADER" : "HERO", f->F().ai ? Team::Enemy : Team::Player, at, 0);
     if (!capo) return 0;
-    f->capo = capo->id;
+    f->F().capo = capo->id;
     JoinFamily(L, *f, *capo, true);
-    capo->selected = !f->ai;
+    capo->selected = !f->F().ai;
     return 0;
 }
 
@@ -1174,9 +1206,19 @@ int BuildingIsOutsideDoor(lua_State* L) {
 }
 
 int FamilyCanAddSuperUnit(lua_State* L) {
-    // family.canaddsuperunit(f): super units (the original's later chapters) are not in Reborn yet
-    lua_pushboolean(L, 0);
+    // family.canaddsuperunit(f): fewer than 8 specialists (0x587230)
+    ScriptFamily* f = FamilyArg(L, 1);
+    lua_pushboolean(L, f && Host(L).HostLeaders(f->id).CanAddSuperUnit());
     return 1;
+}
+
+int WorldSetHeroControllableUnits(lua_State* L) {
+    // world.setherocontrollableunits(family, n): the map setups give the capo the experience to command the n
+    // men they start him with, at least 2 (0x58cb00)
+    ScriptFamily* f = FamilyArg(L, 1);
+    if (!f) return 0;
+    if (Agent* capo = W(L).FindAgent(f->F().capo)) leaders::SetCapoMen(*capo, (int)luaL_checknumber(L, 2));
+    return 0;
 }
 
 int WorldGetUnlockedSuperUnits(lua_State* L) {
@@ -1227,7 +1269,7 @@ void OriginalApi::Register(lua_State* L, OriginalRuntime& runtime) {
         {"family", "getcaposottos", FamilyGetCaposottos}, {"family", "getkillcount", FamilyGetKillCount},
         {"family", "getmoney", FamilyGetMoney}, {"family", "addmoney", FamilyAddMoney},
         {"family", "addammo", FamilyAddAmmo}, {"family", "addmember", FamilyAddMember},
-        {"family", "addsoldier", FamilyAddSoldier}, {"family", "addsuperunitmember", FamilyAddMember},
+        {"family", "addsoldier", FamilyAddSoldier}, {"family", "addsuperunitmember", FamilyAddSuperUnitMember},
         {"family", "canaddmember", FamilyCanAddMember}, {"family", "getsoldiers", FamilyGetSoldiers},
         {"family", "getownedbuildings", FamilyGetOwnedBuildings},
         {"family", "getextortedbuildings", FamilyGetExtortedBuildings},
@@ -1237,6 +1279,7 @@ void OriginalApi::Register(lua_State* L, OriginalRuntime& runtime) {
         {"family", "getavailableresourcetypes", FamilyEmptyList}, {"family", "getvehicles", FamilyEmptyList},
         {"family", "getworkers", FamilyEmptyList}, {"family", "isallied", CharIsSuperUnit},
         {"family", "win", FamilyWin}, {"family", "lose", FamilyLose},
+        {"family", "makealliance", FamilyMakeAlliance}, {"family", "breakalliance", FamilyBreakAlliance},
         {"character", "getposition", CharGetPosition}, {"character", "getlife", CharGetLife},
         {"character", "isactive", CharIsActive}, {"character", "gettype", CharGetType},
         {"character", "getuiname", CharGetUiName}, {"character", "getfamily", CharGetFamily},
@@ -1279,6 +1322,7 @@ void OriginalApi::Register(lua_State* L, OriginalRuntime& runtime) {
         {"map", "haslineofsight", MapHasLineOfSight}, {"building", "getbuildings", BuildingGetBuildings},
         {"building", "isoutsidedoor", BuildingIsOutsideDoor}, {"family", "canaddsuperunit", FamilyCanAddSuperUnit},
         {"world", "getunlockedsuperunits", WorldGetUnlockedSuperUnits},
+        {"world", "setherocontrollableunits", WorldSetHeroControllableUnits},
     };
     for (const auto& f : kFunctions) {
         lua_pushstring(L, f.table);

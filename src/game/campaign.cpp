@@ -7,15 +7,10 @@
 #include "game/profiles.h"
 
 #include <algorithm>
-#include <filesystem>
-#include <fstream>
-#include <sstream>
-
-namespace fs = std::filesystem;
 
 namespace reborn {
 
-void Campaign::Load(const std::string& rebornRoot) {
+void Campaign::Load() {
     mMissions.clear();
     IniFile list;
     if (!list.Load("data/maps/singleplayer.ini")) {
@@ -38,24 +33,10 @@ void Campaign::Load(const std::string& rebornRoot) {
         m.splashImage = info.Get("startup", "splashimage");
         m.headline = info.Get("startup", "splashheadline");
         m.text = info.Get("startup", "splashtext");
+        m.playable = !info.Get("logic", "setup").empty() && !info.Get("logic", "worldscript").empty();
         mMissions.push_back(std::move(m));
     }
 
-    // Reborn's mission scenarios for them
-    std::ifstream in(fs::u8path(rebornRoot) / "campaign.ini", std::ios::binary);
-    if (in) {
-        std::stringstream text;
-        text << in.rdbuf();
-        IniFile assignments;
-        assignments.Parse(text.str());
-        for (const IniFile::Section& section : assignments.Sections()) {
-            const std::string level = ToLower(section.Get("level"));
-            const std::string scenario = section.Get("scenario");
-            if (level.empty() || scenario.empty()) continue;
-            for (CampaignMission& m : mMissions)
-                if (m.id == level) m.scenarioFile = (fs::u8path(rebornRoot) / fs::u8path(scenario)).u8string();
-        }
-    }
     const long available = std::count_if(mMissions.begin(), mMissions.end(),
                                          [](const CampaignMission& m) { return m.Available(); });
     LogInfo("Campaign: %zu chapters, %ld playable", mMissions.size(), available);

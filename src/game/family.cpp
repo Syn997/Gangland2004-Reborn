@@ -42,7 +42,7 @@ GameFeatures GameFeatures::FromScenario(const IniFile& scenario) {
 }
 
 void Family::InitFromScenario(const IniFile& scenario) {
-    name = scenario.Get("family", "name", "Mangano");
+    name = scenario.Get("family", "name", "Your family");
     money = scenario.GetInt("family", "money", kStartMoney);
     ammo = kStartAmmo;
     const std::vector<std::string> values = SplitList(scenario.Get("family", "ammo"));
@@ -63,6 +63,9 @@ void Family::Write(SaveWriter& out) const {
     std::string houses;
     for (int id : safehouses) houses += (houses.empty() ? "" : ",") + std::to_string(id);
     out.Set("Safehouses", houses);
+    std::string leaders;
+    for (int id : caposottos) leaders += (leaders.empty() ? "" : ",") + std::to_string(id);
+    out.Set("Caposottos", leaders);
 }
 
 void Family::Read(const IniFile& save) {
@@ -77,6 +80,24 @@ void Family::Read(const IniFile& save) {
     bossIsNpc = s->GetInt("bossisnpc", 0) != 0;
     safehouses.clear();
     for (const std::string& id : SplitList(SaveValue(*s, "safehouses"))) safehouses.push_back(std::atoi(id.c_str()));
+    caposottos = {};
+    const std::vector<std::string> leaders = SplitList(SaveValue(*s, "caposottos"));
+    for (size_t i = 0; i < leaders.size() && i < caposottos.size(); ++i) caposottos[i] = std::atoi(leaders[i].c_str());
+}
+
+Family* FamilySystem::Find(int id) {
+    for (Family& f : mFamilies)
+        if (f.id == id) return &f;
+    return nullptr;
+}
+
+Family& FamilySystem::Ensure(int id) {
+    if (Family* f = Find(id)) return *f;
+    Family& f = mFamilies.emplace_back();
+    f.id = id;
+    f.ai = id != 0;
+    f.name = "Family " + std::to_string(id);
+    return f;
 }
 
 }  // namespace reborn

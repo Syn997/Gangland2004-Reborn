@@ -33,7 +33,6 @@ inline const char* const kForHireModel = "data/models/general/characters/for_hir
 inline const char* const kShopBackground = "data/user_interface/buy_weapons/background.png";
 inline const char* const kShopMarker = "data/user_interface/buy_weapons/weaponmarker.png";
 inline const char* const kBeautyTypes[] = {"SPOUSESEDUCTIVE", "SPOUSEINTELLECTUAL", "SPOUSESPORTY"};
-inline constexpr int kCrewPerCapo = 8;          // the original refuses a ninth soldier (FUN_004f4a80: list size > 7)
 inline constexpr int kAmmoBoxRounds = 50;       // Reborn: the shop's ammunition box (the original delivers ammo packs)
 inline constexpr int kAmmoBoxPrice = 1000;
 inline constexpr float kDealDistance = 2.6f;    // a unit this close to the store manager starts talking

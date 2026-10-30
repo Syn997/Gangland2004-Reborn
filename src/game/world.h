@@ -20,7 +20,9 @@
 #pragma once
 
 #include "core/random.h"
+#include "game/family_relations.h"
 #include "game/nav_grid.h"
+#include "game/spatial_grid.h"
 #include "game/vehicles.h"
 
 #include <algorithm>
@@ -92,7 +94,7 @@ struct Agent {
     // the Dynasty (game/dynasty.h)
     bool busy = false;                   // "do not disturb": cannot be selected or ordered
     bool invulnerable = false;           // takes no damage (the wife while a child is on the way)
-    int xp = 0;                          // experience (children inherit it; levels come with milestone 13)
+    int xp = 0;                          // experience: damage dealt, men hired (game/leaders.h); children inherit it
     int kills = 0;                       // men he killed (the HUD's skull; saved with the game)
     bool removed = false;                // taken out of the game (a child that grew up): not drawn, not hit
 
@@ -197,6 +199,7 @@ public:
     Car* CarAt(const Vec3& groundPoint);
     /// O(1): an id -> object index (the city has hundreds of people; this is asked for constantly).
     Agent* FindAgent(int id);
+    const Agent* FindAgent(int id) const;
     Car* FindCar(int id);
     /// Gives an object another id (restoring a saved game keeps the saved ids).
     void ChangeId(Agent& agent, int id);
@@ -205,7 +208,12 @@ public:
     const std::deque<Agent>& Agents() const { return mAgents; }
     std::deque<Car>& Cars() { return mCars; }
     const NavGrid& Nav() const { return mNav; }
-    /// "[F1] Use medic-kit" (gangland.exe FUN_004bf8b0 / FUN_004bff90): a wounded unit with a HEAL animation
+    /// Which families are at war (game/family_relations.h); AreEnemies asks it.
+    FamilyRelations& Relations() { return mRelations; }
+    const FamilyRelations& Relations() const { return mRelations; }
+    /// Everybody sorted into 8 m squares at the start of the last Update (game/spatial_grid.h).
+    const SpatialGrid& Grid() const { return mGrid; }
+    /// text 0x6858d0 (gangland.exe FUN_004bf8b0 / FUN_004bff90): a wounded unit with a HEAL animation
     /// stands still and heals 30 HP a second, one medikit (ammo pool 3) to start and one more every second,
     /// until he is healthy, out of medikits, or given another order. False if he cannot start.
     bool StartHealing(Agent& agent);
@@ -306,6 +314,8 @@ private:
     std::vector<BloodPool> mBlood;
     std::vector<GasCloud> mGas;
     int mHighlighted = 0;
+    FamilyRelations mRelations;
+    SpatialGrid mGrid;
     struct Seat {
         int agentId;
         Vec3 position;

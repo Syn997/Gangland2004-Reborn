@@ -3,6 +3,7 @@
 #include "modes/tactical_internal.h"
 
 #include "audio/audio.h"
+#include "core/original_text.h"
 #include "core/ini_file.h"
 #include "core/log.h"
 #include "core/strings.h"
@@ -288,6 +289,32 @@ void TacticalMode::DrawDealDialog(GameContext& ctx) {
     if (hover && ui.Clicked()) mDealBusiness = -1;
 }
 
+// ================================================================================================ leaders
+
+void TacticalMode::UpdateLeaders(GameContext& ctx) {
+    if (!mFeatures.family) return;
+    leaders::Update(mFamily, mWorld, CapoId(), mPlayerIds);
+    // the capo learns up to the map's limit ([Logic] MaxCapoXP above what he had when it began, 0x4f3f60)
+    Agent* capo = mWorld.FindAgent(CapoId());
+    if (!capo || !capo->alive) return;
+    if (mCapoXpCap < 0) mCapoXpCap = capo->xp + std::max(0, ctx.level.Info().GetInt("logic", "maxcapoxp", 1000000));
+    if (capo->xp > mCapoXpCap) {
+        capo->xp = mCapoXpCap;
+        if (!mCapoXpCapSaid) Say(OriginalText(text::kMaxXp));
+        mCapoXpCapSaid = true;
+    }
+}
+
+/// The recruiter learns: the man's hit points (0x4978f0). Reborn: the capo hires.
+void TacticalMode::HiredBy(const Agent& recruit) {
+    if (Agent* capo = mWorld.FindAgent(CapoId()); capo && capo->alive) capo->xp += (int)std::lround(recruit.health);
+}
+
+bool TacticalMode::CanLeadAnother(const Agent& recruit) const {
+    const leaders::Count lead = PlayerLeaders();
+    return leaders::IsSuperUnit(recruit.type) ? lead.CanAddSuperUnit() : lead.CanAddMan();
+}
+
 // ================================================================================================ recruiting
 
 bool TacticalMode::HireOne() {
@@ -298,6 +325,7 @@ bool TacticalMode::HireOne() {
         for (const Business::Recruit& r : b.recruits) {
             Agent* recruit = mWorld.FindAgent(r.agentId);
             if (!recruit || !recruit->alive) continue;
+            if (!CanLeadAnother(*recruit)) continue;   // your leaders command as many men as they can
             const int cost = recruit->type->Stats().recruitCost;
             if (mFamily.money < cost) return false;
             // a man whose weapon has no ammunition in the family's stock is no help (Streetgirl: chemicals)
@@ -307,6 +335,7 @@ bool TacticalMode::HireOne() {
             economy->TakeRecruit(recruit->id);
             recruit->team = Team::Player;
             recruit->stationary = false;
+            HiredBy(*recruit);
             mPlayerIds.push_back(recruit->id);
             LogInfo("hired %s for $%d in %s", recruit->type->Id().c_str(), cost, b.Name().c_str());
             return true;
@@ -374,26 +403,27 @@ void TacticalMode::DrawHireDialog(GameContext& ctx) {
     const int cost = stats.recruitCost;
     const float w = 460, h = 176, x = (Ui::kCanvasWidth - w) * 0.5f, y = Ui::kCanvasHeight - h - 60;
     mHireRect = {x, y, w, h};
-    // "Hire %s - Cost: $%d" (the original's tooltip)
+    // text 0x68905c (the original's tooltip)
     ui.Panel(x, y, w, h, "Hire " + name + " - Cost: " + Dollars(cost));
     const UiFont* font = ui.Font(GetFontTable().Get("NPCDialog", "Texts"));
-    int soldiers = 0;
-    for (int id : mPlayerIds)
-        if (const Agent* a = mWorld.FindAgent(id); a && a->alive) ++soldiers;
-    soldiers = std::max(0, soldiers - 1);   // the first one is the capo
+    // your leaders command a limited number of men, specialists apart (game/leaders.h)
+    const leaders::Count lead = PlayerLeaders();
+    const bool special = leaders::IsSuperUnit(recruit->type);
     char line[160];
-    std::snprintf(line, sizeof(line), "%d hit points, upkeep %d food%s.  Your men: %d of %d.", (int)stats.hitPoints,
+    std::snprintf(line, sizeof(line), "%d hit points, upkeep %d food%s.  %s: %d of %d.", (int)stats.hitPoints,
                   stats.foodUpkeep, stats.liquorCost > 0 ? (", " + std::to_string(stats.liquorCost) + " liquor").c_str() : "",
-                  soldiers, kCrewPerCapo);
+                  special ? "Specialists" : "Your men", special ? lead.superUnits : lead.men,
+                  special ? leaders::kMaxSuperUnits : lead.capacity);
     ui.Text(font, line, x + 18, y + 48, {0.92f, 0.92f, 0.9f, 1}, 0.9f);
-    const bool full = soldiers >= kCrewPerCapo, poor = mFamily.money < cost;
-    const std::string why = full ? "Your capo cannot lead more men." : poor ? "Not enough money." : "";
+    const bool full = !CanLeadAnother(*recruit), poor = mFamily.money < cost;
+    const std::string why = full ? "Your leaders cannot lead more men." : poor ? "Not enough money." : "";
     if (!why.empty()) ui.Text(font, why, x + 18, y + 74, {1, 0.45f, 0.35f, 1}, 0.9f);
     if (ui.Button("HIRE", x + 30, y + h - 58, 180, 40, !full && !poor)) {
         mFamily.money -= cost;
         mEconomy.TakeRecruit(recruit->id);
         recruit->team = Team::Player;
         recruit->stationary = false;
+        HiredBy(*recruit);
         recruit->selected = true;
         recruit->name = name;
         mPlayerIds.push_back(recruit->id);
