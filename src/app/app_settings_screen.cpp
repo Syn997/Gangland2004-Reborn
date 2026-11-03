@@ -80,7 +80,7 @@ void App::DrawSettings() {
     row();
 
     std::string vsync = VSyncName(mSettings.vsync);
-    if (mSettings.vsync == VSyncMode::Adaptive && mActiveVSync != VSyncMode::Adaptive) vsync += " (not supported: On)";
+    if (mSettings.vsync == VSyncMode::Adaptive && mActiveVSync != VSyncMode::Adaptive) vsync = Tr(vsync) + Tr(" (not supported: On)");
     if (int step = mUi->Selector("VSync", vsync, x, y, w, rowH)) {
         mSettings.vsync = Cycle(mSettings.vsync, step, 3);
         mActiveVSync = ApplyVSync(mSettings.vsync);

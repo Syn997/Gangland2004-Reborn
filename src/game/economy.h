@@ -28,6 +28,22 @@
 //  Store managers: every business with a StoreManagerType gets that character at its counter (the
 //  "operate" work point). Send a unit to him (right click) to open the dialog.
 //
+//  Muscle (gangland.exe NPCStoreManager 0x494c40, Hoodlum 0x493100): the store manager of a business nobody
+//  owns or extorts hires a man to protect it, not while a family's man is inside: a HOODLUM_LEADER (or the part's
+//  HoodlumType, e.g. SECURITYGUARD). Reborn: one from the start, as the original's first jobs show, and a new one a
+//  minute after he is gone (the original's limit per business is not found yet; MaxHoodlums is the most).
+//  Every 10-12 s they look round the business: a family's man inside is warned, still there at the next look
+//  (30 s later) he is attacked. They defend the store manager and each other.
+//  Dealing with them there (0x4954f0 / 0x495620): EXTORT is refused while muscle stands by and
+//      50 x 0.01 - respect x 0.0005  >=  random(0..1) x 0.4      (respect 200: always; 999: hardly ever)
+//  TAKE OVER is refused with 80 % while muscle stands by. A refusal sets the muscle on the man who asked.
+//  When a deal is made the muscle leaves (0x5748b0 / 0x574910 -> 0x492e50). Reborn: a stunned or dead man
+//  is no muscle (the boss's tip in job 1: "take Tony with you to STUN any muscle").
+//
+//  Respect (Family+0x164, 200 at the start, at most 200 + 800 x n / 50 and 999): a family gains 2 for every
+//  civilian at a business it owns, about every 5 s (0x48f440 -> 0x4f6370). Reborn: n = the businesses the
+//  family owns or extorts.
+//
 //  Recruits (milestone 7.3): businesses your family owns or extorts have men for hire at their tables -
 //  up to TableRecruitSize per part, picked from the part's Recruit1..3 lists by Attraction (the original
 //  keeps them in per-part table lists, business +0x90 / +0x9c, and refuses text 0x6948e0 elsewhere).
@@ -84,6 +100,11 @@ struct Business {
 
     int storeManagerId = 0;
     float storeManagerRespawn = 0;             // mission time when a dead manager is replaced
+
+    std::vector<int> muscle;                   // the store manager's hired men (agent ids)
+    float muscleHireTimer = -1;                // mission time of the last hire (-1: not counting yet)
+    float muscleScanAt = 0;                    // next look round for intruders
+    bool muscleWarned = false;                 // an intruder was warned at the last look
 
     /// The name the player sees ("Restaurant / Speak Easy").
     std::string Name() const;
@@ -154,6 +175,13 @@ public:
     void SetOwner(Business& b, int family);          // also ends an extortion by that family
     void StartExtortion(Business& b, int family, int sharePercent);
     void StopExtortion(Business& b);
+    /// The store manager's answer when `dealer` asks to extort or take over (see Muscle above). False: he refuses
+    /// and his muscle attacks the dealer. The deal itself is the caller's (StartExtortion / SetOwner).
+    bool Agrees(Business& b, Agent& dealer, bool takeOver);
+    /// Muscle standing by in the business: alive, not stunned, inside or at the door.
+    int MuscleReady(const Business& b) const;
+    /// A family's respect (0-999).
+    int Respect(int family) const;
 
     // --- saved games
     void Write(SaveWriter& out) const;
@@ -170,6 +198,11 @@ private:
     };
 
     void UpdateStoreManagers(float time);
+    void UpdateMuscle(Business& b, float time);
+    void HireMuscle(Business& b);
+    void DismissMuscle(Business& b);
+    void MuscleAttack(Business& b, Agent& target);
+    void UpdateRespect();
     void UpdateCustomers(float time);
     void FindCustomerSpot(Business& b);
     void StartVisit(Agent& civilian, Business& b, float time);
@@ -189,7 +222,8 @@ private:
     std::unordered_map<int, float> mNextConsidered;   // civilian id -> time he may think of going in again
     std::vector<std::string> mFamilyNames;
     Random mRandom;
-    float mNextCustomerCheck = 0, mNextCollection = 0;
+    float mNextCustomerCheck = 0, mNextCollection = 0, mNextRespect = 0;
+    std::unordered_map<int, float> mRespect;   // family -> respect
     float mTime = 0;
 };
 

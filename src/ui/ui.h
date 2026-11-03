@@ -109,8 +109,11 @@ public:
     void Rect(float x, float y, float w, float h, UiColor color);
     void Draw(const UiImage* image, float x, float y, float w, float h, UiColor color = {},
               float u0 = 0, float v0 = 0, float u1 = 1, float v1 = 1);
+    /// Text, TextCentered, TextBox and TextWidth translate the text (Tr) first; the Raw versions draw it as it is.
     float TextWidth(const UiFont* font, const std::string& text, float scale = 1.f) const;
+    float TextWidthRaw(const UiFont* font, const std::string& text, float scale = 1.f) const;
     void Text(const UiFont* font, const std::string& text, float x, float y, UiColor color, float scale = 1.f);
+    void TextRaw(const UiFont* font, const std::string& text, float x, float y, UiColor color, float scale = 1.f);
     void TextCentered(const UiFont* font, const std::string& text, float centreX, float y, UiColor color,
                       float scale = 1.f);
     /// Word-wrapped text; returns the height used.

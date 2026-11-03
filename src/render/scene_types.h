@@ -48,6 +48,16 @@ struct StaticObject {
     bool generatedTop = false;         // upper floors / roof / window drapes / upper wall signs of a building
 };
 
+/// A flat picture drawn for one frame, additive (milestone 9D): a beam from `from` to `to` (tracers) or, when both
+/// are equal, a square facing the camera (sparks, flashes). `texture` is a virtual path (data/effect_textures/...).
+struct SpriteDraw {
+    std::string texture;
+    Vec3 from, to;
+    float width = 0.1f;          // metres
+    Vec3 color{1, 1, 1};
+    float alpha = 1;
+};
+
 /// A model drawn with its own transform for one frame.
 struct DynamicDraw {
     const GpuModel* model = nullptr;
@@ -94,6 +104,8 @@ struct CharacterDraw {
     const MorphMesh* mesh = nullptr;
     const MorphAnimation* animation = nullptr;
     float animTime = 0;                                     // seconds into the animation
+    const MorphAnimation* blendFrom = nullptr;              // crossfade: the previous animation (same mesh)
+    float blendFromTime = 0, blendWeight = 0;               // its time; 1 = all old pose, 0 = all new
     Vec3 position;
     float yaw = 0;                                          // radians; the models face -Z
     const std::vector<const Texture*>* textures = nullptr;  // per material; null entry = not drawn

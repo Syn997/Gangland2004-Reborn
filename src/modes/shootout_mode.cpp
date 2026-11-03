@@ -23,6 +23,7 @@
 // =====================================================================================================
 #include "modes/tactical_mode.h"
 
+#include "core/localization.h"
 #include "core/ini_file.h"
 #include "core/log.h"
 #include "core/strings.h"

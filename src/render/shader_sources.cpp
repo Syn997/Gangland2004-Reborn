@@ -130,7 +130,7 @@ void main() {
     float fog = clamp(1.0 - exp(-uFogDensity * length(vWorld - uEye)), 0.0, 1.0);
     float seen = Explored();
     if (uBlendMode > 1.5) {                     // additive: fade out in the haze instead of tinting
-        oColor = vec4(tex.rgb * uColor.rgb * (1.0 - fog) * seen, tex.a);
+        oColor = vec4(tex.rgb * uColor.rgb * (1.0 - fog) * seen, tex.a * uColor.a);
         return;
     }
     oColor = vec4(mix(color, uFogColor, fog) * seen, uBlendMode > 0.5 ? tex.a * uColor.a : 1.0);
@@ -172,6 +172,33 @@ in vec2 vUv;
 uniform sampler2D uTexture;
 void main() {
     if (texture(uTexture, vUv).a < 0.45) discard;
+}
+)GLSL";
+
+const char* const kSpriteVertex = R"GLSL(
+#version 330 core
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec2 aUv;
+layout(location = 2) in vec4 aColor;
+uniform mat4 uViewProj;
+out vec2 vUv;
+out vec4 vColor;
+void main() {
+    vUv = aUv;
+    vColor = aColor;
+    gl_Position = uViewProj * vec4(aPosition, 1.0);
+}
+)GLSL";
+
+const char* const kSpriteFragment = R"GLSL(
+#version 330 core
+in vec2 vUv;
+in vec4 vColor;
+uniform sampler2D uTexture;
+out vec4 oColor;
+void main() {
+    vec4 t = texture(uTexture, vUv);
+    oColor = vec4(t.rgb * vColor.rgb, t.a * vColor.a);
 }
 )GLSL";
 

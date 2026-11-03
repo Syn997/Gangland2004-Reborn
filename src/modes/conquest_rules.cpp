@@ -3,6 +3,7 @@
 #include "modes/conquest_internal.h"
 
 #include "audio/audio.h"
+#include "core/localization.h"
 #include "core/original_text.h"
 #include "core/ini_file.h"
 #include "core/log.h"
@@ -48,7 +49,7 @@ void ConquestMode::FamilyRulesOnDeath(Agent& victim, Agent* killer) {
     for (ScriptFamily& f : mFamilies) {
         if (f.id != victimFamily) continue;
         if (f.F().bossId == victim.id) BossDied(f);
-        if (f.id == 0 && f.F().capo == victim.id) Say(victim.name + " is dead!");
+        if (f.id == 0 && f.F().capo == victim.id) Say(TrF("%1 is dead!", {Tr(victim.name)}));
     }
 }
 
@@ -122,7 +123,7 @@ void ConquestMode::FamilyLost(ScriptFamily& f, const std::string& reason) {
     f.lost = true;
     LogInfo("conquest: family %d has lost (%s)", f.id, reason.c_str());
     if (f.id == 0) HostLevelEnd(false, reason);
-    else Say(FamilyDisplayName(f) + "'s family is gone!");
+    else Say(TrF("%1's family is gone!", {FamilyDisplayName(f)}));
 }
 
 }  // namespace reborn

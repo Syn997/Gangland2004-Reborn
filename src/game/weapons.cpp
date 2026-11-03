@@ -50,6 +50,7 @@ const WeaponDef* WeaponLibrary::Get(const std::string& idIn) {
         weapon->description = Trim(ini.Get("display", "descname"));
         weapon->usedBy = Trim(ini.Get("display", "usedby"));
         weapon->ammoIcon = ToLower(Trim(ini.Get("properties", "ammoicon")));
+        weapon->category = ini.GetInt("display", "category", 0);
     } else if (!id.empty() && id != "NONE") {
         LogWarn("unknown weapon %s", id.c_str());
     }

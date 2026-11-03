@@ -78,8 +78,10 @@ public:
     /// Shortest chain of 4-connected road tiles, both ends included; empty if not connected.
     std::vector<TileCoord> RoadPath(TileCoord from, TileCoord to) const;
 
-private:
+    /// The cell index along one axis.
     static int CellOf(float metres) { return (int)std::floor(metres / kCellSize); }
+
+private:
     bool InGrid(int cellX, int cellZ) const { return cellX >= 0 && cellZ >= 0 && cellX < mCellsX && cellZ < mCellsZ; }
     void MarkGroundTiles(const Level& level);
     void BlockAccessoryFootprints(const Level& level);

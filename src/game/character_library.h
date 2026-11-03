@@ -14,8 +14,11 @@
 //  frames (positions + smoothed normals); the shader blends between two of them.
 //
 //  Combat data:
-//      text/characterproperties/<id>.ini   HitPoints, WalkSpeed / RunSpeed (cm/s), VisualRange (m),
-//                                          [Levels] Accuracy1 / Armor1 (percent, level 1 is used)
+//      text/characterproperties/<id>.ini   HitPoints, WalkSpeed / RunSpeed / WalkDeterioratedSpeed (cm/s),
+//                                          VisualRange (m), DeterioationLimit (sic, percent), VisibleInMinimap,
+//                                          [Levels] AccuracyN / ArmorN / LoyaltyN / StaminaIncreaseN /
+//                                          StaminaDecreaseN (N = level 1-6; gangland.exe 0x4b4de0)
+//      text/characterproperties/general.ini [Balancing]: the sitting / fortifying multipliers (Balancing())
 //      character.ini [GENERAL] weaponfire = HANDGUN            the weapon the character carries
 //      character.ini [<state>] attackframes = 2;15;            frames where a shot / blow happens
 //                              weapon = HANDGUN, sockets = 1|2 (one or two hands)
@@ -77,7 +80,13 @@ struct CharacterStats {
     std::array<float, 6> accuracyLevels{100, 100, 100, 100, 100, 100};
     std::array<float, 6> armorLevels{100, 100, 100, 100, 100, 100};
     std::array<int, 6> loyaltyLevels{};
-    float woundedBelow = 30;                    // percent of hit points: wounded animations below this
+    float woundedBelow = 50;                    // DeterioationLimit: percent of hit points, wounded below (0x32)
+    float walkWoundedSpeed = 1.f;               // WalkDeterioratedSpeed, m/s (100 cm/s): a wounded man who limps
+    bool visibleInMinimap = true;               // VisibleInMinimap (ninjas: 0 - not on the other families' map)
+    // stamina per level 1-6 (gangland.exe 0x4ac8e0): running uses StaminaDecreaseN x 0.01 of it a second,
+    // resting gives StaminaIncreaseN x 0.01 a second back (half of it while walking); the defaults are 0x4b4de0's
+    std::array<float, 6> staminaIncrease{5, 7, 9, 11, 13, 15};
+    std::array<float, 6> staminaDecrease{8, 5, 3, 2, 1, 1};
     int recruitCost = 0;                        // $ to hire one (RecruitCost)
     int foodUpkeep = 0, liquorCost = 0;         // FoodUpkeep, LiquorCost
     std::string uiName;                         // UIName ("Gunman")
@@ -168,5 +177,14 @@ private:
 
 /// The engine-wide character library.
 CharacterLibrary& GetCharacters();
+
+/// text/characterproperties/general.ini [Balancing] (gangland.exe 0x4b4de0 -> 0x6ae228..0x6ae238), percent:
+/// a crouching or fortifying man aims better (his aim error x SittingAccuracy / FortifyingAccuracy), and a
+/// family's man takes less damage (x StandingArmor or SittingArmor, and x FortifyingArmor while he guards).
+struct BalancingMultipliers {
+    float sittingAccuracy = 100, sittingArmor = 100, standingArmor = 100;
+    float fortifyingAccuracy = 100, fortifyingArmor = 100;
+};
+const BalancingMultipliers& Balancing();
 
 }  // namespace reborn

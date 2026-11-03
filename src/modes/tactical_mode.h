@@ -125,6 +125,7 @@ protected:
     const Agent* FirstSelected();
     /// The HUD's function bar: put back what is left in the magazine and load a full one from the stock.
     void ReloadSelected();
+    void CrouchSelected();     // F3 / C
     /// The HUD's "stand": the selected men stop walking and fighting.
     void StopSelected();
     /// Hires the first man waiting in one of your businesses that the family can pay (and arm: his weapon needs
@@ -148,6 +149,10 @@ protected:
     virtual void UpdateLeaders(GameContext& ctx);
     /// A message the original shows big in the middle of the screen (default: the message line).
     virtual void Notice(const std::string& text) { Say(text); }
+    /// The medikit stock of the agent's family when the game keeps one for it (the original scripts' AI families),
+    /// else null.
+    virtual int* FamilyMedikits(const Agent& agent) { (void)agent; return nullptr; }
+    static constexpr int kOwnMedikits = 3;   // Reborn: medikits of an enemy without a family stock (30 HP each)
     /// Switches the Dynasty on (beauties among the civilians; `save`: a saved game's [Dynasty]).
     void StartDynasty(GameContext& ctx, const IniFile* save);
     Dynasty::FamilyView DynastyView();
@@ -161,6 +166,9 @@ protected:
     bool mDynastyStarted = false;
     float mTime = 0;
     float mTestHurtAt = -1, mTestHurtDamage = 0;   // [Test] HurtLeader
+    float mTestAttackCivilianAt = -1;              // [Test] AttackCivilian
+    std::vector<float> mTestExtortAt;              // [Test] Extort = seconds, ...
+    float mTestCrouchAt = -1;                      // [Test] Crouch = seconds
     float mTestHurtTypeAt = -1, mTestHurtTypeDamage = 0;   // [Test] HurtType
     std::string mTestHurtType;
     int mTestHurtFamily = -1;
@@ -179,6 +187,7 @@ private:
     void SpawnEnemies(const IniFile& ini);
     void SpawnPlayerCar(GameContext& ctx, const IniFile& ini);
     void OpenBuildings(GameContext& ctx, const IniFile& ini);
+    void SpawnPolice(GameContext& ctx);
     void RestoreUnits(GameContext& ctx, const IniFile& save);
 
     // automated test sequence: walk -> board -> drive -> unload
@@ -190,7 +199,11 @@ private:
     void ClearSelection();
     void ClickSelect(GameContext& ctx, int windowX, int windowY, bool addToSelection);
     void BoxSelect(GameContext& ctx);
-    void GiveOrder(GameContext& ctx, int windowX, int windowY, bool run);
+    /// `attack`: the target button or Alt - whoever is clicked gets attacked, neutral people too (not your own
+    /// family or its allies)
+    void GiveOrder(GameContext& ctx, int windowX, int windowY, bool run, bool attack = false);
+    /// Can the selected men be ordered to attack this man? Enemies always; neutral people with `attack`.
+    static bool Attackable(const Agent& target, bool attack);
     Agent* AgentUnderCursor(GameContext& ctx, int windowX, int windowY);
     void UnloadSelectedCars();
     void DrawSelectionBox(GameContext& ctx);
@@ -204,6 +217,8 @@ private:
     void UpdateEconomy(GameContext& ctx, float dt);
     void DrawBusinessPanel(GameContext& ctx);
     void DrawDealDialog(GameContext& ctx);
+    /// The man of the deal (mDealUnits) closest to the business's store manager, or null.
+    Agent* DealingMan(const Business& b);
     void DrawMoneyPops(GameContext& ctx);
     void QueueRecruitMarkers(GameContext& ctx);
     void DrawRecruitLabels(GameContext& ctx);
@@ -219,6 +234,13 @@ private:
     // dynasty (game/dynasty.h): the capo talks to a beauty, the proposal dialog, the wedding, children
     /// Right click on a beauty, a priest or your wife with the capo selected; true if it was one of those.
     bool DynastyOrder(Agent* clicked, const std::vector<Agent*>& units, bool run);
+    /// A right click on somebody to talk to (the conquest's boss): the men go to him. False: not such a man.
+    virtual bool TalkOrder(Agent& clicked, const std::vector<Agent*>& units, bool run) {
+        (void)clicked, (void)units, (void)run;
+        return false;
+    }
+    /// The cursor shows "talk" over him.
+    virtual bool TalksTo(const Agent& agent) const { (void)agent; return false; }
     void UpdateDynasty(GameContext& ctx);
     void DrawProposal(GameContext& ctx);
     void DrawBeautyHint(GameContext& ctx);
@@ -238,6 +260,9 @@ private:
     float mTestReportFamiliesAt = -1;        // [Test] ReportFamilies = seconds: log who is left of each family
     float mTestReportXpAt = -1;              // [Test] ReportXp = seconds: log everybody's experience and level
     float mTestAddXpAt = -1, mTestAddXp = 0; // [Test] AddXp = seconds, xp: each of your men gets it three times
+    float mTestBuyAt = -1;                   // [Test] BuyWeapon = seconds, weapon[, weapon ...]: buy for every man
+    std::vector<std::string> mTestBuy;
+    float mTestShopAt = -1;                  // [Test] OpenShop = seconds: the weapon shop of your arms dealer
     float mTestDynastyAt = 0;
 
     struct MoneyPop {
@@ -256,7 +281,8 @@ private:
     Rect mInfoRect, mDealRect, mHireRect, mShopRect, mProposalRect;   // canvas rectangles of the panels drawn last frame
     int mHireAgent = 0;                      // recruit whose "hire" dialog is open
     int mShopBusiness = -1;                  // weapon shop open at this business ...
-    int mShopUnit = 0;                       // ... for this unit
+    std::vector<int> mShopUnits;             // ... for these men (game/weapon_upgrades.h)
+    std::string mShopType;                   // the character type whose weapons are shown
     int mShopPage = 0, mShopSelected = 0;
 
     enum class TestStep { Walk, Board, Drive, Done };

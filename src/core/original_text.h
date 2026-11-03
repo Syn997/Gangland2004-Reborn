@@ -63,11 +63,15 @@ inline constexpr uint32_t kGainedLevel = 0x68c024;       // "%s ..." a man of yo
 inline constexpr uint32_t kCombatLevel = 0x68c038;       // "%s ... %d" the hero
 inline constexpr uint32_t kBusinessLevel = 0x68c000;
 inline constexpr uint32_t kLeadershipLevel = 0x68bfdc;
-// the function bar's help lines
-inline constexpr uint32_t kHelpMedikit = 0x6858d0;
-inline constexpr uint32_t kHelpReload = 0x6858bc;
-inline constexpr uint32_t kHelpStand = 0x68589c;
-inline constexpr uint32_t kHelpPrimaryAttack = 0x6857fc;
+// the function bar's help lines (0x428b20: slot 0 medikit, 1 reload, 2 crouch / stand, 3 primary / secondary
+// attack, 4 auto attack / hold fire - the original's screenshot of the first job shows places 0-3 and the target
+// button)
+inline constexpr uint32_t kHelpMedikit = 0x6858d0;      // [F1] Use medic-kit
+inline constexpr uint32_t kHelpReload = 0x6858bc;       // [F2] Reload
+inline constexpr uint32_t kHelpStand = 0x68589c;        // [F3] Change to Stand up      (icon "sit")
+inline constexpr uint32_t kHelpCrouch = 0x685880;       // [F3] Change to Crouch        (icon "stand")
+inline constexpr uint32_t kHelpCrouchAll = 0x68585c;    // [F3] Change All to Crouch    (icon "sit_slash_stand")
+inline constexpr uint32_t kHelpSecondaryAttack = 0x68582c;   // [F4] Change to secondary attack (icon "primaryattack")
 }  // namespace text
 
 }  // namespace reborn

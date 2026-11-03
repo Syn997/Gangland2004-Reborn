@@ -28,6 +28,7 @@ inline constexpr float kTalkDistance = 4.f;       // the capo this close to the 
                                            // interactions use squared distance 16)
 inline constexpr float kBuildingMarkerDoorDistance = 1.5f;   // Level::BuildingEntrance stands this far out
 inline constexpr float kLeaveDistance = 7.f;      // ... and has to walk this far away before the next report
+inline constexpr float kRoomTalkDistance = 12.f;  // ... or he walks into the boss's room (Reborn: up to this far)
 
 }  // namespace conquest
 }  // namespace reborn

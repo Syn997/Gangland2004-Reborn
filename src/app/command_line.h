@@ -55,6 +55,7 @@ struct AppOptions {
     std::string profile;           // --profile
     int difficulty = -1;           // --difficulty (0 easy, 1 normal, 2 hard; -1: the profile's)
     bool listLevels = false, luaTest = false;
+    bool reportUntranslated = false;   // --report-untranslated: log texts shown in German without a translation
     bool localeTest = false;       // --locale-test: the copy's language file, file moves and a few texts
     std::string language;          // --language auto|english: this run only (settings.ini is the default)
     std::string dumpNavPath;

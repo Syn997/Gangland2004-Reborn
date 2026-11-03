@@ -1,9 +1,12 @@
 // =====================================================================================================
 //  game/world.h - The living city: people (agents) and cars that move around
 // =====================================================================================================
-//  * Agents walk along NavGrid paths (walk 1.55 m/s, run 4.3 m/s), keep a little distance from each
+//  * Agents walk along NavGrid paths (their type's WalkSpeed / RunSpeed), keep a little distance from each
 //    other and pick their animation (idle / walk / run) from what they are doing. Civilians without
 //    orders stroll to random places on the pavement now and then.
+//  * Stamina (gangland.exe 0x4ac8e0): running uses it up at the type's StaminaDecrease for his level, standing
+//    gives it back at StaminaIncrease (walking at half that). Out of breath, a man walks; he runs on once he
+//    has 30 % again. A wounded man with a limping walk (WALK_DETERIORATED) walks at WalkDeterioratedSpeed.
 //  * Agents can board a car (Board): they walk to its door and disappear inside; Unload lets them
 //    out beside it. A player car only drives with somebody inside.
 //  * Combat (world_combat.cpp): armed agents of hostile teams attack what they can see within their
@@ -20,8 +23,10 @@
 #pragma once
 
 #include "core/random.h"
+#include "game/cover_map.h"
 #include "game/family_relations.h"
 #include "game/nav_grid.h"
+#include "game/speech.h"
 #include "game/spatial_grid.h"
 #include "game/vehicles.h"
 
@@ -63,6 +68,18 @@ struct Agent {
     std::string idleState = "idle";  // what the agent does standing still ("in_office": the boss at work)
     float animationTime = 0;        // seconds
     bool oneShotPlaying = false;    // PlayOnce() animation running; movement does not override it
+    // crossfade (milestone 9D.2): the pose the previous animation had is blended out over kAnimationBlend
+    std::string blendFrom;
+    float blendFromTime = 0, blendLeft = 0;
+    /// Starts another animation from its beginning and fades the current pose out (the original cuts hard).
+    void SwitchAnimation(const std::string& name) {
+        blendFrom = animation;   // the same one again (the next shot): fades from its end into its start
+        blendFromTime = animationTime;
+        blendLeft = kAnimationBlend;
+        animation = name;
+        animationTime = 0;
+    }
+    static constexpr float kAnimationBlend = 0.15f;   // seconds
 
     // combat (see world_combat.cpp)
     float health = 100, maxHealth = 100;
@@ -76,7 +93,14 @@ struct Agent {
     float deadTime = 0;                  // seconds since death
     bool fleeing = false;                // civilians running from gunfire
     bool outOfAmmo = false;              // the family's stock for the weapon is empty: cannot reload
+    bool tookCover = false;              // wounded, he has run for cover once (the AI, 0x59fdc0)
+    bool steppedToCover = false;         // the fight began: he looked for cover close by (0x5a0070)
+    bool seekingCover = false;           // on his way there: no shooting
+    bool healInCover = false;            // and he heals once he is there
+    float healUntil = 0;                 // healing stops above this many hit points (0: when healthy)
     float paralyzed = 0;                 // seconds left stunned (stun weapons, sprays): no moving, no fighting
+    int lastAttackerId = 0;              // who hurt him last (a store manager's muscle goes after him)
+    int medikits = -1;                   // his own medikits when he has no family stock (-1: not counted yet)
     bool healing = false;                // using medikits on himself (World::StartHealing)
     float healTimer = 0;                 // seconds since the last 30 HP
     // standing orders (original: patrolclick = command 0x1A, fortify = guard a building); World::Patrol / Guard
@@ -84,6 +108,10 @@ struct Agent {
     Vec3 patrolA, patrolB;
     bool patrolToB = true;
     bool patrolRun = false;
+    bool guarding = false;               // at a guard post (Guard): "fortifying" - aims and takes hits better
+    // the original's function bar (gangland.exe 0x428b20): F3 crouch / stand (Character+0x174)
+    bool sitting = false;                // ordered to crouch: stays down, aims better (general.ini [Balancing]);
+                                         // any walk stands him up
 
     // the original's Healer behaviour (Big Mamma: character type STOREMANAGER), World::UpdateHealer
     bool healer = false;
@@ -103,10 +131,21 @@ struct Agent {
     // movement
     std::vector<Vec3> path;
     size_t pathIndex = 0;
-    bool running = false;
+    bool running = false;           // runs now
+    bool wantsRun = false;          // was told to run (he walks while out of breath, then runs on)
+    float stamina = 1.f;            // 0..1 (gangland.exe Character+0xB4)
     float speed = 0;                // m/s this frame
     float wanderTimer = 0;          // civilians: seconds until they think about strolling again
     bool stationary = false;        // civilians with something to do (store managers, customers): no strolling
+    // the police (world_police.cpp): a street cop is a neutral man who walks the streets with his partner
+    bool police = false;
+    int partnerId = 0;              // the cop he walks with (the original's mFollowCopID)
+    // a store manager's muscle (game/economy.h, the original's HOODLUM / HOODLUM_LEADER of a business): a neutral
+    // armed man who defends the business; -1 = none, else the business index
+    int muscleOf = -1;
+    bool Muscle() const { return muscleOf >= 0; }
+    bool Fights() const { return team != Team::Civilian || police || muscleOf >= 0; }
+    float policeScan = 0;           // seconds until he looks around for wanted men again
     bool seated = false;            // on his chair (the boss in office, World::SitDown): nobody pushes him and
                                     // nobody walks through him until he stands up (any MoveTo)
     int boardRetries = 0;           // walking after a car that was still rolling when he reached it
@@ -154,6 +193,7 @@ struct WorldTuning {
 
 class World {
 public:
+    static constexpr float kRunAgainStamina = 0.3f;   // 0x4ac8e0: [0x66f590]
     /// Default spawn lists (scenario ini keys CivilianTypes / TrafficTypes override them).
     static const std::vector<std::string>& DefaultCivilianTypes();
     static const std::vector<std::string>& DefaultTrafficTypes();
@@ -166,6 +206,19 @@ public:
     Car* SpawnCar(const std::string& vehicleType, const Vec3& position, float yaw, bool traffic, ModelCache& models);
     void SpawnCivilians(int count, uint32_t seed, float poorPercentage, const std::vector<std::string>& types);
     void SpawnTraffic(int count, uint32_t seed, ModelCache& models, const std::vector<std::string>& types);
+    /// Two street cops at a police station's door, who walk the streets together (world_police.cpp).
+    int SpawnPolicePatrol(const Vec3& station);
+
+    // --- speech (game/speech.h): the man says the original's line for the situation, if his type has one
+    bool Say(const Agent& speaker, int event, bool forPlayer = false);
+    /// Where the camera looks: voices and noises further away are quieter.
+    void SetListener(const Vec3& position) { mListener = position; }
+    const Vec3& Listener() const { return mListener; }
+
+    // --- the police's wanted level of each family (gangland.exe Family+0x160: 0-999)
+    float Wanted(int family) const;
+    void SetWanted(int family, float level);
+    const std::unordered_map<int, float>& WantedLevels() const { return mWanted; }
 
     void Update(float dt);
     void AppendDraws(Renderer& renderer, bool night, float time);
@@ -210,6 +263,8 @@ public:
     const std::deque<Agent>& Agents() const { return mAgents; }
     std::deque<Car>& Cars() { return mCars; }
     const NavGrid& Nav() const { return mNav; }
+    /// The level's seek-cover map (empty if the level has none).
+    const CoverMap& Cover() const { return mCover; }
     /// Which families are at war (game/family_relations.h); AreEnemies asks it.
     FamilyRelations& Relations() { return mRelations; }
     const FamilyRelations& Relations() const { return mRelations; }
@@ -219,6 +274,9 @@ public:
     /// stands still and heals 30 HP a second, one medikit (ammo pool 3) to start and one more every second,
     /// until he is healthy, out of medikits, or given another order. False if he cannot start.
     bool StartHealing(Agent& agent);
+    /// Runs to the best cover within 30 m against the enemies around him (the seek-cover map) and, with `heal`,
+    /// uses medikits there until he is no longer wounded. False if the map has no cover for him.
+    bool TakeCover(Agent& agent, bool heal);
     /// A standing patrol between where the agent stands and `to` (he fights on the way and goes on after).
     void Patrol(Agent& agent, const Vec3& to, bool run);
     /// A guard post: he walks there, and returns to it after every fight.
@@ -261,6 +319,15 @@ public:
     };
     void AddGasCloud(const Vec3& position);
 
+    /// A bullet's flight (milestone 9D): from the muzzle to where it stopped - a man it hit, a wall or the point it
+    /// was aimed at. Kept for a moment for tracers and impacts.
+    struct Shot {
+        Vec3 from, to;
+        float age = 0;
+        bool hitSomebody = false;
+    };
+    const std::vector<Shot>& Shots() const { return mShots; }
+
     /// Blood pools left by the dead (drawn by AppendDraws).
     struct BloodPool {
         Vec3 position;
@@ -271,6 +338,10 @@ public:
 private:
     void UpdateAgent(Agent& agent, float dt);
     void UpdateAgentAnimation(Agent& agent, float dt);
+    void UpdateStamina(Agent& agent, float dt);
+    /// Wounded with a limping walk (WALK_DETERIORATED): he walks at WalkDeterioratedSpeed.
+    bool Limps(const Agent& agent) const;
+    float MoveSpeed(const Agent& agent) const;
     void UpdateHealing(Agent& agent, float dt);
     void UpdateHealer(Agent& agent, float dt);
     void UpdatePatrol(Agent& agent);
@@ -280,16 +351,26 @@ private:
     Agent* FindVisibleEnemy(const Agent& agent);
     bool AreEnemies(const Agent& a, const Agent& b) const;
     void FireShot(Agent& shooter, Agent& target);
+    /// A bullet aimed at the target with the shooter's aim error; the man it hits first (null: it missed).
+    Agent* AimedShot(Agent& shooter, Agent& target);
     void Damage(Agent& victim, float amount, Agent* attacker);
     void Kill(Agent& victim, Agent* killer);
     void ScareCivilians(const Vec3& noise, float radius);
     /// Enemies that hear a shot go after the shooter, even without seeing him.
     void AlertEnemies(const Agent& shooter, float radius);
+    // the police (world_police.cpp)
+    void UpdatePolice(Agent& cop, float dt);
+    void DecayWanted(float dt);
+    /// A family's man attacked a civilian or a cop: the family's wanted level rises, the police answer.
+    void ReportCrime(Agent& offender, Agent& victim, float wanted, bool hurt);
+    void PoliceEngage(Agent& cop, Agent& offender);
     /// Picks the variant of an animation that fits the agent: "_SITTING" behind cover, "_DETERIORATED"
     /// when wounded, falling back to the plain state.
     std::string AnimationVariant(const Agent& agent, const std::string& state, bool crouch) const;
     std::string AttackAnimation(const Agent& agent, bool crouch, bool reload) const;
     bool BehindCover(const Agent& agent, const Agent& target) const;
+    /// The AI's wounded man runs to the best cover against the enemies around him; false if there is none.
+    bool SeekCover(Agent& agent, float radius, int maxScore);
     void AppendWeaponDraw(Renderer& renderer, const Agent& agent);
     void TryEnterVehicle(Agent& agent);
     void UpdateCar(Car& car, float dt);
@@ -311,15 +392,21 @@ private:
     void StepAside(Agent& pedestrian, const Car& car);
 
     NavGrid mNav;
+    CoverMap mCover;
     WorldTuning mTuning;
     std::deque<Agent> mAgents;
     std::deque<Car> mCars;
     std::unordered_map<int, Agent*> mAgentById;   // deque elements keep their address
     std::unordered_map<int, Car*> mCarById;
     std::vector<BloodPool> mBlood;
+    std::vector<Shot> mShots;
     std::vector<GasCloud> mGas;
     int mHighlighted = 0;
     FamilyRelations mRelations;
+    std::unordered_map<int, float> mWanted;   // family -> wanted level
+    Speech mSpeech;
+    Vec3 mListener;
+    float mClock = 0;                         // seconds since Init (speech intervals)
     SpatialGrid mGrid;
     struct Seat {
         int agentId;

@@ -23,6 +23,7 @@ AppOptions ParseCommandLine(int argc, char** argv) {
         else if (arg == "--list") o.listLevels = true;
         else if (arg == "--lua-test") o.luaTest = true;
         else if (arg == "--locale-test") o.localeTest = true;
+        else if (arg == "--report-untranslated") o.reportUntranslated = true;
         else if (arg == "--language") o.language = value();
         else if (arg == "--dump-nav") o.dumpNavPath = value();
         else if (arg == "--list-buildings") o.listBuildings = true;

@@ -134,6 +134,7 @@ bool Renderer::Init() {
     ok &= mCharacterProgram.Build("character", shaders::kCharacterVertex, shaders::kLitFragment);
     ok &= mShadowProgram.Build("shadow", shaders::kShadowVertex, shaders::kShadowFragment);
     ok &= mCharacterShadowProgram.Build("character shadow", shaders::kCharacterShadowVertex, shaders::kShadowFragment);
+    ok &= mSpriteProgram.Build("sprite", shaders::kSpriteVertex, shaders::kSpriteFragment);
     if (!ok) return false;
 
     // depth texture the sun renders into; compared in the shader (sampler2DShadow)
@@ -210,7 +211,8 @@ void Renderer::BuildItems(const RenderSettings& settings) {
         for (Item& item : parts)
             if (!item.layers.empty() || !item.waterLayers.empty()) mItems.push_back(std::move(item));
 
-        // the light a shop throws onto the pavement at night (original: additive, 0x1e5a5a5a)
+        // the light a shop throws onto the pavement at night: additive, its material colour set to 0x1e5a5a5a
+        // (gangland.exe 0x521016: 35 % grey at 12 % alpha) - a faint glow, not the texture's full white
         if (object.buildingId >= 0)
             if (const GpuLayer* light = model->Layer("lightfromshop")) {
                 Item glow = base;
@@ -218,6 +220,8 @@ void Renderer::BuildItems(const RenderSettings& settings) {
                 glow.blend = BlendMode::Additive;
                 glow.visibility = Visibility::NightOnly;
                 glow.receivesShadows = false;
+                glow.shade = 0x5a / 255.f;
+                glow.opacity = 0x1e / 255.f;
                 mItems.push_back(std::move(glow));
             }
     }
@@ -289,7 +293,7 @@ void Renderer::DrawStaticItems(ShaderProgram& program, BlendMode blend, bool nig
                 if (!shadowPass) {
                     const float shade = item.shade * ShadeOf(item.building);
                     program.Set("uColor", batch.color[0] * shade, batch.color[1] * shade, batch.color[2] * shade,
-                                glass ? batch.opacity : 1.f);
+                                (glass ? batch.opacity : 1.f) * item.opacity);
                 }
                 DrawBatchElements(batch);
                 ++mDrawCalls;
@@ -345,20 +349,28 @@ void Renderer::DrawCharacterList(ShaderProgram& program, const std::vector<Chara
             continue;
         const MorphAnimation& anim = *c.animation;
         const MorphSample sample = SampleMorph(anim, c.animTime);
-        const size_t frameA = sample.frameA, frameB = sample.frameB;
+        // crossfade: stream A holds the old animation's pose, stream B the new one's (nearest key frames)
+        const bool blend = c.blendFrom && c.blendWeight > 0 && c.blendFrom->frameBuffer &&
+                           !c.blendFrom->keyTimes.empty();
+        MorphSample old;
+        if (blend) old = SampleMorph(*c.blendFrom, c.blendFromTime);
+        const GLuint bufferA = blend ? c.blendFrom->frameBuffer : anim.frameBuffer;
+        const size_t frameA = blend ? (old.lerp < 0.5f ? old.frameA : old.frameB) : sample.frameA;
+        const size_t frameB = blend ? (sample.lerp < 0.5f ? sample.frameA : sample.frameB) : sample.frameB;
 
         program.Set("uModel", Mat4::Translate(c.position) * Mat4::RotateY(c.yaw));
-        program.Set("uLerp", sample.lerp);
+        program.Set("uLerp", blend ? 1.f - c.blendWeight : sample.lerp);
         if (!shadowPass) program.Set("uEmissive", c.highlight);
 
         // point attributes 0/1 at frame A and 3/4 at frame B inside the animation buffer
         glBindVertexArray(c.mesh->vao);
         const GLsizei stride = 6 * sizeof(float);
         const size_t frameBytes = c.mesh->vertexCount * stride;
-        glBindBuffer(GL_ARRAY_BUFFER, anim.frameBuffer);
-        const struct { GLuint location; size_t frame; size_t offset; } streams[] = {
-            {0, frameA, 0}, {1, frameA, 12}, {3, frameB, 0}, {4, frameB, 12}};
+        const struct { GLuint location; GLuint buffer; size_t frame; size_t offset; } streams[] = {
+            {0, bufferA, frameA, 0}, {1, bufferA, frameA, 12},
+            {3, anim.frameBuffer, frameB, 0}, {4, anim.frameBuffer, frameB, 12}};
         for (const auto& s : streams) {
+            glBindBuffer(GL_ARRAY_BUFFER, s.buffer);
             glEnableVertexAttribArray(s.location);
             glVertexAttribPointer(s.location, 3, GL_FLOAT, GL_FALSE, stride,
                                   (const void*)(uintptr_t)(s.frame * frameBytes + s.offset));
@@ -518,6 +530,8 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     DrawStaticItems(mWorldProgram, BlendMode::Additive, night, false);
     DrawDynamics(mWorldProgram, BlendMode::Additive, false);
 
+    DrawSprites(viewProj, camera.Eye());   // tracers and sparks, still additive and without depth writes
+
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     glBindVertexArray(0);
@@ -527,6 +541,68 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
         RenderPortraits();
         glViewport(0, 0, width, height);
     }
+}
+
+// ---------------------------------------------------------------------------------------- sprites
+
+void Renderer::DrawSprites(const Mat4& viewProj, const Vec3& eye) {
+    if (sprites.empty()) return;
+    if (!mSpriteVao) {
+        glGenVertexArrays(1, &mSpriteVao);
+        glGenBuffers(1, &mSpriteBuffer);
+        glBindVertexArray(mSpriteVao);
+        glBindBuffer(GL_ARRAY_BUFFER, mSpriteBuffer);
+        constexpr GLsizei stride = 9 * sizeof(float);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (void*)(3 * sizeof(float)));
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, (void*)(5 * sizeof(float)));
+    }
+    mSpriteProgram.Use();
+    mSpriteProgram.Set("uViewProj", viewProj);
+    mSpriteProgram.Set("uTexture", 0);
+    glBindVertexArray(mSpriteVao);
+    glBindBuffer(GL_ARRAY_BUFFER, mSpriteBuffer);
+    glActiveTexture(GL_TEXTURE0);
+    // one draw per texture, in the order they come
+    std::vector<float> v;
+    auto flush = [&](const std::string& texture) {
+        if (v.empty()) return;
+        const Texture* t = mTextures->Get(texture);
+        glBindTexture(GL_TEXTURE_2D, t ? t->id : 0);
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(v.size() * sizeof(float)), v.data(), GL_STREAM_DRAW);
+        glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(v.size() / 9));
+        ++mDrawCalls;
+        v.clear();
+    };
+    std::string current;
+    for (const SpriteDraw& s : sprites) {
+        if (s.texture != current) {
+            flush(current);
+            current = s.texture;
+        }
+        Vec3 axis = s.to - s.from;
+        Vec3 side;
+        const Vec3 mid = (s.from + s.to) * 0.5f;
+        Vec3 view = eye - mid;
+        if (Length(axis) < 1e-4f) {   // a square facing the camera
+            const Vec3 forward = Normalize(view);
+            side = Normalize(Cross(forward, std::fabs(forward.y) > 0.95f ? Vec3(1, 0, 0) : Vec3(0, 1, 0))) * (s.width * 0.5f);
+            axis = Normalize(Cross(side, forward)) * (s.width * 0.5f);
+        } else {                      // a beam turned towards the camera
+            side = Normalize(Cross(axis, view)) * (s.width * 0.5f);
+            axis = axis * 0.5f;
+        }
+        const Vec3 c[4] = {mid - axis - side, mid - axis + side, mid + axis + side, mid + axis - side};
+        const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        for (int i : {0, 1, 2, 0, 2, 3}) {
+            v.insert(v.end(), {c[i].x, c[i].y, c[i].z, uv[i][0], uv[i][1], s.color.x, s.color.y, s.color.z, s.alpha});
+        }
+    }
+    flush(current);
+    sprites.clear();
 }
 
 // ---------------------------------------------------------------------------------------- portraits

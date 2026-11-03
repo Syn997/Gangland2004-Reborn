@@ -1,8 +1,10 @@
 // game/world.cpp - see world.h
 #include "game/world.h"
+#include "audio/audio.h"
 #include "core/strings.h"
 
 #include "core/log.h"
+#include "game/character_levels.h"
 #include "game/character_library.h"
 #include "game/level.h"
 #include "render/renderer.h"
@@ -21,8 +23,16 @@ const char* const kSelectionRingModel = "data/models/general/characters/characte
 constexpr float kChairRadius = 0.7f;   // the round wall around a seated man (World::SitDown)
 const char* const kSelectedRingModel = "data/models/general/characters/team_color/team_color_s.mmo";
 const Vec3 kPlayerFamilyColour(1.f, 0.12f, 0.08f);
+// sounds of the original's data: out of a car and the medikit (gangland.exe 0x68cf50, 0x68992c); car_enter.wav is
+// in the data but not named in the exe - Reborn plays it when your man gets in
+const char* const kCarEnterSound = "data/sound/vehicle/car_enter.wav";
+const char* const kCarLeaveSound = "data/sound/vehicle/car_leave_last.wav";
+const char* const kMedikitSound = "data/sound/ui/health_foley.wav";
 const char* const kStunStarsModel = "data/models/general/effects/Stun_star/Stun_stars.mmo";
 const char* const kBloodModel = "data/models/general/effects/blood/blood.mmo";
+const char* const kBulletTexture = "data/effect_textures/particles/bullet.dds";
+const char* const kRicochetTexture = "data/effect_textures/particles/ricochet.dds";
+const char* const kBloodTexture = "data/effect_textures/particles/blood.dds";
 constexpr float kPortraitLookDown = -0.02f;  // the portrait camera looks straight ahead (the head sits in the upper half)
 constexpr float kPortraitFov = 0.56f;        // radians: head and shoulders, as in the original
 
@@ -48,6 +58,7 @@ const std::vector<std::string>& World::DefaultTrafficTypes() {
 void World::Init(const Level& level) {
     Clear();
     mNav.Build(level);
+    mCover.Load(level.Info().Get("maps", "seekcovermap"), level.Map().width, level.Map().height);
 }
 
 void World::Clear() {
@@ -60,11 +71,15 @@ void World::Clear() {
     mAgentById.clear();
     mCarById.clear();
     mBlood.clear();
+    mShots.clear();
     for (const Seat& seat : mSeats) mNav.AddObstacle(seat.position, kChairRadius, -1);
     mSeats.clear();
     mDriversToSpawn.clear();
     mGrid.Clear();
     mRelations.Clear();
+    mWanted.clear();
+    mSpeech.Reset();
+    mClock = 0;
     mNextId = 1;
 }
 
@@ -184,11 +199,15 @@ void World::MoveTo(Agent& agent, const Vec3& target, bool run) {
     agent.patrolling = false;   // ... and a standing patrol or guard post
     agent.patientId = 0;     // ... and a healer's round
     agent.treating = false;
+    agent.guarding = false;  // ... and a guard post (Guard sets it again)
+    agent.sitting = false;   // ... and crouching: he stands up to walk
     agent.path = mNav.FindPath(agent.position, target);
     agent.pathIndex = 0;
-    agent.running = run;
+    agent.wantsRun = run;
+    agent.running = run && agent.stamina > kRunAgainStamina;   // out of breath: he walks until he can run on
     agent.oneShotPlaying = false;
     agent.boardingVehicleId = 0;   // a new order cancels getting into a car
+    agent.seekingCover = agent.healInCover = false;   // ... and running for cover
 }
 
 Vec3 World::DoorPosition(const Car& car) const {
@@ -204,7 +223,7 @@ void World::Board(Agent& agent, Car& car) {
         car.route.clear();
         car.routeIndex = 0;
     }
-    MoveTo(agent, DoorPosition(car), agent.running);
+    MoveTo(agent, DoorPosition(car), agent.wantsRun);
     agent.boardingVehicleId = car.id;
     agent.boardRetries = 0;
     if (agent.path.empty()) TryEnterVehicle(agent);   // already standing at the door
@@ -234,6 +253,7 @@ void World::TryEnterVehicle(Agent& agent) {
     agent.pathIndex = 0;
     car->passengers.push_back(agent.id);
     car->parked = false;
+    if (agent.team == Team::Player) GetAudio().PlaySound(kCarEnterSound, 0.6f);
     if (onBoard) onBoard(agent, *car);
 }
 
@@ -249,17 +269,18 @@ void World::Unload(Car& car) {
         a->position = mNav.NearestWalkable(door + back * (1.1f * index++), 6.f);
         a->position.y = mNav.HeightAt(a->position);
         a->yaw = car.vehicle.yaw + kPi / 2;
-        a->animation = "idle";
+        a->animation = "idle";   // out of the car: no pose to fade from
         a->animationTime = 0;
+        a->blendLeft = 0;
     }
+    if (!car.passengers.empty()) GetAudio().PlaySound(kCarLeaveSound, 0.6f);
     car.passengers.clear();
     car.route.clear();
     car.routeIndex = 0;
 }
 
 void World::PlayOnce(Agent& agent, const std::string& animation) {
-    agent.animation = animation;
-    agent.animationTime = 0;
+    agent.SwitchAnimation(animation);
     agent.oneShotPlaying = true;
 }
 
@@ -299,10 +320,18 @@ void World::PlanTrafficRoute(Car& car) {
 
 // ------------------------------------------------------------------------------------------ update
 
+bool World::Say(const Agent& speaker, int event, bool forPlayer) {
+    return mSpeech.Say(speaker, event, forPlayer || speaker.team == Team::Player, mListener, mClock);
+}
+
 void World::Update(float dt) {
     for (BloodPool& b : mBlood) b.age += dt;
+    for (Shot& s : mShots) s.age += dt;
+    mShots.erase(std::remove_if(mShots.begin(), mShots.end(), [](const Shot& s) { return s.age > 0.25f; }), mShots.end());
     UpdateGas(dt);
     mGrid.Build(mAgents, mNav.CellsX() * NavGrid::kCellSize, mNav.CellsZ() * NavGrid::kCellSize);
+    mClock += dt;
+    DecayWanted(dt);
     for (Agent& a : mAgents) UpdateAgent(a, dt);
     for (Car& c : mCars) {
         UpdateCar(c, dt);
@@ -384,6 +413,7 @@ void World::UpdateAgent(Agent& a, float dt) {
     if (a.removed) return;
     if (!a.alive) {   // the die animation plays once and holds; the blood pool spreads at its blood frame
         a.animationTime += dt;
+        a.blendLeft = std::max(0.f, a.blendLeft - dt);   // the fade from his last pose into the fall
         const CharacterAnimation* die = a.type->FindAnimation(a.animation);
         const float bloodTime = die && die->bloodTime >= 0 ? die->bloodTime : 1.5f;
         if (a.deadTime < bloodTime && a.deadTime + dt >= bloodTime) {
@@ -402,8 +432,10 @@ void World::UpdateAgent(Agent& a, float dt) {
     if (a.healing) UpdateHealing(a, dt);
     if (a.healer) UpdateHealer(a, dt);
     if (a.patrolling) UpdatePatrol(a);
+    if (a.police) UpdatePolice(a, dt);
     UpdateCombat(a, dt);
     if (a.fleeing && !a.IsMoving()) a.fleeing = false;
+    UpdateStamina(a, dt);
     Vec3 velocity;
     if (a.Paralyzed()) {
         // stunned: stands where he is; the path is kept and continued afterwards
@@ -421,12 +453,11 @@ void World::UpdateAgent(Agent& a, float dt) {
             }
         } else {
             const Vec3 direction = toWaypoint * (1.f / distance);
-            const CharacterStats& stats = a.type->Stats();
-            velocity = direction * (a.running ? stats.runSpeed : stats.walkSpeed);
+            velocity = direction * MoveSpeed(a);
             const float wantedYaw = CharacterYawFor(direction.x, direction.z);
             a.yaw += AngleDifference(a.yaw, wantedYaw) * std::min(1.f, dt * 10.f);   // turn smoothly
         }
-    } else if (a.team == Team::Civilian && !a.oneShotPlaying && !a.fleeing && !a.stationary) {
+    } else if (a.team == Team::Civilian && !a.oneShotPlaying && !a.fleeing && !a.stationary && !a.targetId) {
         a.wanderTimer -= dt;
         if (a.wanderTimer <= 0) {
             a.wanderTimer = mRandom.Range(4, 14);
@@ -499,6 +530,7 @@ void World::Patrol(Agent& a, const Vec3& to, bool run) {
 void World::Guard(Agent& a, const Vec3& post) {
     MoveTo(a, post, false);
     a.patrolling = true;
+    a.guarding = true;
     a.patrolA = a.patrolB = post;
     a.patrolToB = true;
     a.patrolRun = false;
@@ -509,8 +541,10 @@ void World::UpdatePatrol(Agent& a) {
     if (!a.alive || a.InVehicle() || a.IsMoving() || a.targetId || a.Paralyzed() || a.healing || a.treating) return;
     const Vec3 next = a.patrolToB ? a.patrolB : a.patrolA;
     if (DistanceXZ(a.position, next) > 1.f) {
+        const bool post = DistanceXZ(a.patrolA, a.patrolB) < 0.1f;
         MoveTo(a, next, a.patrolRun);
         a.patrolling = true;   // MoveTo ends standing orders: this one goes on
+        a.guarding = post;
         if (a.path.empty()) a.patrolToB = !a.patrolToB;   // cannot get there: turn round
         return;
     }
@@ -522,6 +556,8 @@ bool World::StartHealing(Agent& a) {
     if (onUseMedikit && !onUseMedikit(a)) return false;
     a.healing = true;
     a.healTimer = 0;
+    if (a.team == Team::Player) GetAudio().PlaySound(kMedikitSound, 0.6f);
+    Say(a, speech::kHealed);
     a.path.clear();
     a.pathIndex = 0;
     a.targetId = 0;
@@ -536,8 +572,14 @@ void World::UpdateHealing(Agent& a, float dt) {
     if (a.healTimer < 1.f) return;
     a.healTimer -= 1.f;
     a.health = std::min(a.maxHealth, a.health + kHealPerSecond);
-    // healthy, or no medikit for the next second: done
-    if (a.health >= a.maxHealth || (onUseMedikit && !onUseMedikit(a))) a.healing = false;
+    // healthy (the AI: no longer wounded, 0x59fdc0 state 4), or no medikit for the next second: done
+    const bool healed = a.health >= a.maxHealth || (a.healUntil > 0 && a.health >= a.healUntil);
+    if (healed || (onUseMedikit && !onUseMedikit(a))) {
+        a.healing = false;
+        a.healUntil = 0;
+        // healed up: wounded again, he may run for cover and heal once more (0x59fdc0, while there are medikits)
+        if (healed) a.tookCover = false;
+    }
 }
 
 // The original's Healer (gangland.exe 0x48bf20, a state machine run every frame):
@@ -607,27 +649,55 @@ void World::UpdateHealer(Agent& a, float dt) {
     }
 }
 
+bool World::Limps(const Agent& a) const {
+    return a.Wounded() && a.type->HasAnimation("walk_deteriorated");
+}
+
+float World::MoveSpeed(const Agent& a) const {
+    const CharacterStats& stats = a.type->Stats();
+    if (a.running) return stats.runSpeed;
+    return Limps(a) ? std::min(stats.walkSpeed, stats.walkWoundedSpeed) : stats.walkSpeed;
+}
+
+void World::UpdateStamina(Agent& a, float dt) {
+    // gangland.exe 0x4ac8e0: running costs StaminaDecreaseN, rest gives StaminaIncreaseN back (half while walking);
+    // empty, he falls back to walking, and runs on when he has 30 % again and was told to run
+    const bool moving = a.IsMoving() && !a.Paralyzed();
+    if (a.running && moving) {
+        a.stamina -= dt * levels::StaminaDecrease(a);
+        if (a.stamina <= 0) {
+            a.stamina = 0;
+            a.running = false;
+        }
+    } else if (a.stamina < 1.f) {
+        a.stamina = std::min(1.f, a.stamina + dt * levels::StaminaIncrease(a) * (moving ? 0.5f : 1.f));
+    }
+    if (!a.running && a.wantsRun && moving && a.stamina > kRunAgainStamina) a.running = true;
+}
+
 void World::UpdateAgentAnimation(Agent& a, float dt) {
+    a.blendLeft = std::max(0.f, a.blendLeft - dt);
     if (a.oneShotPlaying) {
         a.animationTime += dt;
         const CharacterAnimation* anim = a.type->Animation(a.animation);
         if (!anim || a.animationTime >= anim->gpu.duration) {
             a.oneShotPlaying = false;
-            a.animation = "idle";
-            a.animationTime = 0;
+            // still fighting: hold the last frame, the next shot fades in from it (no idle pose in between)
+            if (!a.targetId || !a.alive) a.SwitchAnimation("idle");
         }
         return;
     }
     std::string state = a.healing || a.treating ? "heal" : a.IsMoving() && !a.Paralyzed() ? (a.running ? "run" : "walk") : "idle";
     if (state == "idle" && a.idleState != "idle" && a.type->HasAnimation(a.idleState) && !a.targetId) state = a.idleState;
     if (state == "run" && !a.type->HasAnimation("run")) state = "walk";
-    const std::string wanted = AnimationVariant(a, state, false);   // limps when wounded
-    if (wanted != a.animation) {
-        a.animation = wanted;
-        a.animationTime = 0;
-    }
+    // between shots behind furniture he stays down (the _SITTING animations)
+    bool crouch = state == "idle" && a.sitting;   // ordered down (F3 / C)
+    if (state == "idle" && a.targetId && !crouch)
+        if (const Agent* target = FindAgent(a.targetId); target && target->alive) crouch = BehindCover(a, *target);
+    const std::string wanted = AnimationVariant(a, state, crouch);   // limps when wounded
+    if (wanted != a.animation) a.SwitchAnimation(wanted);
     // play walk/run at the speed the agent actually moves, so feet do not slide
-    const float nominal = state == "run" ? a.type->Stats().runSpeed : a.type->Stats().walkSpeed;
+    const float nominal = state == "run" ? a.type->Stats().runSpeed : Limps(a) ? a.type->Stats().walkWoundedSpeed : a.type->Stats().walkSpeed;
     a.animationTime += state == "idle" ? dt : dt * std::max(0.5f, a.speed / nominal);
 }
 
@@ -843,6 +913,12 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
         d.mesh = &a.type->Mesh();
         d.animation = anim ? &anim->gpu : nullptr;
         d.animTime = a.animationTime;
+        if (a.blendLeft > 0)
+            if (const CharacterAnimation* from = a.type->Animation(a.blendFrom)) {
+                d.blendFrom = &from->gpu;
+                d.blendFromTime = a.blendFromTime;
+                d.blendWeight = a.blendLeft / Agent::kAnimationBlend;
+            }
         d.position = a.position;
         d.yaw = a.yaw;
         d.textures = &a.type->SkinTextures(a.skin, a.poor, renderer.Textures());
@@ -871,7 +947,7 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
             renderer.dynamics.push_back(marker);
         }
         if (a.id == mHighlighted && a.alive && ring) {
-            const char* layerName = a.team == Team::Player ? "own" : a.team == Team::Enemy ? "enemy" : "npc";
+            const char* layerName = a.team == Team::Player ? "own" : a.team == Team::Enemy || a.Muscle() ? "enemy" : "npc";
             if (const GpuLayer* layer = ring->Layer(layerName)) {
                 DynamicDraw marker;
                 marker.model = ring;
@@ -884,6 +960,15 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
         }
     }
     // blood pools spread over two seconds
+    // bullets in flight (milestone 9D): the original's bullet streak, a ricochet where one hits a wall, blood
+    // where one hits a man (data/effect_textures/particles, as gangland.exe uses them)
+    for (const Shot& s : mShots) {
+        const float fade = std::clamp(1.f - s.age / 0.25f, 0.f, 1.f);
+        if (s.age < 0.12f) renderer.sprites.push_back({kBulletTexture, s.from, s.to, 0.07f, {1.f, 0.9f, 0.6f}, 0.9f * fade});
+        if (s.age < 0.2f)
+            renderer.sprites.push_back({s.hitSomebody ? kBloodTexture : kRicochetTexture, s.to, s.to, s.hitSomebody ? 0.45f : 0.6f,
+                                        s.hitSomebody ? Vec3(0.8f, 0.1f, 0.1f) : Vec3(1, 0.9f, 0.7f), fade});
+    }
     if (const GpuModel* blood = mBlood.empty() ? nullptr : renderer.Models().Get(kBloodModel)) {
         for (const BloodPool& b : mBlood) {
             DynamicDraw d;

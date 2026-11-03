@@ -2,6 +2,7 @@
 #include "modes/tactical_mode.h"
 #include "modes/tactical_internal.h"
 
+#include "core/localization.h"
 #include "core/original_text.h"
 
 #include "audio/audio.h"

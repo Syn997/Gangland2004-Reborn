@@ -3,10 +3,12 @@
 #include "modes/tactical_internal.h"
 
 #include "audio/audio.h"
+#include "core/localization.h"
 #include "core/original_text.h"
 #include "core/ini_file.h"
 #include "core/log.h"
 #include "core/strings.h"
+#include "game/weapon_upgrades.h"
 #include "game/character_library.h"
 #include "game/level.h"
 #include "game/profiles.h"
@@ -58,6 +60,9 @@ bool TacticalMode::Start(GameContext& ctx) {
             mTestHurtAt = (float)std::atof(hurt[0].c_str());
             mTestHurtDamage = (float)std::atof(hurt[1].c_str());
         }
+        mTestAttackCivilianAt = ini.GetFloat("test", "attackcivilian", -1);
+        for (const std::string& t : SplitList(ini.Get("test", "extort"))) mTestExtortAt.push_back((float)std::atof(t.c_str()));
+        mTestCrouchAt = ini.GetFloat("test", "crouch", -1);
         const std::vector<std::string> hurtType = SplitList(ini.Get("test", "hurttype"));
         if (hurtType.size() == 4) mTestHurtFamily = std::atoi(hurtType[3].c_str());   // optional: of this family
         if (hurtType.size() >= 3) {
@@ -87,7 +92,13 @@ bool TacticalMode::Start(GameContext& ctx) {
     if (mFeatures.dynasty) SpawnBeauties(ctx);   // before the traffic: it reseeds the world's dice again
     mWorld.SpawnTraffic(ini.GetInt("units", "traffic", 6), seed + 1, ctx.renderer.Models(),
                         ListOrDefault(ini.Get("units", "traffictypes"), World::DefaultTrafficTypes()));
+    if (ini.GetInt("units", "police", 1) != 0) SpawnPolice(ctx);
     if (ctx.restore) {
+        for (const std::string& entry : SplitList(ctx.restore->Get("world", "wanted"))) {   // "family:level"
+            const size_t colon = entry.find(':');
+            if (colon != std::string::npos)
+                mWorld.SetWanted(std::atoi(entry.c_str()), (float)std::atof(entry.c_str() + colon + 1));
+        }
         RestoreUnits(ctx, *ctx.restore);
     } else {
         SpawnPlayerUnits(ini);
@@ -98,6 +109,11 @@ bool TacticalMode::Start(GameContext& ctx) {
     mTestDynasty = ctx.automatedTest && ini.GetInt("test", "dynasty", 0) != 0;
     mTestReportFamiliesAt = ctx.automatedTest ? ini.GetFloat("test", "reportfamilies", -1) : -1.f;
     mTestReportXpAt = ctx.automatedTest ? ini.GetFloat("test", "reportxp", -1) : -1.f;
+    if (std::vector<std::string> buy = SplitList(ini.Get("test", "buyweapon")); ctx.automatedTest && buy.size() >= 2) {
+        mTestBuyAt = (float)std::atof(buy[0].c_str());
+        mTestBuy.assign(buy.begin() + 1, buy.end());
+    }
+    mTestShopAt = ctx.automatedTest ? ini.GetFloat("test", "openshop", -1) : -1.f;
     if (const std::vector<std::string> add = SplitList(ini.Get("test", "addxp")); ctx.automatedTest && add.size() == 2) {
         mTestAddXpAt = (float)std::atof(add[0].c_str());
         mTestAddXp = (float)std::atof(add[1].c_str());
@@ -106,19 +122,32 @@ bool TacticalMode::Start(GameContext& ctx) {
     mWorld.onBoard = [this](Agent& agent, Car& car) {
         if (agent.team != Team::Player) return;
         car.selected = true;
-        Say(agent.name + " gets into the " + car.vehicle.type->id);
+        Say(TrF("%1 gets into the %2", {Tr(agent.name), car.vehicle.type->id}));
     };
     mWorld.onReload = [this](Agent& agent, const WeaponDef& weapon) { return ReloadFromStock(agent, weapon); };
     mWorld.onUseMedikit = [this](Agent& agent) {
-        // your family's medikits (ammo pool 3) with the weapons system on; everybody else has his own
-        if (!mFeatures.recruiting || agent.team != Team::Player) return true;
-        int& medikits = mFamily.ammo[Family::kMedikitPool];
-        if (medikits <= 0) return false;
-        --medikits;
+        // your family's medikits (ammo pool 3) with the weapons system on
+        if (agent.team == Team::Player) {
+            if (!mFeatures.recruiting) return true;
+            int& medikits = mFamily.ammo[Family::kMedikitPool];
+            if (medikits <= 0) return false;
+            --medikits;
+            return true;
+        }
+        // everybody else: his family's stock (the original's AI families use theirs), else a few of his own
+        // (Reborn: kOwnMedikits) - nobody heals for ever
+        if (int* stock = FamilyMedikits(agent)) {
+            if (*stock <= 0) return false;
+            --*stock;
+            return true;
+        }
+        if (agent.medikits < 0) agent.medikits = kOwnMedikits;
+        if (agent.medikits <= 0) return false;
+        --agent.medikits;
         return true;
     };
     mWorld.onDeath = [this](Agent& victim, Agent*) {
-        if (victim.team == Team::Player) Say(victim.name + " is down!");
+        if (victim.team == Team::Player) Say(TrF("%1 is down!", {Tr(victim.name)}));
         if (mDynastyStarted) mDynasty.OnDeath(victim);
     };
     mWorld.onHit = [this](Agent& victim, Agent&) {
@@ -170,6 +199,10 @@ void TacticalMode::WriteSave(SaveWriter& out) {
     out.Set("OpenBuildings", open);
     if (mMinimap.HasMap()) out.Set("Explored", mMinimap.SaveFog());
     out.Set("Alliances", mWorld.Relations().Save());
+    std::string wanted;
+    for (const auto& [family, level] : mWorld.WantedLevels())
+        if (level > 0) wanted += (wanted.empty() ? "" : ",") + std::to_string(family) + ":" + std::to_string((int)level);
+    out.Set("Wanted", wanted);
     out.Set("CapoXpCap", mCapoXpCap);
 
     // the gang first (in order: the first one leads), then everybody else who matters
@@ -201,6 +234,8 @@ void TacticalMode::WriteSave(SaveWriter& out) {
         out.Set("Xp", a->xp);
         if (a->level) out.Set("Level", a->level);
         if (a->kills) out.Set("Kills", a->kills);
+        if (a->stamina < 1.f) out.Set("Stamina", a->stamina);
+        if (a->sitting) out.Set("Sitting", 1);
         const bool gang = std::find(mPlayerIds.begin(), mPlayerIds.end(), a->id) != mPlayerIds.end();
         const bool enemy = std::find(mEnemyIds.begin(), mEnemyIds.end(), a->id) != mEnemyIds.end();
         out.Set("List", gang ? "player" : enemy ? "enemy" : "");
@@ -240,6 +275,8 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
             a->idleState = SaveValue(section, "idle", "idle");
             a->family = section.GetInt("family", -1);
             a->stationary = section.GetInt("stationary", 0) != 0;
+            a->stamina = std::clamp(section.GetFloat("stamina", 1.f), 0.f, 1.f);
+            a->sitting = section.GetInt("sitting", 0) != 0;
             if (a->idleState == "in_office") mWorld.SitDown(*a);   // back on his chair
             a->xp = section.GetInt("xp", 0);
             a->level = section.GetInt("level", 0);
@@ -260,6 +297,17 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
         }
     }
     LogInfo("restored %zu gang members, %zu enemies", mPlayerIds.size(), mEnemyIds.size());
+}
+
+void TacticalMode::SpawnPolice(GameContext& ctx) {
+    // a pair of street cops at the door of every police station (game/world_police.cpp)
+    int cops = 0;
+    for (const LevelBuilding& b : ctx.level.Buildings()) {
+        if (!StartsWith(ToLower(b.name), "policestation") || ToLower(b.name).find("front") == std::string::npos) continue;
+        Vec3 door;
+        if (ctx.level.BuildingEntrance(b.id, door)) cops += mWorld.SpawnPolicePatrol(door);
+    }
+    if (cops) LogInfo("police: %d street cops", cops);
 }
 
 void TacticalMode::OpenBuildings(GameContext& ctx, const IniFile& ini) {
@@ -334,6 +382,7 @@ void TacticalMode::SpawnPlayerCar(GameContext& ctx, const IniFile& ini) {
 void TacticalMode::Update(GameContext& ctx, float dt) {
     mTime += dt;
     mWorldTime += dt * TimeScale();
+    mWorld.SetListener(ctx.camera.target);   // voices and ricochets fade with the distance to the view
     mWorld.Update(dt * TimeScale());
     UpdateLeaders(ctx);
     if (ActiveEconomy()) UpdateEconomy(ctx, dt * TimeScale());
@@ -349,8 +398,81 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
         mTestHurtAt = -1;
         if (Agent* leader = mWorld.FindAgent(mPlayerIds.front())) mWorld.Hurt(*leader, mTestHurtDamage);
     }
+    // [Test] AttackCivilian = seconds: the gang attacks the nearest civilian (automated runs: the police)
+    if (mTestAttackCivilianAt >= 0 && mWorldTime > mTestAttackCivilianAt && !mPlayerIds.empty()) {
+        mTestAttackCivilianAt = -1;
+        Agent* leader = mWorld.FindAgent(mPlayerIds.front());
+        Agent* victim = nullptr;
+        for (Agent& a : mWorld.Agents())
+            if (leader && Attackable(a, true) && a.team == Team::Civilian && !a.police && !a.Muscle() &&
+                (!victim || DistanceXZ(a.position, leader->position) < DistanceXZ(victim->position, leader->position)))
+                victim = &a;
+        if (victim) {
+            LogInfo("test: the gang attacks %s", victim->name.c_str());
+            for (int id : mPlayerIds)
+                if (Agent* a = mWorld.FindAgent(id)) mWorld.Attack(*a, *victim, true);
+        }
+    }
+    // [Test] Crouch = seconds: the whole gang crouches (F3)
+    if (mTestCrouchAt >= 0 && mWorldTime > mTestCrouchAt) {
+        mTestCrouchAt = -1;
+        for (int id : mPlayerIds)
+            if (Agent* a = mWorld.FindAgent(id)) a->selected = true;
+        CrouchSelected();
+        LogInfo("test: the gang crouches");
+    }
+    // [Test] Extort = seconds[, seconds ...]: the gang's first man asks the nearest store manager to pay (the muscle's
+    // answer, Economy::Agrees); refused, the gang fights the muscle
+    if (!mTestExtortAt.empty() && mWorldTime > mTestExtortAt.front() && !mPlayerIds.empty() && mEconomy.Ready()) {
+        mTestExtortAt.erase(mTestExtortAt.begin());
+        Agent* leader = mWorld.FindAgent(mPlayerIds.front());
+        Business* best = nullptr;
+        for (Business& b : mEconomy.Businesses())
+            if (leader && b.hasCounter && mEconomy.CanExtort(b, kPlayerFamily) == DealState::Possible &&
+                (!best || DistanceXZ(b.entrance, leader->position) < DistanceXZ(best->entrance, leader->position)))
+                best = &b;
+        if (leader && best) {
+            LogInfo("test: asking %s to pay (%d muscle)", best->Name().c_str(), mEconomy.MuscleReady(*best));
+            if (mEconomy.Agrees(*best, *leader, false)) {
+                mEconomy.StartExtortion(*best, kPlayerFamily, 25);
+                LogInfo("test: %s is extorted", best->Name().c_str());
+            } else {
+                for (int id : best->muscle)
+                    if (Agent* m = mWorld.FindAgent(id); m && m->alive)
+                        for (int pid : mPlayerIds)
+                            if (Agent* a = mWorld.FindAgent(pid)) mWorld.Attack(*a, *m, true);
+            }
+        }
+    }
     // [Test] HurtType = seconds, type, damage: the first living character of that type (e.g. the boss)
     // [Test] ReportFamilies = seconds: how many men of each family are still alive (family wars)
+    if (mTestBuyAt >= 0 && mWorldTime > mTestBuyAt) {   // the shop's rules without the window
+        mTestBuyAt = -1;
+        for (const std::string& id : mTestBuy) {
+            const WeaponDef* w = GetWeapons().Get(id);
+            if (!w) continue;
+            for (int unit : mPlayerIds)
+                if (Agent* a = mWorld.FindAgent(unit); a && a->alive) {
+                    const int price = upgrades::Price(*a, *w);
+                    const bool ok = upgrades::CanUpgrade(*a, *w) && mFamily.money >= price;
+                    LogInfo("autotest: buy %s for %s (%s, carries %s): %s, $%d", w->id.c_str(), a->name.c_str(),
+                            a->type->Id().c_str(), a->weapon ? a->weapon->id.c_str() : "nothing", ok ? "bought" : "refused", price);
+                    if (!ok) continue;
+                    mFamily.money -= price;
+                    mWorld.GiveWeapon(*a, w->id);
+                }
+        }
+    }
+    if (mTestShopAt >= 0 && mWorldTime > mTestShopAt) {
+        mTestShopAt = -1;
+        for (const Business& b : mEconomy.Businesses())
+            if (b.kind == BusinessKind::ArmsDealer && b.owner == 0) {
+                mShopBusiness = b.index;
+                mShopUnits = mPlayerIds;
+                mShopType.clear();
+                break;
+            }
+    }
     if (mTestAddXpAt >= 0 && mWorldTime > mTestAddXpAt) {
         mTestAddXpAt = -1;
         for (int id : mPlayerIds)
@@ -437,7 +559,7 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
             if (IsDragBox()) BoxSelect(ctx);
             else if (mTargetMode) {   // the HUD's target button was pressed: this click names the target
                 mTargetMode = false;
-                GiveOrder(ctx, e.button.x, e.button.y, false);
+                GiveOrder(ctx, e.button.x, e.button.y, false, true);
             } else ClickSelect(ctx, e.button.x, e.button.y, (SDL_GetModState() & KMOD_SHIFT) != 0);
         } else if (e.button.button == SDL_BUTTON_RIGHT) {
             mTargetMode = false;
@@ -447,7 +569,7 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
                 const Uint32 now = SDL_GetTicks();
                 const bool run = now - mLastRightClick < kDoubleClickMs || (SDL_GetModState() & KMOD_CTRL);
                 mLastRightClick = now;
-                GiveOrder(ctx, e.button.x, e.button.y, run);
+                GiveOrder(ctx, e.button.x, e.button.y, run, (SDL_GetModState() & KMOD_ALT) != 0);
             }
         }
         return false;
@@ -465,6 +587,14 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
             HealSelected();
             return true;
         }
+        if (e.key.keysym.sym == SDLK_F2) {   // the original's function keys: F2 reload, F3 / C crouch or stand
+            ReloadSelected();
+            return true;
+        }
+        if (e.key.keysym.sym == SDLK_F3 || e.key.keysym.sym == SDLK_c) {
+            CrouchSelected();
+            return true;
+        }
         return false;
     default:
         return false;
@@ -473,7 +603,7 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
 
 std::string TacticalMode::HelpLine() const {
     return "Left click / drag: select  -  right click: move, attack, get in  -  double right click: run  -  "
-           "F: get out of the car  -  F1: medikit  -  Space: centre";
+           "F: get out of the car  -  F1: medikit  -  F2: reload  -  F3 / C: crouch  -  Space: centre";
 }
 
 void TacticalMode::HealSelected() {
@@ -483,7 +613,7 @@ void TacticalMode::HealSelected() {
             ++wounded;
             if (mWorld.StartHealing(*a)) ++started;
         }
-    if (started > 0) Say(started == 1 ? "Using a medikit" : std::to_string(started) + " men use medikits");
+    if (started > 0) Say(started == 1 ? Tr("Using a medikit") : TrF("%1 men use medikits", {std::to_string(started)}));
     else if (wounded == 0) Say("Nobody selected is hurt");
     else Say("No medikits left");
 }
@@ -525,14 +655,14 @@ void TacticalMode::ClickSelect(GameContext& ctx, int windowX, int windowY, bool 
             return;
         }
         agent->selected = true;
-        Say(agent->name + (agent->team == Team::Player ? "" : "  (not your unit)"));
+        Say(agent->team == Team::Player ? Tr(agent->name) : TrF("%1  (not your unit)", {Tr(agent->name)}));
         if (economy)
             if (const Business* b = economy->ManagedBy(agent->id)) mInfoBusiness = b->index;
         return;
     }
     if (Car* car = mWorld.CarAt(ground)) {
         car->selected = true;
-        Say("Vehicle: " + car->vehicle.type->id + " - right click a street to drive there");
+        Say(TrF("Vehicle: %1 - right click a street to drive there", {car->vehicle.type->id}));
         return;
     }
     // a click on a business shows what it is worth
@@ -557,10 +687,16 @@ void TacticalMode::BoxSelect(GameContext& ctx) {
             ++count;
         }
     }
-    Say(std::to_string(count) + " units selected");
+    Say(TrF("%1 units selected", {std::to_string(count)}));
 }
 
-void TacticalMode::GiveOrder(GameContext& ctx, int windowX, int windowY, bool run) {
+bool TacticalMode::Attackable(const Agent& target, bool attack) {
+    if (!target.alive || target.InVehicle()) return false;
+    if (target.team == Team::Enemy || target.Muscle()) return true;   // a store manager's muscle is hostile
+    return attack && target.team == Team::Civilian;   // never your own men or your allies (the boss's household)
+}
+
+void TacticalMode::GiveOrder(GameContext& ctx, int windowX, int windowY, bool run, bool attack) {
     Vec3 target;
     if (!PickGround(ctx, windowX, windowY, target)) return;
     if (OverEconomyPanel(ctx, windowX, windowY)) return;
@@ -576,18 +712,20 @@ void TacticalMode::GiveOrder(GameContext& ctx, int windowX, int windowY, bool ru
 
     // right click on an enemy: attack
     Agent* clicked = AgentUnderCursor(ctx, windowX, windowY);
-    if (mDynastyStarted && mFeatures.dynasty && clicked && DynastyOrder(clicked, units, run)) return;
+    if (!attack && mDynastyStarted && mFeatures.dynasty && clicked && DynastyOrder(clicked, units, run)) return;
+    if (!attack && clicked && !units.empty() && TalkOrder(*clicked, units, run)) return;
     // right click on a man for hire: the "hire" dialog
-    if (Economy* economy = ActiveEconomy(); economy && mFeatures.recruiting && clicked && economy->HiringAt(clicked->id)) {
+    if (Economy* economy = ActiveEconomy();
+        !attack && economy && mFeatures.recruiting && clicked && economy->HiringAt(clicked->id)) {
         mHireAgent = clicked->id;
         return;
     }
-    if (clicked && clicked->team == Team::Enemy && !units.empty()) {
+    if (clicked && Attackable(*clicked, attack) && !units.empty()) {
         for (Agent* a : units) mWorld.Attack(*a, *clicked, true);
         mMarker = clicked->position;
         mMarkerTime = mTime;
         mMarkerTint = Vec3(1.f, 0.3f, 0.2f);
-        Say("Attack " + clicked->name + "!");
+        Say(TrF("Attack %1!", {Tr(clicked->name)}));
         return;
     }
 

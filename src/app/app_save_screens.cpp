@@ -157,7 +157,7 @@ void App::PerformPendingSave() {
     out.Set("Camera", camera);
     mMode->WriteSave(out);
     if (!out.WriteFile(path)) {
-        Toast("Could not write " + path);
+        Toast(TrF("Could not write %1", {path}));
         return;
     }
     const std::string thumbnail = fs::u8path(path).replace_extension(".bmp").u8string();
@@ -282,7 +282,7 @@ void App::DrawLoadGame() {
     }
     if (mUi->Button("DELETE", 580, 700, 200, 48, hasSelection)) {
         const SaveInfo save = mSaves[mSaveSelected];
-        Confirm("Delete \"" + save.title + "\"?", [this, save] {
+        Confirm(TrF("Delete \"%1\"?", {save.title}), [this, save] {
             DeleteSave(save);
             mUi->ForgetFile(save.thumbnail);
             RefreshSaves(false);
@@ -341,14 +341,14 @@ void App::DrawSaveGame() {
     if (mUi->Button("SAVE", 796, 700, 200, 48, canSave)) {
         if (existing) {
             const std::string path = existing->path;
-            Confirm("Replace \"" + existing->title + "\"?", [this, path] { RequestSave("manual", path); });
+            Confirm(TrF("Replace \"%1\"?", {existing->title}), [this, path] { RequestSave("manual", path); });
         } else {
             RequestSave("manual");
         }
     }
     if (mUi->Button("DELETE", 580, 700, 200, 48, existing != nullptr)) {
         const SaveInfo save = *existing;
-        Confirm("Delete \"" + save.title + "\"?", [this, save] {
+        Confirm(TrF("Delete \"%1\"?", {save.title}), [this, save] {
             DeleteSave(save);
             mUi->ForgetFile(save.thumbnail);
             RefreshSaves(true);

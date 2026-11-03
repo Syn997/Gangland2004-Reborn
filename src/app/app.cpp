@@ -74,6 +74,7 @@ void App::LoadSettings() {
     if (mOptions.fullscreen) mSettings.displayMode = DisplayMode::Borderless;
     // the language of the copy (or English); --language wins for this run
     GetLocalization().Select(mOptions.language.empty() ? mSettings.language : mOptions.language);
+    GetLocalization().ReportMissing(mOptions.reportUntranslated);
 }
 
 void App::SaveSettings() {
@@ -541,6 +542,7 @@ void App::Frame(float dt, bool draw) {
         mClock.hour = WrapHour(mClock.hour + mClock.speed * dt);
         mRenderSettings.time += dt;
         mRenderer->dynamics.clear();     // the mode refills the lists every frame
+        mRenderer->sprites.clear();
         mRenderer->characters.clear();
         mRenderer->portraits.clear();
         GameContext ctx = Context();

@@ -108,9 +108,18 @@ protected:
     /// Your leaders (TacticalMode), then the rival families' caposottos and capos.
     void UpdateLeaders(GameContext& ctx) override;
     void Notice(const std::string& text) override { HostMessage(0, text); }
+    /// The AI families heal from their own medikit stock (ammo pool 3, given by the map setup).
+    int* FamilyMedikits(const Agent& agent) override {
+        for (ScriptFamily& f : mFamilies)
+            if (f.id == agent.family && f.id != 0 && f.F().ai) return &f.F().ammo[Family::kMedikitPool];
+        return nullptr;
+    }
     /// The boss's portrait and the info line (his objective / text 0x694db0), the phone while it
     /// rings, the scripts' messages.
     void FillHud(GameContext& ctx, HudState& state) override;
+    /// Right click the boss: your men go to him, and the job he has for you opens when one of them is there.
+    bool TalkOrder(Agent& clicked, const std::vector<Agent*>& units, bool run) override;
+    bool TalksTo(const Agent& agent) const override;
     void HudBossClicked() override {
         if (!Modal()) PhoneClicked();
     }
@@ -287,6 +296,8 @@ private:
     float mRealTime = 0, mGameTime = 0, mModalOpened = 0, mLastRing = -10, mCalledAt = -10, mLastTestAction = 0;
     bool mTestRun = false;
     bool mAtBoss = false;          // the capo stands with the boss (a report needs a new arrival)
+    bool mTalkRequested = false;   // you right-clicked the boss: his job opens when one of mTalkUnits is there
+    std::vector<int> mTalkUnits;
 };
 
 }  // namespace reborn

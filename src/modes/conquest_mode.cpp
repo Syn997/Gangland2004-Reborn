@@ -280,7 +280,7 @@ void ConquestMode::DrawHud(GameContext& ctx) {
 std::string ConquestMode::HelpLine() const {
     if (mEnd.active) return "Click to return to the menu";
     if (Modal()) return "Click a button to answer";
-    return (UnderBoss() ? "Walk your capo up to " + mBossName + " to talk to him" : std::string("Click the telephone to answer")) +
+    return (UnderBoss() ? "Right click " + mBossName + " to talk to him" : std::string("Click the telephone to answer")) +
            "  -  " + TacticalMode::HelpLine();
 }
 

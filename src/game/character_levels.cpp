@@ -88,4 +88,13 @@ int Loyalty(const Agent& agent) {
     return s.loyaltyLevels[(size_t)std::clamp(agent.level, 0, 5)];
 }
 
+// 0x4ac8e0: stamina -= ms x StaminaDecreaseN x 0.00001 (+= ... StaminaIncreaseN) - per second x 0.01
+float StaminaDecrease(const Agent& agent) {
+    return agent.type->Stats().staminaDecrease[(size_t)std::clamp(agent.level, 0, 5)] * 0.01f;
+}
+
+float StaminaIncrease(const Agent& agent) {
+    return agent.type->Stats().staminaIncrease[(size_t)std::clamp(agent.level, 0, 5)] * 0.01f;
+}
+
 }  // namespace reborn::levels

@@ -42,6 +42,7 @@ std::string TacticalMode::CursorAction(GameContext& ctx, int windowX, int window
         }
     if (!anyUnit) return "";
     if (mTargetMode) return "attack";
+    if (agent && (SDL_GetModState() & KMOD_ALT) && Attackable(*agent, true)) return "attack";
     // the same order as GiveOrder
     if (agent) {
         if (mDynastyStarted && mFeatures.dynasty && capo) {
@@ -51,8 +52,9 @@ std::string TacticalMode::CursorAction(GameContext& ctx, int windowX, int window
         }
         Economy* economy = ActiveEconomy();
         if (economy && mFeatures.recruiting && economy->HiringAt(agent->id)) return "hire";
-        if (agent->team == Team::Enemy) return "attack";
+        if (agent->team == Team::Enemy || agent->Muscle()) return "attack";
         if (economy && economy->ManagedBy(agent->id)) return "talk";
+        if (TalksTo(*agent)) return "talk";
         return "";
     }
     Vec3 ground;
@@ -191,6 +193,13 @@ void TacticalMode::FillHud(GameContext& ctx, HudState& state) {
         if (first.weapon && first.weapon->ammoPool >= 0 && first.weapon->ammoPool < 3) state.activePool = first.weapon->ammoPool;
     }
     state.targetMode = mTargetMode;
+    int selected = 0, sitting = 0;
+    for (const Agent& a : mWorld.Agents())
+        if (a.selected && a.alive && a.team == Team::Player) {
+            ++selected;
+            sitting += a.sitting;
+        }
+    state.crouching = sitting == 0 ? HudMix::None : sitting == selected ? HudMix::All : HudMix::Some;
 
     // the middle: the message line
     const float age = mTime - mMessageTime;
@@ -209,8 +218,8 @@ void TacticalMode::HandleHudActions(GameContext& ctx, const HudActions& actions)
     switch (actions.function) {
     case HudFunction::Medikit: HealSelected(); break;
     case HudFunction::Reload: ReloadSelected(); break;
-    case HudFunction::Stand: StopSelected(); break;
-    case HudFunction::PrimaryAttack: Say("Primary attack"); break;
+    case HudFunction::Crouch: CrouchSelected(); break;
+    case HudFunction::PrimaryAttack: break;   // the secondary attack is not in Reborn yet
     case HudFunction::Target:
         mTargetMode = !mTargetMode;
         if (mTargetMode) Say("Click the target");
@@ -276,6 +285,7 @@ void TacticalMode::UpdateMinimap(GameContext& ctx) {
     for (const Agent& a : mWorld.Agents()) {
         if (!a.alive || a.removed || a.InVehicle() || a.team == Team::Player) continue;
         if (mMinimap.Explored(a.position) < 0.5f) continue;
+        if (!a.type->Stats().visibleInMinimap) continue;   // ninjas (VisibleInMinimap = 0, 0x463b8d)
         if (a.team == Team::Enemy) {   // only near your men
             const bool seen = std::any_of(gang.begin(), gang.end(), [&a](const Agent* g) {
                 return DistanceXZ(g->position, a.position) < kMinimapEnemySight;
@@ -349,7 +359,25 @@ void TacticalMode::ReloadSelected() {
             a.outOfAmmo = true;
         }
     }
-    if (reloaded > 0) Say(reloaded == 1 ? "Reloaded" : std::to_string(reloaded) + " men reloaded");
+    if (reloaded > 0) Say(reloaded == 1 ? Tr("Reloaded") : TrF("%1 men reloaded", {std::to_string(reloaded)}));
+}
+
+// F3 (0x428b20): all of them crouch when one of them stands, else all stand up
+void TacticalMode::CrouchSelected() {
+    std::vector<Agent*> men;
+    for (Agent& a : mWorld.Agents())
+        if (a.selected && a.alive && a.team == Team::Player && !a.InVehicle() && !a.busy) men.push_back(&a);
+    if (men.empty()) return;
+    const bool down = std::any_of(men.begin(), men.end(), [](const Agent* a) { return !a->sitting; });
+    for (Agent* a : men) {
+        if (down) {   // he stops where he is and stays down
+            a->path.clear();
+            a->pathIndex = 0;
+            a->patrolling = false;
+            a->running = a->wantsRun = false;
+        }
+        a->sitting = down;
+    }
 }
 
 void TacticalMode::StopSelected() {
@@ -360,24 +388,33 @@ void TacticalMode::StopSelected() {
         a.targetId = 0;
         a.orderedAttack = false;
         a.patrolling = false;
-        a.running = false;
+        a.guarding = false;
+        a.running = a.wantsRun = false;
     }
 }
 
 void TacticalMode::DrawHealthBars(GameContext& ctx) {
     Ui& ui = ctx.ui;
     for (const Agent& a : mWorld.Agents()) {
-        if (!a.alive || a.InVehicle() || a.team == Team::Civilian || !Seen(a.position)) continue;
-        const bool interesting = a.selected || a.targetId || a.health < a.maxHealth;
+        if (!a.alive || a.InVehicle() || !a.Fights() || !Seen(a.position)) continue;
+        const bool tired = a.team == Team::Player && a.stamina < 1.f;
+        const bool interesting = a.selected || a.targetId || a.health < a.maxHealth || tired;
         if (!interesting) continue;
+        if (a.team == Team::Civilian && !a.targetId && a.health >= a.maxHealth) continue;   // a cop or muscle at peace
         float x, y;
         if (!ProjectToCanvas(ctx, a.position + Vec3(0, a.type->Height() + 0.35f, 0), x, y)) continue;
         const float fraction = std::clamp(a.health / std::max(1.f, a.maxHealth), 0.f, 1.f);
         const float w = 34, h = 4;
         ui.Rect(x - w / 2 - 1, y - 1, w + 2, h + 2, {0, 0, 0, 0.7f});
-        const UiColor color = a.team == Team::Enemy ? UiColor{0.9f, 0.2f, 0.15f, 1}
-                                                    : UiColor{1.f - fraction, 0.35f + 0.6f * fraction, 0.2f, 1};
+        const UiColor color = a.team == Team::Enemy || a.Muscle() ? UiColor{0.9f, 0.2f, 0.15f, 1}
+                                                                  : UiColor{1.f - fraction, 0.35f + 0.6f * fraction, 0.2f, 1};
         ui.Rect(x - w / 2, y, w * fraction, h, color);
+        // your men's stamina (the original shows it on Q, which turns the camera in Reborn): a blue bar below
+        // while it is not full - running uses it up, an exhausted man walks
+        if (tired) {
+            ui.Rect(x - w / 2 - 1, y + h + 1, w + 2, 4, {0, 0, 0, 0.7f});
+            ui.Rect(x - w / 2, y + h + 2, w * std::clamp(a.stamina, 0.f, 1.f), 2, {0.3f, 0.6f, 1.f, 1});
+        }
     }
 }
 

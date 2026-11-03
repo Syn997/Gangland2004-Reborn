@@ -73,11 +73,10 @@ void App::DrawProfileCard(const Profile* profile, int number, float x, float y, 
     mUi->Text(mUi->Font(kHeadingFont, 24), heading, x + 18, y + 10, kCyan);
     mUi->Draw(mUi->Image(PortraitImage(profile->portrait)), x + 16, y + 44, 72, 72);
     const UiFont* stats = mUi->Font(kHeadingFont, 17);
-    char line[96];
-    std::snprintf(line, sizeof(line), "Conquests: %d / %zu", mCampaign.CompletedCount(*profile), mCampaign.Missions().size());
-    mUi->Text(stats, line, x + 100, y + 48, kGreen);
-    mUi->Text(stats, std::string("Difficulty: ") + DifficultyName(profile->difficulty), x + 100, y + 70, kGreen);
-    mUi->Text(stats, "Played: " + profile->lastPlayed.substr(0, 10), x + 100, y + 92, kGreen);
+    mUi->Text(stats, TrF("Conquests: %1 / %2", {std::to_string(mCampaign.CompletedCount(*profile)), std::to_string(mCampaign.Missions().size())}),
+              x + 100, y + 48, kGreen);
+    mUi->Text(stats, TrF("Difficulty: %1", {Tr(DifficultyName(profile->difficulty))}), x + 100, y + 70, kGreen);
+    mUi->Text(stats, TrF("Played: %1", {profile->lastPlayed.substr(0, 10)}), x + 100, y + 92, kGreen);
 }
 
 void App::DrawPlayerSelect() {
@@ -114,20 +113,18 @@ void App::DrawPlayerSelect() {
         mUi->Draw(mUi->Image(PortraitImage(active->portrait)), px + 95, py + 62, 160, 160);
         mUi->TextCentered(mUi->Font(kHeadingFont, 36), active->name, px + pw * 0.5f, py + 272, kGold);
         const UiFont* body = mUi->Font(kHeadingFont, 19);
-        char line[96];
-        std::snprintf(line, sizeof(line), "Campaign: %d of %zu chapters", mCampaign.CompletedCount(*active),
-                      mCampaign.Missions().size());
-        mUi->TextCentered(body, line, px + pw * 0.5f, py + 322, kText);
-        mUi->TextCentered(body, std::string("Difficulty: ") + DifficultyName(active->difficulty), px + pw * 0.5f, py + 346, kText);
+        mUi->TextCentered(body, TrF("Campaign: %1 of %2 chapters", {std::to_string(mCampaign.CompletedCount(*active)),
+                                                                      std::to_string(mCampaign.Missions().size())}),
+                          px + pw * 0.5f, py + 322, kText);
+        mUi->TextCentered(body, TrF("Difficulty: %1", {Tr(DifficultyName(active->difficulty))}), px + pw * 0.5f, py + 346, kText);
         const size_t saveCount = mSaves.size();   // the active player's saves (refreshed on selection)
-        std::snprintf(line, sizeof(line), "Saved games: %zu", saveCount);
-        mUi->TextCentered(body, line, px + pw * 0.5f, py + 370, kText);
+        mUi->TextCentered(body, TrF("Saved games: %1", {std::to_string(saveCount)}), px + pw * 0.5f, py + 370, kText);
 
         if (mUi->Button("CAMPAIGN", px + 45, py + 412, pw - 90, 48)) GoTo(Screen::Campaign);
         if (mUi->Button("LOAD GAME", px + 45, py + 466, pw - 90, 40, saveCount > 0)) GoTo(Screen::LoadGame);
         if (mUi->Button("DELETE", px + pw - 130, py + ph - 42, 110, 32)) {
             const std::string name = active->name;
-            Confirm("Delete the profile " + name + " with all its saved games? This cannot be undone.", [this, name] {
+            Confirm(TrF("Delete the profile %1 with all its saved games? This cannot be undone.", {name}), [this, name] {
                 mProfiles.Delete(name);
                 SelectProfile(mProfiles.LastUsed());
                 Toast("Profile deleted");
@@ -142,7 +139,7 @@ void App::CreateProfileFromInput() {
     const std::vector<std::string>& portraits = ProfilePortraits();
     if (Profile* p = mProfiles.Create(mNameInput, portraits[mPortraitChoice % portraits.size()], mNewDifficulty, error)) {
         SelectProfile(p->name);
-        Toast("Welcome, " + p->name);
+        Toast(TrF("Welcome, %1", {p->name}));
         GoTo(Screen::PlayerSelect);
     } else {
         mCreateError = error;
@@ -198,9 +195,9 @@ void App::DrawCampaign() {
     }
     const std::vector<CampaignMission>& missions = mCampaign.Missions();
     mUi->Text(mUi->Font(kHeadingFont, 50), Tr("CAMPAIGN"), 34, 22, kGold, 0.9f);
-    char progress[96];
-    std::snprintf(progress, sizeof(progress), "%s  -  %s  -  %d / %zu chapters", profile->name.c_str(),
-                  DifficultyName(profile->difficulty), mCampaign.CompletedCount(*profile), missions.size());
+    const std::string progress = TrF("%1  -  %2  -  %3 / %4 chapters", {profile->name, Tr(DifficultyName(profile->difficulty)),
+                                                                         std::to_string(mCampaign.CompletedCount(*profile)),
+                                                                         std::to_string(missions.size())});
     const UiFont* small = mUi->Font(kHeadingFont, 17);
     mUi->Text(small, progress, 990 - mUi->TextWidth(small, progress), 44, kText);
     if (missions.empty()) {

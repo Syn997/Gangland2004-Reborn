@@ -426,7 +426,7 @@ private:
     }
 
     void OpenModal(Modal kind, const std::string& title, const std::string& image, const std::string& text) {
-        mModal = {kind, title, image, text, mRealTime};
+        mModal = {kind, title, image, Tr(text), mRealTime};   // the mission's own German (translate) on a German copy
         for (Agent& a : mWorld.Agents()) a.selected = a.selected && a.team == Team::Player;
     }
 

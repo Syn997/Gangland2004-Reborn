@@ -62,6 +62,14 @@ void ConquestMode::TestAutopilot() {
         mLastTestAction = mRealTime;
         TestDeal(*mBuildingMarkers.begin());
     }
+    // a wounded man in a fight runs for cover and heals there, as the enemy does (once)
+    for (int id : mPlayerIds)
+        if (Agent* a = mWorld.FindAgent(id); a && a->alive && a->targetId && !a->tookCover && !a->healing &&
+                                              !a->seekingCover && a->Wounded()) {
+            a->tookCover = true;
+            if (mWorld.TakeCover(*a, mFamily.ammo[Family::kMedikitPool] > 0))
+                LogInfo("autopilot: %s takes cover (%.0f hp)", a->type->Id().c_str(), a->health);
+        }
     // the wounded use medikits when nobody is shooting at them right now
     for (int id : mPlayerIds)
         if (Agent* a = mWorld.FindAgent(id); a && a->alive && !a->healing && !a->targetId && !a->IsMoving() &&
@@ -84,6 +92,10 @@ void ConquestMode::TestGoToBoss() {
     const Agent* boss = BossAgent();
     Agent* capo = mWorld.FindAgent(mFamilies.front().F().capo);
     if (!boss || !capo || !capo->alive) return;
+    if (BossWaiting()) {   // as a right click on him: the capo goes to talk
+        mTalkRequested = true;
+        mTalkUnits = {capo->id};
+    }
     if (DistanceXZ(capo->position, boss->position) <= kTalkDistance && mAtBoss && mCalls.empty() && mJobHandle) {
         // he is already there: as if he had just come in
         mFamilies.front().events.push_back("GetMissionStatus");
@@ -172,14 +184,16 @@ void ConquestMode::TestFight() {
         mRegroupSince = -1;
         LogInfo("autopilot: assault on %s with %zu men", target->name.c_str(), men.size());
     }
-    for (Agent* m : men)
-        if (m->targetId != target->id) mWorld.Attack(*m, *target, true);
+    for (Agent* m : men)   // (not those in or on the way to cover)
+        if (m->targetId != target->id && !m->healing && !m->seekingCover) mWorld.Attack(*m, *target, true);
     // storming a rival boss's safehouse (no contract target): the capo holds the gathering point, his men go in
     if (capo && LiveContracts() == 0) return;
     if (capo) {
         const bool menThere = nearest < 12.f;
         const float range = capo->weapon ? capo->weapon->range : 0.f;
-        if (menThere && DistanceXZ(capo->position, target->position) <= range) {
+        if (capo->healing || capo->seekingCover) {
+            // he is looking after himself
+        } else if (menThere && DistanceXZ(capo->position, target->position) <= range) {
             if (capo->targetId != target->id) mWorld.Attack(*capo, *target, true);
         } else if (!capo->IsMoving()) {
             // follow the men, keeping out of the thick of it
@@ -209,10 +223,19 @@ void ConquestMode::TestDeal(int building) {
         return;
     }
     const bool extort = StartsWith(ToLower(GetLocalization().English(mDescription.substr(0, mDescription.find(" [")))), "extort");
+    // the store manager's muscle: fight it first (the boss's tip: stun it), then ask
+    auto fightMuscle = [&] {
+        for (int id : b->muscle)
+            if (Agent* m = mWorld.FindAgent(id); m && m->alive)
+                for (Agent* a : gang) mWorld.Attack(*a, *m, true);
+        LogInfo("autopilot: the store manager of %s refuses - fighting his muscle", b->Name().c_str());
+    };
     if (extort && economy->CanExtort(*b, 0) == DealState::Possible) {
+        if (!economy->Agrees(*b, *gang.front(), false)) return fightMuscle();
         economy->StartExtortion(*b, 0, 25);
         LogInfo("autopilot: extorted %s", b->Name().c_str());
     } else if (!extort && economy->CanTakeOver(*b, 0, mFamily.money) == DealState::Possible) {
+        if (!economy->Agrees(*b, *gang.front(), true)) return fightMuscle();
         mFamily.money -= b->Cost();
         economy->SetOwner(*b, 0);
         LogInfo("autopilot: took over %s", b->Name().c_str());

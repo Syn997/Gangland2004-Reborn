@@ -1,6 +1,7 @@
 // script/mission_script.cpp - see mission_script.h
 #include "script/mission_script.h"
 
+#include "core/localization.h"
 #include "core/log.h"
 #include "core/strings.h"
 #include "core/vfs.h"
@@ -535,6 +536,10 @@ int LuaShowBusiness(lua_State* L) {
     HostOf(L)->ShowBusiness(luaL_checkint(L, 1), lua_toboolean(L, 2) != 0);
     return 0;
 }
+int LuaTranslate(lua_State* L) {   // translate(english, german): the mission's own German
+    GetLocalization().AddGerman(luaL_checkstring(L, 1), luaL_checkstring(L, 2));
+    return 0;
+}
 int LuaLog(lua_State* L) {
     LogInfo("mission: %s", luaL_checkstring(L, 1));
     return 0;
@@ -571,7 +576,7 @@ void MissionScript::RegisterFunctions() {
         {"joingang", LuaJoin},         {"hire", LuaHire},             {"killcount", LuaKills},       {"countnear", LuaCountNear},
         {"openbuilding", LuaOpenBuilding}, {"entrance", LuaEntrance}, {"win", LuaWin},
         {"lose", LuaLose},             {"missiontime", LuaMissionTime}, {"testrun", LuaTestRun},
-        {"levelsetting", LuaLevelSetting}, {"log", LuaLog},
+        {"levelsetting", LuaLevelSetting}, {"log", LuaLog}, {"translate", LuaTranslate},
         {"__requestsave", LuaRequestSave}, {"autosave", LuaRequestSave},
     };
     lua_State* L = mVm.State();

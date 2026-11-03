@@ -30,6 +30,29 @@ namespace reborn {
 
 namespace {
 
+// The character type names of gangland.exe (table at 0x6904dc): the scripts compare what character.gettype gives
+// with these ("HOODLUMLEADER", "FBIAGENT"); Reborn's types are named after their folders ("HOODLUM_LEADER").
+std::string OriginalTypeName(const std::string& id) {
+    static const char* const kNames[] = {
+        "GUNMAN", "HENCHMAN", "BOUNCER", "STREETGIRL", "NPCSTOREMANAGER", "MARIO", "MARIO_1", "MARIO_2", "FAMILYHENCHMAN",
+        "LAWYER", "SEDUCTRESS", "NPCBOSS", "ASSASSIN", "BOMBER", "SNIPER", "THIEF", "INFILTRATOR", "STOREMANAGER",
+        "CHIEFOFPOLICE", "CONSTRUCTIONWORKER", "HOODLUM", "HOODLUMLEADER", "STREETCOP", "FBIAGENT", "PRIEST",
+        "CIVILIAN_FEMALE", "CIVILIAN_MALE", "PROSPECT", "NEWSPAPERBOY", "SPOUSE", "BOYLAWYER", "GIRLSEDUCTRESS",
+        "BOYENFORCER", "DISTILLER", "CROUPIER", "DANCER", "LOANSHARK", "COLLECTER", "SUPERBOUNCER", "BODYGUARD",
+        "BLACKWIDOW", "BAZOOKAUNIT", "NINJA", "ANGELO", "SONNY", "ROMANO", "BLACKBOSS", "CHINESEBOSS", "COLUMBIANBOSS",
+        "JAPANESEBOSS", "JEWISHBOSS", "RUSSIANBOSS", "SICILIANBOSS", "BUSINESSMAN", "SPOUSESEDUCTIVE",
+        "SPOUSEINTELLECTUAL", "SPOUSESPORTY", "SUPERNINJA", "BLACKPRIEST", "RECEPTIONIST", "HEAVYSTOREMANAGER",
+        "PROSTITUTE", "SECURITYGUARD", "FAKECOP"};
+    const std::string upper = ToUpper(id);
+    std::string joined = upper;
+    joined.erase(std::remove(joined.begin(), joined.end(), '_'), joined.end());
+    for (const char* name : kNames)
+        if (upper == name) return upper;
+    for (const char* name : kNames)
+        if (joined == name) return joined;
+    return upper;
+}
+
 // ------------------------------------------------------------------------------------------ helpers
 
 struct ApiContext {
@@ -577,7 +600,7 @@ int CharIsActive(lua_State* L) {
 int CharGetType(lua_State* L) {
     Agent* a = UnitArg(L, 1);
     if (!a) return 0;
-    lua_pushstring(L, ToUpper(a->type->Id()).c_str());
+    lua_pushstring(L, OriginalTypeName(a->type->Id()).c_str());
     return 1;
 }
 
@@ -986,12 +1009,12 @@ std::vector<int> NearestUnits(lua_State* L, float x, float y, int count, bool ci
     for (const Agent& a : W(L).Agents()) {
         if (!a.alive || a.InVehicle()) continue;
         if (civilians) {
-            if (a.team != Team::Civilian || a.stationary) continue;              // shop staff, customers, recruits
+            if (a.team != Team::Civilian || a.stationary || a.police || a.Muscle()) continue;   // shop staff, customers, recruits, cops, muscle
             if (economy && (economy->ManagedBy(a.id) || economy->HiringAt(a.id))) continue;
             if (Contracts(L).count(a.id)) continue;
         } else {
             if (Economy::FamilyOf(a) != family) continue;
-            if (!type.empty() && ToUpper(a.type->Id()) != ToUpper(type)) continue;
+            if (!type.empty() && OriginalTypeName(a.type->Id()) != OriginalTypeName(type)) continue;
         }
         found.emplace_back(DistanceXZ(a.position, Vec3(x, 0, y)), a.id);
     }

@@ -3,6 +3,7 @@
 #include "modes/conquest_internal.h"
 
 #include "audio/audio.h"
+#include "core/localization.h"
 #include "core/original_text.h"
 #include "core/ini_file.h"
 #include "core/log.h"
@@ -81,23 +82,64 @@ bool ConquestMode::UnderBoss() const {
     return boss && (mode == BossMode::All || mode == BossMode::Partial);
 }
 
+bool ConquestMode::TalkOrder(Agent& clicked, const std::vector<Agent*>& units, bool run) {
+    if (!TalksTo(clicked)) return false;
+    mTalkUnits.clear();
+    for (size_t i = 0; i < units.size(); ++i) {
+        units[i]->targetId = 0;
+        units[i]->orderedAttack = false;
+        const float angle = i * 2.39996f, radius = 1.6f + 0.9f * std::sqrt((float)i);
+        mWorld.MoveTo(*units[i], clicked.position + Vec3(std::cos(angle) * radius, 0, std::sin(angle) * radius), run);
+        mTalkUnits.push_back(units[i]->id);
+    }
+    mTalkRequested = true;
+    Say(TrF("Go and talk to %1", {mBossName}));
+    return true;
+}
+
+bool ConquestMode::TalksTo(const Agent& agent) const {
+    const Agent* boss = const_cast<ConquestMode*>(this)->BossAgent();
+    return boss && boss->id == agent.id && UnderBoss();
+}
+
 void ConquestMode::UpdateBossTalk() {
     const Agent* boss = BossAgent();
     const Agent* capo = mWorld.FindAgent(mFamilies.front().F().capo);
-    if (!boss || !capo || !capo->alive || capo->InVehicle()) return;
-    const float d = DistanceXZ(capo->position, boss->position);
-    if (d > kLeaveDistance) {
-        mAtBoss = false;
-        return;
-    }
-    if (d > kTalkDistance) return;
-    if (mDeclined.active) {   // the offer you put off with LATER
+    if (!boss) return;
+    // close by, or in the room where he sits (his office in the safehouse; Reborn: the business part he is in)
+    Economy* economy = ActiveEconomy();
+    const Business* office = economy ? economy->At(boss->position) : nullptr;
+    auto closeBy = [&](const Agent* a) {
+        if (!a || !a->alive || a->InVehicle()) return false;
+        const float d = DistanceXZ(a->position, boss->position);
+        return d <= kTalkDistance || (office && d <= kRoomTalkDistance && economy->At(a->position) == office);
+    };
+    const bool capoNear = closeBy(capo);
+    // a job he offers opens when you talk to him: you right-clicked him and one of the men you sent is there
+    // (the original); his answers to your report open by themselves
+    bool talked = false;
+    if (mTalkRequested)
+        for (int id : mTalkUnits) talked = talked || closeBy(mWorld.FindAgent(id));
+    if (mDeclined.active && (talked || capoNear)) {   // the offer you put off with LATER (the telephone)
         mCalls.push_back(mDeclined);
         mDeclined = Call{};
     }
-    if (!mCalls.empty()) {
+    if (!mCalls.empty() && (talked || (capoNear && !mCalls.front().withOk))) {
         OpenCall();
-        mAtBoss = true;
+        mTalkRequested = false;
+        mAtBoss = mAtBoss || capoNear;
+        return;
+    }
+    if (talked && mCalls.empty()) {   // nothing new: about the running job, or nothing at all
+        if (mJobHandle) mFamilies.front().events.push_back("GetMissionStatus");
+        else Say(TrF("%1 has nothing for you right now", {mBossName}));
+        mTalkRequested = false;
+        if (capoNear) mAtBoss = true;
+        return;
+    }
+    if (!capo || !capo->alive || capo->InVehicle()) return;
+    if (!capoNear) {
+        if (DistanceXZ(capo->position, boss->position) > kLeaveDistance) mAtBoss = false;
         return;
     }
     // a new arrival: report on the running job
@@ -138,6 +180,9 @@ void ConquestMode::OpenCall() {
     mCalls.pop_front();
     mModalOpened = mRealTime;
     GetAudio().PlaySound(kAnswerSound, 0.7f);
+    // the boss greets you (gangland.exe 0x57fd00: speech event 1 when he has something new, else 3)
+    if (const Agent* boss = UnderBoss() ? BossAgent() : nullptr)
+        mWorld.Say(*boss, mOpenCall.withOk ? speech::kBossGreetsNews : speech::kBossGreets, true);
 }
 
 void ConquestMode::CloseCall(bool accept) {
@@ -174,9 +219,9 @@ void ConquestMode::PhoneClicked() {
         mFamilies.front().events.push_back("GetMissionStatus");
         LogInfo("conquest: you call %s (%zu events queued)", mBossName.c_str(), mFamilies.front().events.size());
         mCalledAt = mRealTime;
-        Say("You call " + mBossName);
+        Say(TrF("You call %1", {mBossName}));
     } else {
-        Say(mBossName + " has nothing for you right now");
+        Say(TrF("%1 has nothing for you right now", {mBossName}));
     }
 }
 

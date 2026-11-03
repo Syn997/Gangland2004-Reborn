@@ -298,10 +298,15 @@ void Hud::DrawFunctionBar(const HudState& state, HudActions& actions) {
         const char* icon;
         uint32_t tooltip;   // the original's help text (core/original_text.h)
     };
-    static const Button kButtons[] = {{HudFunction::Medikit, "med_kit", text::kHelpMedikit},
-                                      {HudFunction::Reload, "reload", text::kHelpReload},
-                                      {HudFunction::Stand, "stand", text::kHelpStand},
-                                      {HudFunction::PrimaryAttack, "primaryattack", text::kHelpPrimaryAttack}};
+    // the original's places (0x428b20, screenshot of job 1): medikit, reload, crouch / stand (the icon shows how the
+    // men stand now), primary / secondary attack (Reborn has no secondary attack yet: the button only shows it)
+    const Button crouch = state.crouching == HudMix::All    ? Button{HudFunction::Crouch, "sit", text::kHelpStand}
+                          : state.crouching == HudMix::Some ? Button{HudFunction::Crouch, "sit_slash_stand", text::kHelpCrouchAll}
+                                                            : Button{HudFunction::Crouch, "stand", text::kHelpCrouch};
+    const Button kButtons[] = {{HudFunction::Medikit, "med_kit", text::kHelpMedikit},
+                               {HudFunction::Reload, "reload", text::kHelpReload},
+                               crouch,
+                               {HudFunction::PrimaryAttack, "primaryattack", text::kHelpSecondaryAttack}};
     const std::string folder = std::string(kUi) + "functionbar/";
     const float step = mLayout.Box("FunctionStep").x;
     auto button = [&](const HudBox& box, const std::string& icon, const std::string& tooltip, bool pressed) {

@@ -13,7 +13,7 @@
 //      AmmoPool = 0           the family's ammunition stock it uses (0 bullets, 3 medikits, 4 explosives,
 //                             5 chemicals; no key = needs no ammunition)
 //      AmmoUsage = 1          taken from the stock per shot
-//      [Display]  Name = Revolver, DescName = Smith & Wesson Magnum 500, UsedBy = ...
+//      [Display]  Name, DescName, UsedBy (texts), Category (4 = never sold)
 //      [Sound]    File = data/sound/attack/barrel1.wav
 //
 //  Weapon models have a "weapon" layer (grip at the origin, barrel along -Z) and an "attack" layer
@@ -45,6 +45,7 @@ struct WeaponDef {
     std::string description;     // [Display] DescName
     std::string usedBy;          // [Display] UsedBy
     std::string ammoIcon;        // [Properties] AmmoIcon: its picture in the HUD (characterinfo/<icon>.png)
+    int category = 0;            // [Display] Category: 0 handguns, 1 machine guns, 2 shotguns, 3 rifles, 4 not sold
 
     bool NeedsAmmo() const { return ammoPool >= 0 && ammoUsage > 0 && magazine > 0; }
 

@@ -58,6 +58,7 @@ class Renderer {
 public:
     // Filled by the game every frame, cleared by the game.
     std::vector<DynamicDraw> dynamics;
+    std::vector<SpriteDraw> sprites;
     std::vector<CharacterDraw> characters;
     std::vector<PortraitDraw> portraits;   // rendered at the end of Draw(), see PortraitTexture
 
@@ -108,6 +109,7 @@ private:
         Part part = Part::Always;
         bool receivesShadows = true;                // false for interiors (see above)
         float shade = 1.f;                          // colour multiplier (the dark underlay)
+        float opacity = 1.f;                        // alpha multiplier (the shop light)
     };
     bool PartVisible(const Item& item) const;
 
@@ -122,6 +124,7 @@ private:
     void DrawCharacters(ShaderProgram& program, bool shadowPass) { DrawCharacterList(program, characters, shadowPass); }
     void DrawCharacterList(ShaderProgram& program, const std::vector<CharacterDraw>& list, bool shadowPass);
     void RenderPortraits();
+    void DrawSprites(const Mat4& viewProj, const Vec3& eye);
 
     static bool IsVisible(Visibility v, bool night) {
         return v == Visibility::Always || (v == Visibility::NightOnly) == night;
@@ -143,7 +146,8 @@ private:
     bool mOpenAll = false;            // RenderSettings::openAllBuildings of the current frame
     bool mShadowsThisFrame = false;
 
-    ShaderProgram mWorldProgram, mCharacterProgram, mShadowProgram, mCharacterShadowProgram;
+    ShaderProgram mWorldProgram, mCharacterProgram, mShadowProgram, mCharacterShadowProgram, mSpriteProgram;
+    GLuint mSpriteVao = 0, mSpriteBuffer = 0;
     GLuint mShadowFramebuffer = 0, mShadowTexture = 0;
     GLuint mExploredTexture = 0;           // SetExploration
     bool mExplorationOn = false;

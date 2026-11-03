@@ -6,6 +6,7 @@
 #include "core/strings.h"
 #include "game/building_cost_map.h"
 #include "game/level.h"
+#include "game/character_library.h"
 #include "game/save_game.h"
 #include "game/world.h"
 
@@ -34,6 +35,20 @@ constexpr float kWalkInSeconds = 40.f;        // give up if the way in takes lon
 constexpr float kManagerRespawnSeconds = 120.f;
 constexpr float kCollectionCheckSeconds = 0.5f;
 constexpr float kRecruitSeconds = 20.f;        // a free table gets a new man for hire this often
+// --- the store manager's muscle and respect (gangland.exe 0x494c40, 0x493100, 0x4954f0, 0x495620, 0x4f6370)
+constexpr float kMuscleHireSeconds = 60.f;     // a new man 60000 ms after the last one is gone
+constexpr int kMuscleMen = 1;                  // one man per business (the original's first jobs; MaxHoodlums is the
+                                               // most - the original's own limit for a business is not found yet)
+constexpr float kMuscleScanSeconds = 10.f;     // a look round every 10000 + rand & 0x7ff ms ...
+constexpr float kMuscleScanRandom = 2.047f;
+constexpr float kMuscleWarnSeconds = 30.f;     // ... 30000 ms after a warning
+constexpr float kMuscleFightPause = 50.f;      // ... 50000 ms after an attack
+constexpr float kExtortDemand = 50.f;          // the dialog asks with 50 (0x4ba79f)
+constexpr float kRefuseDemand = 0.01f, kRefuseRespect = 0.0005f, kRefuseRandom = 0.4f;
+constexpr float kTakeOverRefusal = 0.8f;
+constexpr float kRespectStart = 200.f, kRespectMax = 999.f, kRespectPerBusiness = 16.f;   // 800 / 50
+constexpr float kRespectPerCustomer = 2.f, kRespectSeconds = 5.f;
+constexpr float kMuscleLeash = 30.f;           // Reborn: the muscle does not chase anybody further from the door
 
 int Percent(int amount, int percent) { return amount * percent / 100; }
 }  // namespace
@@ -118,8 +133,10 @@ void Economy::Init(const Level& level, World& world, uint32_t seed) {
 std::vector<int> Economy::BuildingsToOpen() const {
     std::vector<int> ids;
     for (const Business& b : mBusinesses) {
-        // businesses people walk into, and safehouses (the bosses live there; the original lets you storm them)
-        if (!b.MakesMoney() && !b.hasCounter && b.kind != BusinessKind::Safehouse) continue;
+        // businesses people walk into, safehouses (the bosses live there; the original lets you storm them),
+        // and the city's public buildings with an interior: the police station and the churches
+        const bool publicBuilding = b.kind == BusinessKind::PoliceStation || b.kind == BusinessKind::Church;
+        if (!b.MakesMoney() && !b.hasCounter && b.kind != BusinessKind::Safehouse && !publicBuilding) continue;
         ids.push_back(b.front);
         if (b.back >= 0) ids.push_back(b.back);
     }
@@ -272,11 +289,184 @@ DealState Economy::CanTakeOver(const Business& b, int family, int money) const {
 void Economy::SetOwner(Business& b, int family) {
     b.owner = family;
     if (family != kNoFamily && b.extortioner == family) StopExtortion(b);
+    if (family != kNoFamily) DismissMuscle(b);   // the deal is made: the muscle leaves (0x574910)
 }
 
 void Economy::StartExtortion(Business& b, int family, int sharePercent) {
     b.extortioner = family;
     b.extortShare = std::clamp(sharePercent, 0, 100);
+    if (family != kNoFamily) DismissMuscle(b);   // 0x5748b0
+}
+
+int Economy::MuscleReady(const Business& b) const {
+    int n = 0;
+    for (int id : b.muscle)
+        if (const Agent* m = mWorld->FindAgent(id); m && m->alive && !m->Paralyzed() &&
+                                                    (InBusiness(b, m->position, 1.f) || DistanceXZ(m->position, b.entrance) < 6.f))
+            ++n;
+    return n;
+}
+
+bool Economy::Agrees(Business& b, Agent& dealer, bool takeOver) {
+    const int family = FamilyOf(dealer);
+    bool refuses = false;
+    if (MuscleReady(b) > 0) {
+        refuses = takeOver ? mRandom.Next01() < kTakeOverRefusal
+                           : kExtortDemand * kRefuseDemand - Respect(family) * kRefuseRespect >= mRandom.Next01() * kRefuseRandom;
+    }
+    LogInfo("economy: %s %s %s (%d muscle, respect %d)", b.Name().c_str(), refuses ? "refuses" : "agrees to",
+            takeOver ? "the take-over" : "the extortion", MuscleReady(b), Respect(family));
+    if (!refuses) return true;
+    if (Agent* manager = mWorld->FindAgent(b.storeManagerId); manager && manager->alive)
+        mWorld->Say(*manager, takeOver ? speech::kWontSell : speech::kWontPay, family == kPlayerFamily);
+    MuscleAttack(b, dealer);
+    return false;
+}
+
+int Economy::Respect(int family) const {
+    auto it = mRespect.find(family);
+    return (int)(it == mRespect.end() ? kRespectStart : it->second);
+}
+
+void Economy::UpdateRespect() {
+    // 0x48f440 -> 0x4f6370: a civilian at a business a family owns gives it 2 (every 5000 + rand & 0x3ff ms)
+    std::unordered_map<int, int> businesses;
+    for (const Business& b : mBusinesses) {
+        if (b.owner != kNoFamily) ++businesses[b.owner];
+        if (b.extortioner != kNoFamily && b.extortioner != b.owner) ++businesses[b.extortioner];
+    }
+    for (const Business& b : mBusinesses) {
+        if (b.owner == kNoFamily) continue;
+        const int customers = Customers(b.index);
+        if (customers <= 0) continue;
+        const float cap = std::min(kRespectMax, kRespectStart + kRespectPerBusiness * businesses[b.owner]);
+        float& respect = mRespect.try_emplace(b.owner, kRespectStart).first->second;
+        if (respect < cap) respect = std::min(cap, respect + kRespectPerCustomer * customers);
+    }
+}
+
+void Economy::MuscleAttack(Business& b, Agent& target) {
+    for (int id : b.muscle)
+        if (Agent* m = mWorld->FindAgent(id); m && m->alive && m->targetId != target.id) {
+            m->stationary = false;
+            mWorld->Attack(*m, target, true);
+        }
+}
+
+void Economy::DismissMuscle(Business& b) {
+    // 0x492e50: they walk out and go about their business (Reborn: as ordinary passers-by)
+    for (int id : b.muscle)
+        if (Agent* m = mWorld->FindAgent(id); m && m->alive) {
+            m->muscleOf = -1;
+            m->targetId = 0;
+            m->orderedAttack = false;
+            m->stationary = false;
+            mWorld->MoveTo(*m, mWorld->Nav().RandomWalkable(mRandom, b.entrance, 12.f), false);
+        }
+    b.muscle.clear();
+    b.muscleHireTimer = -1;
+    b.muscleWarned = false;
+}
+
+void Economy::HireMuscle(Business& b) {
+    // the first one leads (HOODLUM_LEADER), the others are HOODLUMs - or the business's own HoodlumType
+    bool leader = false;
+    for (int id : b.muscle)
+        if (const Agent* m = mWorld->FindAgent(id); m && m->alive && ToUpper(m->type->Id()) == "HOODLUM_LEADER") leader = true;
+    const std::string type = !b.frontPart->hoodlumType.empty() ? b.frontPart->hoodlumType : leader ? "HOODLUM" : "HOODLUM_LEADER";
+    Vec3 spot;
+    if (!RandomSpotInside(b, false, spot)) return;
+    Agent* a = mWorld->Spawn(type, Team::Civilian, spot, mRandom.Range(0, 2 * kPi));
+    if (!a) return;
+    a->position = Vec3(spot.x, a->position.y, spot.z);
+    a->muscleOf = b.index;
+    a->stationary = true;
+    b.muscle.push_back(a->id);
+    LogInfo("economy: %s hires a %s (%zu muscle)", b.Name().c_str(), type.c_str(), b.muscle.size());
+}
+
+void Economy::UpdateMuscle(Business& b, float time) {
+    // who is still there
+    b.muscle.erase(std::remove_if(b.muscle.begin(), b.muscle.end(), [&](int id) {
+                       const Agent* m = mWorld->FindAgent(id);
+                       return !m || !m->alive || m->removed || m->muscleOf != b.index;
+                   }),
+                   b.muscle.end());
+    Agent* manager = mWorld->FindAgent(b.storeManagerId);
+    const bool managed = manager && manager->alive;
+    const bool neutral = b.owner == kNoFamily && b.extortioner == kNoFamily;
+    if (!b.muscle.empty() && !neutral) DismissMuscle(b);   // a deal made by a script
+    if (!managed || !neutral || b.frontPart->maxHoodlums <= 0) return;
+
+    // the store manager hires (0x494c40): not while a family's man is inside. In the original's first jobs one man
+    // waits in the arms dealer's shop and in the bistro when you come (the user's play of the original): Reborn hires
+    // the first one at the start and a new one 60 s after the last is gone
+    const bool first = b.muscleHireTimer < 0;
+    const bool full = (int)b.muscle.size() >= std::min(kMuscleMen, b.frontPart->maxHoodlums);
+    if (full) b.muscleHireTimer = time;   // the minute counts from when one is missing
+    if (!full && (first || time - b.muscleHireTimer > kMuscleHireSeconds)) {
+        b.muscleHireTimer = time;
+        bool familyInside = false;
+        for (const Agent& a : mWorld->Agents())
+            if (a.alive && !a.InVehicle() && FamilyOf(a) != kNoFamily && InBusiness(b, a.position)) {
+                familyInside = true;
+                break;
+            }
+        if (!familyInside) HireMuscle(b);
+    }
+    if (b.muscle.empty()) return;
+
+    // somebody hurt the store manager: they go after him (0x495250)
+    if (manager->lastAttackerId)
+        if (Agent* attacker = mWorld->FindAgent(manager->lastAttackerId); attacker && attacker->alive) {
+            MuscleAttack(b, *attacker);
+            manager->lastAttackerId = 0;
+        }
+    // one of them fights: the others help (0x493100)
+    Agent* fighting = nullptr;
+    for (int id : b.muscle)
+        if (Agent* m = mWorld->FindAgent(id); m && m->targetId)
+            if (Agent* t = mWorld->FindAgent(m->targetId); t && t->alive) fighting = t;
+    if (fighting) MuscleAttack(b, *fighting);
+
+    // a look round: a family's man inside is warned first, attacked at the next look (0x493100)
+    if (time >= b.muscleScanAt) {
+        Agent* intruder = nullptr;
+        for (Agent& a : mWorld->Agents())
+            if (a.alive && !a.InVehicle() && FamilyOf(a) != kNoFamily && !a.busy && InBusiness(b, a.position)) {
+                intruder = &a;
+                break;
+            }
+        const bool warned = b.muscleWarned;
+        b.muscleWarned = false;
+        b.muscleScanAt = time + kMuscleScanSeconds + mRandom.Range(0, kMuscleScanRandom);
+        if (intruder && !warned) {
+            b.muscleWarned = true;
+            b.muscleScanAt = time + kMuscleWarnSeconds;
+            if (Agent* m = mWorld->FindAgent(b.muscle.front())) mWorld->Say(*m, speech::kTaunt, FamilyOf(*intruder) == kPlayerFamily);
+            LogInfo("economy: the muscle of %s warns %s", b.Name().c_str(), intruder->name.c_str());
+        } else if (intruder) {
+            b.muscleScanAt = time + kMuscleFightPause;
+            LogInfo("economy: the muscle of %s attacks %s", b.Name().c_str(), intruder->name.c_str());
+            MuscleAttack(b, *intruder);
+        }
+    }
+    // back to the business after a fight (Reborn: they stop chasing 30 m from the door)
+    for (int id : b.muscle) {
+        Agent* m = mWorld->FindAgent(id);
+        if (!m) continue;
+        if (m->targetId) {
+            const Agent* t = mWorld->FindAgent(m->targetId);
+            if (t && t->alive && DistanceXZ(t->position, b.entrance) < kMuscleLeash) continue;
+            m->targetId = 0;
+            m->orderedAttack = false;
+        }
+        if (!m->IsMoving() && !m->Paralyzed() && !InBusiness(b, m->position)) {
+            Vec3 spot;
+            if (RandomSpotInside(b, false, spot)) mWorld->MoveTo(*m, spot, false);
+            m->stationary = true;
+        }
+    }
 }
 
 void Economy::StopExtortion(Business& b) {
@@ -290,6 +480,12 @@ void Economy::Update(float dt, float time) {
     if (!Ready() || dt <= 0) return;
     mTime = time;
     UpdateStoreManagers(time);
+    for (Business& b : mBusinesses)
+        if (b.hasCounter) UpdateMuscle(b, time);
+    if (time >= mNextRespect) {
+        mNextRespect = time + kRespectSeconds;
+        UpdateRespect();
+    }
     UpdateCustomers(time);
     UpdateRecruits(time);
     if (time >= mNextCollection) {
@@ -419,7 +615,7 @@ void Economy::UpdateCustomers(float time) {
     if (time < mNextCustomerCheck) return;
     mNextCustomerCheck = time + kCustomerCheckSeconds;
     for (Agent& a : mWorld->Agents()) {
-        if (a.team != Team::Civilian || !a.alive || a.fleeing || a.stationary || a.InVehicle()) continue;
+        if (a.team != Team::Civilian || a.police || a.Muscle() || !a.alive || a.fleeing || a.stationary || a.InVehicle()) continue;
         float& next = mNextConsidered[a.id];
         if (time < next) continue;
         // a passer-by notices the door he walks past; somebody standing around picks a place to go to
@@ -525,6 +721,9 @@ void Economy::Write(SaveWriter& out) const {
     std::string names;
     for (const std::string& n : mFamilyNames) names += (names.empty() ? "" : ",") + n;
     out.Set("Families", names);
+    std::string respect;
+    for (const auto& [family, value] : mRespect) respect += (respect.empty() ? "" : ",") + std::to_string(family) + ":" + std::to_string((int)value);
+    out.Set("Respect", respect);
     for (const Business& b : mBusinesses) {
         if (b.owner == kNoFamily && b.extortioner == kNoFamily && b.earnedTotal == 0) continue;
         out.Section("Business" + std::to_string(b.front));   // keyed by the front's building id
@@ -541,6 +740,11 @@ void Economy::Write(SaveWriter& out) const {
 void Economy::Read(const IniFile& save) {
     const std::vector<std::string> names = SplitList(SaveValue(save, "economy", "families"));
     if (!names.empty()) mFamilyNames = names;
+    mRespect.clear();
+    for (const std::string& entry : SplitList(SaveValue(save, "economy", "respect"))) {
+        const size_t colon = entry.find(':');
+        if (colon != std::string::npos) mRespect[std::atoi(entry.c_str())] = (float)std::atof(entry.c_str() + colon + 1);
+    }
     for (const IniFile::Section& s : save.Sections()) {
         if (!StartsWith(s.name, "business")) continue;
         Business* b = OfBuilding(std::atoi(s.name.c_str() + 8));

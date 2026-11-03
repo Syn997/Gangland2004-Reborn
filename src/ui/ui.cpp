@@ -302,7 +302,13 @@ void Ui::Draw(const UiImage* image, float x, float y, float w, float h, UiColor 
 
 // ----------------------------------------------------------------------------------------- text
 
+// Text, TextCentered, TextBox and TextWidth show the current language (Tr): Reborn's own fixed texts are
+// translated where they are drawn; texts with values come translated (TrF), names pass unchanged.
 float Ui::TextWidth(const UiFont* font, const std::string& text, float scale) const {
+    return TextWidthRaw(font, Tr(text), scale);
+}
+
+float Ui::TextWidthRaw(const UiFont* font, const std::string& text, float scale) const {
     if (!font) return 0;
     float width = 0;
     for (unsigned char ch : text) width += font->glyphs[ch].advance * scale;
@@ -310,6 +316,10 @@ float Ui::TextWidth(const UiFont* font, const std::string& text, float scale) co
 }
 
 void Ui::Text(const UiFont* font, const std::string& text, float x, float y, UiColor color, float scale) {
+    TextRaw(font, Tr(text), x, y, color, scale);
+}
+
+void Ui::TextRaw(const UiFont* font, const std::string& text, float x, float y, UiColor color, float scale) {
     if (!font) return;
     for (unsigned char ch : text) {
         const UiFont::Glyph& g = font->glyphs[ch];
@@ -324,7 +334,8 @@ void Ui::Text(const UiFont* font, const std::string& text, float x, float y, UiC
 
 void Ui::TextCentered(const UiFont* font, const std::string& text, float centreX, float y, UiColor color,
                       float scale) {
-    Text(font, text, centreX - TextWidth(font, text, scale) * 0.5f, y, color, scale);
+    const std::string shown = Tr(text);
+    TextRaw(font, shown, centreX - TextWidthRaw(font, shown, scale) * 0.5f, y, color, scale);
 }
 
 float Ui::TextBox(const UiFont* font, const std::string& text, float x, float y, float width, UiColor color,
@@ -332,17 +343,17 @@ float Ui::TextBox(const UiFont* font, const std::string& text, float x, float y,
     if (!font) return 0;
     const float lineHeight = font->size * 1.25f * scale;
     float cursorY = y;
-    std::istringstream words(text);
+    std::istringstream words(Tr(text));
     std::string word, line;
     auto flush = [&] {
         if (line.empty()) return;
-        Text(font, line, x, cursorY, color, scale);
+        TextRaw(font, line, x, cursorY, color, scale);
         cursorY += lineHeight;
         line.clear();
     };
     while (words >> word) {
         const std::string candidate = line.empty() ? word : line + " " + word;
-        if (!line.empty() && TextWidth(font, candidate, scale) > width) {
+        if (!line.empty() && TextWidthRaw(font, candidate, scale) > width) {
             flush();
             line = word;
         } else {
@@ -444,8 +455,8 @@ void Ui::TextField(const std::string& text, float x, float y, float w, float h, 
     Draw(Image(mTheme.inputField), x, y, w, h, focused ? UiColor{} : UiColor{0.8f, 0.8f, 0.8f, 1});
     const UiFont* font = Font(mTheme.widgetFont, mTheme.widgetFontSize);
     const float textY = y + (h - (font ? font->size : 0) * 1.15f) * 0.5f;
-    Text(font, text, x + 14, textY, {1, 1, 1, 1});
-    if (focused && caretVisible) Rect(x + 15 + TextWidth(font, text), textY + 2, 2, h * 0.55f, {1, 0.85f, 0.4f, 1});
+    TextRaw(font, text, x + 14, textY, {1, 1, 1, 1});   // what the player types
+    if (focused && caretVisible) Rect(x + 15 + TextWidthRaw(font, text), textY + 2, 2, h * 0.55f, {1, 0.85f, 0.4f, 1});
 }
 
 void Ui::Panel(float x, float y, float w, float h, const std::string& heading) {

@@ -22,7 +22,9 @@
 //      english   the original English texts, voices and pictures (no moves)
 //
 //  Texts Reborn adds itself (buttons and messages the original does not have) have their German in
-//  localization.cpp; they are used when the copy's language is German.
+//  localization.cpp; they are used when the copy's language is German. Messages with values are templates:
+//  TrF("%1 is down!", {name}) translates "%1 is down!" and then puts the values in for %1, %2 ...
+//  --report-untranslated logs every text shown in German that has no translation (once each).
 //
 //      GetLocalization().Select("auto");
 //      ui.Text(font, Tr(english), ...);   // english: a text of the game (core/original_text.h)
@@ -30,6 +32,7 @@
 // =====================================================================================================
 #pragma once
 
+#include <initializer_list>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -58,6 +61,13 @@ public:
     /// objectives); the text itself if it is not a translation.
     std::string English(const std::string& text) const;
 
+    /// German for a text of Reborn's own content (a scenario's Name_de / Description_de, a mission script's
+    /// translate("...", "...")): used whenever the copy's language is German, also after a language change.
+    void AddGerman(const std::string& english, const std::string& german);
+
+    /// Log texts that are shown untranslated (--report-untranslated).
+    void ReportMissing(bool on) { mReportMissing = on; }
+
     /// Numbers for the self-test (--locale-test).
     size_t Entries() const { return mEntryCount; }
     size_t Redirects() const { return mRedirectCount; }
@@ -76,10 +86,13 @@ private:
     /// The locale the copy uses (data/locale/settings.ini [Startup] Locale), "" without one.
     static std::string CopyLocale();
     void AddRebornTexts(const std::string& language);
+    std::vector<std::pair<std::string, std::string>> mExtraGerman;   // AddGerman's, kept for a language change
 
     std::string mSetting = "english";
     Lcl mLcl;
     bool mTranslated = false;
+    bool mReportMissing = false;
+    mutable std::unordered_map<std::string, bool> mMissing;
     bool mCopyChecked = false;
     std::string mCopyLanguage = "English";
     bool mCopyHasTranslation = false;
@@ -90,5 +103,8 @@ Localization& GetLocalization();
 
 /// The current language's text for an English one (any category).
 std::string Tr(const std::string& english);
+/// A Reborn message with values: the English template ("%1 joins your gang") is translated, then %1 .. %9 are
+/// replaced by the values.
+std::string TrF(const std::string& english, std::initializer_list<std::string> values);
 
 }  // namespace reborn

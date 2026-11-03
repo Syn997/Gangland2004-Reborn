@@ -1,6 +1,7 @@
 // game/dynasty.cpp - see dynasty.h
 #include "game/dynasty.h"
 
+#include "core/localization.h"
 #include "core/ini_file.h"
 #include "core/log.h"
 #include "core/original_text.h"
@@ -264,6 +265,7 @@ void Dynasty::UpdateWedding(float time, const FamilyView& family) {
             Face(*bride, priest->position);
             Face(*priest, (capo->position + bride->position) * 0.5f);
             mWorld->PlayOnce(*priest, "bless");
+            mWorld->Say(*priest, speech::kWedding, true);
             mCeremonyStarted = time;
             mWeddingPhase = 2;
             LogInfo("dynasty: the priest blesses the couple");
@@ -390,7 +392,7 @@ void Dynasty::UpdateHousehold(float time, const FamilyView& family) {
                 mGrown.push_back(grown->id);
                 mWorld->Remove(*child);
                 LogInfo("dynasty: %s grew up into %s", mChildren[i].type.c_str(), grown->type->Id().c_str());
-                Say(grown->name + " has grown up and leads men for the family!", true, true);
+                Say(TrF("%1 has grown up and leads men for the family!", {Tr(grown->name)}), true, true);
                 if (onGrownUp) onGrownUp(*grown);
             }
             mChildren.erase(mChildren.begin() + (long)i);

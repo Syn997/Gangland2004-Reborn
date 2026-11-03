@@ -89,7 +89,7 @@ bool UploadAnimation(const VtaAnimation& vta, const MmoLayer& rest, const CloneM
             interleaved.insert(interleaved.end(), &positions[i * 3], &positions[i * 3] + 3);
             interleaved.insert(interleaved.end(), &normals[i * 3], &normals[i * 3] + 3);
         }
-        out.keyTimes.push_back(frame.time);
+        out.keyTimes.push_back((float)frame.number);   // normalised below
         if (out.socketFrames) {
             for (size_t i = 0; i < kSocketVerticesPerFrame; ++i) {
                 const uint16_t v = socketVertices[std::min(i, socketVertices.size() - 1)];
@@ -98,6 +98,9 @@ bool UploadAnimation(const VtaAnimation& vta, const MmoLayer& rest, const CloneM
         }
     }
     out.lastFrameNumber = vta.frames.empty() ? 1 : std::max(1u, vta.frames.back().number);
+    // the files' own times are seconds at the exporter's frame rate (24, 30, 36 ...); the game plays the
+    // frame numbers at the ini's fps, so the key times are the frame numbers over the last one (0..1)
+    for (float& t : out.keyTimes) t /= (float)out.lastFrameNumber;
     glGenBuffers(1, &out.frameBuffer);
     glBindBuffer(GL_ARRAY_BUFFER, out.frameBuffer);
     glBufferData(GL_ARRAY_BUFFER, interleaved.size() * sizeof(float), interleaved.data(), GL_STATIC_DRAW);
@@ -111,6 +114,23 @@ bool UploadAnimation(const VtaAnimation& vta, const MmoLayer& rest, const CloneM
 CharacterLibrary& GetCharacters() {
     static CharacterLibrary library;
     return library;
+}
+
+const BalancingMultipliers& Balancing() {
+    static BalancingMultipliers values;
+    static bool loaded = false;
+    if (!loaded) {   // the original's defaults are 100 (no effect) when the file or a key is missing
+        loaded = true;
+        IniFile ini;
+        if (ini.Load("data/text/characterproperties/general.ini")) {
+            values.sittingAccuracy = ini.GetFloat("balancing", "sittingaccuracymultiplier", 100);
+            values.sittingArmor = ini.GetFloat("balancing", "sittingarmormultiplier", 100);
+            values.standingArmor = ini.GetFloat("balancing", "standingarmormultiplier", 100);
+            values.fortifyingAccuracy = ini.GetFloat("balancing", "fortifyingaccuracymultiplier", 100);
+            values.fortifyingArmor = ini.GetFloat("balancing", "fortifyingarmormultiplier", 100);
+        }
+    }
+    return values;
 }
 
 bool CharacterLibrary::Init() {
@@ -377,11 +397,15 @@ void CharacterType::LoadStats() {
         mStats.runSpeed = ini.GetFloat("properties", "runspeed", mStats.runSpeed / kCentimetres) * kCentimetres;
         mStats.visualRange = ini.GetFloat("properties", "visualrange", mStats.visualRange);
         mStats.woundedBelow = ini.GetFloat("properties", "deterioationlimit", mStats.woundedBelow);   // sic
+        mStats.walkWoundedSpeed = ini.GetFloat("properties", "walkdeterioratedspeed", mStats.walkWoundedSpeed / kCentimetres) * kCentimetres;
+        mStats.visibleInMinimap = ini.GetInt("properties", "visibleinminimap", 1) > 0;
         for (int n = 0; n < 6; ++n) {   // 0x4b4de0 reads AccuracyN / ArmorN / LoyaltyN, N = 1-6
             const std::string i = std::to_string(n + 1);
             mStats.accuracyLevels[(size_t)n] = ini.GetFloat("levels", "accuracy" + i, 100.f);
             mStats.armorLevels[(size_t)n] = ini.GetFloat("levels", "armor" + i, 100.f);
             mStats.loyaltyLevels[(size_t)n] = ini.GetInt("levels", "loyalty" + i, 0);
+            mStats.staminaIncrease[(size_t)n] = ini.GetFloat("levels", "staminaincrease" + i, mStats.staminaIncrease[(size_t)n]);
+            mStats.staminaDecrease[(size_t)n] = ini.GetFloat("levels", "staminadecrease" + i, mStats.staminaDecrease[(size_t)n]);
         }
         mStats.accuracy = mStats.accuracyLevels[0];
         mStats.damageTaken = mStats.armorLevels[0];
@@ -458,8 +482,10 @@ bool CharacterType::HandTransform(const CharacterAnimation& anim, float animTime
         return a + (b - a) * sample.lerp;
     };
     const Vec3 c = corner(0), arm = corner(1), up = corner(2);
-    const Vec3 forward = Normalize(Cross(arm - c, up - c)) * mSockets[socketIndex].forwardSign;
-    const Vec3 y = Normalize(up - c);
+    // the barrel runs along the arm edge (the hand holds the gun the way the arm points), the grip down along the
+    // triangle's normal (fixed 2026-11-03: the normal as the barrel made every gun point up or sideways)
+    const Vec3 forward = Normalize(arm - c);
+    const Vec3 y = Normalize(Cross(arm - c, up - c)) * mSockets[socketIndex].forwardSign;
     const Vec3 z = forward * -1.f;                 // weapon models point their barrel along -Z
     const Vec3 x = Normalize(Cross(y, z));
     const Vec3 yOrtho = Cross(z, x);

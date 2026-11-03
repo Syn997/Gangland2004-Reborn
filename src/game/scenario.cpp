@@ -1,6 +1,7 @@
 // game/scenario.cpp - see scenario.h
 #include "game/scenario.h"
 
+#include "core/localization.h"
 #include "core/log.h"
 #include "core/strings.h"
 
@@ -49,6 +50,9 @@ IniFile Overlay(const IniFile& top, const IniFile& base) {
 void ReadHeader(Scenario& s) {
     s.name = s.ini.Get("scenario", "name", s.name);
     s.description = s.ini.Get("scenario", "description", s.description);
+    // Reborn's own scenarios bring their German (shown on a German copy)
+    GetLocalization().AddGerman(s.name, s.ini.Get("scenario", "name_de"));
+    GetLocalization().AddGerman(s.description, s.ini.Get("scenario", "description_de"));
     s.type = ToLower(s.ini.Get("scenario", "type", "viewer"));
     s.level = s.ini.Get("scenario", "level");
     s.music = s.ini.Get("scenario", "music");

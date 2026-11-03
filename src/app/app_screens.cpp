@@ -87,7 +87,7 @@ void App::DrawMainMenu() {
         mUi->Rect(x, y, w, h, hover ? UiColor{1, 1, 1, 0.12f} : UiColor{0, 0, 0, 0.45f});
         mUi->Draw(mUi->Image(PortraitImage(profile->portrait)), x + 6, y + 6, 52, 52);
         mUi->Text(mUi->Font(kHeadingFont, 21), profile->name, x + 68, y + 8, kGold);
-        mUi->Text(mUi->Font(kHeadingFont, 15), std::string(DifficultyName(profile->difficulty)) + "  -  change player",
+        mUi->Text(mUi->Font(kHeadingFont, 15), TrF("%1  -  change player", {Tr(DifficultyName(profile->difficulty))}),
                   x + 68, y + 36, kDim);
         if (hover && mUi->Clicked()) GoTo(Screen::PlayerSelect);
     }
@@ -115,8 +115,8 @@ void App::DrawMainMenu() {
     if (!saves.empty() && mUi->Hover(kButtonX, 300, kButtonWidth, kButtonHeight))
         mUi->TextCentered(small, saves.front().title + "  -  " + saves.front().created.substr(0, 16), 512, 280, kText);
 
-    std::string footer = "GANGLAND REBORN  -  new engine, original game data";
-    if (mActiveMods > 0) footer += "  -  " + std::to_string(mActiveMods) + (mActiveMods == 1 ? " mod" : " mods") + " active";
+    std::string footer = Tr("GANGLAND REBORN  -  new engine, original game data");
+    if (mActiveMods > 0) footer += "  -  " + TrF(mActiveMods == 1 ? "%1 mod active" : "%1 mods active", {std::to_string(mActiveMods)});
     const std::string requirement = "requires the original Gangland installation";
     mUi->Text(small, footer, 20, 740, kDim);
     mUi->Text(small, requirement, 1004 - mUi->TextWidth(small, requirement), 740, kDim);
@@ -163,7 +163,7 @@ void App::DrawScenarioList(bool freeRoam) {
         std::string description = s.description;
         if (description.size() > 600) description = description.substr(0, 600) + "...";
         mUi->TextBox(body, description, panelX, panelY + 305, panelW - 10, kText, 0.85f);
-        if (!freeRoam) mUi->Text(small, "Type: " + s.type + "   -   from " + s.source, panelX, panelY + 488, kDim);
+        if (!freeRoam) mUi->Text(small, TrF("Type: %1   -   from %2", {s.type, s.source}), panelX, panelY + 488, kDim);
     }
     if (mUi->Button("START", 690, 680, 200, 48, hasSelection)) {
         mCampaignMissionId.clear();
@@ -186,7 +186,7 @@ bool App::DrawLoading() {
         splash.text = Tr(ini.Get("startup", "splashtext"));
     }
     if (const CampaignMission* mission = mCampaign.Find(mCampaignMissionId); mission && splash.headline.empty()) {
-        splash.headline = "CONQUEST " + std::to_string(mission->number) + "  -  " + mission->area;
+        splash.headline = TrF("CONQUEST %1  -  %2", {std::to_string(mission->number), Tr(mission->area)});
         splash.text = mission->name + ".";
     } else if (splash.headline.empty()) {
         splash.headline = mScenario.name;
@@ -274,8 +274,8 @@ void App::DrawConfirm() {
     std::string text = mConfirmText;
     if (mDisplayPending) {   // counting down to the automatic revert
         char seconds[64];
-        std::snprintf(seconds, sizeof(seconds), "  Reverting in %d s.", (int)std::ceil(15.f - (mTime - mDisplayPendingTime)));
-        text += seconds;
+        std::snprintf(seconds, sizeof(seconds), "%d", (int)std::ceil(15.f - (mTime - mDisplayPendingTime)));
+        text = Tr(text) + "  " + TrF("Reverting in %1 s.", {seconds});
     }
     mUi->TextBox(mUi->Font(kBodyFont, 20), text, x + 28, y + 30, w - 56, kText, 0.95f);
     const bool yes = mUi->Button(mDisplayPending ? "KEEP" : "YES", x + 60, y + h - 70, 200, 46);
