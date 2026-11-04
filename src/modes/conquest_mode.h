@@ -30,12 +30,15 @@
 //      conquest_boss.cpp     the boss's jobs, talking to him, the telephone
 //      conquest_hud.cpp      markers, objective, clock, messages, phone, dialogs, splash screens
 //      conquest_test.cpp     the autopilot of automated test runs
+//      conquest_ai.cpp       the AI families' managers (milestone 9.4)
 // =====================================================================================================
 #pragma once
 
 #include "audio/audio.h"
 #include "core/random.h"
+#include "game/ai_settings.h"
 #include "game/boss_graph.h"
+#include "game/dynasty.h"
 #include "modes/tactical_mode.h"
 #include "script/original_api.h"
 #include "script/original_runtime.h"
@@ -43,6 +46,7 @@
 #include <deque>
 #include <memory>
 #include <set>
+#include <unordered_map>
 #include <string>
 #include <vector>
 
@@ -265,6 +269,86 @@ private:
     void DrawCall(GameContext& ctx);
 
     void DrawSplash(GameContext& ctx);
+
+    // ===================================================================================== AI families
+    // (modes/conquest_ai.cpp, milestone 9.4)
+
+    struct AiTask {
+        enum class Kind { Attack, Defend, Explore, TakeBusiness };
+        int id = 0;
+        Kind kind = Kind::Attack;
+        Vec3 where;                 // the target's place (a person's: updated)
+        int targetAgent = 0;        // a man to fight
+        int business = -1;          // the business to take / defend
+        bool takeOver = false;
+        int leader = 0;             // TakeBusiness: the leader who deals
+        float priority = 0;
+        float started = 0;
+        int waypoints = 0;          // Explore: points visited
+        int refusals = 0;           // TakeBusiness: the store manager said no (his muscle fights)
+        std::vector<int> men;
+    };
+    struct AiIcmOffer {
+        float chance = 0;           // cumulative, 0..1
+        std::string type;           // the specialist (empty: money)
+        int resourceCost = 0, resourceType = -1, money = 0;
+    };
+    struct AiFamily {
+        int id = 0;
+        AiSettings settings;
+        bool capoPassive = false;
+        int recruitLimit = 0;
+        Vec3 explorationCentre;
+        float explorationRadius = 0;
+        std::vector<AiIcmOffer> icm;
+        float nextIcm = 0, nextMoney = 0, nextAmmo = 0, nextUnits = 0, nextHire = 0, nextBusiness = 0, nextLeaders = 0,
+              nextCombat = 0, nextExplore = 0;
+        float capoXp = 0;
+        std::vector<std::pair<int, float>> businessWanted;   // business index, priority (the BusinessManager's list)
+        std::vector<bool> businessTakeOver;
+        std::vector<AiTask> tasks;
+        // what its men have seen (the IntelligenceManager's knowledge): men (id -> game seconds), safehouses
+        std::unordered_map<int, float> seen;
+        std::set<int> knownBuildings;
+        // the household (milestone 9.5): wife and children like yours (game/dynasty.h)
+        std::unique_ptr<Dynasty> dynasty;
+        bool hasSpouse = false;
+        bool officeSaved = false;   // the boss left his office chair for it: he goes back (task InOffice)
+        Vec3 officeSpot;
+        float officeYaw = 0;
+        std::string officeIdle;
+    };
+    AiFamily* FindAi(int family);
+    Dynasty::FamilyView AiDynastyView(ScriptFamily& f);
+    void AiHousehold(AiFamily& ai, ScriptFamily& f);
+
+    void StartAiFamilies(GameContext& ctx);
+    void UpdateAiFamilies(float dt);
+    void UpdateSafehouseCapture();
+    void AiEconomy(AiFamily& ai, ScriptFamily& f);
+    void AiUnits(AiFamily& ai, ScriptFamily& f);
+    void AiBusinesses(AiFamily& ai, ScriptFamily& f);
+    void AiLeaders(AiFamily& ai, ScriptFamily& f);
+    void AiCombat(AiFamily& ai, ScriptFamily& f);
+    void AiLookRound(AiFamily& ai, ScriptFamily& f);
+    void AiExplore(AiFamily& ai, ScriptFamily& f);
+    void AiRunTasks(AiFamily& ai, ScriptFamily& f);
+    void AiIdle(AiFamily& ai, ScriptFamily& f);
+    /// The family's home: its first safehouse's door (false: it has none).
+    bool AiHome(const ScriptFamily& f, Vec3& home) const;
+    /// Its men the managers may send now.
+    std::vector<Agent*> AiFreeMen(const ScriptFamily& f);
+    /// A man's fighting strength (Reborn's measure for the original's "superiority").
+    static float AiStrength(const Agent& a);
+    /// The strength of the men hostile to `family` within `radius` of a point.
+    float AiEnemyStrength(int family, const Vec3& where, float radius) const;
+    /// Gives a task men, nearest first, until their strength reaches `wanted` x the enemy's (at most `most` x);
+    /// false (and no men) if even all of them cannot reach `least` x.
+    bool AiStaff(AiFamily& ai, AiTask& task, std::vector<Agent*>& free, float enemy, float least, float wanted, float most);
+    void AiEndTask(AiFamily& ai, AiTask& task);
+    int mNextAiTask = 1;
+    std::vector<AiFamily> mAi;
+    float mNextCapture = 0;
 
     GameContext* mContext = nullptr;
     std::unique_ptr<OriginalApi> mApi;

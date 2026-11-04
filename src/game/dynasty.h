@@ -43,13 +43,19 @@
 //      grows up: FAMILYHENCHMAN "Enforcer" (0x0B), LAWYER (0x0C) or SEDUCTRESS (0x0D), keeping its XP.
 //      In Reborn the grown child joins your gang as a leader.
 //
-//  Not yet in Reborn: rival families' weddings, carrying wife and children into the next chapter (the
+//  Rival families (milestone 9.5, modes/conquest_ai.cpp): the map setup gives an AI capo his wife
+//  (family.setspouse); the FamilyManager sends him home to make a child (task Mating, 0x5946a0: the same rule
+//  FUN_004f66b0, MateMinSeconds after the start, MatePriority above what he does now; family command 1 =
+//  0x56dcc0). The grown child is one of the family's men and leads as a caposotto (game/leaders.h).
+//
+//  Not yet in Reborn: carrying wife and children into the next chapter (the
 //  original's profile keys spouse_type / child_type_%ld ...; comes with the campaign, milestone 12).
 // =====================================================================================================
 #pragma once
 
 #include "core/math_types.h"
 #include "core/random.h"
+#include "game/world.h"
 
 #include <functional>
 #include <string>
@@ -138,16 +144,22 @@ public:
     const std::vector<Child>& Children() const { return mChildren; }
     const std::vector<int>& Grown() const { return mGrown; }
     bool Busy() const { return mChildPhase == 2; }
+    bool InChildSequence() const { return mChildPhase >= 0; }
     float ChildSecondsLeft(float time) const { return mChildPhase == 2 ? kChildSeconds - (time - mChildStarted) : 0.f; }
     bool InCeremony(int priestId) const { return mWeddingPhase == 2 && mPriest == priestId; }
     /// Lua family.setspouse (the map setup's setupSpouse): this character is your wife.
     void SetSpouse(Agent& agent, bool married, int family);
 
+    /// The teams of the spouse and children, and of a grown child (yours: Ally / Player; an AI family: Enemy).
+    void SetTeams(Team household, Team grown) {
+        mHouseholdTeam = household;
+        mGrownTeam = grown;
+    }
     /// A child was born / grew up (the game mode adds the grown one to the gang).
     std::function<void(Agent& grown)> onGrownUp;
 
-    void Write(SaveWriter& out) const;
-    void Read(const IniFile& save);
+    void Write(SaveWriter& out, const std::string& section = "Dynasty") const;
+    void Read(const IniFile& save, const std::string& section = "Dynasty");
 
 private:
     bool HomeSpot(const FamilyView& family, Vec3& out);
@@ -160,6 +172,7 @@ private:
 
     World* mWorld = nullptr;
     Random mRandom;
+    Team mHouseholdTeam = Team::Ally, mGrownTeam = Team::Player;
     bool mWifeEngagement = true, mChildrenGrowUp = true;
     std::unordered_map<int, Beauty> mBeauties;
 

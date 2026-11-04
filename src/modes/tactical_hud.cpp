@@ -6,8 +6,10 @@
 #include "core/ini_file.h"
 #include "core/localization.h"
 #include "core/log.h"
+#include "core/original_text.h"
 #include "core/strings.h"
 #include "game/character_library.h"
+#include "game/goods.h"
 #include "game/level.h"
 #include "game/nav_grid.h"
 #include "game/profiles.h"
@@ -174,11 +176,11 @@ void TacticalMode::FillHud(GameContext& ctx, HudState& state) {
     state.money = mFamily.money;
     for (int i = 0; i < Family::kAmmoTypes && i < (int)state.ammo.size(); ++i) state.ammo[(size_t)i] = mFamily.ammo[(size_t)i];
 
-    // top right: the minimap and the goods (no production yet - milestone 9b - so the original's four kinds of
-    // chapter 1 at 0)
+    // top right: the minimap and the goods the map's businesses make (0x476700; [Logic] NoStoreManagers hides them)
     if (mMinimapVisible) state.minimapTexture = mMinimap.Texture();
-    if (ActiveEconomy())
-        for (const char* good : {"q_food", "liquor", "jewellery", "spare_parts"}) state.goods.push_back({good, 0});
+    if (Economy* economy = ActiveEconomy(); economy && ctx.level.Info().GetInt("logic", "nostoremanagers", 0) == 0)
+        for (int type : economy->AvailableGoods())
+            state.goods.push_back({goods::Icon(type), mFamily.goods[(size_t)type], OriginalText(goods::TooltipText(type))});
 
     // bottom left: the selected men, the capo first
     for (const Agent& a : mWorld.Agents())

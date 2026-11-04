@@ -69,6 +69,7 @@ struct Family {
     std::string name = "Family";
     int money = 0;
     std::array<int, kAmmoTypes> ammo{};
+    std::array<int, 10> goods{};  // the stock of goods by the original's type number (game/goods.h; 1..9 used)
     BossMode bossMode = BossMode::All;
     /// The part of collected business income the family keeps under its boss mode (rewards from the
     /// scripts are paid in full - the original passes them with its "force" flag).

@@ -72,6 +72,12 @@ inline constexpr uint32_t kHelpStand = 0x68589c;        // [F3] Change to Stand 
 inline constexpr uint32_t kHelpCrouch = 0x685880;       // [F3] Change to Crouch        (icon "stand")
 inline constexpr uint32_t kHelpCrouchAll = 0x68585c;    // [F3] Change All to Crouch    (icon "sit_slash_stand")
 inline constexpr uint32_t kHelpSecondaryAttack = 0x68582c;   // [F4] Change to secondary attack (icon "primaryattack")
+// goods (game/goods.h)
+inline constexpr uint32_t kHelpLiquor = 0x6856bc;       // [F4] Toggle whether liquor is used or not in the speak-easy
+inline constexpr uint32_t kDeliverPerMinute = 0x684744; // Deliver: %d / minute (the weapon shop)
+inline constexpr uint32_t kStoleLiquor = 0x68a684;      // You stole %d liquer (sic)
+inline constexpr uint32_t kStoleAmmo = 0x68a640;        // You stole a total of %d ammunition
+inline constexpr uint32_t kNothingToSteal = 0x68a698;   // Nothing to steal!
 }  // namespace text
 
 }  // namespace reborn

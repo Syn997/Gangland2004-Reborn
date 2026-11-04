@@ -87,6 +87,7 @@ struct CharacterStats {
     // resting gives StaminaIncreaseN x 0.01 a second back (half of it while walking); the defaults are 0x4b4de0's
     std::array<float, 6> staminaIncrease{5, 7, 9, 11, 13, 15};
     std::array<float, 6> staminaDecrease{8, 5, 3, 2, 1, 1};
+    std::array<int, 6> stealPercent{};         // StealPercentageN: a thief's share of a rival's liquor and ammunition
     int recruitCost = 0;                        // $ to hire one (RecruitCost)
     int foodUpkeep = 0, liquorCost = 0;         // FoodUpkeep, LiquorCost
     std::string uiName;                         // UIName ("Gunman")

@@ -135,6 +135,7 @@ protected:
     bool SetFeature(GameContext& ctx, const std::string& name, bool on);
     bool HasFeature(const std::string& name) const;
     /// The economy, or null while it is switched off.
+    float WorldTime() const { return mWorldTime; }
     Economy* ActiveEconomy() { return mFeatures.economy && mEconomy.Ready() ? &mEconomy : nullptr; }
     /// Shows a business's panel; with `dealUnits` also the store manager's dialog for these units.
     void OpenBusinessPanel(int business, const std::vector<int>* dealUnits);
@@ -215,6 +216,7 @@ private:
     // economy (game/economy.h): business panel, store manager dialog, money popping up
     void StartEconomy(GameContext& ctx, const IniFile* save);
     void UpdateEconomy(GameContext& ctx, float dt);
+    void UpdateThieves();
     void DrawBusinessPanel(GameContext& ctx);
     void DrawDealDialog(GameContext& ctx);
     /// The man of the deal (mDealUnits) closest to the business's store manager, or null.

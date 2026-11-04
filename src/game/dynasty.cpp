@@ -203,7 +203,7 @@ void Dynasty::SetSpouse(Agent& agent, bool married, int family) {
     mXpBoost = 0;
     mMarried = married;
     mBeauties.erase(agent.id);
-    agent.team = Team::Ally;
+    agent.team = mHouseholdTeam;
     agent.family = family;
     agent.stationary = false;
     agent.name = married ? "Wife" : "Fiancee";
@@ -332,7 +332,7 @@ void Dynasty::UpdateChild(float time, const FamilyView& family) {
     // FUN_0049a530 state 2: the child is born in the safehouse
     EndChildSequence();
     const std::string type = kChildTypes[mRandom.Index(3)];
-    Agent* child = mWorld->Spawn(type, Team::Ally, mHome, wife->yaw);
+    Agent* child = mWorld->Spawn(type, mHouseholdTeam, mHome, wife->yaw);
     if (!child) {
         LogWarn("dynasty: no character type %s", type.c_str());
         return;
@@ -385,7 +385,7 @@ void Dynasty::UpdateHousehold(float time, const FamilyView& family) {
             if (const Business* b = family.economy->At(child->position))
                 atHome = b->kind == BusinessKind::Safehouse && b->owner == family.family;
         if (mChildrenGrowUp && time - mChildren[i].bornAt > kGrowUpSeconds && (atHome || !Alive(capo))) {
-            Agent* grown = mWorld->Spawn(GrownType(mChildren[i].type), Team::Player, child->position, child->yaw);
+            Agent* grown = mWorld->Spawn(GrownType(mChildren[i].type), mGrownTeam, child->position, child->yaw);
             if (grown) {
                 grown->family = family.family;
                 grown->xp = child->xp;
@@ -431,8 +431,8 @@ std::vector<Dynasty::Note> Dynasty::TakeNotes() {
 
 // ================================================================================================ saving
 
-void Dynasty::Write(SaveWriter& out) const {
-    out.Section("Dynasty");
+void Dynasty::Write(SaveWriter& out, const std::string& section) const {
+    out.Section(section);
     out.Set("Spouse", mSpouse);
     out.Set("Kind", KindName(mKind));
     out.Set("XpBoost", mXpBoost);
@@ -455,25 +455,26 @@ void Dynasty::Write(SaveWriter& out) const {
     out.Set("Grown", grown);
 }
 
-void Dynasty::Read(const IniFile& save) {
-    if (!save.Find("dynasty")) return;
-    mSpouse = save.GetInt("dynasty", "spouse", 0);
-    const std::string kind = ToUpper(SaveValue(save, "dynasty", "kind"));
+void Dynasty::Read(const IniFile& save, const std::string& section) {
+    const std::string name = ToLower(section);
+    if (!save.Find(name)) return;
+    mSpouse = save.GetInt(name, "spouse", 0);
+    const std::string kind = ToUpper(SaveValue(save, name, "kind"));
     mKind = kind == "SEDUCTIVE" ? Kind::Seductive : kind == "INTELLECTUAL" ? Kind::Intellectual
             : kind == "SPORTY"  ? Kind::Sporty    : Kind::None;
-    mXpBoost = save.GetFloat("dynasty", "xpboost", 0);
-    mMarried = save.GetInt("dynasty", "married", 0) != 0;
-    mChildPhase = save.GetInt("dynasty", "childphase", -1);
-    mChildStarted = save.GetFloat("dynasty", "childstarted", 0);
-    mHasHome = save.GetInt("dynasty", "hashome", 0) != 0;
-    mHome = Vec3(save.GetFloat("dynasty", "homex", 0), 0, save.GetFloat("dynasty", "homez", 0));
+    mXpBoost = save.GetFloat(name, "xpboost", 0);
+    mMarried = save.GetInt(name, "married", 0) != 0;
+    mChildPhase = save.GetInt(name, "childphase", -1);
+    mChildStarted = save.GetFloat(name, "childstarted", 0);
+    mHasHome = save.GetInt(name, "hashome", 0) != 0;
+    mHome = Vec3(save.GetFloat(name, "homex", 0), 0, save.GetFloat(name, "homez", 0));
     mChildren.clear();
-    for (const std::string& entry : SplitList(SaveValue(save, "dynasty", "children"), ';')) {
+    for (const std::string& entry : SplitList(SaveValue(save, name, "children"), ';')) {
         const std::vector<std::string> p = SplitList(entry, ':');
         if (p.size() == 4) mChildren.push_back({std::atoi(p[0].c_str()), p[1], std::atoi(p[2].c_str()), (float)std::atof(p[3].c_str())});
     }
     mGrown.clear();
-    for (const std::string& id : SplitList(SaveValue(save, "dynasty", "grown"))) mGrown.push_back(std::atoi(id.c_str()));
+    for (const std::string& id : SplitList(SaveValue(save, name, "grown"))) mGrown.push_back(std::atoi(id.c_str()));
     // the agents are restored by the game mode before this
     if (Agent* wife = mWorld ? mWorld->FindAgent(mSpouse) : nullptr) {
         wife->invulnerable = mChildPhase == 2;

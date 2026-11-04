@@ -41,6 +41,7 @@ struct HudMan {
 struct HudGood {
     std::string icon;   // data/user_interface/resourcebar/<icon>.png
     int count = 0;
+    std::string tooltip;
 };
 
 struct HudMessage {

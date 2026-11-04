@@ -68,12 +68,18 @@ bool ConquestMode::Start(GameContext& ctx) {
     mWorld.onDeath = [this, previous](Agent& victim, Agent* killer) {
         if (previous) previous(victim, killer);
         FamilyRulesOnDeath(victim, killer);
+        for (AiFamily& ai : mAi) ai.dynasty->OnDeath(victim);
     };
     auto previousHit = mWorld.onHit;
     mWorld.onHit = [this, previousHit](Agent& victim, Agent& attacker) {
         if (previousHit) previousHit(victim, attacker);
         FamilyRulesOnHit(victim, attacker);
+        for (AiFamily& ai : mAi) ai.dynasty->OnHit(victim, WorldTime());
     };
+
+    // the AI families' managers and households (modes/conquest_ai.cpp; before the map setup, which gives the capos
+    // their wives)
+    StartAiFamilies(ctx);
 
     // 1. the map setup places the families, their bosses, soldiers and businesses
     const std::string setup = ini.Get("conquest", "mapsetup");
@@ -150,6 +156,8 @@ void ConquestMode::WriteSave(SaveWriter& out) {
     out.Set("Markers", join(mBuildingMarkers));
     out.Set("CheckOtherFamilies", mApi->checkOtherFamilies);
     out.Set("CheckSafehouseLost", mApi->checkSafehouseLost);
+    for (const AiFamily& ai : mAi)
+        if (ai.hasSpouse) ai.dynasty->Write(out, "AiDynasty" + std::to_string(ai.id));
     for (ScriptFamily& f : mFamilies) {
         out.Section("ConquestFamily" + std::to_string(f.id));
         out.Set("Name", f.F().name);
@@ -171,6 +179,7 @@ void ConquestMode::WriteSave(SaveWriter& out) {
         if (f.F().ai) {   // your money and ammunition are saved with [Family]
             out.Set("Money", f.F().money);
             out.Set("Ammo", join(f.F().ammo));
+            out.Set("Goods", join(f.F().goods));
         }
     }
 }
@@ -191,6 +200,11 @@ void ConquestMode::RestoreConquest(const IniFile& save) {
     for (int id : ids(save.Get("conquest", "markers"))) mBuildingMarkers.insert(id);
     mApi->checkOtherFamilies = save.GetInt("conquest", "checkotherfamilies", 1) != 0;
     mApi->checkSafehouseLost = save.GetInt("conquest", "checksafehouselost", 1) != 0;
+    for (AiFamily& ai : mAi)
+        if (save.Find("aidynasty" + std::to_string(ai.id))) {
+            ai.dynasty->Read(save, "AiDynasty" + std::to_string(ai.id));
+            ai.hasSpouse = ai.dynasty->SpouseId() != 0;
+        }
     for (ScriptFamily& f : mFamilies) {
         const std::string s = "conquestfamily" + std::to_string(f.id);
         f.F().name = SaveValue(save, s, "name", f.F().name);
@@ -218,6 +232,8 @@ void ConquestMode::RestoreConquest(const IniFile& save) {
             f.F().money = save.GetInt(s, "money", 0);
             const std::vector<int> ammo = ids(save.Get(s, "ammo"));
             for (size_t i = 0; i < ammo.size() && i < f.F().ammo.size(); ++i) f.F().ammo[i] = ammo[i];
+            const std::vector<int> stock = ids(save.Get(s, "goods"));
+            for (size_t i = 0; i < stock.size() && i < f.F().goods.size(); ++i) f.F().goods[i] = stock[i];
         }
     }
 }
@@ -233,6 +249,7 @@ void ConquestMode::Update(GameContext& ctx, float dt) {
     }
     mGameTime += dt;
     mRuntime->Update();
+    UpdateAiFamilies(dt);
     UpdateWinningCriteria();
     StopJobsWithoutBoss();
     UpdateJobs(dt);
@@ -356,13 +373,25 @@ void ConquestMode::HostJobEnded(int family) {
 
 void ConquestMode::HostSetSpouse(int family, int unit) {
     Agent* a = mWorld.FindAgent(unit);
-    if (family != 0 || !a) return;
+    if (!a) return;
+    if (AiFamily* ai = FindAi(family)) {   // a rival capo's wife (milestone 9.5)
+        ai->dynasty->SetSpouse(*a, true, family);
+        ai->hasSpouse = true;
+        LogInfo("AI family %d: the capo's wife is %s", family, a->type->Id().c_str());
+        return;
+    }
+    if (family != 0) return;
     if (!mDynastyStarted) SetFeature(*mContext, "dynasty", true);   // the scripts give you a wife
     mDynasty.SetSpouse(*a, true, 0);
 }
 
 int ConquestMode::HostGetSpouse(int family, bool& married) {
     married = false;
+    if (AiFamily* ai = FindAi(family)) {
+        const Agent* a = mWorld.FindAgent(ai->dynasty->SpouseId());
+        married = ai->dynasty->Married();
+        return a && a->alive ? a->id : 0;
+    }
     if (family != 0 || !mDynastyStarted) return 0;
     const Agent* a = mWorld.FindAgent(mDynasty.SpouseId());
     if (!a || !a->alive) return 0;
@@ -374,6 +403,8 @@ std::vector<int> ConquestMode::HostCapoChildren(int family) {
     std::vector<int> ids;
     if (family == 0 && mDynastyStarted)
         for (const Dynasty::Child& c : mDynasty.Children()) ids.push_back(c.id);
+    if (AiFamily* ai = FindAi(family))
+        for (const Dynasty::Child& c : ai->dynasty->Children()) ids.push_back(c.id);
     return ids;
 }
 

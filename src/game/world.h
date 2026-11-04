@@ -143,6 +143,10 @@ struct Agent {
     // a store manager's muscle (game/economy.h, the original's HOODLUM / HOODLUM_LEADER of a business): a neutral
     // armed man who defends the business; -1 = none, else the business index
     int muscleOf = -1;
+    int workerOf = -1;            // a business's worker (game/goods.h: distiller, ...), the business index
+    float stealSince = -1;        // a thief: game seconds since when he waits inside another family's business
+    bool aiAvailable = true;      // an AI family's man its managers may send (charactercmd.setavailabletounitmanager)
+    int aiTask = 0;               // the AI task he works on (modes/conquest_ai.cpp), 0: none
     bool Muscle() const { return muscleOf >= 0; }
     bool Fights() const { return team != Team::Civilian || police || muscleOf >= 0; }
     float policeScan = 0;           // seconds until he looks around for wanted men again

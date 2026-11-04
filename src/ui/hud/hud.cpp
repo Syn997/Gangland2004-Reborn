@@ -246,6 +246,7 @@ void Hud::DrawGoods(const HudState& state) {
     for (size_t i = 0; i < state.goods.size(); ++i) {
         const HudBox icon = mLayout.Box("Goods").Moved(0, step * (float)i);
         mLayout.Image(std::string(kUi) + "resourcebar/" + state.goods[i].icon + ".png", icon);
+        if (mLayout.Hover(icon) && !state.goods[i].tooltip.empty()) mTooltip = state.goods[i].tooltip;
         HudBox at = text;
         at.y = icon.y + text.y;
         mLayout.Text(font, std::to_string(state.goods[i].count), at, HudAlign::Right, kWhite);

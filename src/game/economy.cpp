@@ -7,6 +7,7 @@
 #include "game/building_cost_map.h"
 #include "game/level.h"
 #include "game/character_library.h"
+#include "game/goods.h"
 #include "game/save_game.h"
 #include "game/world.h"
 
@@ -49,9 +50,18 @@ constexpr float kTakeOverRefusal = 0.8f;
 constexpr float kRespectStart = 200.f, kRespectMax = 999.f, kRespectPerBusiness = 16.f;   // 800 / 50
 constexpr float kRespectPerCustomer = 2.f, kRespectSeconds = 5.f;
 constexpr float kMuscleLeash = 30.f;           // Reborn: the muscle does not chase anybody further from the door
+// --- workers (0x579200 calls a free prospect at once; Reborn: one at a time, the nearest within reach)
+constexpr float kWorkerCallSeconds = 8.f;
+constexpr float kWorkerReach = 50.f;
+constexpr float kWorkerWalkSeconds = 60.f;
+constexpr uint16_t kWorkPlaceBits = 0x3C0;     // cost bits 6-9: places at tables, stills, seats (docs/formats.md)
 
 int Percent(int amount, int percent) { return amount * percent / 100; }
 }  // namespace
+
+bool Business::CanServeLiquor() const {
+    return goods::ServesLiquor(frontPart->type) || (backPart && goods::ServesLiquor(backPart->type));
+}
 
 std::string Business::Name() const {
     std::string name = frontPart->name.empty() ? frontPart->type : frontPart->name;
@@ -122,6 +132,19 @@ void Economy::Init(const Level& level, World& world, uint32_t seed) {
             }
             b.customerSpot = b.counter;   // found on the walk grid once the building is open (FindCustomerSpot)
             b.hasCounter = true;
+        }
+        // workers: the type of the part that hires them, as many as the building has work places
+        b.workerType = goods::WorkerType(b.frontPart->type);
+        if (b.workerType.empty() && b.backPart) b.workerType = goods::WorkerType(b.backPart->type);
+        if (!b.workerType.empty()) {
+            for (const int id : {b.front, b.back}) {
+                BuildingCostMap places;
+                if (id < 0 || !places.Load(buildings[id])) continue;
+                for (int r = 0; r < places.Rows(); ++r)
+                    for (int c = 0; c < places.Columns(); ++c)
+                        if (places.Cost(c, r) & kWorkPlaceBits) ++b.workerSpots;
+            }
+            b.workerSpots = std::max(1, b.workerSpots);
         }
         mBusinessOfBuilding[b.front] = b.index;
         if (b.back >= 0) mBusinessOfBuilding[b.back] = b.index;
@@ -488,6 +511,10 @@ void Economy::Update(float dt, float time) {
     }
     UpdateCustomers(time);
     UpdateRecruits(time);
+    for (Business& b : mBusinesses) {
+        UpdateProduction(b, time);
+        if (!b.workerType.empty()) UpdateWorkers(b, time);
+    }
     if (time >= mNextCollection) {
         mNextCollection = time + kCollectionCheckSeconds;
         UpdateCollection(time);
@@ -598,8 +625,12 @@ void Economy::UpdateCustomers(float time) {
             const BusinessPart* part = v.back && b.backPart ? b.backPart : b.frontPart;
             // money is only made where somebody owns or extorts the business
             if (b.owner != kNoFamily || b.extortioner != kNoFamily) {
-                const int spent = part->baseRevenue * (kSpendMin + mRandom.Index(kSpendRange)) / kSpendDivisor;
-                if (spent > 0) Credit(b, spent, a->position);
+                const int base = part->baseRevenue * SpendFactor(b, v.back);
+                const int spent = base * (kSpendMin + mRandom.Index(kSpendRange)) / kSpendDivisor;
+                if (spent > 0) {
+                    Credit(b, spent, a->position);
+                    ProduceForCustomer(b, v.back && b.backPart);
+                }
             }
             v.nextRound = time + kRoundSeconds;
             if (time > v.giveUpAt || !mRandom.Chance(b.frontPart->civilianStay / 100.f)) {
@@ -714,6 +745,163 @@ void Economy::UpdateCollection(float time) {
     }
 }
 
+// ================================================================================================ goods
+
+std::vector<int> Economy::AvailableGoods() const {
+    bool has[goods::kTypes] = {};
+    for (const Business& b : mBusinesses)
+        for (const BusinessPart* part : {b.frontPart, b.backPart})
+            if (part) {
+                const int type = goods::Parse(part->production.type);
+                if (goods::Valid(type)) has[type] = true;
+            }
+    std::vector<int> types;
+    for (int t = 1; t < goods::kTypes; ++t)
+        if (has[t]) types.push_back(t);
+    return types;
+}
+
+int Economy::Workers(const Business& b) const {
+    int n = 0;
+    for (int id : b.workers)
+        if (const Agent* w = mWorld->FindAgent(id); w && w->alive && !w->removed) ++n;
+    return n;
+}
+
+int Economy::Production(const Business& b, int& type) const {
+    // 0x5722d0: Base + Worker x workers, divided by 2 for an extortioner; parts that live off customers make
+    // theirs per paid round instead (counted here as nothing)
+    type = 0;
+    int divisor = 1;
+    if (b.GoodsFamily(divisor) == kNoFamily) return 0;
+    int amount = 0;
+    for (const BusinessPart* part : {b.frontPart, b.backPart}) {
+        if (!part || part->production.civilianDependent) continue;
+        const int t = goods::Parse(part->production.type);
+        if (!goods::Valid(t)) continue;
+        type = t;
+        amount += part->production.base / divisor;
+        if (!b.workerType.empty()) amount += part->production.worker * Workers(b) / divisor;
+    }
+    return amount;
+}
+
+void Economy::UpdateProduction(Business& b, float time) {
+    // the arms dealer's deliveries: every 60000 ms, whether or not anybody gets them (0x571cd0)
+    if (b.kind == BusinessKind::ArmsDealer && time >= b.nextDelivery) {
+        b.nextDelivery = time + goods::kDeliverySeconds;
+        int divisor = 1;
+        const int family = b.GoodsFamily(divisor);
+        const int factor = ToUpper(b.frontPart->type) == "ARMS_DEALER_2" ? 2 : 1;
+        if (family != kNoFamily && onAmmo)
+            for (int pool = 0; pool < 6; ++pool)
+                if (const int n = factor * goods::kArmsDelivery[pool] / divisor; n > 0) onAmmo(family, pool, n);
+    }
+    // goods every 3000 ms (0x572370), front and back
+    if (time < b.nextProduction) return;
+    b.nextProduction = time + goods::kProductionSeconds;
+    int divisor = 1;
+    const int family = b.GoodsFamily(divisor);
+    if (family == kNoFamily || !onGoods) return;
+    for (const BusinessPart* part : {b.frontPart, b.backPart}) {
+        if (!part || part->production.civilianDependent) continue;
+        const int type = goods::Parse(part->production.type);
+        if (!goods::Valid(type)) continue;
+        int amount = part->production.base / divisor;
+        if (!b.workerType.empty()) amount += part->production.worker * Workers(b) / divisor;
+        if (amount > 0) onGoods(family, type, amount);
+    }
+}
+
+void Economy::ProduceForCustomer(const Business& b, bool back) {
+    // 0x5723e0: a customer paid in this part - a part that lives off its customers makes its Base
+    const BusinessPart* part = back ? b.backPart : b.frontPart;
+    int divisor = 1;
+    const int family = b.GoodsFamily(divisor);
+    if (!part || !part->production.civilianDependent || family == kNoFamily || !onGoods) return;
+    const int type = goods::Parse(part->production.type);
+    if (goods::Valid(type) && part->production.base / divisor > 0) onGoods(family, type, part->production.base / divisor);
+}
+
+int Economy::SpendFactor(Business& b, bool back) {
+    // 0x572970: in the back of a speak-easy or gambling den the owner's liquor doubles what a customer pays
+    if (!back || !b.serveLiquor || b.owner == kNoFamily || !b.backPart || !goods::ServesLiquor(b.backPart->type)) return 1;
+    return onUseGoods && onUseGoods(b.owner, goods::kLiquor, goods::kLiquorPerRound) ? 2 : 1;
+}
+
+void Economy::DismissWorkers(Business& b) {
+    for (int id : b.workers)
+        if (Agent* w = mWorld->FindAgent(id); w && w->alive) {
+            w->workerOf = -1;
+            w->stationary = false;
+            mWorld->MoveTo(*w, mWorld->Nav().RandomWalkable(mRandom, b.entrance, 15.f), false);
+        }
+    b.workers.clear();
+    if (Agent* c = mWorld->FindAgent(b.workerCalled)) c->stationary = false;
+    b.workerCalled = 0;
+}
+
+void Economy::UpdateWorkers(Business& b, float time) {
+    b.workers.erase(std::remove_if(b.workers.begin(), b.workers.end(), [&](int id) {
+                        const Agent* w = mWorld->FindAgent(id);
+                        return !w || !w->alive || w->removed || w->workerOf != b.index;
+                    }),
+                    b.workers.end());
+    if (b.owner == kNoFamily && b.extortioner == kNoFamily) {
+        if (!b.workers.empty() || b.workerCalled) DismissWorkers(b);
+        return;
+    }
+    // the called prospect walks in and starts work: the worker type takes his place (World::RecruitWorker)
+    if (b.workerCalled) {
+        Agent* c = mWorld->FindAgent(b.workerCalled);
+        if (!c || !c->alive || c->fleeing || c->team != Team::Civilian || time > b.workerGiveUpAt) {
+            if (c) c->stationary = false;
+            b.workerCalled = 0;
+        } else if (!c->IsMoving()) {
+            if (InBusiness(b, c->position)) {
+                Agent* w = mWorld->Spawn(b.workerType, Team::Civilian, c->position, c->yaw);
+                if (w) {
+                    w->position = c->position;
+                    w->workerOf = b.index;
+                    w->stationary = true;
+                    b.workers.push_back(w->id);
+                    mWorld->Remove(*c);
+                    LogInfo("economy: %s takes on a %s (%zu workers)", b.Name().c_str(), b.workerType.c_str(), b.workers.size());
+                } else {
+                    c->stationary = false;
+                    b.workerSpots = 0;   // the type is missing from the game files
+                }
+            } else {
+                c->stationary = false;   // he could not get in
+            }
+            b.workerCalled = 0;
+        }
+        return;
+    }
+    if ((int)b.workers.size() >= b.workerSpots || time < b.workerCallAt) return;
+    b.workerCallAt = time + kWorkerCallSeconds;
+    // the nearest passer-by who is free
+    Agent* best = nullptr;
+    float bestDistance = kWorkerReach;
+    for (Agent& a : mWorld->Agents()) {
+        if (a.team != Team::Civilian || a.police || a.Muscle() || a.workerOf >= 0 || !a.alive || a.fleeing || a.stationary ||
+            a.InVehicle() || a.family >= 0)
+            continue;
+        const float d = DistanceXZ(a.position, b.entrance);
+        if (d < bestDistance) {
+            bestDistance = d;
+            best = &a;
+        }
+    }
+    Vec3 spot;
+    if (!best || !RandomSpotInside(b, false, spot)) return;
+    mWorld->MoveTo(*best, spot, false);
+    if (best->path.empty()) return;
+    best->stationary = true;
+    b.workerCalled = best->id;
+    b.workerGiveUpAt = time + kWorkerWalkSeconds;
+}
+
 // ================================================================================================ saving
 
 void Economy::Write(SaveWriter& out) const {
@@ -725,7 +913,7 @@ void Economy::Write(SaveWriter& out) const {
     for (const auto& [family, value] : mRespect) respect += (respect.empty() ? "" : ",") + std::to_string(family) + ":" + std::to_string((int)value);
     out.Set("Respect", respect);
     for (const Business& b : mBusinesses) {
-        if (b.owner == kNoFamily && b.extortioner == kNoFamily && b.earnedTotal == 0) continue;
+        if (b.owner == kNoFamily && b.extortioner == kNoFamily && b.earnedTotal == 0 && !b.serveLiquor) continue;
         out.Section("Business" + std::to_string(b.front));   // keyed by the front's building id
         out.Set("Owner", b.owner);
         out.Set("Extortioner", b.extortioner);
@@ -734,6 +922,7 @@ void Economy::Write(SaveWriter& out) const {
         out.Set("ExtortTill", b.extortTill);
         out.Set("Earned", b.earnedPeriod);
         out.Set("Total", b.earnedTotal);
+        if (b.serveLiquor) out.Set("Liquor", 1);
     }
 }
 
@@ -756,6 +945,7 @@ void Economy::Read(const IniFile& save) {
         b->extortTill = s.GetInt("extorttill");
         b->earnedPeriod = s.GetInt("earned");
         b->earnedTotal = s.GetInt("total");
+        b->serveLiquor = s.GetInt("liquor") != 0;
     }
 }
 

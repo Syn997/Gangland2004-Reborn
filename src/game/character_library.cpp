@@ -406,6 +406,7 @@ void CharacterType::LoadStats() {
             mStats.loyaltyLevels[(size_t)n] = ini.GetInt("levels", "loyalty" + i, 0);
             mStats.staminaIncrease[(size_t)n] = ini.GetFloat("levels", "staminaincrease" + i, mStats.staminaIncrease[(size_t)n]);
             mStats.staminaDecrease[(size_t)n] = ini.GetFloat("levels", "staminadecrease" + i, mStats.staminaDecrease[(size_t)n]);
+            mStats.stealPercent[(size_t)n] = ini.GetInt("levels", "stealpercentage" + i, n > 0 ? mStats.stealPercent[(size_t)n - 1] : 0);
         }
         mStats.accuracy = mStats.accuracyLevels[0];
         mStats.damageTaken = mStats.armorLevels[0];

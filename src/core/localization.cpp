@@ -290,6 +290,21 @@ const std::vector<std::pair<const char*, const char*>>& RebornGerman() {
         {"Unlimited", "Unbegrenzt"},
         {"LOADING...", "LADEN..."},
         {"SELECTED PROFILE", "GEW\xC4HLTES PROFIL"},
+        {"Produces", "Produziert"},
+        {"%1 %2 every 3 s", "%1 %2 alle 3 s"},
+        {"Workers", "Arbeiter"},
+        {"%1 of %2", "%1 von %2"},
+        {"Liquor", "Alkohol"},
+        {"ON", "AN"},
+        {"OFF", "AUS"},
+        {"food", "Lebensmittel"},
+        {"liquor", "Alkohol"},
+        {"jewellery", "Schmuck"},
+        {"stolen goods", "Diebesgut"},
+        {"spare parts", "Ersatzteile"},
+        {"antiques", "Antiquit\xE4ten"},
+        {"information", "Informationen"},
+        {"clothes", "Kleidung"},
     };
     return texts;
 }

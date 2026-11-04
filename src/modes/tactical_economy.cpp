@@ -10,6 +10,7 @@
 #include "core/strings.h"
 #include "game/weapon_upgrades.h"
 #include "game/character_library.h"
+#include "game/goods.h"
 #include "game/level.h"
 #include "game/profiles.h"
 #include "game/save_game.h"
@@ -41,6 +42,21 @@ void TacticalMode::StartEconomy(GameContext& ctx, const IniFile* save) {
         mFamily.money += kept;
         return kept;
     };
+    // goods and the arms dealers' ammunition go into the families' stocks (game/goods.h)
+    mEconomy.onGoods = [this](int family, int type, int amount) {
+        if (Family* f = mFamilySystem.Find(family); f && type > 0 && type < goods::kTypes) f->goods[(size_t)type] += amount;
+    };
+    mEconomy.onUseGoods = [this](int family, int type, int amount) {
+        Family* f = mFamilySystem.Find(family);
+        if (!f || type <= 0 || type >= goods::kTypes || f->goods[(size_t)type] < amount) return false;
+        f->goods[(size_t)type] -= amount;
+        return true;
+    };
+    mEconomy.onAmmo = [this](int family, int pool, int amount) {
+        if (Family* f = mFamilySystem.Find(family); f && pool >= 0 && pool < Family::kAmmoTypes) f->ammo[(size_t)pool] += amount;
+        if (family == kPlayerFamily)
+            for (Agent& a : mWorld.Agents()) a.outOfAmmo = a.outOfAmmo && a.team != Team::Player;
+    };
     if (save) {
         mEconomy.Read(*save);
     } else {
@@ -54,6 +70,7 @@ void TacticalMode::UpdateEconomy(GameContext& ctx, float dt) {
     (void)ctx;
     const float before = mWorldTime - dt;
     mEconomy.Update(dt, mWorldTime);
+    UpdateThieves();
     if ((int)(before / 30.f) != (int)(mWorldTime / 30.f)) {   // a line in the log every 30 s (tests read it)
         int owned = 0, extorted = 0, ours = 0, made = 0;
         for (const Business& b : mEconomy.Businesses()) {
@@ -66,9 +83,12 @@ void TacticalMode::UpdateEconomy(GameContext& ctx, float dt) {
         }
         int recruits = 0;
         for (const Business& b : mEconomy.Businesses()) recruits += (int)b.recruits.size();
+        std::string stock;
+        for (int type : mEconomy.AvailableGoods())
+            stock += (stock.empty() ? "" : " ") + ToLower(goods::Name(type)) + " " + std::to_string(mFamily.goods[(size_t)type]);
         LogInfo("economy: %d customers (%d in your businesses), family money %d, %d owned, %d extorted, made %d, "
-                "%d for hire, ammo %d", mEconomy.CustomersTotal(), ours, mFamily.money, owned, extorted, made, recruits,
-                mFamily.ammo[0]);
+                "%d for hire, ammo %d, goods: %s", mEconomy.CustomersTotal(), ours, mFamily.money, owned, extorted, made, recruits,
+                mFamily.ammo[0], stock.c_str());
     }
     for (const EconomyEvent& e : mEconomy.TakeEvents()) {
         if (e.family != kPlayerFamily) continue;
@@ -160,7 +180,11 @@ void TacticalMode::DrawBusinessPanel(GameContext& ctx) {
     if (mInfoBusiness < 0 || mInfoBusiness >= (int)businesses.size()) return;
     const Business& b = businesses[mInfoBusiness];
     Ui& ui = ctx.ui;
-    const float w = 360, h = 285;
+    int goodsType = 0;
+    const int made = mEconomy.Production(b, goodsType);
+    const bool showWorkers = !b.workerType.empty() && (b.owner != kNoFamily || b.extortioner != kNoFamily);
+    const bool liquorSwitch = b.CanServeLiquor() && b.owner == kPlayerFamily;
+    const float w = 360, h = 285 + 23.f * ((made > 0) + showWorkers + liquorSwitch);
     const float x = ui.VisibleLeft() + ui.VisibleWidth() - w - 12, y = 268;
     mInfoRect = {x, y, w, h};
     ui.Panel(x, y, w, h, b.Name());
@@ -188,11 +212,25 @@ void TacticalMode::DrawBusinessPanel(GameContext& ctx) {
     line("Take over", b.CanBeOwned() ? Dollars(b.Cost()) : "not possible", value);
     line("Made (10 min)", TrF("%1   (%2 customers)", {Dollars(b.earnedPeriod), std::to_string(mEconomy.Customers(b.index))}), value);
     if (const int muscle = mEconomy.MuscleReady(b); muscle > 0) line("Muscle", TrF("%1 men", {std::to_string(muscle)}), value);
+    // goods: what it makes, its workers, the liquor switch (game/goods.h)
+    if (made > 0) line("Produces", TrF("%1 %2 every 3 s", {std::to_string(made), Tr(goods::DisplayName(goodsType))}), value);
+    if (showWorkers) line("Workers", TrF("%1 of %2", {std::to_string(mEconomy.Workers(b)), std::to_string(b.workerSpots)}), value);
+    if (liquorSwitch) {
+        Business& own = businesses[mInfoBusiness];
+        ui.Text(font, "Liquor", x + 16, row, label, 0.9f);
+        if (ui.Button(own.serveLiquor ? "ON" : "OFF", x + 168, row - 2, 70, 22)) {
+            own.serveLiquor = !own.serveLiquor;
+            GetAudio().PlaySound(kOrderSound, 0.5f);
+        }
+        row += 23;
+    }
     const int waiting = (b.owner == kPlayerFamily ? b.ownerTill : 0) + (b.extortioner == kPlayerFamily ? b.extortTill : 0);
     if (b.owner == kPlayerFamily || b.extortioner == kPlayerFamily)
         line("To collect", waiting > 0 ? TrF("%1  - send a man in", {Dollars(waiting)}) : Dollars(waiting), gold);
-    const std::string hint = b.hasCounter ? "Right click the store manager with your men to deal with him"
-                                          : "Nobody here to deal with";
+    // the original's help line for the liquor switch ("[F4] Toggle whether liquor is used ...", 0x428b20)
+    const std::string hint = liquorSwitch   ? OriginalText(text::kHelpLiquor)
+                             : b.hasCounter ? Tr("Right click the store manager with your men to deal with him")
+                                            : Tr("Nobody here to deal with");
     ui.Text(small, hint, x + 16, y + h - 30, {0.85f, 0.85f, 0.85f, 0.8f});
     // close (x) in the corner
     const float cx = x + w - 30, cy = y + 8;
@@ -321,6 +359,45 @@ Agent* TacticalMode::DealingMan(const Business& b) {
                                               (!best || !manager || DistanceXZ(a->position, manager->position) < DistanceXZ(best->position, manager->position)))
             best = a;
     return best;
+}
+
+// ================================================================================================ thieves
+
+void TacticalMode::UpdateThieves() {
+    // a THIEF inside another family's business for 15 s takes his share of its liquor and ammunition (0x4a46f0);
+    // he takes it once, then has to leave and come back
+    for (Agent& a : mWorld.Agents()) {
+        if (!a.alive || a.removed || a.InVehicle() || ToUpper(a.type->Id()) != "THIEF") continue;
+        const int family = Economy::FamilyOf(a);
+        const Business* b = family == kNoFamily ? nullptr : mEconomy.At(a.position);
+        if (!b || b->owner == kNoFamily || b->owner == family) {
+            a.stealSince = -1;
+            continue;
+        }
+        if (a.stealSince == -2 || a.IsMoving()) continue;   // done here / still walking
+        if (a.stealSince < 0) a.stealSince = mWorldTime;
+        if (mWorldTime - a.stealSince < goods::kStealSeconds) continue;
+        a.stealSince = -2;
+        Family* victim = mFamilySystem.Find(b->owner);
+        Family* thief = mFamilySystem.Find(family);
+        if (!victim || !thief) continue;
+        const float share = a.type->Stats().stealPercent[(size_t)std::clamp(a.level, 0, 5)] * 0.01f;
+        const int liquor = (int)(victim->goods[goods::kLiquor] * share);
+        victim->goods[goods::kLiquor] -= liquor;
+        thief->goods[goods::kLiquor] += liquor;
+        int ammo = 0;
+        for (size_t pool = 0; pool < victim->ammo.size(); ++pool) {
+            const int n = (int)(victim->ammo[pool] * share);
+            victim->ammo[pool] -= n;
+            thief->ammo[pool] += n;
+            ammo += n;
+        }
+        LogInfo("thief %s stole %d liquor and %d ammunition in %s", a.name.c_str(), liquor, ammo, b->Name().c_str());
+        if (family != kPlayerFamily) continue;
+        if (liquor > 0) Say(OriginalFormat(text::kStoleLiquor, {std::to_string(liquor)}));
+        if (ammo > 0) Say(OriginalFormat(text::kStoleAmmo, {std::to_string(ammo)}));
+        if (liquor == 0 && ammo == 0) Say(OriginalText(text::kNothingToSteal));
+    }
 }
 
 // ================================================================================================ leaders
@@ -565,9 +642,17 @@ void TacticalMode::DrawWeaponShop(GameContext& ctx) {
         ui.Text(title, buyers > 0 ? Dollars(price) + "  (" + TrF(buyers == 1 ? "%1 man" : "%1 men", {std::to_string(buyers)}) + ")" : "Bought",
                 px(222), py(106), buyers > 0 && price > mFamily.money ? red : gold);
         ui.TextBox(font, selected->usedBy.empty() ? "" : TrF("Used by %1", {selected->usedBy}), px(222), py(166), 270 * scale, grey, 0.85f);
-        if (selected->NeedsAmmo())
-            ui.Text(font, TrF("Family stock: %1 rounds", {std::to_string(mFamily.ammo[(size_t)std::clamp(selected->ammoPool, 0, 5)])}),
-                    px(222), py(214), text, 0.85f);
+        if (selected->NeedsAmmo()) {
+            const int pool = std::clamp(selected->ammoPool, 0, 5);
+            ui.Text(font, TrF("Family stock: %1 rounds", {std::to_string(mFamily.ammo[(size_t)pool])}), px(222), py(214), text, 0.85f);
+            // the arms dealer delivers by the minute (0x571cd0; "Deliver: %d / minute", 0x4078d0)
+            const Business& dealer = businesses[mShopBusiness];
+            int divisor = 1;
+            const int factor = ToUpper(dealer.frontPart->type) == "ARMS_DEALER_2" ? 2 : 1;
+            if (dealer.GoodsFamily(divisor) == kPlayerFamily)
+                ui.Text(font, OriginalFormat(text::kDeliverPerMinute, {std::to_string(factor * goods::kArmsDelivery[pool] / divisor)}),
+                        px(222), py(232), grey, 0.85f);
+        }
     }
 
     // the three cards of this page: the price for everybody of the type, or "Bought"
@@ -601,14 +686,7 @@ void TacticalMode::DrawWeaponShop(GameContext& ctx) {
         LogInfo("shop: %d x %s bought %s for $%d", buyers, mShopType.c_str(), selected->id.c_str(), price);
         Say(TrF(buyers == 1 ? "%1 man takes the %2" : "%1 men take the %2", {std::to_string(buyers), Tr(selected->name)}));
     }
-    // Reborn: a box of bullets at once (the original's arms dealers deliver ammunition by the minute - 9b)
-    if (ui.Button(TrF("AMMO +%1  %2", {std::to_string(kAmmoBoxRounds), Dollars(kAmmoBoxPrice)}), px(140) + 140, by, 190, 36,
-                  mFamily.money >= kAmmoBoxPrice)) {
-        mFamily.money -= kAmmoBoxPrice;
-        mFamily.ammo[0] += kAmmoBoxRounds;
-        for (Agent& a : mWorld.Agents()) a.outOfAmmo = a.outOfAmmo && a.team != Team::Player;
-        Say(TrF("Ammunition delivered: %1 rounds", {std::to_string(kAmmoBoxRounds)}));
-    }
+
     if (ui.Button("EXIT", px(410), by, 90, 36)) mShopBusiness = -1;
 }
 

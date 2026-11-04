@@ -12,6 +12,7 @@
 #include "game/character_library.h"
 #include "game/economy.h"
 #include "game/family.h"
+#include "game/goods.h"
 #include "game/level.h"
 #include "game/world.h"
 #include "script/original_runtime.h"
@@ -491,6 +492,81 @@ int FamilyBusinesses(lua_State* L, bool owned) {
     PushList(L, ids);
     return 1;
 }
+// --- goods (game/goods.h): family.getresourceamount / useresource / getliquor / addliquor / useliquor /
+// getavailableresourcetypes / getworkers, world.getresourceunitdescription
+int FamilyGetResourceAmount(lua_State* L) {
+    // family.getresourceamount(family, "LIQUOR") (0x5870d0)
+    ScriptFamily* f = FamilyArg(L, 1);
+    const int type = goods::Parse(StringArg(L, 2));
+    lua_pushnumber(L, f && goods::Valid(type) ? f->F().goods[(size_t)type] : 0);
+    return 1;
+}
+
+int FamilyUseResource(lua_State* L) {
+    // family.useresource(family, "LIQUOR", amount) (0x587170): only if there is enough
+    ScriptFamily* f = FamilyArg(L, 1);
+    const int type = goods::Parse(StringArg(L, 2));
+    const int amount = (int)luaL_optnumber(L, 3, 0);
+    const bool done = f && goods::Valid(type) && f->F().goods[(size_t)type] >= amount;
+    if (done) f->F().goods[(size_t)type] -= amount;
+    lua_pushboolean(L, done);
+    return 1;
+}
+
+int FamilyGetLiquor(lua_State* L) {
+    ScriptFamily* f = FamilyArg(L, 1);
+    lua_pushnumber(L, f ? f->F().goods[goods::kLiquor] : 0);
+    return 1;
+}
+
+int FamilyAddLiquor(lua_State* L) {
+    // family.addliquor(family, amount) (0x585cd0)
+    if (ScriptFamily* f = FamilyArg(L, 1)) f->F().goods[goods::kLiquor] += (int)luaL_optnumber(L, 2, 0);
+    return 0;
+}
+
+int FamilyUseLiquor(lua_State* L) {
+    // family.useliquor(family, amount) (0x585d80)
+    ScriptFamily* f = FamilyArg(L, 1);
+    const int amount = (int)luaL_optnumber(L, 2, 0);
+    const bool done = f && f->F().goods[goods::kLiquor] >= amount;
+    if (done) f->F().goods[goods::kLiquor] -= amount;
+    lua_pushboolean(L, done);
+    return 1;
+}
+
+int FamilyGetAvailableResourceTypes(lua_State* L) {
+    // the map's goods by name, from index 0, and n = their number (0x586ff0)
+    lua_newtable(L);
+    int n = 0;
+    if (Economy* economy = Host(L).HostEconomy())
+        for (int type : economy->AvailableGoods()) {
+            lua_pushstring(L, goods::Name(type));
+            lua_rawseti(L, -2, n++);
+        }
+    lua_pushstring(L, "n");
+    lua_pushnumber(L, n);
+    lua_settable(L, -3);
+    return 1;
+}
+
+int FamilyGetWorkers(lua_State* L) {
+    ScriptFamily* f = FamilyArg(L, 1);
+    std::vector<int> ids;
+    if (Economy* economy = Host(L).HostEconomy(); economy && f)
+        for (const Business& b : economy->Businesses())
+            if (b.owner == f->id || (b.owner == kNoFamily && b.extortioner == f->id))
+                for (int id : b.workers) ids.push_back(id);
+    PushList(L, ids);
+    return 1;
+}
+
+int WorldGetResourceUnitDescription(lua_State* L) {
+    // world.getresourceunitdescription("FOOD") -> "PACKETS" (0x58caa0)
+    lua_pushstring(L, goods::Unit(goods::Parse(StringArg(L, 1))));
+    return 1;
+}
+
 int FamilyGetOwnedBuildings(lua_State* L) { return FamilyBusinesses(L, true); }
 int FamilyGetExtortedBuildings(lua_State* L) { return FamilyBusinesses(L, false); }
 
@@ -671,6 +747,13 @@ int CmdRemoveContract(lua_State* L) {
 }
 
 int CmdNothing(lua_State*) { return 0; }
+
+int CmdSetAvailableToUnitManager(lua_State* L) {
+    // charactercmd.setavailabletounitmanager(character, on): an AI family's managers may (not) send him
+    // (the map setups keep their seated guards out of it)
+    if (Agent* a = UnitArg(L, 1)) a->aiAvailable = lua_toboolean(L, 2) != 0;
+    return 0;
+}
 
 int CmdAddCombatXp(lua_State* L) {
     // charactercmd.addcombatxp(character, xp): experience for a leader (heroes, heirs; 0x584680)
@@ -1315,8 +1398,11 @@ void OriginalApi::Register(lua_State* L, OriginalRuntime& runtime) {
         {"family", "getwantedlevel", FamilyGetWantedLevel}, {"family", "setbossmode", FamilySetBossMode},
         {"family", "getbossmode", FamilyGetBossMode}, {"family", "setspouse", FamilySetSpouse},
         {"family", "getspouse", FamilyGetSpouse}, {"family", "getcapochildren", FamilyGetCapoChildren},
-        {"family", "getavailableresourcetypes", FamilyEmptyList}, {"family", "getvehicles", FamilyEmptyList},
-        {"family", "getworkers", FamilyEmptyList}, {"family", "isallied", CharIsSuperUnit},
+        {"family", "getavailableresourcetypes", FamilyGetAvailableResourceTypes}, {"family", "getvehicles", FamilyEmptyList},
+        {"family", "getworkers", FamilyGetWorkers}, {"family", "isallied", CharIsSuperUnit},
+        {"family", "getresourceamount", FamilyGetResourceAmount}, {"family", "useresource", FamilyUseResource},
+        {"family", "getliquor", FamilyGetLiquor}, {"family", "addliquor", FamilyAddLiquor},
+        {"family", "useliquor", FamilyUseLiquor}, {"world", "getresourceunitdescription", WorldGetResourceUnitDescription},
         {"family", "win", FamilyWin}, {"family", "lose", FamilyLose},
         {"family", "makealliance", FamilyMakeAlliance}, {"family", "breakalliance", FamilyBreakAlliance},
         {"character", "getposition", CharGetPosition}, {"character", "getlife", CharGetLife},
@@ -1326,7 +1412,7 @@ void OriginalApi::Register(lua_State* L, OriginalRuntime& runtime) {
         {"character", "hascontract", CmdHasContract},
         {"charactercmd", "setcontract", CmdSetContract}, {"charactercmd", "hascontract", CmdHasContract},
         {"charactercmd", "removecontract", CmdRemoveContract}, {"charactercmd", "addcombatxp", CmdAddCombatXp},
-        {"charactercmd", "setavailabletounitmanager", CmdNothing}, {"charactercmd", "setweapon", CmdSetWeapon},
+        {"charactercmd", "setavailabletounitmanager", CmdSetAvailableToUnitManager}, {"charactercmd", "setweapon", CmdSetWeapon},
         {"charactercmd", "setposition", CmdSetPosition}, {"charactercmd", "setdirection", CmdSetDirection},
         {"charactercmd", "setname", CmdSetName}, {"charactercmd", "setnpcbosscontrolled", CmdSetNpcBossControlled},
         {"charactercmd", "inoffice", CmdInOffice}, {"charactercmd", "characterclick", CmdCharacterClick},

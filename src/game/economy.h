@@ -44,6 +44,12 @@
 //  civilian at a business it owns, about every 5 s (0x48f440 -> 0x4f6370). Reborn: n = the businesses the
 //  family owns or extorts.
 //
+//  Goods (milestone 9b, game/goods.h): every 3 s a business makes its Production for the owner (half for an
+//  extortioner when nobody owns it), customer-dependent ones for every paid round; factories call civilians in as
+//  workers; speak-easies and gambling dens can serve liquor for double takings; an arms dealer delivers
+//  ammunition every minute. The stocks are the families' (FamilySystem): the economy hands goods and
+//  ammunition over through onGoods / onUseGoods / onAmmo.
+//
 //  Recruits (milestone 7.3): businesses your family owns or extorts have men for hire at their tables -
 //  up to TableRecruitSize per part, picked from the part's Recruit1..3 lists by Attraction (the original
 //  keeps them in per-part table lists, business +0x90 / +0x9c, and refuses text 0x6948e0 elsewhere).
@@ -101,6 +107,16 @@ struct Business {
     int storeManagerId = 0;
     float storeManagerRespawn = 0;             // mission time when a dead manager is replaced
 
+    // goods (game/goods.h)
+    bool serveLiquor = false;                  // the owner's "use liquor" switch (speak-easies, gambling dens)
+    std::string workerType;                    // DISTILLER ... (empty: no workers)
+    int workerSpots = 0;                       // work places of the building
+    std::vector<int> workers;                  // agent ids
+    int workerCalled = 0;                      // the civilian on his way in to become one
+    float workerCallAt = 0;                    // mission time of the next call
+    float workerGiveUpAt = 0;
+    float nextProduction = 0, nextDelivery = 0;
+
     std::vector<int> muscle;                   // the store manager's hired men (agent ids)
     float muscleHireTimer = -1;                // mission time of the last hire (-1: not counting yet)
     float muscleScanAt = 0;                    // next look round for intruders
@@ -111,6 +127,13 @@ struct Business {
     int Cost() const { return frontPart->cost; }
     bool CanBeOwned() const { return !frontPart->npcBuilding && frontPart->cost > 0; }
     bool MakesMoney() const { return frontPart->baseRevenue > 0 || (backPart && backPart->baseRevenue > 0); }
+    /// The family the goods go to (the owner, else the extortioner) and the divisor (1, or 2 for an extortioner).
+    int GoodsFamily(int& divisor) const {
+        divisor = owner != kNoFamily ? 1 : 2;
+        return owner != kNoFamily ? owner : extortioner;
+    }
+    /// True if one of the parts is a speak-easy or a gambling den.
+    bool CanServeLiquor() const;
 };
 
 /// Money that changed hands this frame (the game mode shows it).
@@ -183,6 +206,20 @@ public:
     /// A family's respect (0-999).
     int Respect(int family) const;
 
+    // --- goods (game/goods.h)
+    /// The goods types of this map: what its businesses produce (0x507890), in the original's order.
+    std::vector<int> AvailableGoods() const;
+    /// Hands goods to a family (family, type, amount).
+    std::function<void(int family, int type, int amount)> onGoods;
+    /// Takes goods from a family if it has enough (family, type, amount); false: it has not (nothing taken).
+    std::function<bool(int family, int type, int amount)> onUseGoods;
+    /// Hands ammunition to a family (family, pool, amount): the arms dealer's deliveries.
+    std::function<void(int family, int pool, int amount)> onAmmo;
+    /// What the business makes every 3 s for its goods family now (production type in `type`), 0 if nothing.
+    int Production(const Business& b, int& type) const;
+    /// The workers who are there (alive).
+    int Workers(const Business& b) const;
+
     // --- saved games
     void Write(SaveWriter& out) const;
     void Read(const IniFile& save);
@@ -203,6 +240,11 @@ private:
     void DismissMuscle(Business& b);
     void MuscleAttack(Business& b, Agent& target);
     void UpdateRespect();
+    void UpdateProduction(Business& b, float time);
+    void UpdateWorkers(Business& b, float time);
+    void DismissWorkers(Business& b);
+    void ProduceForCustomer(const Business& b, bool back);
+    int SpendFactor(Business& b, bool back);
     void UpdateCustomers(float time);
     void FindCustomerSpot(Business& b);
     void StartVisit(Agent& civilian, Business& b, float time);
