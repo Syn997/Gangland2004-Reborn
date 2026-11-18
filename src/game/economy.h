@@ -19,6 +19,12 @@
 //                  (arms dealer: "lets you buy weapons", residential: "lets you fortify the building")
 //      The shares wait in the business (its till) until somebody of the family comes by: a family
 //      member inside the business or within 2 m of its door collects them (FUN_004bc1b0).
+//      Collectors (milestone P.5; business update 0x5776e0, World::RecruitWorker 0x5bb4d0, Skimmer 0x48dfe0):
+//      a business with money in its till whose family has a safehouse calls a passer-by in; he becomes the
+//      family's COLLECTER (+0xc0 of the business). He takes the family's share of the till, carries it in a
+//      briefcase to the family's nearest safehouse, walks back and starts again. Hit, stunned or killed he drops
+//      it: a money bag that lies 30 s and goes to whoever picks it up (World::DropMoney). The business losing
+//      its family sends him away (0x577050).
 //
 //  Statistics: the money made in the current 10 minutes (the original resets it every 600000 ms).
 //
@@ -58,9 +64,11 @@
 #pragma once
 
 #include "core/math_types.h"
+#include "core/strings.h"
 #include "core/random.h"
 #include "game/business_catalog.h"
 
+#include <algorithm>
 #include <functional>
 #include <unordered_map>
 #include <string>
@@ -100,7 +108,16 @@ struct Business {
     struct Recruit {
         int agentId = 0;
         bool back = false;
+        int seat = -1;                         // his place in tables[back] (-1: none, a spot inside)
+        bool seated = false;                   // he has walked in and waits there
     };
+    /// Milestone P.1: the places at the tables of the front [0] and back [1] part (cost bits 7-9), where the men for
+    /// hire wait, and which way each faces (towards its table).
+    struct TablePlace {
+        Vec3 position;
+        float yaw = 0;
+    };
+    std::vector<TablePlace> tables[2];
     std::vector<Recruit> recruits;             // men for hire waiting at the tables
     float nextRecruit = 0;                     // mission time when the next one sits down
 
@@ -115,8 +132,25 @@ struct Business {
     int workerCalled = 0;                      // the civilian on his way in to become one
     float workerCallAt = 0;                    // mission time of the next call
     float workerGiveUpAt = 0;
+    // P.6: the recruit types switched off (the original's "Disable recruitment of %s", per business 0x428b20 /
+    // 0x579190): none of them comes to the tables, those waiting leave
+    std::vector<std::string> recruitOff;
+    bool RecruitOn(const std::string& type) const {
+        const std::string t = ToUpper(type);
+        return std::none_of(recruitOff.begin(), recruitOff.end(), [&](const std::string& o) { return o == t; });
+    }
+    void SetRecruit(const std::string& type, bool on) {
+        const std::string t = ToUpper(type);
+        recruitOff.erase(std::remove(recruitOff.begin(), recruitOff.end(), t), recruitOff.end());
+        if (!on) recruitOff.push_back(t);
+    }
+    int collectorId = 0;                       // its collector (P.5), agent id
+    int collectorCalled = 0;                   // the passer-by on his way in to become it
+    float collectorCallAt = 0, collectorGiveUpAt = 0;
     float nextProduction = 0, nextDelivery = 0;
 
+    float boost = 1.f;                         // income factor (building +0, 0x48f808): businessmen and lawyers raise it
+    bool destroyed = false;                    // blown up by a time bomb (milestone 9D.9): a burnt-out shell
     std::vector<int> muscle;                   // the store manager's hired men (agent ids)
     float muscleHireTimer = -1;                // mission time of the last hire (-1: not counting yet)
     float muscleScanAt = 0;                    // next look round for intruders
@@ -169,8 +203,12 @@ public:
     /// The business a building belongs to (front or back), or null.
     /// A reachable spot inside the business's front (or back) part, e.g. for a guard. False if none.
     bool SpotInside(const Business& b, bool back, Vec3& out) { return RandomSpotInside(b, back, out); }
+    bool InsideBusiness(const Business& b, const Vec3& p) const { return InBusiness(b, p); }
     Business* OfBuilding(int buildingId);
     const Business* OfBuilding(int buildingId) const;
+    /// True if the point lies inside the business's front or back building.
+    bool Contains(const Business& b, const Vec3& point, float margin = 0.f) const { return InBusiness(b, point, margin); }
+    const Level* GetLevel() const { return mLevel; }
     /// The business at a point of the ground (inside its footprint), or null.
     Business* At(const Vec3& point);
     /// The business whose store manager this agent is, or null.
@@ -198,6 +236,9 @@ public:
     void SetOwner(Business& b, int family);          // also ends an extortion by that family
     void StartExtortion(Business& b, int family, int sharePercent);
     void StopExtortion(Business& b);
+    /// A time bomb blew the building up (milestone 9D.9): nobody owns or extorts it any more, its store manager,
+    /// muscle, workers, recruits and customers are gone, and it never opens again.
+    void Destroy(Business& b);
     /// The store manager's answer when `dealer` asks to extort or take over (see Muscle above). False: he refuses
     /// and his muscle attacks the dealer. The deal itself is the caller's (StartExtortion / SetOwner).
     bool Agrees(Business& b, Agent& dealer, bool takeOver);
@@ -231,9 +272,11 @@ private:
         bool back = false;          // spends at the back part's rate
         bool arrived = false;
         float nextRound = 0;        // mission time of the next round
-        float giveUpAt = 0;         // not arrived by then: leave
+        float giveUpAt = 0;         // not arrived by then: give up
     };
 
+    /// The Businessman's and the Lawyer's boosts (0x4a3470), anew every update.
+    void UpdateBoosts();
     void UpdateStoreManagers(float time);
     void UpdateMuscle(Business& b, float time);
     void HireMuscle(Business& b);
@@ -247,9 +290,26 @@ private:
     int SpendFactor(Business& b, bool back);
     void UpdateCustomers(float time);
     void FindCustomerSpot(Business& b);
-    void StartVisit(Agent& civilian, Business& b, float time);
+    /// The original's choice of the next business (0x48fc8f); false if none would take him (or no way in).
+    bool ChooseBusiness(Agent& civilian, float time);
+    bool StartVisit(Agent& civilian, Business& b, bool back, float time);
+    int VisitorsIn(const Business& b, bool back) const;
     void EndVisit(Visitor& v, bool walkOut);
     void UpdateCollection(float time);
+    // collectors (P.5)
+    struct Collector {
+        int business = -1;
+        bool delivering = false;   // on his way to the safehouse (else to his business)
+        int safehouse = -1;
+        int bag = 0;               // the money bag he dropped and may take up again where he stands
+        Vec3 goal;
+        float retryAt = 0;
+    };
+    void UpdateCollectors(float time);
+    void CallCollector(Business& b, int family, float time);
+    void DismissCollector(Business& b);
+    void CollectorGoTo(Agent& a, Collector& c, float time);
+    int NearestSafehouse(int family, const Vec3& from) const;
     void UpdateRecruits(float time);
     bool RandomSpotInside(const Business& b, bool back, Vec3& out);
     void Credit(Business& b, int amount, const Vec3& where);
@@ -261,7 +321,9 @@ private:
     std::vector<int> mBusinessOfBuilding;   // building id -> business index (-1)
     std::vector<Visitor> mVisitors;
     std::vector<EconomyEvent> mEvents;
-    std::unordered_map<int, float> mNextConsidered;   // civilian id -> time he may think of going in again
+    std::unordered_map<int, Vec3> mHome;   // civilian id -> his home spot: he shops within 50 m of it (+0x1a8)
+    std::unordered_map<int, Collector> mCollectors;   // agent id -> what he does
+    float mLastCustomerTime = 0, mIdleSteps = 0;
     std::vector<std::string> mFamilyNames;
     Random mRandom;
     float mNextCustomerCheck = 0, mNextCollection = 0, mNextRespect = 0;

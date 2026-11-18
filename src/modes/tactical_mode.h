@@ -55,6 +55,8 @@
 #pragma once
 
 #include "app/game_mode.h"
+#include "core/ini_file.h"
+#include "core/random.h"
 #include "game/dynasty.h"
 #include "game/economy.h"
 #include "game/family.h"
@@ -86,6 +88,7 @@ public:
     float PlayTime() const override { return mTime; }
     int HeroExperience() const override;
     void AppendViewers(std::vector<Vec3>& out) const override;
+    void AppendRuins(std::vector<int>& out) const override;
 
 protected:
     /// The HUD's layout (valid while drawing the HUD): dialogs of derived modes draw with it.
@@ -94,6 +97,11 @@ protected:
     virtual bool PlayerInputEnabled() const { return true; }
     /// Simulation speed (1 = normal); derived modes use it for slow motion.
     virtual float TimeScale() const { return 1.f; }
+    /// The store manager's dialog, the weapon shop or the hire dialog is open: the game waits for it as in
+    /// the original (P.4). The world, the economy and the derived modes' clocks stand still.
+    bool DialogOpen() const {
+        return mDealBusiness >= 0 || mShopBusiness >= 0 || mHireAgent != 0 || mChiefDialog >= 0 || mProposalBeauty != 0;
+    }
 
     void Say(const std::string& message);
     Car* PlayerCar();
@@ -126,6 +134,7 @@ protected:
     /// The HUD's function bar: put back what is left in the magazine and load a full one from the stock.
     void ReloadSelected();
     void CrouchSelected();     // F3 / C
+    void SecondarySelected();  // F4
     /// The HUD's "stand": the selected men stop walking and fighting.
     void StopSelected();
     /// Hires the first man waiting in one of your businesses that the family can pay (and arm: his weapon needs
@@ -136,6 +145,11 @@ protected:
     bool HasFeature(const std::string& name) const;
     /// The economy, or null while it is switched off.
     float WorldTime() const { return mWorldTime; }
+    int PeopleCount() const override {
+        int n = 0;
+        for (const Agent& a : mWorld.Agents()) n += a.alive && !a.removed;
+        return n;
+    }
     Economy* ActiveEconomy() { return mFeatures.economy && mEconomy.Ready() ? &mEconomy : nullptr; }
     /// Shows a business's panel; with `dealUnits` also the store manager's dialog for these units.
     void OpenBusinessPanel(int business, const std::vector<int>* dealUnits);
@@ -170,7 +184,13 @@ protected:
     float mTestAttackCivilianAt = -1;              // [Test] AttackCivilian
     std::vector<float> mTestExtortAt;              // [Test] Extort = seconds, ...
     float mTestCrouchAt = -1;                      // [Test] Crouch = seconds
+    float mTestSecondaryAt = -1;                   // [Test] Secondary = seconds
+    float mTestBombAt = -1;                        // [Test] Bomb = seconds, x, z: the first Bomber blows up the business there
+    Vec3 mTestBombTarget;
+    float mTestBribeAt = -1, mTestOfficeAt = -1;   // [Test] Bribe / Office = seconds
     float mTestHurtTypeAt = -1, mTestHurtTypeDamage = 0;   // [Test] HurtType
+    float mTestCharInfoAt = -1;                           // [Test] CharInfo = seconds: the leader's info window (P.6)
+    bool mTestFetchMoney = false;                         // [Test] FetchMoney = 1: the gang picks up money bags (P.5)
     std::string mTestHurtType;
     int mTestHurtFamily = -1;
     std::vector<int> mPlayerIds, mEnemyIds;   // in the order of the scenario file
@@ -181,6 +201,11 @@ protected:
     /// Your leaders can command one more man like this one (a specialist: fewer than 8).
     bool CanLeadAnother(const Agent& recruit) const;
     std::vector<int> mOpenBuildings;
+
+    /// Sends the man to pick up the crate (as a right click on it); false if there is none. CrateWanted: no man
+    /// is on his way to it yet (milestone 9D.12).
+    bool FetchCrate(Agent& a, int crateId, bool run);
+    bool CrateWanted(int crateId) const;
 
 private:
     // setup
@@ -217,7 +242,115 @@ private:
     void StartEconomy(GameContext& ctx, const IniFile* save);
     void UpdateEconomy(GameContext& ctx, float dt);
     void UpdateThieves();
+    // the Bomber's time bomb (milestone 9D.9, tactical_bombs.cpp)
+    struct BombJob {
+        int agentId = 0;
+        bool disarm = false;
+        int business = -1;          // place: the business to blow up
+        int bombId = 0;             // disarm: the bomb
+        Vec3 spot;                  // where he works
+        float workStart = -1;       // world time he knelt down (-1: still walking)
+    };
+    std::vector<BombJob> mBombJobs;
+    struct Ruin {
+        int business = -1;
+        float since = 0;            // world time it went up (the shell shows once the fire ball covers it)
+    };
+    std::vector<Ruin> mRuins;
+    /// "placetimebomb" / "disarmbomb" if a right click there would be that for the selected men, else "".
+    std::string BombCursor(const Vec3& ground, bool force);
+    /// A right click with a Bomber selected: plants a bomb at a business that is not the family's (Ctrl: also one
+    /// nobody owns), or defuses a bomb; true if it was one of those.
+    bool BombOrder(const Vec3& ground, std::vector<Agent*>& units, bool run, bool force);
+    bool StartBombJob(Agent& bomber, const Vec3& ground, bool force, bool run);
+    /// The business a Bomber of `family` may blow up at this point (not his family's; `force`: also one nobody
+    /// owns), or null.
+    Business* BombTarget(const Vec3& ground, int family, bool force);
+    void UpdateBombs();
+    void BombExploded(const World::TimeBomb& bomb);
+    void WriteBombs(SaveWriter& out) const;
+    // the Businessman and the Lawyer (milestone 9D.10, tactical_specials.cpp): bribing civilians, sitting in office
+    struct BribeJob {
+        int agentId = 0, civilianId = 0;
+        float since = 0, nextPath = 0;
+        bool waits = false;          // the civilian stopped for him
+    };
+    std::vector<BribeJob> mBribeJobs;
+    struct OfficeJob {
+        int agentId = 0;
+        Vec3 chair;
+    };
+    std::vector<OfficeJob> mOfficeJobs;
+    // crates the dead leave (milestone 9D.12): a man sent to pick one up
+    struct CrateJob {
+        int agentId = 0, crateId = 0;
+        float since = 0;
+    };
+    std::vector<CrateJob> mCrateJobs;
+    /// The crate's stock goes to the family; "YOU GOT %d ..." with reward.wav (0x4877b0).
+    void PickUpCrate(const World::Crate& crate);
+    Random mSpecialRandom{0x9d10};
+    /// A selected man who can bribe (BribeCost > 0), or null.
+    const Agent* SelectedBriber() const;
+    bool CanBeBribed(const Agent& civilian) const;
+    /// "bribe" / "inoffice" for the cursor, or "".
+    std::string SpecialCursor(const Agent* clicked, const Vec3& ground);
+    /// Milestone P.2: PickGround, and also which building the view ray hits first (a tall house in front hides the
+    /// one behind it). PickedBusiness(ground) answers that building's business for this ground point, else the
+    /// business on the ground there (the street in front of it, or a point not picked with PickAt).
+    bool PickAt(GameContext& ctx, int windowX, int windowY, Vec3& ground);
+    Business* PickedBusiness(const Vec3& ground);
+    Vec3 mPickedGround{-1e9f, 0, -1e9f};
+    int mPickedBuilding = -1;
+    /// A right click with a businessman or lawyer selected: bribe the civilian, or sit in the family's safehouse
+    /// office; true if it was one of those.
+    bool SpecialOrder(Agent* clicked, const Vec3& ground, std::vector<Agent*>& units, bool run);
+    void UpdateSpecials();
+    // milestone P.7: a group sent somewhere together walks at the pace of its slowest man; who gets more than a few
+    // metres ahead of the last one slows down until the group is together again (Reborn's formation)
+    struct March {
+        std::vector<int> ids;
+        int targetAgent = 0;   // an attack: the man they go for (else they walk to their places)
+    };
+    void StartMarch(const std::vector<Agent*>& units, int targetAgent);
+    void LeaveMarches(const std::vector<Agent*>& units);
+    void UpdateMarches();
+    std::vector<March> mMarches;
+    // milestone P.8: the Chief of Police of every police station (modes/tactical_police.cpp)
+    struct ChiefVisit {
+        enum class State { Home, ToSafehouse, Waiting, Raiding, ToBusiness, Back };
+        int chiefId = 0;
+        int station = -1;                 // business index of his police station
+        Vec3 home;
+        State state = State::Home;
+        int family = -1;                  // the family he visits
+        int safehouse = -1, target = -1;  // its safehouse; the business he is at / going to
+        std::vector<int> cops, visited;
+        float deadline = 0, nextStroll = 0;
+        bool impatientSaid = false;
+        int lastDay = -1;
+    };
+    void StartPolice();
+    void UpdatePolice(GameContext& ctx);
+    void StartChiefVisit(ChiefVisit& v);
+    void ChiefGoTo(ChiefVisit& v, int business);
+    void ChiefRaid(ChiefVisit& v);
+    void ChiefGoHome(ChiefVisit& v);
+    void ChiefAnswered(int visit, bool paid);
+    void DrawChiefDialog(GameContext& ctx);
+    /// The chief waiting in one of your safehouses (state Waiting) you may talk to: the visit's index, else -1.
+    int TalkableChief(const Agent& agent) const;
+    bool ChiefOrder(Agent& clicked, const std::vector<Agent*>& units, bool run);
+    std::vector<ChiefVisit> mChiefs;
+    bool mPoliceStarted = false;
+    int mChiefDialog = -1;                // the visit whose "Pay your 'taxes'" dialog is open
+    int mChiefTalker = 0, mChiefTalkVisit = -1;   // your man on his way to the chief
+    float mTestChiefAt = -1;              // [Test] ChiefVisit = seconds[, pay|refuse]
+    int mTestChiefAnswer = 0;             // 1 pay, 2 refuse (the dialog answered for the test)
+    void ReadBomb(const IniFile::Section& section);
     void DrawBusinessPanel(GameContext& ctx);
+    /// Milestone P.6: the selected man's info window (the original's "XP PROGRESS", 0x455670).
+    void DrawCharacterInfo(GameContext& ctx);
     void DrawDealDialog(GameContext& ctx);
     /// The man of the deal (mDealUnits) closest to the business's store manager, or null.
     Agent* DealingMan(const Business& b);
@@ -255,6 +388,11 @@ private:
     void TestDynasty();
     void SpawnBeauties(GameContext& ctx);
     bool mBeautiesSpawned = false;
+    int mPendingPriest = 0;                  // P.9: the capo walks into the church to this priest for the wedding
+    float mPendingPriestSince = 0;
+    /// The wedding as the original wants it (0x4bcc50): the capo in the church within 4 m of the priest; from
+    /// further away he walks there first (his fiancee follows him).
+    void OrderWedding(Agent& capo, Agent& priest, bool run);
     int mPendingBeauty = 0;                  // the capo walks to this beauty ...
     int mProposalBeauty = 0;                 // ... and her proposal is open
     float mProposalOpenedAt = 0;
@@ -281,17 +419,25 @@ private:
     std::vector<int> mDealUnits;
     struct Rect { float x = 0, y = 0, w = 0, h = 0; };
     Rect mInfoRect, mDealRect, mHireRect, mShopRect, mProposalRect;   // canvas rectangles of the panels drawn last frame
+    Rect mCharInfoRect;
+    int mCharInfoAgent = 0;                  // whose info window is open (P.6), 0: none
     int mHireAgent = 0;                      // recruit whose "hire" dialog is open
+    float mDialogSince = -1;                 // real time the open dialog came up (automated tests close it)
     int mShopBusiness = -1;                  // weapon shop open at this business ...
     std::vector<int> mShopUnits;             // ... for these men (game/weapon_upgrades.h)
     std::string mShopType;                   // the character type whose weapons are shown
     int mShopPage = 0, mShopSelected = 0;
+    // milestone G.5: the display models (weapons/*_ui.mmo) of the cards on show, drawn into pictures each frame
+    std::vector<std::string> mShopModels;
+    int mShopCardSelected = -1;   // which of them is the selected weapon (it turns all the way round)
+    static constexpr int kShopViewKey = 1000;   // Renderer::ModelViewTexture keys kShopViewKey + card
 
     enum class TestStep { Walk, Board, Drive, Done };
     struct TestSequence {
         bool active = false, hasMove = false, run = false, board = false, hasDrive = false, unload = false;
         bool follow = false;
         bool steal = false;    // [Test] StealCar = 1: board the nearest car of the traffic instead of your own
+        float widestGap = 0;  // the gang at most this far apart on the way (P.7)
         int carId = 0;         // the car the gang boards
         Vec3 moveTo, driveTo;
         TestStep step = TestStep::Walk;
@@ -302,6 +448,7 @@ private:
     bool mTargetMode = false;    // the HUD's target button: the next left click attacks
     Minimap mMinimap;
     bool mMinimapVisible = true;  // ui.showminimap
+    float mMinimapComposedAt = -1;   // real seconds: the picture is made 20 times a second (milestone 9.6)
     bool mMinimapDirty = true;    // the walk grid changed (a building opened): new map picture
     bool mFogOfWar = true;        // [Scenario] FogOfWar = 0 turns the original's black unexplored city off
     std::string mRestoredFog;     // a saved game's explored parts, applied once the minimap has its map

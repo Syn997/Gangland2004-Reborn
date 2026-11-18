@@ -26,6 +26,11 @@
 //      --screen main|player|newprofile|campaign|load|settings|scenarios|freeroam|loading
 //                               which menu to capture
 //      --seconds <s>            simulated time before the screenshot
+//      --dump-shaders           write the built-in shaders to shaders/*.vert / *.frag (edit them there)
+//      --render-scale <percent> the world drawn at this share of the window, FSR 1 upscales (0 = auto)
+//      --look remaster|original the graphics look for this run
+//      --weather clear|fog|rain this weather all the time (milestone G.10; otherwise as the day brings it)
+//      --mouse x,y              the mouse cursor rests at window pixel x,y (no click; milestone G.4)
 //      --click x,y[@s]          inject a left click on the 1024x768 canvas (repeatable; at s seconds,
 //                               or spread evenly over the run)
 //      --shot-every <s>         also save numbered frames (out_000.bmp ...) every s simulated seconds
@@ -69,6 +74,11 @@ struct AppOptions {
     float shotSeconds = 0.f;
     float shotEvery = 0.f;         // > 0: frame sequence
     std::vector<std::string> shotClicks;
+    bool dumpShaders = false;   // --dump-shaders: write the built-in GLSL into shaders/ (to edit; milestone G.6)
+    std::string look;           // --look remaster|original: this run only
+    int renderScale = -1;       // --render-scale percent (0 = auto): this run only (milestone G.8)
+    std::string weather;        // --weather clear|fog|rain (milestone G.10)
+    std::string testMouse;   // --mouse x,y: the cursor rests there (window pixels) during the test, no click
     std::vector<std::string> shotKeys;   // "seconds:KeyName"
 
     bool AutomatedTest() const { return !shotPath.empty(); }

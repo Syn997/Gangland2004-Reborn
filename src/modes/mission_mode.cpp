@@ -94,7 +94,7 @@ public:
             if (const Agent* speaker = Speaker()) mWorld.AppendPortrait(ctx.renderer, *speaker);
 
         if (mTestRun && mModal.kind != Modal::None && mRealTime - mModal.openedAt > kTestModalSeconds) CloseModal(ctx);
-        if (mModal.kind != Modal::None) return;
+        if (mModal.kind != Modal::None || DialogOpen()) return;   // a dialog stops the mission's clock (P.4)
 
         mMissionTime += dt;
         if (mTimer > 0) mTimer = std::max(0.f, mTimer - dt);

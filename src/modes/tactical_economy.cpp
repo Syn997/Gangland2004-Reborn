@@ -63,6 +63,17 @@ void TacticalMode::StartEconomy(GameContext& ctx, const IniFile* save) {
         // [Family] Owns = 24,92: businesses (any of their building ids) the family owns from the start
         for (const std::string& idText : SplitList(ctx.scenario.ini.Get("family", "owns")))
             if (Business* b = mEconomy.OfBuilding(std::atoi(idText.c_str()))) mEconomy.SetOwner(*b, kPlayerFamily);
+        // [Test] Till = building id, dollars: money waiting in that business's till (the collector's test, P.5)
+        if (ctx.automatedTest)
+            if (const std::vector<std::string> till = SplitList(ctx.scenario.ini.Get("test", "till")); till.size() == 2)
+                if (Business* b = mEconomy.OfBuilding(std::atoi(till[0].c_str()))) b->ownerTill += std::atoi(till[1].c_str());
+        // [Test] RecruitOff = building id, type: recruitment of that type switched off there, its panel open (P.6)
+        if (ctx.automatedTest)
+            if (const std::vector<std::string> off = SplitList(ctx.scenario.ini.Get("test", "recruitoff")); off.size() == 2)
+                if (Business* b = mEconomy.OfBuilding(std::atoi(off[0].c_str()))) {
+                    b->SetRecruit(off[1], false);
+                    mInfoBusiness = b->index;
+                }
     }
 }
 
@@ -141,7 +152,7 @@ void TacticalMode::UpdateEconomy(GameContext& ctx, float dt) {
     }
     if (mDealBusiness >= 0) {
         Agent* m = manager(mDealBusiness);
-        if (!m || !unitsNear(*m, kDealLeaveDistance)) mDealBusiness = -1;   // he is gone, or so are we
+        if (!m || !m->alive) mDealBusiness = -1;   // he is gone; the men wait while the dialog is open (P.4)
     }
 }
 
@@ -154,10 +165,10 @@ void TacticalMode::OpenBusinessPanel(int business, const std::vector<int>* dealU
 }
 
 bool TacticalMode::OverEconomyPanel(GameContext& ctx, int windowX, int windowY) const {
-    if (!mFeatures.economy && mProposalRect.w <= 0) return false;
+    if (!mFeatures.economy && mProposalRect.w <= 0 && mCharInfoRect.w <= 0) return false;
     float x, y;
     WindowToCanvas(ctx, windowX, windowY, x, y);
-    for (const Rect& r : {mInfoRect, mDealRect, mHireRect, mShopRect, mProposalRect})
+    for (const Rect& r : {mInfoRect, mDealRect, mHireRect, mShopRect, mProposalRect, mCharInfoRect})
         if (r.w > 0 && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return true;
     return false;
 }
@@ -184,7 +195,17 @@ void TacticalMode::DrawBusinessPanel(GameContext& ctx) {
     const int made = mEconomy.Production(b, goodsType);
     const bool showWorkers = !b.workerType.empty() && (b.owner != kNoFamily || b.extortioner != kNoFamily);
     const bool liquorSwitch = b.CanServeLiquor() && b.owner == kPlayerFamily;
-    const float w = 360, h = 285 + 23.f * ((made > 0) + showWorkers + liquorSwitch);
+    const bool boosted = b.boost > 1.005f && b.MakesMoney();
+    // P.6: the recruit types of its tables, each switched on / off by its icon (the original's function bar, 0x428b20)
+    std::vector<std::string> recruitTypes;
+    if (mFeatures.recruiting && Economy::CanHireIn(b, kPlayerFamily) && !b.destroyed)
+        for (const BusinessPart* part : {b.frontPart, b.backPart})
+            if (part && part->tableRecruitSize > 0)
+                for (const BusinessRecruit& r : part->recruits)
+                    if (std::find(recruitTypes.begin(), recruitTypes.end(), ToUpper(r.type)) == recruitTypes.end())
+                        recruitTypes.push_back(ToUpper(r.type));
+    const bool recruitRow = !recruitTypes.empty();
+    const float w = 360, h = 285 + 23.f * ((made > 0) + showWorkers + liquorSwitch + boosted + b.destroyed) + (recruitRow ? 34.f : 0.f);
     const float x = ui.VisibleLeft() + ui.VisibleWidth() - w - 12, y = 268;
     mInfoRect = {x, y, w, h};
     ui.Panel(x, y, w, h, b.Name());
@@ -198,6 +219,7 @@ void TacticalMode::DrawBusinessPanel(GameContext& ctx) {
         row += 23;
     };
     line("Kind", KindLabel(b.kind), value);
+    if (b.destroyed) line("State", Tr("blown up"), gold);
     if (b.MakesMoney()) {
         std::string spend = Dollars(b.frontPart->baseRevenue);
         if (b.backPart && b.backPart->baseRevenue > 0) spend = TrF("%1 / %2 back", {spend, Dollars(b.backPart->baseRevenue)});
@@ -211,6 +233,8 @@ void TacticalMode::DrawBusinessPanel(GameContext& ctx) {
          b.extortioner == kPlayerFamily ? gold : value);
     line("Take over", b.CanBeOwned() ? Dollars(b.Cost()) : "not possible", value);
     line("Made (10 min)", TrF("%1   (%2 customers)", {Dollars(b.earnedPeriod), std::to_string(mEconomy.Customers(b.index))}), value);
+    // businessmen and lawyers (milestone 9D.10): inside +InShopBoost, in office +InOfficeBoost for the family's own
+    if (boosted) line("Income boost", TrF("+%1%", {std::to_string((int)std::lround((b.boost - 1.f) * 100.f))}), gold);
     if (const int muscle = mEconomy.MuscleReady(b); muscle > 0) line("Muscle", TrF("%1 men", {std::to_string(muscle)}), value);
     // goods: what it makes, its workers, the liquor switch (game/goods.h)
     if (made > 0) line("Produces", TrF("%1 %2 every 3 s", {std::to_string(made), Tr(goods::DisplayName(goodsType))}), value);
@@ -224,11 +248,37 @@ void TacticalMode::DrawBusinessPanel(GameContext& ctx) {
         }
         row += 23;
     }
+    std::string recruitHint;
+    if (recruitRow) {
+        Business& own = businesses[mInfoBusiness];
+        ui.Text(font, Tr("Recruits"), x + 16, row + 5, label, 0.9f);
+        for (size_t i = 0; i < recruitTypes.size(); ++i) {
+            const CharacterType* type = GetCharacters().Get(recruitTypes[i]);
+            const std::string icon = Hud::CharacterIcon(type);
+            const float ix = x + 168 + 34.f * (float)i, iy = row;
+            const bool on = own.RecruitOn(recruitTypes[i]);
+            const bool hover = ui.Hover(ix, iy, 30, 30);
+            if (!icon.empty()) ui.Draw(ui.Image(icon), ix, iy, 30, 30, on ? UiColor{1, 1, 1, 1} : UiColor{0.55f, 0.55f, 0.55f, 1});
+            else ui.Rect(ix, iy, 30, 30, {0.05f, 0.12f, 0.2f, 1});
+            if (!on) ui.Draw(ui.Image("data/user_interface/functionbar/overlays/disabled.png"), ix, iy, 30, 30);
+            if (hover) {
+                const std::string name = type && !type->Stats().uiName.empty() ? type->Stats().uiName : recruitTypes[i];
+                recruitHint = OriginalFormat(on ? text::kDisableRecruit : text::kEnableRecruit, {Tr(name)});
+                if (ui.Clicked()) {
+                    own.SetRecruit(recruitTypes[i], !on);
+                    GetAudio().PlaySound(kOrderSound, 0.5f);
+                    LogInfo("economy: recruitment of %s in %s %s", recruitTypes[i].c_str(), own.Name().c_str(), on ? "off" : "on");
+                }
+            }
+        }
+        row += 34;
+    }
     const int waiting = (b.owner == kPlayerFamily ? b.ownerTill : 0) + (b.extortioner == kPlayerFamily ? b.extortTill : 0);
     if (b.owner == kPlayerFamily || b.extortioner == kPlayerFamily)
         line("To collect", waiting > 0 ? TrF("%1  - send a man in", {Dollars(waiting)}) : Dollars(waiting), gold);
     // the original's help line for the liquor switch ("[F4] Toggle whether liquor is used ...", 0x428b20)
-    const std::string hint = liquorSwitch   ? OriginalText(text::kHelpLiquor)
+    const std::string hint = !recruitHint.empty() ? recruitHint
+                             : liquorSwitch     ? OriginalText(text::kHelpLiquor)
                              : b.hasCounter ? Tr("Right click the store manager with your men to deal with him")
                                             : Tr("Nobody here to deal with");
     ui.Text(small, hint, x + 16, y + h - 30, {0.85f, 0.85f, 0.85f, 0.8f});
@@ -462,9 +512,28 @@ bool TacticalMode::HireOne() {
 }
 
 int TacticalMode::ReloadFromStock(Agent& agent, const WeaponDef& weapon) {
-    // only your family pays, and only with the weapons system switched on
-    if (!mFeatures.recruiting || agent.team != Team::Player || !weapon.NeedsAmmo()) return weapon.magazine;
-    int& stock = mFamily.ammo[std::clamp(weapon.ammoPool, 0, Family::kAmmoTypes - 1)];
+    if (!weapon.NeedsAmmo()) return weapon.magazine;
+    const int pool = std::clamp(weapon.ammoPool, 0, Family::kAmmoTypes - 1);
+    if (agent.team != Team::Player) {
+        // the others (0x4aaf60): a man of a family shoots from its stock (mission and AI families alike) ...
+        if (Family* f = agent.family > 0 ? mFamilySystem.Find(agent.family) : nullptr) {
+            int& stock = f->ammo[(size_t)pool];
+            const int rounds = std::min(weapon.magazine, stock / weapon.ammoUsage);
+            stock -= rounds * weapon.ammoUsage;
+            return rounds;
+        }
+        // ... one without a family has bullets without end, as in the original - Reborn: but only a few explosives
+        // and gas grenades (no endless dynamite or gas)
+        if (pool != kExplosivesPool && pool != kChemicalsPool) return weapon.magazine;
+        if (agent.ownThrows < 0) agent.ownThrows = kOwnThrowMagazines * weapon.magazine * weapon.ammoUsage;
+        const int rounds = std::min(weapon.magazine, agent.ownThrows / weapon.ammoUsage);
+        agent.ownThrows -= rounds * weapon.ammoUsage;
+        if (rounds <= 0 && !agent.outOfAmmo) LogInfo("%s has no %s left", agent.name.c_str(), weapon.id.c_str());
+        return rounds;
+    }
+    // your family pays only with the weapons system switched on
+    if (!mFeatures.recruiting) return weapon.magazine;
+    int& stock = mFamily.ammo[(size_t)pool];
     const int rounds = std::min(weapon.magazine, stock / weapon.ammoUsage);
     stock -= rounds * weapon.ammoUsage;
     if (rounds <= 0 && !agent.outOfAmmo) Say(TrF("%1 is out of ammunition!", {Tr(agent.name)}));
@@ -489,22 +558,22 @@ void TacticalMode::QueueRecruitMarkers(GameContext& ctx) {
         }
 }
 
+// Milestone P.1: like the original, the price shows only under the cursor - its hover text "Hire %s - Cost: $%d"
+// (gangland.exe 0x47efd0, text 0x68905c) next to the mouse; the men for hire carry the for_hire model above their heads
+// (QueueRecruitMarkers). Before, Reborn wrote a label over every one of them, which showed through closed roofs.
 void TacticalMode::DrawRecruitLabels(GameContext& ctx) {
-    if (!mFeatures.recruiting) return;
+    if (!mFeatures.recruiting || !PlayerInputEnabled()) return;
+    const Agent* a = mWorld.FindAgent(mWorld.Highlighted());
+    if (!a || !a->alive || !mEconomy.HiringAt(a->id)) return;
     Ui& ui = ctx.ui;
     const UiFont* font = ui.Font("impact", 15);
-    for (const Business& b : mEconomy.Businesses())
-        for (const Business::Recruit& r : b.recruits) {
-            const Agent* a = mWorld.FindAgent(r.agentId);
-            float x, y;
-            if (!a || !a->alive || !Seen(a->position) ||
-                !ProjectToCanvas(ctx, a->position + Vec3(0, a->type->Height() + 0.9f, 0), x, y))
-                continue;
-            const std::string text = TrF("FOR HIRE %1", {Dollars(a->type->Stats().recruitCost)});
-            const float w = ui.TextWidth(font, text) + 10;
-            ui.Rect(x - w * 0.5f, y - 2, w, 19, {0, 0, 0, 0.55f});
-            ui.TextCentered(font, text, x, y, {1, 0.85f, 0.35f, 1});
-        }
+    const CharacterStats& stats = a->type->Stats();
+    const std::string text = TrF("Hire %1 - Cost: %2", {Tr(stats.uiName.empty() ? a->name : stats.uiName), Dollars(stats.recruitCost)});
+    const float w = ui.TextWidth(font, text) + 12;
+    float x = ui.MouseX() + 22, y = ui.MouseY() + 30;
+    x = std::min(x, (float)Ui::kCanvasWidth - w - 4);
+    ui.Rect(x, y - 2, w, 20, {0, 0, 0, 0.7f});
+    ui.Text(font, text, x + 6, y, {1, 0.85f, 0.35f, 1});
 }
 
 void TacticalMode::DrawHireDialog(GameContext& ctx) {
@@ -569,6 +638,7 @@ void TacticalMode::DrawWeaponShop(GameContext& ctx) {
         }
     if (men.empty()) {
         mShopBusiness = -1;
+        mShopModels.clear();
         return;
     }
     if (std::none_of(types.begin(), types.end(), [&](const auto& t) { return t.first == mShopType; })) {
@@ -655,14 +725,27 @@ void TacticalMode::DrawWeaponShop(GameContext& ctx) {
         }
     }
 
-    // the three cards of this page: the price for everybody of the type, or "Bought"
+    // the three cards of this page: the weapon's model (milestone G.5), its name, the price for everybody of the
+    // type, or "Bought"
+    mShopModels.assign(perPage, std::string());
+    mShopCardSelected = mShopSelected - mShopPage * perPage;
     for (int i = 0; i < perPage; ++i) {
         const int index = mShopPage * perPage + i;
         if (index >= (int)offers.size()) break;
         const float cx = px(24 + i * 158.f), cy = py(256), cw = 154 * scale, ch = 154 * scale;
         const bool hover = ui.Hover(cx, cy, cw, ch);
         if (index == mShopSelected) ui.Draw(ui.Image(kShopMarker), cx, cy, cw, ch, {1, 0.85f, 0.35f, 1}, 0, 0, 156.f / 256.f, 156.f / 256.f);
-        ui.TextBox(title, offers[(size_t)index]->name, cx + 8, cy + 40, cw - 16, hover ? gold : text, 0.95f);
+        const WeaponDef& offer = *offers[(size_t)index];
+        mShopModels[(size_t)i] = !offer.displayModel.empty() ? offer.displayModel : offer.model;
+        bool shown = false;
+        if (const unsigned picture = ctx.renderer.ModelViewTexture(kShopViewKey + i); picture && !mShopModels[(size_t)i].empty()) {
+            UiImage image;
+            image.texture = picture;
+            const float size = ch - 64;   // between the name and the price; a render target is upside down
+            ui.Draw(&image, cx + (cw - size) * 0.5f, cy + 26, size, size, {}, 0, 1, 1, 0);
+            shown = true;
+        }
+        ui.TextBox(title, offer.name, cx + 8, shown ? cy + 6 : cy + 40, cw - 16, hover ? gold : text, shown ? 0.8f : 0.95f);
         int n = 0;
         const int p = priceOf(*offers[(size_t)index], n);
         ui.TextCentered(title, n > 0 ? Dollars(p) : "Bought", cx + cw * 0.5f, cy + ch - 30, n > 0 && p > mFamily.money ? red : gold);
@@ -687,7 +770,10 @@ void TacticalMode::DrawWeaponShop(GameContext& ctx) {
         Say(TrF(buyers == 1 ? "%1 man takes the %2" : "%1 men take the %2", {std::to_string(buyers), Tr(selected->name)}));
     }
 
-    if (ui.Button("EXIT", px(410), by, 90, 36)) mShopBusiness = -1;
+    if (ui.Button("EXIT", px(410), by, 90, 36)) {
+        mShopBusiness = -1;
+        mShopModels.clear();
+    }
 }
 
 }  // namespace reborn

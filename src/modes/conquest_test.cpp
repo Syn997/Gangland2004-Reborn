@@ -76,6 +76,19 @@ void ConquestMode::TestAutopilot() {
                                               a->health < a->maxHealth * 0.4f && mWorld.StartHealing(*a))
             LogInfo("autopilot: %s uses a medikit (%.0f hp, %d left)", a->type->Id().c_str(), a->health,
                     mFamily.ammo[Family::kMedikitPool]);
+    // crates of the dead: the nearest man who is not fighting fetches one within 25 m
+    for (const World::Crate& crate : mWorld.Crates()) {
+        if (!CrateWanted(crate.id)) continue;
+        Agent* nearest = nullptr;
+        for (int id : mPlayerIds)
+            if (Agent* a = mWorld.FindAgent(id); a && a->alive && !a->InVehicle() && !a->targetId && !a->healing &&
+                                                 !a->seekingCover && DistanceXZ(a->position, crate.position) < 25.f &&
+                                                 (!nearest || DistanceXZ(a->position, crate.position) < DistanceXZ(nearest->position, crate.position)))
+                nearest = a;
+        if (!nearest) continue;
+        if (FetchCrate(*nearest, crate.id, true)) LogInfo("autopilot: %s fetches crate %d", nearest->type->Id().c_str(), crate.id);
+        break;   // one order a frame: SpecialOrder changes the job list
+    }
     // the camera follows the capo
     if (const Agent* capo = mWorld.FindAgent(mFamilies.front().F().capo); capo && capo->alive)
         mContext->camera.target = capo->position;

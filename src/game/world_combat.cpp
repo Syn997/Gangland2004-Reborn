@@ -22,6 +22,14 @@
 //  Stun weapons (WeaponType HIT_PARALYZE: the Bouncer's fists and bats) also paralyze the victim for 1 s per
 //  hit, sprays for 5 s and poison for 15 s (WeaponDef::ParalyzeSeconds): he stands still under spinning
 //  stars and cannot fight, so a Bouncer keeps a man busy while the others shoot him.
+//
+//  The secondary attack and stealth (milestone 9D.8, family commands 0x1D / 0x1C, the function bar's F4):
+//      Mario, Sonny, the Bomber   DYNAMITE        Angelo, Romano   GASGRENADE        ninjas   NINJASAI
+//  (vfunc +0x4c gives the secondary weapon while Character+0x241 is set). A man with StealthN > 0 - the Bomber,
+//  Thief, Assassin, Infiltrator, Fake cop, and ninjas only with the sai, who then walk (0x4a3fd0 / 0x4a3ca0) -
+//  hides (Character+0x218, 0x4ca6c0) as soon as no man of a hostile family sees him. Hidden, he is not attacked:
+//  a searching man (0x4cc3d0) finds him only with his RevealStealthN, chance reveal / (stealth + reveal) a look
+//  (Bouncers and Goons have it; the Bouncer says what he found, speech 41-44). Shooting or being hit shows him.
 // =====================================================================================================
 #include "audio/audio.h"
 #include "core/log.h"
@@ -43,9 +51,13 @@ namespace {
 const char* const kDieSounds[] = {"data/sound/attack/die1.wav", "data/sound/attack/die2.wav", "data/sound/attack/die3.wav"};
 // a bullet that hits a wall (gangland.exe 0x68bf68 ...: data/sound/fx/Ricochet1-8.wav; Reborn picks one by where it hits)
 constexpr int kRicochets = 8;
-constexpr float kNoiseDistance = 45.f;   // metres from where the camera looks: beyond this nothing is heard
+const char* const kBombTickSound = "data/sound/fx/bomb_tik.wav";
+const char* const kMoneyBagModel = "data/models/general/items/briefcase/briefcase.mmo";   // 0x689aa0
+constexpr float kBombMinDistance = 30.f;   // 0x4edd40: explosion.wav and bomb_tik.wav at full volume within 30 m
 constexpr float kMuzzleFlashSeconds = 0.07f;
 constexpr float kScareRadius = 20.f;          // civilians this close to gunfire run away
+constexpr float kBlastPushSpeed = 3.f;        // 0x66ea08: a blast throws the survivors back this fast ...
+constexpr float kBlastPushSeconds = 0.4f;     // ... Reborn: for this long (the original's duration is not known yet)
 constexpr float kHearingRadius = 20.f;        // enemies this close to gunfire come looking
 constexpr float kMaxEngageDistance = 40.f;    // nobody starts a fight further away than this
 constexpr float kWantedShotAtCivilian = 20.f;    // world_police.cpp
@@ -70,13 +82,77 @@ void World::GiveWeapon(Agent& agent, const std::string& weaponId) {
     agent.ammo = agent.weapon ? agent.weapon->magazine : 0;
     agent.reloading = false;
     agent.outOfAmmo = false;
+    agent.secondary = false;
+    agent.primaryWeapon.clear();
+}
+
+const char* World::SecondaryWeapon(const CharacterType* type) {
+    if (!type) return nullptr;
+    const std::string id = ToUpper(type->Id());
+    if (id == "MARIO" || id == "MARIO_1" || id == "MARIO_2" || id == "HERO" || id == "HERO_1" || id == "HERO_2" ||
+        id == "SONNY" || id == "BOMBER")
+        return "DYNAMITE";
+    if (id == "ANGELO" || id == "ROMANO") return "GASGRENADE";
+    if (id == "NINJA" || id == "SUPERNINJA") return "NINJASAI";
+    return nullptr;
+}
+
+bool World::SetSecondary(Agent& a, bool on) {
+    // 0x4ad9b0: the weapon changes, a new magazine; the thrown weapons come from the family's stock at the first throw
+    const char* second = SecondaryWeapon(a.type);
+    if (!second || !a.alive || a.secondary == on) return false;
+    if (on) {
+        const WeaponDef* weapon = GetWeapons().Get(second);
+        if (!weapon) return false;
+        a.primaryWeapon = a.weapon ? a.weapon->id : std::string();
+        a.primaryAmmo = a.ammo;
+        a.weapon = weapon;
+        a.ammo = weapon->NeedsAmmo() ? 0 : weapon->magazine;
+    } else {
+        a.weapon = a.primaryWeapon.empty() ? nullptr : GetWeapons().Get(a.primaryWeapon);
+        a.ammo = a.weapon ? std::clamp(a.primaryAmmo, 0, a.weapon->magazine) : 0;
+        a.primaryWeapon.clear();
+    }
+    a.secondary = on;
+    a.reloading = a.outOfAmmo = a.oneShotPlaying = false;
+    a.nextAttackTime = 0;
+    if (Sneaks(a)) a.running = false;
+    if (Stealth(a) <= 0) a.hidden = false;
+    return true;
+}
+
+int World::Stealth(const Agent& a) const {
+    if (!a.type) return 0;
+    const int stealth = levels::Stealth(a);
+    if (stealth <= 0) return 0;
+    const std::string id = ToUpper(a.type->Id());
+    if ((id == "NINJA" || id == "SUPERNINJA") && !a.secondary) return 0;
+    return stealth;
+}
+
+bool World::Sneaks(const Agent& a) const {
+    if (!a.secondary || !a.type) return false;
+    const std::string id = ToUpper(a.type->Id());
+    return id == "NINJA" || id == "SUPERNINJA";
 }
 
 bool World::OpenBuilding(const LevelBuilding& building) {
     return mNav.OpenBuilding(building);
 }
 
+void World::ArmWithFists(Agent& a) {
+    // a man with weapon NONE fights with his fists where his character has the HANDS state (character.ini: HANDS
+    // weapon = FIST, e.g. hero_0_punch.vta; the HUD's weapon tooltip shows "Fist") - civilians stay unarmed
+    if (a.weapon || a.team == Team::Civilian || !a.type->HasAnimation("hands")) return;
+    if (const WeaponDef* fist = GetWeapons().Get("FIST")) {
+        a.weapon = fist;
+        a.ammo = fist->magazine;
+        LogInfo("%s fights with his fists", a.name.c_str());
+    }
+}
+
 void World::Attack(Agent& attacker, Agent& target, bool ordered) {
+    ArmWithFists(attacker);
     if (!attacker.alive || !target.alive || &attacker == &target || !attacker.Armed()) return;
     attacker.targetId = target.id;
     attacker.orderedAttack = ordered;
@@ -149,6 +225,39 @@ bool World::SeekCover(Agent& a, float radius, int maxScore) {
 
 // ------------------------------------------------------------------------------------------ update
 
+void World::UpdateStealth(Agent& a) {
+    if (Stealth(a) <= 0) {
+        a.hidden = false;
+        return;
+    }
+    if (a.hidden) return;   // once hidden he stays so until he acts, is hit or is found
+    // 0x4ca6c0: he slips out of sight when no man of a hostile family sees where he stands
+    bool seen = false;
+    mGrid.ForEachNear(a.position.x, a.position.z, kMaxEngageDistance, [&](Agent& o) {
+        if (seen || !o.alive || o.removed || o.InVehicle() || !o.Fights() || !AreEnemies(a, o)) return;
+        const float range = std::min(o.type->Stats().visualRange, kMaxEngageDistance);
+        if (DistanceXZ(o.position, a.position) <= range && mNav.LineOfSight(o.position, a.position)) seen = true;
+    });
+    if (!seen) {
+        a.hidden = true;
+        LogInfo("%s hides", a.name.c_str());
+    }
+}
+
+bool World::SpotsHidden(const Agent& looker, Agent& h) {
+    // 0x4cc3d0: every look a chance of reveal / (stealth + reveal); without RevealStealth he is never found
+    const int reveal = levels::RevealStealth(looker);
+    if (reveal <= 0) return false;
+    const float stealth = (float)std::max(1, Stealth(h));
+    if (mRandom.Next01() >= (float)reveal / (stealth + (float)reveal)) return false;
+    h.hidden = false;
+    const std::string type = ToUpper(h.type->Id());
+    const int line = type == "BOMBER" ? 43 : type == "THIEF" ? 44 : type == "INFILTRATOR" ? 41 : type == "NINJA" ? 42 : 0;
+    if (line) Say(looker, line);
+    LogInfo("%s finds %s, who was hidden", looker.name.c_str(), h.name.c_str());
+    return true;
+}
+
 Agent* World::FindVisibleEnemy(const Agent& agent) {
     const float sight = std::min(agent.type->Stats().visualRange, kMaxEngageDistance);
     // player units only answer within their weapon's range; the enemy comes looking for a fight
@@ -159,6 +268,7 @@ Agent* World::FindVisibleEnemy(const Agent& agent) {
         if (!other.alive || other.InVehicle() || !AreEnemies(agent, other)) return;
         const float d = DistanceXZ(agent.position, other.position);
         if (d < bestDistance && mNav.LineOfSight(agent.position, other.position)) {
+            if (other.hidden && !SpotsHidden(agent, other)) return;
             bestDistance = d;
             best = &other;
         }
@@ -168,6 +278,7 @@ Agent* World::FindVisibleEnemy(const Agent& agent) {
 
 void World::UpdateCombat(Agent& a, float dt) {
     a.muzzleFlash = std::max(0.f, a.muzzleFlash - dt);
+    if (!a.weapon && a.Fights() && ((mFrame ^ (uint32_t)a.id) & 31u) == 0) ArmWithFists(a);
     if (!a.Armed() || a.InVehicle() || !a.Fights()) return;
     if (a.healing) return;   // busy with the medikit (an attack order ends it)
     if (a.Paralyzed()) {   // stunned: the attack in progress is lost, the target is kept for later
@@ -209,13 +320,14 @@ void World::UpdateCombat(Agent& a, float dt) {
         }
     }
     Agent* target = a.targetId ? FindAgent(a.targetId) : nullptr;
-    if (target && (!target->alive || target->InVehicle())) {
+    if (target && (!target->alive || target->InVehicle() || (target->hidden && !a.orderedAttack))) {
         target = nullptr;
         a.targetId = 0;
         a.orderedAttack = false;
     }
     // look for somebody to fight (player units only when they are not walking somewhere)
-    if (!target && (a.team == Team::Enemy || !a.IsMoving())) {
+    // (every 4th frame per man, staggered by his id: hundreds of idle men do not all search each frame)
+    if (!target && (a.team == Team::Enemy || !a.IsMoving()) && ((mFrame ^ (uint32_t)a.id) & 3u) == 0) {
         target = FindVisibleEnemy(a);
         if (target) a.targetId = target->id;
     }
@@ -237,7 +349,12 @@ void World::UpdateCombat(Agent& a, float dt) {
             return;
         }
         if (a.orderedAttack || a.team == Team::Enemy) {
-            if (!a.IsMoving() && !a.oneShotPlaying) MoveTo(a, target->position, true);   // close in
+            // close in (a new way at most every 0.5 s, 1 s after finding none: hundreds of men fighting must not
+            // search paths every frame)
+            if (!a.IsMoving() && !a.oneShotPlaying && mClock >= a.nextCloseIn) {
+                MoveTo(a, target->position, true);
+                a.nextCloseIn = mClock + (a.path.empty() ? 1.f : 0.5f);
+            }
             a.targetId = target->id;   // MoveTo keeps the target
         } else {
             a.targetId = 0;   // lost sight of it
@@ -291,8 +408,10 @@ void World::UpdateCombat(Agent& a, float dt) {
 void World::FireShot(Agent& shooter, Agent& target) {
     const WeaponDef& weapon = *shooter.weapon;
     if (weapon.magazine > 0) --shooter.ammo;
+    shooter.hidden = false;   // 0x4ca5a0: an attack shows him
     shooter.muzzleFlash = kMuzzleFlashSeconds;
-    if (!weapon.sound.empty()) GetAudio().PlaySound(weapon.sound, 0.6f);
+    // the weapon's [Sound] File at the shooter (type 1, not started 20 m from the view; 0.1 s apart)
+    if (!weapon.sound.empty()) PlaySoundAt(weapon.sound, shooter.position, SoundKind::Attack);
     Say(shooter, speech::kTaunt);
     if (!weapon.IsMelee()) {
         ScareCivilians(shooter.position, kScareRadius);
@@ -302,6 +421,10 @@ void World::FireShot(Agent& shooter, Agent& target) {
     // shooting at a civilian or a cop: the shooter's family is wanted a little more (0x49c380 / 0x49fae0);
     // a store manager's muscle is no case for the police (the hoodlum's own handlers, 0x493700)
     if (target.team == Team::Civilian && !target.Muscle()) ReportCrime(shooter, target, kWantedShotAtCivilian, false);
+    if (weapon.IsExplosive()) {   // thrown or fired: it explodes where it lands (World::UpdateProjectiles)
+        ThrowExplosive(shooter, target);
+        return;
+    }
     if (weapon.IsGasGrenade()) {   // it lands at the target and lets the gas out: no hit roll, no damage
         AddGasCloud(target.position);
         return;
@@ -324,6 +447,150 @@ void World::FireShot(Agent& shooter, Agent& target) {
     }
 }
 
+float World::AimError(const Agent& shooter, const Agent& target) const {
+    float error = DistanceXZ(shooter.position, target.position) * shooter.weapon->accuracy * levels::Accuracy(shooter) * 0.0001f;
+    // crouching behind cover or at a guard post he aims better (general.ini [Balancing], 0x4ab3a6 / 0x4ab3c4)
+    if (shooter.sitting || BehindCover(shooter, target)) error *= Balancing().sittingAccuracy / 100.f;
+    if (shooter.guarding) error *= Balancing().fortifyingAccuracy / 100.f;
+    return error;
+}
+
+void World::ThrowExplosive(Agent& shooter, Agent& target) {
+    // 0x4e56e0 / 0x4e2390: it flies at a point beside the target (the same spread as a bullet's) and lands there
+    const WeaponDef& weapon = *shooter.weapon;
+    const float error = AimError(shooter, target);
+    Vec3 to = target.position;
+    to.x += (mRandom.Next01() - 0.5f) * 2.f * error;
+    to.z += (mRandom.Next01() - 0.5f) * 2.f * error;
+    // it flies over furniture, not through walls: a throw that strays behind one lands at the target
+    if (!mNav.LineOfSight(shooter.position, to)) to = target.position;
+    Projectile p;
+    p.from = shooter.position;
+    p.to = Vec3(to.x, shooter.position.y, to.z);
+    p.flight = DistanceXZ(p.from, p.to) * weapon.FlightSecondsPerMetre();
+    if (weapon.type != "BAZOOKA") p.flight = std::min(p.flight, 1.5f + 0.5f * mRandom.Next01());   // the fuse
+    p.flight = std::max(0.15f, p.flight);
+    p.throwerId = shooter.id;
+    p.weapon = &weapon;
+    mProjectiles.push_back(p);
+}
+
+void World::UpdateProjectiles(float dt) {
+    for (Blast& b : mBlasts) b.age += dt;
+    mBlasts.erase(std::remove_if(mBlasts.begin(), mBlasts.end(), [](const Blast& b) { return b.age > (b.building ? 2.4f : 0.6f); }),
+                  mBlasts.end());
+    // crates lie for 30 s (the item's time stamp, 0x487630)
+    for (Crate& c : mCrates) c.left -= dt;
+    mCrates.erase(std::remove_if(mCrates.begin(), mCrates.end(), [](const Crate& c) { return c.left <= 0; }), mCrates.end());
+    // time bombs tick (a tick a second, bomb_tik.wav) and go off
+    std::vector<TimeBomb> goneOff;
+    for (TimeBomb& b : mBombs) {
+        b.left -= dt;
+        b.nextTick -= dt;
+        if (b.nextTick <= 0 && b.left > 0) {
+            b.nextTick += 1.f;
+            PlaySoundAt(kBombTickSound, b.position, SoundKind::Attack, kBombMinDistance);
+        }
+        if (b.left <= 0) goneOff.push_back(b);
+    }
+    mBombs.erase(std::remove_if(mBombs.begin(), mBombs.end(), [](const TimeBomb& b) { return b.left <= 0; }), mBombs.end());
+    for (const TimeBomb& b : goneOff) {
+        LogInfo("time bomb %d goes off at %.0f,%.0f", b.id, b.position.x, b.position.z);
+        if (onBombExplodes) onBombExplodes(b);
+        else BuildingExplosion(b.position, 6.f);
+    }
+    std::vector<Projectile> landed;
+    for (Projectile& p : mProjectiles) {
+        p.age += dt;
+        if (p.age >= p.flight) landed.push_back(p);
+    }
+    mProjectiles.erase(std::remove_if(mProjectiles.begin(), mProjectiles.end(), [](const Projectile& p) { return p.age >= p.flight; }),
+                       mProjectiles.end());
+    for (const Projectile& p : landed) Explode(p.to, *p.weapon, FindAgent(p.throwerId));
+}
+
+World::TimeBomb& World::PlaceTimeBomb(const Vec3& position, float seconds, const Agent* planter, int family, int business) {
+    TimeBomb b;
+    b.id = mNextBombId++;
+    b.position = position;
+    b.left = seconds;
+    b.planterId = planter ? planter->id : 0;
+    b.family = family;
+    b.business = business;
+    mBombs.push_back(b);
+    // the first tick at once (the constructor plays bomb_tik.wav)
+    PlaySoundAt(kBombTickSound, position, SoundKind::Attack, kBombMinDistance);
+    mBombs.back().nextTick = 1.f;
+    return mBombs.back();
+}
+
+World::TimeBomb* World::FindBomb(int id) {
+    for (TimeBomb& b : mBombs)
+        if (b.id == id) return &b;
+    return nullptr;
+}
+
+World::TimeBomb* World::BombAt(const Vec3& point, float radius) {
+    TimeBomb* best = nullptr;
+    for (TimeBomb& b : mBombs)
+        if (const float d = DistanceXZ(point, b.position); d < radius) {
+            radius = d;
+            best = &b;
+        }
+    return best;
+}
+
+void World::RemoveBomb(int id) {
+    mBombs.erase(std::remove_if(mBombs.begin(), mBombs.end(), [&](const TimeBomb& b) { return b.id == id; }), mBombs.end());
+}
+
+void World::BuildingExplosion(const Vec3& centre, float size) {
+    Blast blast;
+    blast.position = centre;
+    blast.radius = size;
+    blast.building = true;
+    mBlasts.push_back(blast);
+    EmitBlastParticles(centre, size, true);
+    // 0x4ece80 / 0x4ea750: heard everywhere (no 20 m limit); the explosion at full volume within 30 m
+    PlaySoundAt("data/sound/fx/explosion.wav", centre, SoundKind::Attack, kBombMinDistance, false);
+    PlaySoundAt("data/sound/fx/building_collapse.wav", centre, SoundKind::Attack, 1.f, false);
+    ScareCivilians(centre, kScareRadius * 2.f);
+}
+
+void World::Explode(const Vec3& at, const WeaponDef& weapon, Agent* thrower) {
+    const float radius = weapon.BlastRadius(), damage = weapon.BlastDamage();
+    LogInfo("%s explodes at %.0f,%.0f", weapon.id.c_str(), at.x, at.z);
+    mBlasts.push_back({at, radius, 0.f});
+    EmitBlastParticles(at, radius, false);
+    // the thrown ones: grenade.wav (0x4e5820), the rocket: bazooka_explo.wav
+    PlaySoundAt(weapon.type == "BAZOOKA" ? "data/sound/fx/bazooka_explo.wav" : "data/sound/fx/grenade.wav", at,
+                SoundKind::Attack);
+    ScareCivilians(at, kScareRadius * 1.5f);
+    if (thrower && thrower->alive) AlertEnemies(*thrower, kHearingRadius);
+    // who is hit: within the radius, not behind a wall (the original: in the same building or both outside)
+    std::vector<std::pair<int, float>> hit;
+    mGrid.ForEachNear(at.x, at.z, radius, [&](Agent& v) {
+        if (!v.alive || v.removed || v.InVehicle()) return;
+        const float d = DistanceXZ(at, v.position);
+        if (d >= radius || !mNav.LineOfSight(at, v.position)) return;
+        hit.push_back({v.id, (radius - d) * damage / radius});
+    });
+    for (const auto& [id, amount] : hit) {
+        Agent* v = FindAgent(id);
+        if (!v || !v->alive) continue;
+        // his own family and its friends are hurt as well, but it is not held against the thrower (0x4e1c70)
+        const bool friendly = thrower && (v == thrower || (!AreEnemies(*thrower, *v) && v->team != Team::Civilian));
+        Damage(*v, amount, friendly ? nullptr : thrower);
+        // the survivors are thrown back: 3 m/s away from the centre (0x4e1c70, Character +0x1C / +0x20)
+        Vec3 away(v->position.x - at.x, 0, v->position.z - at.z);
+        const float length = Length(away);
+        if (v->alive && length > 0.01f) {
+            v->push = away * (kBlastPushSpeed / length);
+            v->pushLeft = kBlastPushSeconds;
+        }
+    }
+}
+
 Agent* World::AimedShot(Agent& shooter, Agent& target) {
     // the original's bullet (0x4aaf60 -> 0x4ab520): it flies at a point beside the target - the aim error is
     //   distance x weapon Accuracy x the shooter's AccuracyN x 0.0001 (both lower = better),
@@ -331,11 +598,7 @@ Agent* World::AimedShot(Agent& shooter, Agent& target) {
     // first (Map::TestLineOfFire, 0x4c69a0), or the wall / furniture in the way.
     const WeaponDef& weapon = *shooter.weapon;
     const Vec3 from = shooter.position;
-    const float distance = DistanceXZ(from, target.position);
-    float error = distance * weapon.accuracy * levels::Accuracy(shooter) * 0.0001f;
-    // crouching behind cover or at a guard post he aims better (general.ini [Balancing], 0x4ab3a6 / 0x4ab3c4)
-    if (shooter.sitting || BehindCover(shooter, target)) error *= Balancing().sittingAccuracy / 100.f;
-    if (shooter.guarding) error *= Balancing().fortifyingAccuracy / 100.f;
+    const float error = AimError(shooter, target);
     Vec3 aim = target.position;
     aim.x += (mRandom.Next01() - 0.5f) * 2.f * error;
     aim.z += (mRandom.Next01() - 0.5f) * 2.f * error;
@@ -369,11 +632,15 @@ Agent* World::AimedShot(Agent& shooter, Agent& target) {
         hit = &other;
     });
     mShots.push_back({from + Vec3(0, 1.3f, 0), from + dir * (hit ? hitAt : end) + Vec3(0, hit ? 1.2f : 0.9f, 0), 0.f, hit != nullptr});
+    if (!weapon.IsMelee() && DistanceXZ(from, mListener) < 70.f) {   // milestone G.9: 3 puffs at the muzzle (0x4b3f40)
+        Random& dice = mParticles.Dice();
+        for (int i = 0; i < 3; ++i)
+            mParticles.Emit(particles::GunSmoke(), from + Vec3(0, 1.3f, 0) + dir * 0.7f,
+                            Vec3(dice.Range(-0.5f, 0.5f), dice.Range(-0.5f, 0.5f), dice.Range(-0.5f, 0.5f)));
+    }
     if (!hit && end < length && !weapon.IsMelee()) {   // stopped by a wall or furniture: it whines off
-        const float distance = DistanceXZ(from + dir * end, mListener);
-        if (distance < kNoiseDistance)
-            GetAudio().PlaySound("data/sound/fx/Ricochet" + std::to_string(1 + (int)(end * 37.f) % kRicochets) + ".wav",
-                                 0.5f * (1.f - distance / kNoiseDistance));
+        PlaySoundAt("data/sound/fx/Ricochet" + std::to_string(1 + (int)(end * 37.f) % kRicochets) + ".wav",
+                    from + dir * end, SoundKind::Attack);
     }
     return hit;
 }
@@ -388,6 +655,7 @@ void World::Damage(Agent& victim, float amount, Agent* attacker) {
                              : victim.team == Team::Enemy ? mTuning.enemyDamageTaken
                                                           : 1.f;
     const float before = victim.health;
+    victim.hidden = false;
     // his level's armour takes its share (0x4aa910: ArmorN percent of the damage hurts); a family's man also
     // the [Balancing] armour: standing or crouching, and more at a guard post
     float armour = levels::Armor(victim) / 100.f;
@@ -398,6 +666,7 @@ void World::Damage(Agent& victim, float amount, Agent* attacker) {
         if (victim.guarding) armour *= Balancing().fortifyingArmor / 100.f;
     }
     victim.health -= amount * armour * mTuning.damageScale * difficulty;
+    if (victim.carryingMoney > 0) DropMoney(victim);   // hit: the collector lets go of the money (P.5)
     if (attacker && attacker != &victim) victim.lastAttackerId = attacker->id;
     // the attacker learns from it: experience = the damage, at most what the victim had left (0x4aa180)
     if (attacker && attacker != &victim) AddXp(*attacker, std::min(before, before - victim.health));
@@ -421,6 +690,7 @@ void World::AddXp(Agent& agent, float amount) {
 }
 
 void World::Kill(Agent& victim, Agent* killer) {
+    if (victim.carryingMoney > 0) DropMoney(victim);   // the collector's money falls with him (P.5)
     // shot down behind cover: he falls from the crouch (DIE_SITTING)
     const Agent* aim = victim.targetId ? FindAgent(victim.targetId) : nullptr;
     const bool crouched = victim.sitting || (aim && aim->alive && BehindCover(victim, *aim));
@@ -435,9 +705,54 @@ void World::Kill(Agent& victim, Agent* killer) {
     victim.deadTime = 0;
     // his own last words if his type has them (speech event 7), else one of the general cries
     const int cry = mRandom.Index(3);   // drawn either way: the fight's dice do not depend on what is heard
-    if (!Say(victim, speech::kDie)) GetAudio().PlaySound(kDieSounds[cry], 0.8f);
+    if (!Say(victim, speech::kDie)) PlaySoundAt(kDieSounds[cry], victim.position, SoundKind::Attack);
     if (killer && killer != &victim) ++killer->kills;
+    // sometimes he leaves a crate (0x4ccc40): one stock of 0-4, random * the most of it + 5
+    if (mTuning.crateChance > 0 && mCrateRandom.Next01() <= mTuning.crateChance) {
+        static constexpr int kMost[5] = {40, 35, 25, 20, 7};   // bullets, dumdum, explosive bullets, medikits, explosives
+        Crate c;
+        c.id = mNextCrateId++;
+        c.position = mNav.NearestWalkable(victim.position, 2.f);
+        const int pool = mCrateRandom.Index(5);
+        c.contents[(size_t)pool] = (int)(mCrateRandom.Next01() * kMost[pool] + 5.f);
+        mCrates.push_back(c);
+        LogInfo("crate %d: %s leaves %d of stock %d", c.id, victim.name.c_str(), c.contents[(size_t)pool], pool);
+    }
     if (onDeath) onDeath(victim, killer);
+}
+
+int World::DropMoney(Agent& agent) {
+    if (agent.carryingMoney <= 0) return 0;
+    Crate c;
+    c.id = mNextCrateId++;
+    c.position = mNav.NearestWalkable(agent.position, 2.f);
+    c.money = agent.carryingMoney;
+    c.left = 30.f;   // 0x488a10: gone after 30000 ms
+    agent.carryingMoney = 0;
+    agent.droppedBag = c.id;
+    mCrates.push_back(c);
+    LogInfo("money bag %d: %s drops $%d", c.id, agent.name.c_str(), c.money);
+    return c.id;
+}
+
+World::Crate* World::FindCrate(int id) {
+    for (Crate& c : mCrates)
+        if (c.id == id) return &c;
+    return nullptr;
+}
+
+World::Crate* World::CrateAt(const Vec3& point, float radius) {
+    Crate* best = nullptr;
+    for (Crate& c : mCrates)
+        if (const float d = DistanceXZ(point, c.position); d < radius) {
+            radius = d;
+            best = &c;
+        }
+    return best;
+}
+
+void World::RemoveCrate(int id) {
+    mCrates.erase(std::remove_if(mCrates.begin(), mCrates.end(), [&](const Crate& c) { return c.id == id; }), mCrates.end());
 }
 
 void World::AlertEnemies(const Agent& shooter, float radius) {
@@ -456,7 +771,7 @@ void World::ScareCivilians(const Vec3& noise, float radius) {
         const float d = Length(away);
         if (d > radius) return;
         away = d > 0.1f ? away * (1.f / d) : Vec3(1, 0, 0);
-        MoveTo(c, mNav.NearestWalkable(c.position + away * 25.f, 10.f), true);
+        MoveTo(c, mNav.NearestWalkable(c.position + away * 25.f, 10.f), true, kShortWalkNodes);
         c.fleeing = true;
         Say(c, speech::kPanic);
     });
@@ -465,6 +780,21 @@ void World::ScareCivilians(const Vec3& noise, float radius) {
 // ------------------------------------------------------------------------------------------ drawing
 
 void World::AppendWeaponDraw(Renderer& renderer, const Agent& a) {
+    // the collector's briefcase in his hand while he carries money (CARRY_MONEY: weapon = SUITCASE)
+    if (a.carryingMoney > 0 && a.alive && !a.InVehicle()) {
+        const CharacterAnimation* anim = a.type->FindAnimation(a.animation);
+        const GpuModel* model = anim && anim->weapon == "SUITCASE" ? renderer.Models().Get(kMoneyBagModel) : nullptr;
+        Mat4 grip;
+        if (model && a.type->HandTransform(*anim, a.animationTime, true, grip))
+            if (const GpuLayer* bag = model->Layer("weapon")) {
+                DynamicDraw d;
+                d.model = model;
+                d.layers = {bag};
+                d.world = Mat4::Translate(a.position) * Mat4::RotateY(a.yaw) * grip;
+                renderer.dynamics.push_back(d);
+            }
+        return;
+    }
     if (!a.Armed() || a.weapon->model.empty() || !a.alive || a.InVehicle()) return;
     const CharacterAnimation* anim = a.type->FindAnimation(a.animation);
     if (!anim || anim->weapon.empty()) return;   // the state shows no weapon (e.g. walking unarmed)
@@ -486,6 +816,13 @@ void World::AppendWeaponDraw(Renderer& renderer, const Agent& a) {
     for (int hand = 0; hand < std::min(2, anim->sockets); ++hand) {
         Mat4 grip;
         if (!a.type->HandTransform(*anim, a.animationTime, hand == 0, grip)) return;
+        // the shot lights its surroundings for a moment (ShotsLighting, 0x4b3cc0): white, 1 / (0.5 + 0.5 d^2)
+        if (a.muzzleFlash > 0 && hand == 0) {
+            PointLight flash;
+            flash.position = (body * grip).TransformPoint(Vec3());
+            flash.constant = flash.quadratic = 0.5f;
+            renderer.lights.push_back(flash);
+        }
         if (const GpuLayer* gun = model->Layer("weapon")) {
             DynamicDraw d;
             d.model = model;

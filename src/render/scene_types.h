@@ -15,6 +15,7 @@
 #include "core/math_types.h"
 #include "render/gl_api.h"
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -46,16 +47,37 @@ struct StaticObject {
     Visibility visibility = Visibility::Always;
     int buildingId = -1;               // objects of one building share this id (see Renderer::SetBuildingViews)
     bool generatedTop = false;         // upper floors / roof / window drapes / upper wall signs of a building
+    // a lamp post (tile object Type = lightpost): its "light" / "no_light" heads and its "drop_shadow" pool of
+    // light switch with the darkness, and it lights the street when lit (gangland.exe 0x5248c0 / 0x524af0)
+    bool lamp = false;
+    float lampSwitch = 0;              // 0..0.05: when this lamp goes on (see LampLit)
+};
+
+/// A light that brightens what is near it (gangland.exe's lights, 0x5fb6c0): lamp posts, headlights, muzzle
+/// flashes, fires. Direct3D's attenuation 1 / (constant + linear d + quadratic d^2); white = 1. None of them
+/// casts shadows - only the sun and the moon do.
+struct PointLight {
+    Vec3 position;
+    Vec3 color{1, 1, 1};
+    float constant = 1, linear = 0, quadratic = 0;
+    /// Where it has fallen to 1/25 (the original's range, 0x5fb6c0: (sqrt(l^2 - 4q(c - 25)) - l) / 2q).
+    float Range() const {
+        if (quadratic > 0) return (std::sqrt(linear * linear - 4 * quadratic * (constant - 25.f)) - linear) / (2 * quadratic);
+        return linear > 0 ? (25.f - constant) / linear : 1e4f;
+    }
 };
 
 /// A flat picture drawn for one frame, additive (milestone 9D): a beam from `from` to `to` (tracers) or, when both
 /// are equal, a square facing the camera (sparks, flashes). `texture` is a virtual path (data/effect_textures/...).
+/// Milestone G.9: `blended` ones (smoke) are mixed over the picture instead of added, drawn farthest first and
+/// darkened with the daylight.
 struct SpriteDraw {
     std::string texture;
     Vec3 from, to;
     float width = 0.1f;          // metres
     Vec3 color{1, 1, 1};
     float alpha = 1;
+    bool blended = false;
 };
 
 /// A model drawn with its own transform for one frame.
@@ -81,12 +103,17 @@ struct MorphBatch {
 struct MorphMesh {
     GLuint vao = 0, uvBuffer = 0, indexBuffer = 0;
     size_t vertexCount = 0;
+    /// Milestone G.3: every key frame of every animation of the type in one buffer (MorphAnimation::firstFrame says
+    /// where each starts), also seen as a texture buffer of floats so instanced drawing can fetch any frame per
+    /// man; 0 when the driver's texture buffers are too small (then each man is drawn on his own).
+    GLuint frameBuffer = 0, frameTexture = 0;
     std::vector<MorphBatch> batches;
 };
 
 /// Key frames of one animation, uploaded as frames x vertices x {position[3], normal[3]}.
 struct MorphAnimation {
-    GLuint frameBuffer = 0;
+    GLuint frameBuffer = 0;            // the type's MorphMesh::frameBuffer
+    uint32_t firstFrame = 0;           // where this animation's key frames start in it
     std::vector<float> keyTimes;       // normalised time (0..1) of every key frame
     float duration = 1.f;              // seconds
     bool looping = true;
@@ -111,6 +138,15 @@ struct CharacterDraw {
     const std::vector<const Texture*>* textures = nullptr;  // per material; null entry = not drawn
     Vec3 tint{1, 1, 1};
     float highlight = 0;                                    // adds emissive glow (selection)
+};
+
+/// Milestone G.5: a model drawn alone into a small picture (the weapon shop's cards), framed by its bounds, seen
+/// from +Z (its length along X runs across the picture), turned by `yaw` and tipped towards the viewer by `pitch`.
+/// Renderer::ModelViewTexture(key) gives the picture after Draw().
+struct ModelViewDraw {
+    int key = 0;
+    const GpuModel* model = nullptr;
+    float yaw = 0, pitch = 0;   // radians
 };
 
 /// A character drawn alone into a small picture (the HUD's portraits): the camera looks from `eye` at `target`

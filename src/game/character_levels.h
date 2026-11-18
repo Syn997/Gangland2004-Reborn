@@ -48,6 +48,9 @@ int Loyalty(const Agent& agent);
 /// Stamina used per second while running / won back per second at rest (fractions of the full 1.0).
 float StaminaDecrease(const Agent& agent);
 float StaminaIncrease(const Agent& agent);
+/// StealthN / RevealStealthN (0x4ca610 / 0x4ca5e0; World::Stealth adds the ninjas' rule).
+int Stealth(const Agent& agent);
+int RevealStealth(const Agent& agent);
 
 }  // namespace levels
 }  // namespace reborn

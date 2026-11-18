@@ -75,6 +75,7 @@ struct HudState {
     int selectedKills = 0;
     bool targetMode = false;              // the target button is pressed
     HudMix crouching = HudMix::None;      // the selected men crouch (F3)
+    HudMix secondary = HudMix::None;      // ... use their secondary attack (F4)
     // bottom right
     std::string bossPortrait;             // data/user_interface/telephoneview/vincenzo.png; empty = none
     std::string infoLine;                 // TelephoneView InfoLine (gold)
@@ -89,6 +90,7 @@ struct HudActions {
     bool focus = false;              // ... double click: also look at him
     HudFunction function = HudFunction::None;
     bool bossClicked = false;        // the boss's portrait
+    bool infoClicked = false;        // the health / experience bars under the selected man (P.6: his info window)
     bool phoneClicked = false;
     bool minimapClicked = false;     // ... at (minimapU, minimapV) of its picture (Minimap::ToWorld)
     float minimapU = 0, minimapV = 0;

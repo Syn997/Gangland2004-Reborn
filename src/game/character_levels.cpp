@@ -83,6 +83,14 @@ float Armor(const Agent& agent) {
     return s.armorLevels[(size_t)std::clamp(agent.level, 0, 5)];
 }
 
+int Stealth(const Agent& agent) {
+    return agent.type->Stats().stealth[(size_t)std::clamp(agent.level, 0, 5)];
+}
+
+int RevealStealth(const Agent& agent) {
+    return agent.type->Stats().revealStealth[(size_t)std::clamp(agent.level, 0, 5)];
+}
+
 int Loyalty(const Agent& agent) {
     const CharacterStats& s = agent.type->Stats();
     return s.loyaltyLevels[(size_t)std::clamp(agent.level, 0, 5)];

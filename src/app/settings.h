@@ -14,6 +14,11 @@
 //      [Graphics]
 //      Shadows    = 1
 //      CutAway    = 1                   buildings between camera and target show only their ground floor
+//      CursorOpens = 1                  the building under the mouse cursor is cut open (Reborn)
+//      Look       = remaster            remaster | original (milestone G.6; remaster needs OpenGL 4.5)
+//      SmoothEdges = 1, Occlusion = 1, Glow = 1   the remaster's effects (milestone G.7)
+//      Weather    = 1                   morning fog and rain (milestone G.10, Reborn's own); 2 = winter, snow (G.11)
+//      RenderScale = auto               auto | 100 | 77 | 67 | 59 | 50: the world drawn smaller, FSR 1 upscales (G.8)
 //      [Interface]
 //      HudScale   = 1.0                 size of the in-game HUD, 0.75 .. 2 (1 = as the original at 1600 x 1200)
 //      Language   = auto                auto (the language of your game copy) | english
@@ -48,6 +53,11 @@ struct Settings {
     bool showFps = false;
     bool shadows = true;
     bool cutAway = true;   // the original's building cut-away (see game/building_visibility.h)
+    bool cursorOpens = true;   // milestone G.4: the building under the mouse cursor is cut open
+    bool remaster = true;      // milestone G.6: the remastered look (OpenGL 4.5+), else the original's
+    bool smoothEdges = true, occlusion = true, glow = true;   // milestone G.7: its effects one by one
+    int weather = 1;       // milestone G.10: 0 off, 1 morning fog and rain, 2 winter (G.11: snow instead of rain)
+    int renderScale = 0;   // milestone G.8: percent of the window the world is drawn at (FSR 1 upscales); 0 = auto
     float musicVolume = 0.7f;
     float effectsVolume = 1.f;
     float hudScale = 1.f;  // size of the in-game HUD (1 = the original's at 1600 x 1200; ui/hud/hud_layout.h)

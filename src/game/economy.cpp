@@ -1,4 +1,5 @@
 // game/economy.cpp - see economy.h
+#include "core/frame_probe.h"
 #include "game/economy.h"
 
 #include "core/ini_file.h"
@@ -25,13 +26,17 @@ constexpr float kCollectDistance = 2.f;       // a family member this close to t
 constexpr float kPeriodSeconds = 600.f;       // statistics period (600000 ms)
 constexpr int kOwnerShare = 50;               // "TAKE OVER - makes you partner, gives you 50%"
 constexpr int kExtortShare = 25;              // "EXTORT - gives you 25%"
+// --- the civilians' shopping (the civilian's update 0x48f440, milestone P.3)
+constexpr float kStepSeconds = 0.064f;        // the original simulates in steps of 0x40 ms (0x556664)
+constexpr float kIdleStay = 0.98f;            // standing about, he decides anew with 2 % a step (0x3f7ae148)
+constexpr float kStayPerStep = 0.01f;         // in a business he stays a step with 0.5 ^ (step ms x 0.01 x factor / stay)
+constexpr float kWorkerStay = 0.5f;           // ... the factor halves for every worker of the business (+0x14)
+constexpr int kChooseTries = 35, kChooseCandidates = 4;   // random businesses looked at, at most 4 that would take him
+constexpr float kShopRange = 50.f;            // ... within 50 m of his home spot (+0x1a8)
+constexpr int kPartCapacity = 8;              // a part takes at most 8 customers (0x57c190)
+constexpr float kScoreRandom = 0.3f, kScoreDistanceRandom = 8.f, kScoreDistance = 15.f;
 // --- Reborn's pacing (not in the data files)
-constexpr float kCustomerCheckSeconds = 0.6f; // how often a passer-by is considered
-constexpr float kNoticeDistance = 7.f;        // passers-by this close to a door may go in
-constexpr float kReconsiderSeconds = 25.f;    // ... and think about it again after this long
-constexpr float kShoppingDistance = 30.f;     // civilians standing around go to a business this close ...
-constexpr float kShoppingChance = 0.5f;       // ... with half the enter probability
-constexpr float kMaxVisitSeconds = 120.f;
+constexpr float kCustomerCheckSeconds = 0.6f; // how often the idle civilians are looked at
 constexpr float kWalkInSeconds = 40.f;        // give up if the way in takes longer
 constexpr float kManagerRespawnSeconds = 120.f;
 constexpr float kCollectionCheckSeconds = 0.5f;
@@ -54,6 +59,10 @@ constexpr float kMuscleLeash = 30.f;           // Reborn: the muscle does not ch
 constexpr float kWorkerCallSeconds = 8.f;
 constexpr float kWorkerReach = 50.f;
 constexpr float kWorkerWalkSeconds = 60.f;
+constexpr float kCollectorArrive = 3.f;        // a collector this close to the door (or inside) has arrived
+constexpr float kCollectorRetake = 1.f;        // he takes his dropped bag up again from this close (0x48e980: 0.3)
+constexpr float kCollectorStagger = 1.5f;      // Reborn has no hit state: he stands this long before he goes on
+constexpr float kCollectorRetry = 0.5f;        // no safehouse / no way: he looks again (Skimmer state 8: every 8th step)
 constexpr uint16_t kWorkPlaceBits = 0x3C0;     // cost bits 6-9: places at tables, stills, seats (docs/formats.md)
 
 int Percent(int amount, int percent) { return amount * percent / 100; }
@@ -88,6 +97,10 @@ void Economy::Init(const Level& level, World& world, uint32_t seed) {
     mRandom.Seed(seed);
     mBusinesses.clear();
     mVisitors.clear();
+    mHome.clear();
+    mCollectors.clear();
+    mLastCustomerTime = 0;
+    mIdleSteps = 0;
     const BusinessCatalog& catalog = level.Businesses();
     if (mFamilyNames.empty()) mFamilyNames = {"Your family", "Rivals"};
 
@@ -146,11 +159,41 @@ void Economy::Init(const Level& level, World& world, uint32_t seed) {
             }
             b.workerSpots = std::max(1, b.workerSpots);
         }
+        // milestone P.1: the places at the tables (where the men for hire wait) - beside each side of every table of
+        // the model (Level::Tables), facing it; whether a place is free on the walk grid is checked when it is used
+        for (const bool back : {false, true}) {
+            const int id = back ? b.back : b.front;
+            // not a work place: the boss's desk, a counter (its "operate" / "workzone" layer), the store manager's desk
+            std::vector<Vec3> work;
+            Vec3 point;
+            for (const char* layer : {"operate", "workzone"})
+                if (id >= 0 && level.LayerBoxCentre(id, layer, point)) work.push_back(point);
+            if (b.hasCounter) work.push_back(b.counter);   // the store manager's place (his desk in an office)
+            for (const std::array<float, 4>& t : level.Tables(id)) {
+                if (std::any_of(work.begin(), work.end(), [&](const Vec3& w) {
+                        return w.x > t[0] - 1.f && w.x < t[2] + 1.f && w.z > t[1] - 1.f && w.z < t[3] + 1.f;
+                    }))
+                    continue;
+                const Vec3 centre((t[0] + t[2]) * 0.5f, buildings[id].centre.y, (t[1] + t[3]) * 0.5f);
+                const float halfX = (t[2] - t[0]) * 0.5f, halfZ = (t[3] - t[1]) * 0.5f;
+                const Vec3 sides[4] = {{halfX + 0.55f, 0, 0}, {-halfX - 0.55f, 0, 0}, {0, 0, halfZ + 0.55f}, {0, 0, -halfZ - 0.55f}};
+                for (const Vec3& side : sides) {
+                    Business::TablePlace place;
+                    place.position = centre + side;
+                    place.yaw = std::atan2(side.x, side.z);   // facing = (-sin, -cos): back towards the table centre
+                    b.tables[back ? 1 : 0].push_back(place);
+                }
+            }
+        }
         mBusinessOfBuilding[b.front] = b.index;
         if (b.back >= 0) mBusinessOfBuilding[b.back] = b.index;
         mBusinesses.push_back(b);
     }
     LogInfo("Economy: %zu businesses in this level", mBusinesses.size());
+    for (const Business& b : mBusinesses)
+        if ((b.frontPart && b.frontPart->tableRecruitSize > 0) || (b.backPart && b.backPart->tableRecruitSize > 0))
+            LogInfo("economy: %s hires at %zu + %zu table places (front + back)", b.Name().c_str(), b.tables[0].size(),
+                    b.tables[1].size());
 }
 
 std::vector<int> Economy::BuildingsToOpen() const {
@@ -209,6 +252,12 @@ void Economy::TakeRecruit(int agentId) {
     }
 }
 
+namespace {
+// a spot inside counts if it is among this many walkable cells nearest the door (as a path search limited to 20000
+// cells did before milestone 9D.12)
+constexpr int kNearDoorCells = 20000;
+}  // namespace
+
 bool Economy::RandomSpotInside(const Business& b, bool back, Vec3& out) {
     const int id = back && b.back >= 0 ? b.back : b.front;
     const LevelBuilding& building = mLevel->Buildings()[id];
@@ -217,8 +266,7 @@ bool Economy::RandomSpotInside(const Business& b, bool back, Vec3& out) {
     for (int attempt = 0; attempt < 30; ++attempt) {
         const Vec3 p = building.centre + Vec3(mRandom.Range(-halfX, halfX), 0, mRandom.Range(-halfZ, halfZ));
         if (!nav.WalkableAt(p)) continue;
-        const std::vector<Vec3> path = nav.FindPath(b.entrance, p, 20000);   // reachable from the street
-        if (!path.empty() && DistanceXZ(path.back(), p) < 0.8f) {
+        if (nav.ReachableWithin(b.entrance, p, kNearDoorCells)) {   // reachable from the street
             out = p;
             return true;
         }
@@ -229,16 +277,27 @@ bool Economy::RandomSpotInside(const Business& b, bool back, Vec3& out) {
 void Economy::UpdateRecruits(float time) {
     for (Business& b : mBusinesses) {
         // men leave their tables when they are hired, die or the business is no longer the family's
-        const bool open = CanHireIn(b, kPlayerFamily);
+        const bool open = CanHireIn(b, kPlayerFamily) && !b.destroyed;
         for (size_t i = 0; i < b.recruits.size();) {
             Agent* a = mWorld->FindAgent(b.recruits[i].agentId);
-            const bool gone = !a || !a->alive || a->team != Team::Civilian || a->fleeing;
+            const bool gone = !a || !a->alive || a->team != Team::Civilian || a->fleeing || !b.RecruitOn(a->type->Id());
             if (gone || !open) {
                 if (a && a->team == Team::Civilian) a->stationary = false;
                 b.recruits.erase(b.recruits.begin() + i);
-            } else {
-                ++i;
+                continue;
             }
+            // milestone P.1: arrived at his table - he turns to it and waits there
+            Business::Recruit& r = b.recruits[i];
+            if (!r.seated && a->pathIndex >= a->path.size()) {
+                r.seated = true;
+                const std::vector<Business::TablePlace>& places = b.tables[r.back ? 1 : 0];
+                if (r.seat >= 0 && r.seat < (int)places.size()) {
+                    const Business::TablePlace& place = places[(size_t)r.seat];
+                    const float dx = a->position.x - place.position.x, dz = a->position.z - place.position.z;
+                    if (dx * dx + dz * dz < 0.8f * 0.8f) a->yaw = place.yaw;
+                }
+            }
+            ++i;
         }
         if (!open || time < b.nextRecruit) continue;
         // a free table in the front or the back part
@@ -248,26 +307,54 @@ void Economy::UpdateRecruits(float time) {
             const int seated = (int)std::count_if(b.recruits.begin(), b.recruits.end(),
                                                   [&](const Business::Recruit& r) { return r.back == back; });
             if (seated >= part->tableRecruitSize) continue;
-            // the type by Attraction
+            // the type by Attraction, of the types not switched off (P.6)
             int total = 0;
-            for (const BusinessRecruit& r : part->recruits) total += std::max(1, r.attraction);
+            for (const BusinessRecruit& r : part->recruits)
+                if (b.RecruitOn(r.type)) total += std::max(1, r.attraction);
+            if (total <= 0) continue;
             int pick = mRandom.Index(std::max(1, total));
-            const BusinessRecruit* chosen = &part->recruits.front();
+            const BusinessRecruit* chosen = nullptr;
             for (const BusinessRecruit& r : part->recruits) {
+                if (!b.RecruitOn(r.type)) continue;
+                if (!chosen) chosen = &r;
                 pick -= std::max(1, r.attraction);
                 if (pick < 0) {
                     chosen = &r;
                     break;
                 }
             }
-            Vec3 spot;
             b.nextRecruit = time + kRecruitSeconds;
-            if (!RandomSpotInside(b, back, spot)) break;
-            Agent* a = mWorld->Spawn(chosen->type, Team::Civilian, spot, mRandom.Range(0, 2 * kPi));
+            // milestone P.1, like the original (World::ActivateCharacter 0x5bb2a0 with the business): he comes in
+            // from the street and walks to a free place at a table (the business's spot, 0x510c30), where he waits
+            Business::Recruit recruit;
+            recruit.back = back;
+            const std::vector<Business::TablePlace>& places = b.tables[back ? 1 : 0];
+            std::vector<int> free;
+            for (int i = 0; i < (int)places.size(); ++i)
+                if (std::none_of(b.recruits.begin(), b.recruits.end(),
+                                 [&](const Business::Recruit& r) { return r.back == back && r.seat == i; }) &&
+                    mWorld->Nav().WalkableAt(places[(size_t)i].position) &&
+                    std::none_of(mWorld->Agents().begin(), mWorld->Agents().end(), [&](const Agent& o) {
+                        // not at a desk somebody sits at (the boss's: his desk is table high too)
+                        const Vec3 d = o.position - places[(size_t)i].position;
+                        return o.alive && o.seated && d.x * d.x + d.z * d.z < 2.5f * 2.5f;
+                    }))
+                    free.push_back(i);
+            Vec3 spot;
+            if (!free.empty()) {
+                recruit.seat = free[(size_t)mRandom.Index((int)free.size())];
+                spot = places[(size_t)recruit.seat].position;
+            } else if (!RandomSpotInside(b, back, spot)) {
+                break;
+            }
+            Agent* a = mWorld->Spawn(chosen->type, Team::Civilian, b.entrance, mRandom.Range(0, 2 * kPi));
             if (!a) break;
-            a->position = Vec3(spot.x, a->position.y, spot.z);
             a->stationary = true;
-            b.recruits.push_back({a->id, back});
+            mWorld->MoveTo(*a, spot, false);
+            recruit.agentId = a->id;
+            b.recruits.push_back(recruit);
+            LogInfo("economy: a %s for hire walks into %s, to %s (%.1f, %.1f)", chosen->type.c_str(), b.Name().c_str(),
+                    recruit.seat >= 0 ? "a table" : "a spot", spot.x, spot.z);
             break;   // one at a time
         }
     }
@@ -294,6 +381,7 @@ std::string Economy::FamilyName(int family) const {
 // ================================================================================================ dealing
 
 DealState Economy::CanExtort(const Business& b, int family) const {
+    if (b.destroyed) return DealState::NotPossible;
     if (b.extortioner != kNoFamily) return DealState::AlreadyDone;
     // nothing to take from: no customers, city buildings, safehouses, homes - or a family owns it
     if (!b.MakesMoney() || b.frontPart->npcBuilding || b.owner != kNoFamily) return DealState::NotPossible;
@@ -303,7 +391,7 @@ DealState Economy::CanExtort(const Business& b, int family) const {
 
 DealState Economy::CanTakeOver(const Business& b, int family, int money) const {
     if (b.owner == family) return DealState::AlreadyDone;
-    if (!b.CanBeOwned() || b.owner != kNoFamily) return DealState::NotPossible;
+    if (b.destroyed || !b.CanBeOwned() || b.owner != kNoFamily) return DealState::NotPossible;
     if (b.extortioner != kNoFamily && b.extortioner != family) return DealState::NotPossible;
     if (money < b.Cost()) return DealState::TooExpensive;
     return DealState::Possible;
@@ -497,28 +585,58 @@ void Economy::StopExtortion(Business& b) {
     b.extortTill = 0;
 }
 
+void Economy::Destroy(Business& b) {
+    b.destroyed = true;
+    b.owner = b.extortioner = kNoFamily;
+    b.ownerTill = b.extortTill = 0;
+    DismissMuscle(b);
+    DismissWorkers(b);
+    for (const Business::Recruit& r : b.recruits)
+        if (Agent* a = mWorld->FindAgent(r.agentId)) a->stationary = false;
+    b.recruits.clear();
+    for (Visitor& v : mVisitors)
+        if (v.business == b.index)
+            if (Agent* a = mWorld->FindAgent(v.agentId)) a->stationary = false;
+    mVisitors.erase(std::remove_if(mVisitors.begin(), mVisitors.end(), [&](const Visitor& v) { return v.business == b.index; }),
+                    mVisitors.end());
+    if (Agent* m = mWorld->FindAgent(b.storeManagerId)) m->stationary = false;
+    b.hasCounter = false;   // no store manager comes back
+    b.serveLiquor = false;
+}
+
 // ================================================================================================ frame
 
 void Economy::Update(float dt, float time) {
     if (!Ready() || dt <= 0) return;
     mTime = time;
+    probe::Mark("economy");
+    UpdateBoosts();
     UpdateStoreManagers(time);
+    probe::Mark("store managers");
     for (Business& b : mBusinesses)
         if (b.hasCounter) UpdateMuscle(b, time);
+    probe::Mark("muscle");
     if (time >= mNextRespect) {
         mNextRespect = time + kRespectSeconds;
         UpdateRespect();
     }
+    probe::Mark("respect");
     UpdateCustomers(time);
+    probe::Mark("customers");
     UpdateRecruits(time);
+    probe::Mark("recruits");
     for (Business& b : mBusinesses) {
+        if (b.destroyed) continue;
         UpdateProduction(b, time);
         if (!b.workerType.empty()) UpdateWorkers(b, time);
     }
+    probe::Mark("production");
     if (time >= mNextCollection) {
         mNextCollection = time + kCollectionCheckSeconds;
         UpdateCollection(time);
     }
+    UpdateCollectors(time);
+    probe::Mark("collection");
     for (Business& b : mBusinesses)
         if (time - b.periodStart > kPeriodSeconds) {
             b.periodStart = time;
@@ -534,6 +652,33 @@ std::vector<EconomyEvent> Economy::TakeEvents() {
     std::vector<EconomyEvent> events;
     events.swap(mEvents);
     return events;
+}
+
+void Economy::UpdateBoosts() {
+    std::vector<float> before(mBusinesses.size());
+    for (Business& b : mBusinesses) {
+        before[(size_t)b.index] = b.boost;
+        b.boost = 1.f;
+    }
+    for (const Agent& a : mWorld->Agents()) {
+        const CharacterStats& stats = a.type->Stats();
+        if (stats.inShopBoost <= 0 && stats.inOfficeBoost <= 0) continue;
+        if (!a.alive || a.removed || a.InVehicle()) continue;
+        const int family = FamilyOf(a);
+        if (a.seated && a.idleState == "in_office") {
+            // in his office: every business of his family within BoostRange
+            if (family == kNoFamily) continue;
+            for (Business& b : mBusinesses)
+                if (b.owner == family && !b.destroyed &&
+                    DistanceXZ(mLevel->Buildings()[(size_t)b.front].centre, a.position) < stats.boostRange)
+                    b.boost += stats.inOfficeBoost;
+        } else if (Business* b = At(a.position); b && !b->destroyed) {
+            b->boost += stats.inShopBoost;   // in a shop: that one (whoever owns it)
+        }
+    }
+    for (const Business& b : mBusinesses)
+        if (std::fabs(b.boost - before[(size_t)b.index]) > 0.01f && (b.owner != kNoFamily || b.extortioner != kNoFamily))
+            LogInfo("economy: %s earns x%.2f", b.Name().c_str(), b.boost);
 }
 
 void Economy::UpdateStoreManagers(float time) {
@@ -580,8 +725,7 @@ void Economy::FindCustomerSpot(Business& b) {
                 for (float s : {0.f, 0.6f, -0.6f}) {
                     const Vec3 p = b.counter + toDoor * d + side * s;
                     if (!nav.WalkableAt(p) || !InBusiness(b, p)) continue;
-                    const std::vector<Vec3> path = nav.FindPath(b.entrance, p, 20000);
-                    if (!path.empty() && DistanceXZ(path.back(), p) < 0.8f) {
+                    if (nav.ReachableWithin(b.entrance, p, kNearDoorCells)) {   // 9D.12: no path search per candidate
                         b.customerSpot = p;
                         return;
                     }
@@ -594,8 +738,7 @@ void Economy::FindCustomerSpot(Business& b) {
             const float angle = step * (2 * kPi / 16);
             const Vec3 p = b.counter + Vec3(std::cos(angle) * radius, 0, std::sin(angle) * radius);
             if (!nav.WalkableAt(p) || !InBusiness(b, p) || radius >= best) continue;
-            const std::vector<Vec3> path = nav.FindPath(b.entrance, p, 20000);
-            if (!path.empty() && DistanceXZ(path.back(), p) < 0.8f) {
+            if (nav.ReachableWithin(b.entrance, p, kNearDoorCells)) {
                 best = radius;
                 b.customerSpot = p;
             }
@@ -603,7 +746,14 @@ void Economy::FindCustomerSpot(Business& b) {
 }
 
 void Economy::UpdateCustomers(float time) {
-    // visitors: walking in, spending, leaving
+    // milestone P.3: the original's civilians (0x48f440) go from business to business. Standing about, one decides
+    // anew with 2 % every 64 ms step; he looks at up to 35 random businesses within 50 m of his home spot and goes to
+    // the best of the first 4 that would take him (a part takes 8). Inside he leaves with a chance per step set by the
+    // part's CivilianStayProbability (half-life stay x 100 ms, longer for every worker) and at once picks the next.
+    const float dt = std::clamp(time - mLastCustomerTime, 0.f, 1.f);
+    mLastCustomerTime = time;
+    const float steps = dt / kStepSeconds;
+    std::vector<int> leaving;
     for (size_t i = 0; i < mVisitors.size();) {
         Visitor& v = mVisitors[i];
         Agent* a = mWorld->FindAgent(v.agentId);
@@ -616,65 +766,109 @@ void Economy::UpdateCustomers(float time) {
             if (!a->IsMoving() && InBusiness(b, a->position)) {
                 v.arrived = true;
                 v.nextRound = time + kRoundSeconds;
-                v.giveUpAt = time + kMaxVisitSeconds;
             } else if (time > v.giveUpAt || (!a->IsMoving() && !InBusiness(b, a->position))) {
                 EndVisit(v, false);
                 done = true;
             }
-        } else if (time >= v.nextRound) {
+        } else {
             const BusinessPart* part = v.back && b.backPart ? b.backPart : b.frontPart;
-            // money is only made where somebody owns or extorts the business
-            if (b.owner != kNoFamily || b.extortioner != kNoFamily) {
-                const int base = part->baseRevenue * SpendFactor(b, v.back);
-                const int spent = base * (kSpendMin + mRandom.Index(kSpendRange)) / kSpendDivisor;
-                if (spent > 0) {
-                    Credit(b, spent, a->position);
-                    ProduceForCustomer(b, v.back && b.backPart);
+            if (time >= v.nextRound) {
+                // money is only made where somebody owns or extorts the business
+                if (b.owner != kNoFamily || b.extortioner != kNoFamily) {
+                    const int base = part->baseRevenue * SpendFactor(b, v.back);
+                    // x the boost of the businessmen and lawyers around (0x48f808: int(pay x building +0))
+                    const int spent = (int)(base * (kSpendMin + mRandom.Index(kSpendRange)) / kSpendDivisor * b.boost);
+                    if (spent > 0) {
+                        Credit(b, spent, a->position);
+                        ProduceForCustomer(b, v.back && b.backPart);
+                    }
                 }
+                v.nextRound = time + kRoundSeconds;
             }
-            v.nextRound = time + kRoundSeconds;
-            if (time > v.giveUpAt || !mRandom.Chance(b.frontPart->civilianStay / 100.f)) {
-                EndVisit(v, true);
+            float factor = 1.f;
+            for (int w = Workers(b); w > 0; --w) factor *= kWorkerStay;
+            const float stayed = part->civilianStay > 0
+                                     ? std::pow(0.5f, steps * kStepSeconds * 1000.f * kStayPerStep * factor / part->civilianStay)
+                                     : 0.f;
+            if (!mRandom.Chance(stayed)) {
+                leaving.push_back(a->id);
+                a->stationary = false;
                 done = true;
             }
         }
         if (done) mVisitors.erase(mVisitors.begin() + i);
         else ++i;
     }
+    // somebody who leaves goes straight on to the next business, else out into the street
+    for (int id : leaving) {
+        Agent* a = mWorld->FindAgent(id);
+        if (!a) continue;
+        if (!ChooseBusiness(*a, time)) {
+            Visitor gone;
+            gone.agentId = id;
+            gone.business = -1;
+            for (const Business& b : mBusinesses)
+                if (InBusiness(b, a->position)) gone.business = b.index;
+            if (gone.business >= 0) EndVisit(gone, true);
+        }
+    }
 
-    // passers-by: a civilian walking past an open door goes in with CivilianEnterProbability
+    // civilians standing about
+    mIdleSteps += steps;
     if (time < mNextCustomerCheck) return;
     mNextCustomerCheck = time + kCustomerCheckSeconds;
+    const float decide = 1.f - std::pow(kIdleStay, mIdleSteps);
+    mIdleSteps = 0;
     for (Agent& a : mWorld->Agents()) {
-        if (a.team != Team::Civilian || a.police || a.Muscle() || !a.alive || a.fleeing || a.stationary || a.InVehicle()) continue;
-        float& next = mNextConsidered[a.id];
-        if (time < next) continue;
-        // a passer-by notices the door he walks past; somebody standing around picks a place to go to
-        Business* best = nullptr;
-        const float reach = a.IsMoving() ? kNoticeDistance : kShoppingDistance;
-        float bestScore = 1e9f;
-        for (Business& b : mBusinesses) {
-            if (!b.MakesMoney()) continue;
-            const float d = DistanceXZ(a.position, b.entrance);
-            if (d > reach) continue;
-            const float score = d * mRandom.Range(0.5f, 1.5f);
-            if (score < bestScore) {
-                bestScore = score;
-                best = &b;
-            }
-        }
-        if (!best) continue;
-        next = time + kReconsiderSeconds;
-        const int enter = std::max(best->frontPart->civilianEnter, best->backPart ? best->backPart->civilianEnter : 0);
-        if (mRandom.Chance(enter / 100.f * (a.IsMoving() ? 1.f : kShoppingChance))) StartVisit(a, *best, time);
+        if (a.team != Team::Civilian || a.police || a.Muscle() || !a.alive || a.removed || a.fleeing || a.stationary ||
+            a.InVehicle() || a.IsMoving() || a.seated || a.targetId)
+            continue;
+        if (mHome.find(a.id) == mHome.end()) mHome[a.id] = a.position;
+        if (mRandom.Chance(decide)) ChooseBusiness(a, time);
     }
 }
 
-void Economy::StartVisit(Agent& civilian, Business& b, float time) {
-    // the part he goes to: the front, or the back if it earns money too (half of the customers)
-    const bool backEarns = b.backPart && b.backPart->baseRevenue > 0 && b.back >= 0;
-    const bool frontEarns = b.frontPart->baseRevenue > 0;
-    const bool back = backEarns && (!frontEarns || mRandom.Chance(0.5f));
+int Economy::VisitorsIn(const Business& b, bool back) const {
+    return (int)std::count_if(mVisitors.begin(), mVisitors.end(),
+                              [&](const Visitor& v) { return v.business == b.index && v.back == back; });
+}
+
+bool Economy::ChooseBusiness(Agent& civilian, float time) {
+    // 0x48fc8f: up to 35 random businesses, the first 4 within 50 m of his home that have room; the score is
+    // (workers + 1) x (1 - rand x 0.3) x enter probability / (rand x 8 + distance + 15). The back part is taken with
+    // its share of the two enter probabilities.
+    auto home = mHome.find(civilian.id);
+    const Vec3 from = home != mHome.end() ? home->second : civilian.position;
+    if (home == mHome.end()) mHome[civilian.id] = civilian.position;
+    if (mBusinesses.empty()) return false;
+    Business* best = nullptr;
+    bool bestBack = false;
+    float bestScore = 0;
+    int candidates = 0;
+    for (int attempt = 0; attempt < kChooseTries && candidates < kChooseCandidates; ++attempt) {
+        Business& b = mBusinesses[(size_t)mRandom.Index((int)mBusinesses.size())];
+        if (!b.MakesMoney() || b.destroyed) continue;
+        const float distance = DistanceXZ(from, mLevel->Buildings()[(size_t)b.front].centre);
+        if (distance >= kShopRange) continue;
+        const int frontEnter = b.frontPart->baseRevenue > 0 ? b.frontPart->civilianEnter : 0;
+        const int backEnter = b.backPart && b.back >= 0 && b.backPart->baseRevenue > 0 ? b.backPart->civilianEnter : 0;
+        if (frontEnter + backEnter <= 0) continue;
+        const bool back = mRandom.Next01() < (float)backEnter / (float)(frontEnter + backEnter);
+        const int enter = back ? backEnter : frontEnter;
+        if (enter <= 0 || VisitorsIn(b, back) >= kPartCapacity) continue;
+        ++candidates;
+        const float score = (float)(Workers(b) + 1) * (1.f - mRandom.Next01() * kScoreRandom) * (float)enter /
+                            (mRandom.Next01() * kScoreDistanceRandom + distance + kScoreDistance);
+        if (score > bestScore) {
+            bestScore = score;
+            best = &b;
+            bestBack = back;
+        }
+    }
+    return best && StartVisit(civilian, *best, bestBack, time);
+}
+
+bool Economy::StartVisit(Agent& civilian, Business& b, bool back, float time) {
     const LevelBuilding& building = mLevel->Buildings()[back ? b.back : b.front];
     const float halfX = building.tilesX * kTileSize * 0.5f - 1.5f, halfZ = building.tilesZ * kTileSize * 0.5f - 1.5f;
     Vec3 target;
@@ -683,13 +877,13 @@ void Economy::StartVisit(Agent& civilian, Business& b, float time) {
         target = building.centre + Vec3(mRandom.Range(-halfX, halfX), 0, mRandom.Range(-halfZ, halfZ));
         found = mWorld->Nav().WalkableAt(target);
     }
-    if (!found) return;
+    if (!found) return false;
     mWorld->MoveTo(civilian, target, false);
     // the point may be unreachable (behind a bar): the path then ends somewhere else - stay outside
     if (civilian.path.empty() || !InBusiness(b, civilian.path.back())) {
         civilian.path.clear();
         civilian.pathIndex = 0;
-        return;
+        return false;
     }
     civilian.stationary = true;
     Visitor v;
@@ -698,6 +892,7 @@ void Economy::StartVisit(Agent& civilian, Business& b, float time) {
     v.back = back;
     v.giveUpAt = time + kWalkInSeconds;
     mVisitors.push_back(v);
+    return true;
 }
 
 void Economy::EndVisit(Visitor& v, bool walkOut) {
@@ -728,7 +923,7 @@ void Economy::UpdateCollection(float time) {
     for (Business& b : mBusinesses) {
         if (b.ownerTill <= 0 && b.extortTill <= 0) continue;
         for (const Agent& a : mWorld->Agents()) {
-            if (!a.alive || a.InVehicle()) continue;
+            if (!a.alive || a.InVehicle() || a.collectorOf >= 0) continue;   // collectors carry it home instead
             const int family = FamilyOf(a);
             if (family == kNoFamily || (family != b.owner && family != b.extortioner)) continue;
             if (!InBusiness(b, a.position) && DistanceXZ(a.position, b.entrance) > kCollectDistance) continue;
@@ -741,6 +936,202 @@ void Economy::UpdateCollection(float time) {
             if (amount <= 0) continue;
             const int kept = onCollect ? onCollect(family, amount) : amount;
             if (kept > 0) mEvents.push_back({EconomyEvent::Kind::Collected, a.position, kept, family});
+        }
+    }
+}
+
+// ================================================================================================ collectors
+
+int Economy::NearestSafehouse(int family, const Vec3& from) const {
+    // 0x48e870: the nearest building of the family whose kind is a safehouse
+    int best = -1;
+    float bestDistance = 1e9f;
+    for (const Business& b : mBusinesses) {
+        if (b.kind != BusinessKind::Safehouse || b.owner != family || b.destroyed) continue;
+        const float d = DistanceXZ(b.entrance, from);
+        if (d < bestDistance) {
+            bestDistance = d;
+            best = b.index;
+        }
+    }
+    return best;
+}
+
+void Economy::DismissCollector(Business& b) {
+    // 0x577050: he is a passer-by again and walks off; what he carried is lost
+    if (Agent* c = b.collectorId ? mWorld->FindAgent(b.collectorId) : nullptr) {
+        c->collectorOf = -1;
+        c->family = -1;
+        c->carryingMoney = 0;
+        c->stationary = false;
+        mWorld->MoveTo(*c, mWorld->Nav().RandomWalkable(mRandom, c->position, 20.f), false);
+        mCollectors.erase(c->id);
+        LogInfo("economy: the collector of %s leaves", b.Name().c_str());
+    }
+    if (Agent* called = b.collectorCalled ? mWorld->FindAgent(b.collectorCalled) : nullptr) called->stationary = false;
+    b.collectorId = b.collectorCalled = 0;
+}
+
+void Economy::CallCollector(Business& b, int family, float time) {
+    // the called passer-by walks in and becomes the collector (0x5776e0: a PROSPECT of the prospects' family;
+    // Reborn: a townsman), World::RecruitWorker(COLLECTER) -> he joins the family and is sent to the business
+    if (b.collectorCalled) {
+        Agent* p = mWorld->FindAgent(b.collectorCalled);
+        if (!p || !p->alive || p->fleeing || p->team != Team::Civilian || time > b.collectorGiveUpAt) {
+            if (p) p->stationary = false;
+            b.collectorCalled = 0;
+            return;
+        }
+        if (p->IsMoving()) return;
+        b.collectorCalled = 0;
+        if (!InBusiness(b, p->position) && DistanceXZ(p->position, b.entrance) > kCollectorArrive) {
+            p->stationary = false;   // he could not get there
+            return;
+        }
+        Agent* c = mWorld->Spawn("COLLECTER", Team::Civilian, p->position, p->yaw);
+        if (!c) {
+            p->stationary = false;
+            b.collectorCallAt = time + 1e6f;   // the type is missing from the game files
+            return;
+        }
+        c->position = p->position;
+        c->family = family;
+        c->collectorOf = b.index;
+        c->stationary = true;
+        b.collectorId = c->id;
+        mWorld->Remove(*p);
+        Collector job;
+        job.business = b.index;
+        mCollectors[c->id] = job;
+        CollectorGoTo(*c, mCollectors[c->id], time);
+        LogInfo("economy: %s takes on a collector for family %d at %.0f s", b.Name().c_str(), family, time);
+        return;
+    }
+    const int till = (b.owner == family ? b.ownerTill : 0) + (b.extortioner == family ? b.extortTill : 0);
+    if (till <= 0 || time < b.collectorCallAt || NearestSafehouse(family, b.entrance) < 0) return;
+    b.collectorCallAt = time + kWorkerCallSeconds;
+    Agent* best = nullptr;
+    float bestDistance = kWorkerReach;
+    for (Agent& a : mWorld->Agents()) {
+        if (a.team != Team::Civilian || a.police || a.Muscle() || a.workerOf >= 0 || a.collectorOf >= 0 || !a.alive ||
+            a.fleeing || a.stationary || a.InVehicle() || a.family >= 0 || a.removed)
+            continue;
+        const std::string type = ToUpper(a.type->Id());
+        if (type != "CIVILIAN_MALE" && type != "CIVILIAN_FEMALE") continue;
+        const float d = DistanceXZ(a.position, b.entrance);
+        if (d < bestDistance) {
+            bestDistance = d;
+            best = &a;
+        }
+    }
+    if (!best) return;
+    mWorld->MoveTo(*best, b.entrance, false);
+    if (best->path.empty() && DistanceXZ(best->position, b.entrance) > kCollectorArrive) return;
+    best->stationary = true;
+    b.collectorCalled = best->id;
+    b.collectorGiveUpAt = time + kWorkerWalkSeconds;
+}
+
+void Economy::CollectorGoTo(Agent& a, Collector& c, float time) {
+    // into his business (the Skimmer's states 2-3) or into the safehouse (4-5): a spot inside, else the door
+    const int target = c.delivering ? c.safehouse : c.business;
+    if (target < 0 || target >= (int)mBusinesses.size()) return;
+    Business& b = mBusinesses[(size_t)target];
+    Vec3 spot;
+    c.goal = RandomSpotInside(b, false, spot) ? spot : b.entrance;
+    mWorld->MoveTo(a, c.goal, false);
+    if (a.path.empty() && DistanceXZ(a.position, c.goal) > kCollectorArrive) {
+        mWorld->MoveTo(a, b.entrance, false);
+        c.goal = b.entrance;
+    }
+    if (a.path.empty() && DistanceXZ(a.position, c.goal) > kCollectorArrive) c.retryAt = time + kCollectorRetry;
+}
+
+void Economy::UpdateCollectors(float time) {
+    for (Business& b : mBusinesses) {
+        const int family = b.owner != kNoFamily ? b.owner : b.extortioner;
+        if (b.collectorId) {
+            const Agent* c = mWorld->FindAgent(b.collectorId);
+            if (!c || !c->alive || c->removed || c->collectorOf != b.index) {
+                mCollectors.erase(b.collectorId);
+                b.collectorId = 0;   // dead: the business calls a new one when there is money again
+            } else if (family == kNoFamily || b.destroyed || c->family != family) {
+                DismissCollector(b);
+            }
+        }
+        if (family == kNoFamily || b.destroyed) {
+            if (b.collectorCalled) DismissCollector(b);
+            continue;
+        }
+        if (!b.collectorId && b.MakesMoney()) CallCollector(b, family, time);
+    }
+    for (auto& [id, c] : mCollectors) {
+        Agent* a = mWorld->FindAgent(id);
+        if (!a || !a->alive || c.business < 0) continue;
+        Business& home = mBusinesses[(size_t)c.business];
+        const int family = a->family;
+        if (a->carryingMoney > 0 && a->Paralyzed()) mWorld->DropMoney(*a);   // stunned: he lets go of it as well
+        if (a->droppedBag) {   // hit: World::DropMoney left the bag where he stood; he staggers (the hit state)
+            c.bag = a->droppedBag;
+            a->droppedBag = 0;
+            a->path.clear();
+            a->pathIndex = 0;
+            c.retryAt = time + kCollectorStagger;
+        }
+        if (a->Paralyzed() || a->fleeing || time < c.retryAt) continue;
+        // on his feet again where the bag lies: he takes it up (0x48e980), else it is lost to him
+        if (c.bag) {
+            const World::Crate* bag = mWorld->FindCrate(c.bag);
+            if (bag && bag->money > 0 && DistanceXZ(bag->position, a->position) < kCollectorRetake) {
+                a->carryingMoney += bag->money;
+                mWorld->RemoveCrate(c.bag);
+            }
+            c.bag = 0;
+        }
+        if (a->IsMoving() || a->targetId) continue;
+        if (c.delivering && (c.safehouse < 0 || mBusinesses[(size_t)c.safehouse].owner != family)) {
+            c.delivering = false;   // the safehouse is no longer the family's: back to the business (state 0)
+            CollectorGoTo(*a, c, time);
+            continue;
+        }
+        const Business& target = mBusinesses[(size_t)(c.delivering ? c.safehouse : c.business)];
+        const bool there = InBusiness(target, a->position) || DistanceXZ(a->position, target.entrance) < kCollectorArrive ||
+                           DistanceXZ(a->position, c.goal) < 1.5f;
+        if (!there) {
+            CollectorGoTo(*a, c, time);
+            continue;
+        }
+        if (!c.delivering) {
+            // state 3: he empties the family's share of the till, then takes it to the nearest safehouse (state 4)
+            int amount = 0;
+            if (home.owner == family) std::swap(amount, home.ownerTill);
+            if (home.extortioner == family) {
+                amount += home.extortTill;
+                home.extortTill = 0;
+            }
+            a->carryingMoney += amount;
+            if (amount > 0)
+                LogInfo("economy: the collector of %s takes $%d at %.0f s (at %.0f, %.0f)", home.Name().c_str(), amount, time,
+                        a->position.x, a->position.z);
+            c.safehouse = NearestSafehouse(family, a->position);
+            if (c.safehouse < 0) {
+                c.retryAt = time + kCollectorRetry;   // state 8: he waits for one
+                continue;
+            }
+            c.delivering = true;
+            CollectorGoTo(*a, c, time);
+        } else {
+            // state 5: the money goes to the family, a "$" over the safehouse for yours; back to the business
+            const int amount = a->carryingMoney;
+            a->carryingMoney = 0;
+            if (amount > 0) {
+                const int kept = onCollect ? onCollect(family, amount) : amount;
+                if (kept > 0) mEvents.push_back({EconomyEvent::Kind::Collected, a->position, kept, family});
+                LogInfo("economy: the collector of %s brings $%d to %s (family %d keeps $%d) at %.0f s", home.Name().c_str(), amount,
+                        target.Name().c_str(), family, kept, time);
+            }
+            c.delivering = false;
+            CollectorGoTo(*a, c, time);
         }
     }
 }
@@ -880,18 +1271,27 @@ void Economy::UpdateWorkers(Business& b, float time) {
     }
     if ((int)b.workers.size() >= b.workerSpots || time < b.workerCallAt) return;
     b.workerCallAt = time + kWorkerCallSeconds;
-    // the nearest passer-by who is free
+    // who comes: the worker type's WorkerReplacement (0x5773b0: a distiller was a GUNMAN, a dancer a STREETGIRL ...) -
+    // the nearest free one of that type, else one who comes along the street (0x579200 sends one); without a
+    // replacement type the nearest passer-by who is free
+    std::string replacement;
+    if (const CharacterType* worker = GetCharacters().Get(b.workerType)) replacement = worker->Stats().workerReplacement;
     Agent* best = nullptr;
     float bestDistance = kWorkerReach;
     for (Agent& a : mWorld->Agents()) {
         if (a.team != Team::Civilian || a.police || a.Muscle() || a.workerOf >= 0 || !a.alive || a.fleeing || a.stationary ||
             a.InVehicle() || a.family >= 0)
             continue;
+        if (!replacement.empty() && ToUpper(a.type->Id()) != replacement) continue;
         const float d = DistanceXZ(a.position, b.entrance);
         if (d < bestDistance) {
             bestDistance = d;
             best = &a;
         }
+    }
+    if (!best && !replacement.empty()) {
+        const Vec3 street = mWorld->Nav().RandomWalkable(mRandom, b.entrance, kWorkerReach * 0.5f);
+        if (!InBusiness(b, street, 1.f)) best = mWorld->Spawn(replacement, Team::Civilian, street, 0.f);
     }
     Vec3 spot;
     if (!best || !RandomSpotInside(b, false, spot)) return;
@@ -913,16 +1313,28 @@ void Economy::Write(SaveWriter& out) const {
     for (const auto& [family, value] : mRespect) respect += (respect.empty() ? "" : ",") + std::to_string(family) + ":" + std::to_string((int)value);
     out.Set("Respect", respect);
     for (const Business& b : mBusinesses) {
-        if (b.owner == kNoFamily && b.extortioner == kNoFamily && b.earnedTotal == 0 && !b.serveLiquor) continue;
+        if (b.owner == kNoFamily && b.extortioner == kNoFamily && b.earnedTotal == 0 && !b.serveLiquor && !b.destroyed &&
+            b.recruitOff.empty())
+            continue;
         out.Section("Business" + std::to_string(b.front));   // keyed by the front's building id
         out.Set("Owner", b.owner);
         out.Set("Extortioner", b.extortioner);
         out.Set("Share", b.extortShare);
-        out.Set("OwnerTill", b.ownerTill);
-        out.Set("ExtortTill", b.extortTill);
+        // the money a collector is carrying goes back into the till (collectors are called again after loading)
+        int carried = 0;
+        if (const Agent* c = b.collectorId ? mWorld->FindAgent(b.collectorId) : nullptr; c && c->alive) carried = c->carryingMoney;
+        const bool ownerCollects = b.owner != kNoFamily;
+        out.Set("OwnerTill", b.ownerTill + (ownerCollects ? carried : 0));
+        out.Set("ExtortTill", b.extortTill + (ownerCollects ? 0 : carried));
         out.Set("Earned", b.earnedPeriod);
         out.Set("Total", b.earnedTotal);
         if (b.serveLiquor) out.Set("Liquor", 1);
+        if (b.destroyed) out.Set("Destroyed", 1);
+        if (!b.recruitOff.empty()) {
+            std::string off;
+            for (const std::string& t : b.recruitOff) off += (off.empty() ? "" : ",") + t;
+            out.Set("RecruitOff", off);
+        }
     }
 }
 
@@ -946,6 +1358,12 @@ void Economy::Read(const IniFile& save) {
         b->earnedPeriod = s.GetInt("earned");
         b->earnedTotal = s.GetInt("total");
         b->serveLiquor = s.GetInt("liquor") != 0;
+        b->recruitOff.clear();
+        for (const std::string& t : SplitList(s.Get("recruitoff"))) b->SetRecruit(t, false);
+        if (s.GetInt("destroyed") != 0) {
+            b->destroyed = true;
+            b->hasCounter = false;
+        }
     }
 }
 

@@ -64,6 +64,11 @@ public:
     Vec3 RandomWalkable(Random& random, const Vec3& centre, float radius) const;
     /// Waypoints from `from` to (the walkable point nearest) `to`; empty if unreachable.
     std::vector<Vec3> FindPath(const Vec3& from, const Vec3& to, int maxExpandedNodes = 160000) const;
+    /// A man at `from` could walk to the walkable cell of `to` (the same connected area; no path is searched).
+    bool Reachable(const Vec3& from, const Vec3& to) const;
+    /// Reachable among the `maxCells` walkable cells nearest `from` by walking (a flood fill, kept for the next call
+    /// from the same cell): "near enough to the door" without a path search per candidate spot.
+    bool ReachableWithin(const Vec3& from, const Vec3& to, int maxCells) const;
     /// Ground height under a point: the floor of an opened building (its model's "inside height" layer - sunken
     /// shops, steps, raised parts), else the ground tile's height. Smooth between cells (bilinear), so people walk
     /// up and down steps.
@@ -96,6 +101,21 @@ private:
     std::vector<float> mTileHeight;      // per tile
     std::vector<float> mFloor;           // per cell: an opened building's floor height (NaN = none)
     std::vector<TileCoord> mRoadTiles;
+
+    // path finding (milestone 9D.12): which walkable cells are connected, worked out again after the grid changed,
+    // so a path to a cell that cannot be reached fails at once instead of searching the whole map; and the search's
+    // per-cell arrays, kept between searches (a stamp tells which entries belong to the current one)
+    void UpdateComponents() const;
+    uint32_t mVersion = 1;                       // bumped by every change of the walk grid or its obstacles
+    mutable uint32_t mComponentsVersion = 0;
+    mutable std::vector<int> mComponent;         // per cell: its connected area (-1 = not walkable)
+    mutable std::vector<float> mSearchCost;
+    mutable std::vector<int> mSearchParent;
+    mutable std::vector<uint32_t> mSearchStamp;
+    mutable uint32_t mSearchGeneration = 0;
+    mutable int mFloodStart = -1, mFloodLimit = 0;
+    mutable uint32_t mFloodVersion = 0;
+    mutable std::vector<uint8_t> mFlooded;
 };
 
 /// Tile coordinate containing a world position.

@@ -9,6 +9,7 @@
 #include "render/model_cache.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <cmath>
 
 namespace reborn {
@@ -108,13 +109,33 @@ VehicleType* VehicleLibrary::Get(const std::string& idIn, ModelCache& models) {
         type->id = id;
         type->model = entry->model;
         IniFile ini;
+        // 0x4df710: TOWNCAR, HUMVEE, VIPER, CHRYSLER, TRUCK and POLICE have their own engine, the rest the mini's
+        static const char* const kEngines[][2] = {{"towncar", "towncar"}, {"humvee", "hummer"}, {"viper", "viper"},
+                                                  {"chrysler", "chrysler"}, {"truck", "truck"}, {"police", "police"}};
+        const std::string iniName = ToLower(std::filesystem::path(entry->propertiesIni).stem().string());
+        for (const auto& engine : kEngines)
+            if (iniName == engine[0]) type->engineSound = std::string("data/sound/vehicle/") + engine[1] + ".wav";
         if (!entry->propertiesIni.empty() && ini.Load(entry->propertiesIni)) {
             type->maxSpeed = ini.GetFloat("engine", "maxenginespeed", type->maxSpeed);
             type->minSpeed = ini.GetFloat("engine", "minenginespeed", type->minSpeed);
             type->acceleration = ini.GetFloat("engine", "engineacceleration", type->acceleration);
             type->slowDown = ini.GetFloat("engine", "engineslowdown", type->slowDown);
             type->maxSteerAngle = ini.GetFloat("steering", "maxsteerangle", type->maxSteerAngle);
+            type->lightPosition = Vec3(ini.GetFloat("visual", "lightposx", type->lightPosition.x),
+                                       ini.GetFloat("visual", "lightposy", type->lightPosition.y),
+                                       ini.GetFloat("visual", "lightposz", type->lightPosition.z));
             type->turnSpeed = ini.GetFloat("steering", "turnspeed", type->turnSpeed);
+            type->exhaustPosition = Vec3(ini.GetFloat("visual", "exhaustposx", type->exhaustPosition.x),
+                                         ini.GetFloat("visual", "exhaustposy", type->exhaustPosition.y),
+                                         ini.GetFloat("visual", "exhaustposz", type->exhaustPosition.z));
+            type->exhaustColor = Vec3(ini.GetFloat("visual", "exhaustcolorr", 45) / 255.f,
+                                      ini.GetFloat("visual", "exhaustcolorg", 45) / 255.f,
+                                      ini.GetFloat("visual", "exhaustcolorb", 45) / 255.f);
+            type->exhaustAlpha = ini.GetFloat("visual", "exhaustcolora", 30) / 255.f;
+            type->exhaustGravity = ini.GetFloat("visual", "exhaustgravity", -3.f);   // 0x4df710 defaults
+            type->exhaustDecay = ini.GetFloat("visual", "exhaustdecayspeed", 2.f);
+            type->exhaustRaise = ini.GetFloat("visual", "exhaustraisetime", 0.3f);
+            type->exhaustVertical = ini.GetFloat("visual", "exhaustvertical", 0.f) != 0.f;
         }
         type->gpu = models.Get(type->model);
         MeasureModel(*type);

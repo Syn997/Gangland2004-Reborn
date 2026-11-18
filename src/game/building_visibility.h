@@ -14,6 +14,11 @@
 //              cut open instead - shown Open, with its interior.
 //  * Closed    everything else: the complete building.
 //
+//  * Under the cursor (Reborn, milestone G.4, the user's request; the original's pass in gangland.exe 0x533af0 has
+//              no mouse rule): a building the cursor has pointed at for kHoverDelay is cut like one in the way
+//              (Open when explored, else CutAway). The pointing test uses the building's full height, so it stays
+//              cut while the cursor is over where the building stands, even over the street seen through it.
+//
 //  A two-part business (a "_front" and a "_back" model, e.g. the 2x4 safehouse or a restaurant with its
 //  speak-easy) is one building in the original: both halves always share the state of either.
 //
@@ -39,6 +44,19 @@ public:
     /// `cutAway`: the camera cut-away (a setting; the original always does it).
     void Update(const RtsCamera& camera, const std::vector<Vec3>& viewers, bool cutAway);
 
+    /// The view ray under the mouse cursor (milestone G.4); `valid` false when there is none (menus, cursor
+    /// outside the window). `seconds`: a running clock. Applied by the next Update.
+    void SetCursor(bool valid, const Vec3& origin, const Vec3& direction, double seconds);
+    /// The top of every building in the world (metres; Renderer::BuildingTops), for the cursor test.
+    void SetHeights(const std::vector<float>& tops) { mTops = tops; }
+    /// Milestone P.2: the building a view ray hits first, as the buildings are drawn now - a closed one up to its
+    /// top, a cut-away or open one up to its ground floor (kGroundFloorTop) - or -1 (the ray hits the street).
+    int Pick(const Vec3& origin, const Vec3& direction) const;
+    static constexpr float kGroundFloorTop = 3.f;   // the ground floor walls of a cut or open building
+    /// The building the cursor points at (after the delay), or -1.
+    int Hovered() const { return mHoverOpen ? mHovered : -1; }
+    static constexpr double kHoverDelay = 0.25;   // seconds, so sweeping the mouse over the city does not flicker
+
     const std::vector<BuildingView>& Views() const { return mViews; }
     /// The building whose room contains `point`, or -1.
     int BuildingAt(const Vec3& point) const;
@@ -56,6 +74,14 @@ private:
     std::vector<Room> mRooms;
     std::vector<BuildingView> mViews;
     std::vector<bool> mExplored;
+    std::vector<float> mTops;
+    bool mCursorValid = false;
+    Vec3 mCursorOrigin, mCursorDirection;
+    double mCursorTime = 0;
+    int mHovered = -1;
+    double mHoverSince = 0;
+    bool mHoverOpen = false;
+    int BuildingUnderCursor() const;
 };
 
 }  // namespace reborn

@@ -6,6 +6,8 @@
 //    character        kCharacterVertex      + kLitFragment     morphs between two key frames
 //    shadow           kShadowVertex         + kShadowFragment  depth only, from the sun
 //    characterShadow  kCharacterShadowVertex+ kShadowFragment
+//    crowd            kCrowdVertex          + InstancedLitFragment()   people in batches (milestone G.3)
+//    crowdShadow      kCrowdShadowVertex    + kShadowFragment
 //
 //  Vertex attributes: 0 position, 1 normal, 2 uv; characters add 3 position B, 4 normal B
 //  (position A/B = the two key frames around the current time, mixed by uLerp).
@@ -22,5 +24,25 @@ extern const char* const kCharacterShadowVertex;
 extern const char* const kShadowFragment;
 extern const char* const kSpriteVertex;     // sprites: tracers, sparks (SpriteDraw), additive
 extern const char* const kSpriteFragment;
+// Milestone G.3: one draw call per character type, skin and material for every man who shares them. The key frames
+// come from the type's frame texture buffer (uFrames, floats: frames x vertices x {position, normal}); per man
+// (instance attributes): 5 = position xyz + yaw, 6 = frame A, frame B, lerp, glow, 7 = colour.
+extern const char* const kCrowdVertex;
+extern const char* const kCrowdShadowVertex;
+/// kLitFragment with uColor / uEmissive taken from the vertex shader (per man) instead of uniforms.
+const char* InstancedLitFragment();
+// Milestone G.6, the remastered look (render/post_process.h): a full-screen triangle and its passes.
+extern const char* const kFullscreenVertex;
+extern const char* const kSsaoFragment;
+extern const char* const kBrightFragment;
+extern const char* const kBlurFragment;
+extern const char* const kCompositeFragment;
+// Milestone G.8: AMD FidelityFX Super Resolution 1 (MIT licence, see docs/third_party_fsr1.txt), its 32-bit paths:
+// EASU (edge-adaptive upscale, OpenGL 4.0 textureGather) and RCAS (sharpening).
+extern const char* const kFsrEasuFragment;
+extern const char* const kFsrRcasFragment;
+// Milestone G.10: rain streaks and splashes, made in the vertex shader from the drop's number (no vertex data).
+extern const char* const kRainVertex;
+extern const char* const kRainFragment;
 
 }  // namespace reborn::shaders

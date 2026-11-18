@@ -51,6 +51,35 @@ inline constexpr uint32_t kLeaderInOffice = 0x689340;
 inline constexpr uint32_t kNeedToTalk = 0x694db0;
 inline constexpr uint32_t kOnIt = 0x694e28;
 inline constexpr uint32_t kBossDead = 0x68e01c;         // "<boss> is dead! ..." (names Vincenzo)
+// the Bomber's actions (help texts, table 0x66f144)
+inline constexpr uint32_t kPlaceTimebomb = 0x688fc0;
+inline constexpr uint32_t kDisarmBomb = 0x688f58;
+// the Businessman and the Lawyer (0x4a3040, 0x4f3d60)
+inline constexpr uint32_t kBribeCivilian = 0x688f20;   // "Bribe civilian - Cost: $1000"
+inline constexpr uint32_t kLowOnCash = 0x68b52c;
+// a dead man's crate (0x4877b0): "YOU GOT %d BULLETS!" ... per family stock 0-5
+// the character info window (milestone P.6, 0x455370 / 0x455670) and recruitment on / off (0x428b20)
+inline constexpr uint32_t kHelpSkillBar = 0x686c0c;     // "Health and Skill Level Progress. Left Click For Details."
+inline constexpr uint32_t kXpProgress = 0x686ca8;       // "XP PROGRESS"
+inline constexpr uint32_t kHealthLabel = 0x686ca0;      // "Health:"
+inline constexpr uint32_t kXpLabel = 0x6850b4;          // "XP:"
+inline constexpr uint32_t kXpToNext = 0x686c8c;         // "XP To Next Level:"
+inline constexpr uint32_t kCombatLevelTitle = 0x686c7c;   // "COMBAT LEVEL"
+inline constexpr uint32_t kLeadershipLevelTitle = 0x686c68;
+inline constexpr uint32_t kBusinessLevelTitle = 0x686c58;
+inline constexpr uint32_t kDisableRecruit = 0x685670;   // "Disable recruitment of %s"
+inline constexpr uint32_t kEnableRecruit = 0x68568c;    // "Enable recruitment of %s"
+// the Chief of Police (milestone P.8; his update 0x49c970, the talk 0x4ba5b0, the answer 0x49ea90)
+inline constexpr uint32_t kChiefWaiting = 0x68a468;     // "Chief of Police is waiting in your safehouse!"
+inline constexpr uint32_t kChiefImpatient = 0x68a440;   // "Chief of Police is getting impatient!"
+inline constexpr uint32_t kChiefName = 0x68b9dc;        // "Chief Of Police"
+inline constexpr uint32_t kChiefTaxes = 0x68b9ec;       // "Pay your 'taxes'"
+inline constexpr uint32_t kChiefDemand = 0x68b898;      // "Hello there you old Scoundrel! ... $3000 ..."
+inline constexpr uint32_t kChiefPay = 0x68b87c;         // "Here you are!"
+inline constexpr uint32_t kChiefRefuse = 0x68b88c;      // "Forget it!"
+// a money bag (MoneyBag 0x488b90, milestone P.5): "You found $ %d!"
+inline constexpr uint32_t kFoundMoney = 0x689ad4;
+inline constexpr uint32_t kCrateGot[6] = {0x689a48, 0x689a2c, 0x689a0c, 0x6899f8, 0x6899e0, 0x6899cc};
 // winning and losing (World::UpdateWinningCriteria 0x5bdf00)
 inline constexpr uint32_t kYouDied = 0x699ca4;
 inline constexpr uint32_t kSafehouseLostFinal = 0x699c84;
@@ -72,12 +101,39 @@ inline constexpr uint32_t kHelpStand = 0x68589c;        // [F3] Change to Stand 
 inline constexpr uint32_t kHelpCrouch = 0x685880;       // [F3] Change to Crouch        (icon "stand")
 inline constexpr uint32_t kHelpCrouchAll = 0x68585c;    // [F3] Change All to Crouch    (icon "sit_slash_stand")
 inline constexpr uint32_t kHelpSecondaryAttack = 0x68582c;   // [F4] Change to secondary attack (icon "primaryattack")
+inline constexpr uint32_t kHelpPrimaryAttack = 0x6857fc;     // [F4] Change to primary attack   (icon "secondaryattack")
+inline constexpr uint32_t kHelpPrimaryAll = 0x6857c8;        // [F4] Change all to primary attack (icon "primary_slash_secondaryattack")
 // goods (game/goods.h)
 inline constexpr uint32_t kHelpLiquor = 0x6856bc;       // [F4] Toggle whether liquor is used or not in the speak-easy
 inline constexpr uint32_t kDeliverPerMinute = 0x684744; // Deliver: %d / minute (the weapon shop)
 inline constexpr uint32_t kStoleLiquor = 0x68a684;      // You stole %d liquer (sic)
 inline constexpr uint32_t kStoleAmmo = 0x68a640;        // You stole a total of %d ammunition
 inline constexpr uint32_t kNothingToSteal = 0x68a698;   // Nothing to steal!
+// milestone 10.2: the SKIRMISH screen (main menu 0x458d20, lobby slots 0x41d9a0 / 0x41db00, profile view 0x46da40)
+inline constexpr uint32_t kSkirmish = 0x687070;         // SKIRMISH
+inline constexpr uint32_t kSlotNoCpu = 0x684dd0;        // NO CPU
+inline constexpr uint32_t kSlotWeak = 0x684e08;         // Weak Computer       (AI level 1)
+inline constexpr uint32_t kSlotLocal = 0x684df8;        // Local Computer      (AI level 2)
+inline constexpr uint32_t kSlotNormal = 0x684de8;       // Normal Computer     (AI level 3)
+inline constexpr uint32_t kSlotHard = 0x684dd8;         // Hard Computer       (AI level 4)
+inline constexpr uint32_t kSlotPlayer = 0x684d98;       // PLAYER
+inline constexpr uint32_t kSelectedBoss = 0x687e28;     // Selected Multiplayer Boss
+inline constexpr uint32_t kBestWeapon = 0x687e18;       // Best Weapon:
+inline constexpr uint32_t kPrimarySkill = 0x687e08;     // Primary Skill:
+inline constexpr uint32_t kSecondarySkill = 0x687df4;   // Secondary Skill:
+inline constexpr uint32_t kWeakness = 0x687de8;         // Weakness:
+/// The four brothers as the profile view shows them (0x46da40, profile key Hero 0..3): name, best weapon,
+/// primary skill, secondary skill, weakness, description.
+struct BossTexts {
+    const char* id;   // character type
+    uint32_t name, weapon, primary, secondary, weakness, description;
+};
+inline constexpr BossTexts kBosses[4] = {
+    {"MARIO", 0x68851c, 0x688510, 0x688504, 0x6884f8, 0x6884e8, 0x6883fc},    // Tommy Gun, Leadership, Business, Low Accuracy
+    {"SONNY", 0x6883f4, 0x6883e4, 0x6883dc, 0x6884f8, 0x6883cc, 0x6882e8},    // Two Tommy Guns, Combat, Business, Bad Leadership
+    {"ROMANO", 0x6882e0, 0x6882d0, 0x6884f8, 0x6883dc, 0x6882c0, 0x6881d0},   // Sniper Rifle, Business, Combat, Low Hitpoints
+    {"ANGELO", 0x6881c8, 0x6881c0, 0x688504, 0x6884f8, 0x6881b4, 0x6880dc},   // Shotgun, Leadership, Business, Low Stamina
+};
 }  // namespace text
 
 }  // namespace reborn

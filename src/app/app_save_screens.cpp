@@ -114,6 +114,7 @@ bool App::WriteThumbnail(const std::string& path) const {
 }
 
 void App::PerformPendingSave() {
+    const Uint64 started = SDL_GetPerformanceCounter();
     const std::string kind = mPendingSaveKind, overwrite = mPendingSavePath;
     mPendingSaveKind.clear();
     mPendingSavePath.clear();
@@ -150,6 +151,7 @@ void App::PerformPendingSave() {
     out.Set("Created", NowText());
     out.Set("PlayTime", mMode->PlayTime());
     out.Set("Hour", mClock.hour);
+    out.Set("Day", mClock.day);   // milestone G.10: the day's weather (and the original's daylight table)
     out.Set("ClockSpeed", mClock.speed);
     char camera[96];
     std::snprintf(camera, sizeof(camera), "%.2f,%.2f,%.4f,%.4f,%.2f", mCamera.target.x, mCamera.target.z, mCamera.yaw,
@@ -164,9 +166,9 @@ void App::PerformPendingSave() {
     WriteThumbnail(thumbnail);
     mUi->ForgetFile(thumbnail);
     Toast(kind == "autosave" ? "Autosaved" : kind == "quicksave" ? "Quick saved (F9 to load)" : "Game saved");
-    LogInfo("saved %s", path.c_str());
-
     RefreshSaves(true);
+    LogInfo("saved %s (%.0f ms with the save list)", path.c_str(),
+            1000.0 * (double)(SDL_GetPerformanceCounter() - started) / (double)SDL_GetPerformanceFrequency());
     if (mScreen == Screen::SaveGame)   // highlight the save that was just written (row 0 is "new")
         for (size_t i = 0; i < mSaves.size(); ++i)
             if (mSaves[i].path == path) mSaveSelected = (int)i + 1;

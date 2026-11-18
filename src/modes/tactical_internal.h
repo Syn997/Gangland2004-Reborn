@@ -34,14 +34,20 @@ inline const char* const kShopBackground = "data/user_interface/buy_weapons/back
 inline const char* const kShopMarker = "data/user_interface/buy_weapons/weaponmarker.png";
 inline const char* const kBeautyTypes[] = {"SPOUSESEDUCTIVE", "SPOUSEINTELLECTUAL", "SPOUSESPORTY"};
 inline constexpr float kDealDistance = 2.6f;    // a unit this close to the store manager starts talking
-inline constexpr float kDealLeaveDistance = 6.f;
+inline constexpr float kTestDialogSeconds = 6.f;   // automated tests close an open dialog after this
 inline constexpr Uint32 kDoubleClickMs = 350;
 inline constexpr int kDragThresholdPixels = 8;
 inline constexpr float kMarkerSeconds = 1.2f;
 inline constexpr float kMessageSeconds = 3.f;
 inline constexpr float kInteriorFadeSpeed = 6.f;     // the street darkens / brightens in about 0.4 s
 inline constexpr float kMinimapReveal = 18.f;       // metres around your men the minimap's fog lifts (Reborn)
-inline constexpr float kMinimapEnemySight = 30.f;   // enemies this close to one of your men show as red dots
+inline constexpr float kMinimapEnemySight = 30.f;
+// a bribed civilian uncovers VisualRange / 5 tiles in the original (255 m for civilians: the whole district at once);
+// Reborn takes the gangsters' 30 m
+inline constexpr float kBribedReveal = 30.f;
+// ammunition of a man without a family (Reborn): explosives and gas for this many magazines
+inline constexpr int kExplosivesPool = 4, kChemicalsPool = 5;
+inline constexpr int kOwnThrowMagazines = 2;   // enemies this close to one of your men show as red dots
 inline constexpr float kDegrees = kPi / 180.f;
 
 inline bool ParseXZ(const std::string& text, Vec3& out) {

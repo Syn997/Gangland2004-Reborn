@@ -26,6 +26,7 @@ constexpr float kRoomMargin = 0.3f;         // a unit in the doorway already cou
 // stand in the way; those are cut too.
 constexpr float kBlockBottom = 1.0f, kBlockTop = 40.f;   // heights of a building's box that can block
 constexpr float kRayAspect = 1.8f;                      // covers wide screens
+constexpr float kDefaultTop = 10.f;                     // a building whose height the renderer did not give
 
 /// Does the segment from a to b pass through the box (slab test)?
 bool SegmentHitsBox(const Vec3& a, const Vec3& b, const float lo[3], const float hi[3]) {
@@ -104,6 +105,67 @@ void BuildingVisibility::Init(const Level& level) {
     LogInfo("BuildingVisibility: %zu buildings, %ld with a room", mRooms.size(), withRoom);
 }
 
+void BuildingVisibility::SetCursor(bool valid, const Vec3& origin, const Vec3& direction, double seconds) {
+    mCursorValid = valid;
+    mCursorOrigin = origin;
+    mCursorDirection = direction;
+    mCursorTime = seconds;
+}
+
+// The nearest building whose box (its tiles, from the ground to its top) the cursor's ray passes through.
+int BuildingVisibility::BuildingUnderCursor() const {
+    if (!mCursorValid) return -1;
+    const Vec3 end = mCursorOrigin + mCursorDirection * 2000.f;
+    int best = -1;
+    float bestDistance = 1e30f;
+    for (size_t i = 0; i < mRooms.size(); ++i) {
+        const Room& r = mRooms[i];
+        if (r.footMaxX <= r.footMinX) continue;
+        const float top = i < mTops.size() && mTops[i] > 0.5f ? mTops[i] : kDefaultTop;
+        const float lo[3] = {r.footMinX, -0.5f, r.footMinZ}, hi[3] = {r.footMaxX, top, r.footMaxZ};
+        if (!SegmentHitsBox(mCursorOrigin, end, lo, hi)) continue;
+        const Vec3 centre((r.footMinX + r.footMaxX) * 0.5f, top * 0.5f, (r.footMinZ + r.footMaxZ) * 0.5f);
+        const float distance = Length(centre - mCursorOrigin);
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            best = (int)i;
+        }
+    }
+    return best;
+}
+
+int BuildingVisibility::Pick(const Vec3& origin, const Vec3& direction) const {
+    const Vec3 end = origin + direction * 2000.f;
+    const float from[3] = {origin.x, origin.y, origin.z}, d[3] = {end.x - origin.x, end.y - origin.y, end.z - origin.z};
+    int best = -1;
+    float bestT = 1e30f;
+    for (size_t i = 0; i < mRooms.size(); ++i) {
+        const Room& r = mRooms[i];
+        if (r.footMaxX <= r.footMinX) continue;
+        float top = i < mTops.size() && mTops[i] > 0.5f ? mTops[i] : kDefaultTop;
+        if (i < mViews.size() && mViews[i] != BuildingView::Closed) top = std::min(top, kGroundFloorTop);
+        const float lo[3] = {r.footMinX, -0.5f, r.footMinZ}, hi[3] = {r.footMaxX, top, r.footMaxZ};
+        float t0 = 0, t1 = 1;   // where the segment enters and leaves the box
+        bool hit = true;
+        for (int k = 0; k < 3 && hit; ++k) {
+            if (std::fabs(d[k]) < 1e-6f) {
+                hit = from[k] >= lo[k] && from[k] <= hi[k];
+                continue;
+            }
+            float n = (lo[k] - from[k]) / d[k], f = (hi[k] - from[k]) / d[k];
+            if (n > f) std::swap(n, f);
+            t0 = std::max(t0, n);
+            t1 = std::min(t1, f);
+            hit = t0 <= t1;
+        }
+        if (hit && t0 < bestT) {
+            bestT = t0;
+            best = (int)i;
+        }
+    }
+    return best;
+}
+
 int BuildingVisibility::BuildingAt(const Vec3& p) const {
     for (size_t i = 0; i < mRooms.size(); ++i) {
         const Room& r = mRooms[i];
@@ -168,6 +230,14 @@ void BuildingVisibility::Update(const RtsCamera& camera, const std::vector<Vec3>
                 }
         }
     }
+    // the building under the cursor (milestone G.4), once pointed at long enough
+    const int hovered = BuildingUnderCursor();
+    if (hovered != mHovered) {
+        mHovered = hovered;
+        mHoverSince = mCursorTime;
+    }
+    mHoverOpen = hovered >= 0 && mCursorTime - mHoverSince >= kHoverDelay;
+    if (mHoverOpen) mViews[hovered] = std::max(mViews[hovered], mExplored[hovered] ? BuildingView::Open : BuildingView::CutAway);
     for (const Vec3& p : viewers) {
         const int building = BuildingAt(p);
         if (building >= 0) mViews[building] = BuildingView::Open;

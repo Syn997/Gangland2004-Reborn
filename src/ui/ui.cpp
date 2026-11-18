@@ -30,10 +30,16 @@ const char* const kUiVertex = R"GLSL(
 #version 330 core
 layout(location = 0) in vec2 aPosition;   // window pixels, origin top left
 layout(location = 1) in vec2 aUv;
+layout(location = 2) in vec4 aColor;
+layout(location = 3) in float aCoverage;  // 1 = single-channel font atlas: red is the alpha
 uniform vec2 uScreen;
 out vec2 vUv;
+out vec4 vColor;
+out float vCoverage;
 void main() {
     vUv = aUv;
+    vColor = aColor;
+    vCoverage = aCoverage;
     gl_Position = vec4(aPosition.x / uScreen.x * 2.0 - 1.0, 1.0 - aPosition.y / uScreen.y * 2.0, 0.0, 1.0);
 }
 )GLSL";
@@ -41,14 +47,14 @@ void main() {
 const char* const kUiFragment = R"GLSL(
 #version 330 core
 in vec2 vUv;
+in vec4 vColor;
+in float vCoverage;
 uniform sampler2D uTexture;
-uniform vec4 uColor;
-uniform float uCoverage;    // 1 = single-channel font atlas: red is the alpha
 out vec4 oColor;
 void main() {
     vec4 t = texture(uTexture, vUv);
-    if (uCoverage > 0.5) t = vec4(1.0, 1.0, 1.0, t.r);
-    oColor = t * uColor;
+    if (vCoverage > 0.5) t = vec4(1.0, 1.0, 1.0, t.r);
+    oColor = t * vColor;
 }
 )GLSL";
 
@@ -108,11 +114,15 @@ bool Ui::Init() {
     glBindVertexArray(mVao);
     glGenBuffers(1, &mVbo);
     glBindBuffer(GL_ARRAY_BUFFER, mVbo);
-    glBufferData(GL_ARRAY_BUFFER, 6 * 4 * sizeof(float), nullptr, GL_DYNAMIC_DRAW);
+    constexpr GLsizei stride = 9 * sizeof(float);
     glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (const void*)0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, (const void*)0);
     glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (const void*)(2 * sizeof(float)));
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (const void*)(2 * sizeof(float)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, (const void*)(4 * sizeof(float)));
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride, (const void*)(8 * sizeof(float)));
     glBindVertexArray(0);
 
     const uint8_t white[4] = {255, 255, 255, 255};
@@ -266,25 +276,43 @@ void Ui::Begin(int drawableWidth, int drawableHeight, const UiInput& input) {
 }
 
 void Ui::End() {
+    Flush();
+    mLastDrawCalls = mDrawCalls;
+    mDrawCalls = 0;
     glBindVertexArray(0);
     glDisable(GL_BLEND);
     glEnable(GL_DEPTH_TEST);
 }
 
 void Ui::SetAdditive(bool additive) {
+    Flush();
     glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
 }
 
 void Ui::Quad(GLuint texture, float x, float y, float w, float h, float u0, float v0, float u1, float v1,
               UiColor c, bool coverageTexture) {
     const float X = ToPixelX(x), Y = ToPixelY(y), W = w * mScale, H = h * mScale;
-    const float vertices[24] = {X, Y, u0, v0,     X + W, Y, u1, v0,     X + W, Y + H, u1, v1,
-                                X, Y, u0, v0,     X + W, Y + H, u1, v1, X, Y + H, u0, v1};
-    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_DYNAMIC_DRAW);
-    glBindTexture(GL_TEXTURE_2D, texture);
-    mProgram.Set("uColor", c.r, c.g, c.b, c.a);
-    mProgram.Set("uCoverage", coverageTexture ? 1.f : 0.f);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
+    if (texture != mBatchTexture) {
+        Flush();
+        mBatchTexture = texture;
+    }
+    const float k = coverageTexture ? 1.f : 0.f;
+    const float corners[6][4] = {{X, Y, u0, v0}, {X + W, Y, u1, v0}, {X + W, Y + H, u1, v1},
+                                 {X, Y, u0, v0}, {X + W, Y + H, u1, v1}, {X, Y + H, u0, v1}};
+    for (const auto& v : corners) mBatch.insert(mBatch.end(), {v[0], v[1], v[2], v[3], c.r, c.g, c.b, c.a, k});
+}
+
+void Ui::Flush() {
+    if (mBatch.empty()) return;
+    glBindVertexArray(mVao);
+    glBindBuffer(GL_ARRAY_BUFFER, mVbo);
+    // a fresh store for every batch (the driver need not wait for the previous draw)
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(mBatch.size() * sizeof(float)), mBatch.data(), GL_STREAM_DRAW);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, mBatchTexture);
+    glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(mBatch.size() / 9));
+    ++mDrawCalls;
+    mBatch.clear();
 }
 
 void Ui::Rect(float x, float y, float w, float h, UiColor color) {

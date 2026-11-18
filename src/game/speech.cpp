@@ -14,7 +14,6 @@ namespace reborn {
 
 namespace {
 
-constexpr float kHearingDistance = 45.f;   // metres: beyond this a man is not heard (Reborn)
 constexpr int kDialogPool = 4;
 
 std::string TypeKey(std::string id) {
@@ -72,15 +71,14 @@ bool Speech::Say(const Agent& speaker, int event, bool forPlayer, const Vec3& li
     if (auto last = mLast.find(key); last != mLast.end() && now - last->second < e.minInterval) return false;
     if (auto busy = mBusyUntil.find(speaker.id); busy != mBusyUntil.end() && now < busy->second) return false;
     if (!mRandom.Chance(e.probability)) return false;
-    // dialog lines are flat (pool 4); the others fade with the distance to where the camera looks
-    float volume = 1.f;
-    if (e.pool != kDialogPool) {
-        const float distance = DistanceXZ(speaker.position, listener);
-        if (distance > kHearingDistance) return false;
-        volume = 1.f - distance / kHearingDistance;
-    }
+    // dialog lines are flat (pool 4); the others are sounds in the world (0x50b720: type 2, not started more than
+    // 20 m from where the camera looks, quieter with the distance)
+    const bool placed = e.pool != kDialogPool;
+    if (placed && DistanceXZ(speaker.position, listener) > Audio::kCullDistance) return false;
     const Event::Line& line = (*lines)[mRandom.Index((int)lines->size())];
-    GetAudio().PlaySound("data/sound/voice/" + line.sample + ".ogg", volume);
+    const std::string sample = "data/sound/voice/" + line.sample + ".ogg";
+    if (placed) GetAudio().PlaySoundAt(sample, speaker.position.x, speaker.position.y + 1.6f, speaker.position.z, SoundKind::Speech);
+    else GetAudio().PlaySound(sample, 1.f);
     mLast[key] = now;
     mBusyUntil[speaker.id] = now + line.seconds;
     return true;

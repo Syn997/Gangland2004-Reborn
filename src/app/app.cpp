@@ -1,4 +1,5 @@
 // app/app.cpp - window, main loop, loading and input; see app.h
+#include "core/frame_probe.h"
 #include "app/app.h"
 
 #include "audio/audio.h"
@@ -57,12 +58,20 @@ bool App::CreateWindowAndContext() {
         LogError("window: %s", SDL_GetError());
         return false;
     }
-    mGlContext = SDL_GL_CreateContext(mWindow);
+    // milestone G.6: OpenGL 4.6 (4.5 accepted) for the remastered look, 3.3 for the original look on older cards
+    for (const int version : {46, 45, 33}) {
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, version / 10);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, version % 10);
+        mGlContext = SDL_GL_CreateContext(mWindow);
+        if (mGlContext) break;
+    }
     if (!mGlContext || !LoadGlFunctions()) {
         LogError("OpenGL 3.3 context failed: %s", SDL_GetError());
         return false;
     }
-    LogInfo("OpenGL: %s / %s", (const char*)glGetString(GL_VERSION), (const char*)glGetString(GL_RENDERER));
+    mGlVersion = GlVersion();
+    LogInfo("OpenGL: %s / %s (%d.%d)", (const char*)glGetString(GL_VERSION), (const char*)glGetString(GL_RENDERER),
+            mGlVersion / 10, mGlVersion % 10);
     return true;
 }
 
@@ -72,6 +81,8 @@ void App::LoadSettings() {
     // the command line wins for this run (and is not written back)
     if (mOptions.hasSize) mSettings.resolution = {mOptions.width, mOptions.height};
     if (mOptions.fullscreen) mSettings.displayMode = DisplayMode::Borderless;
+    if (!mOptions.look.empty()) mSettings.remaster = ToLower(mOptions.look) != "original";
+    if (mOptions.renderScale >= 0) mSettings.renderScale = mOptions.renderScale;
     // the language of the copy (or English); --language wins for this run
     GetLocalization().Select(mOptions.language.empty() ? mSettings.language : mOptions.language);
     GetLocalization().ReportMissing(mOptions.reportUntranslated);
@@ -85,6 +96,11 @@ void App::ApplySettings(bool display) {
     if (display && !mOptions.AutomatedTest()) ApplyDisplayMode(mWindow, mSettings.displayMode, mSettings.resolution);
     mActiveVSync = mOptions.AutomatedTest() ? ApplyVSync(VSyncMode::Off) : ApplyVSync(mSettings.vsync);
     mRenderSettings.shadows = mSettings.shadows;
+    mRenderSettings.remaster = mSettings.remaster;
+    mRenderSettings.smoothEdges = mSettings.smoothEdges;
+    mRenderSettings.occlusion = mSettings.occlusion;
+    mRenderSettings.glow = mSettings.glow;
+    mRenderSettings.renderScale = mSettings.renderScale / 100.f;
     GetAudio().SetMusicVolume(mSettings.musicVolume);
     GetAudio().SetSoundVolume(mSettings.effectsVolume);
 }
@@ -107,7 +123,10 @@ bool App::Init(const AppOptions& options, const ModManager& mods) {
     if (!CreateWindowAndContext()) return false;
     mRenderer = std::make_unique<Renderer>();
     mUi = std::make_unique<Ui>();
-    if (!mRenderer->Init() || !mUi->Init()) return false;
+    if (!mRenderer->Init(mGlVersion, (fs::u8path(mOptions.rebornRoot) / "shaders").u8string(),
+                         (fs::u8path(mOptions.rebornRoot) / "cache").u8string(), mOptions.dumpShaders) ||
+        !mUi->Init())
+        return false;
     if (!options.AutomatedTest()) {
         GetAudio().Init();
         SDL_ShowCursor(SDL_DISABLE);   // the game's own cursor is drawn instead
@@ -190,6 +209,23 @@ void App::HandleStartupOptions() {
         GoTo(Screen::CreateProfile);
     } else if (o.shotScreen == "campaign") {
         GoTo(Screen::Campaign);
+    } else if (o.shotScreen == "skirmish") {
+        OpenSkirmish();
+    } else if (o.shotScreen.rfind("skirmish:", 0) == 0) {
+        // tests: --screen skirmish:<map number>:<boss 0-3>:<AI levels, e.g. 4,0,1> starts it like the START button
+        OpenSkirmish();
+        const std::vector<std::string> parts = SplitList(o.shotScreen, ':');
+        if (parts.size() > 1) mSkirmishMap = std::atoi(parts[1].c_str());
+        if (parts.size() > 2) mSkirmishBoss = std::clamp(std::atoi(parts[2].c_str()), 0, 3);
+        if (mSkirmishMap >= 0 && mSkirmishMap < (int)mSkirmishMaps.size()) {
+            mSkirmishSlots.assign(mSkirmishMaps[mSkirmishMap].numPlayers - 1, 3);
+            if (parts.size() > 3) {
+                const std::vector<std::string> levels = SplitList(parts[3], ',');
+                for (size_t i = 0; i < levels.size() && i < mSkirmishSlots.size(); ++i)
+                    mSkirmishSlots[i] = std::clamp(std::atoi(levels[i].c_str()), 0, 4);
+            }
+            StartSkirmish();
+        }
     } else if (o.shotScreen == "load") {
         GoTo(Screen::LoadGame);
     }
@@ -225,6 +261,7 @@ GameContext App::Context() {
     if (mOptions.difficulty >= 0) ctx.difficulty = mOptions.difficulty;
     ctx.hudScale = mSettings.hudScale;
     ctx.debugOverlay = mDebugOverlay;
+    ctx.buildings = &mBuildingViews;
     return ctx;
 }
 
@@ -268,8 +305,10 @@ bool App::FinishLoading() {
     mRenderer->SetExploration(nullptr, 0, 0, 1, 0);   // no fog of war until a mode with your men sets it
     mBuildingViews.Init(mLevel);
     mRenderer->dynamics.clear();
+    mRenderer->lights.clear();
     mRenderer->characters.clear();
     mRenderer->portraits.clear();
+    mRenderer->modelViews.clear();
     mRenderSettings.time = 0;
 
     // camera: centre of the map unless the scenario or the command line says otherwise
@@ -288,6 +327,8 @@ bool App::FinishLoading() {
 
     mClock.hour = mScenario.hour >= 0 ? mScenario.hour : mLevel.StartHour();
     if (mOptions.hour >= 0) mClock.hour = mOptions.hour;
+    mClock.day = 0;
+    mWeather.Seed(WeatherSchedule::SeedOf(mLevel.Path()));
     mClock.speed = mScenario.timeSpeed;
 
     mMode = GameModeRegistry::Create(mScenario.type);
@@ -300,6 +341,7 @@ bool App::FinishLoading() {
         mRestorePending = false;
         mClock.hour = mRestoreData.GetFloat("save", "hour", mClock.hour);
         mClock.speed = mRestoreData.GetFloat("save", "clockspeed", mClock.speed);
+        mClock.day = mRestoreData.GetInt("save", "day", mClock.day);
         CameraStart camera;
         if (ParseCameraStart(mRestoreData.Get("save", "camera"), camera)) applyCamera(camera);
         Toast("Game loaded");
@@ -319,8 +361,47 @@ void App::ReturnToMenu() {
 void App::UpdateBuildingViews() {
     std::vector<Vec3> viewers;
     if (mMode) mMode->AppendViewers(viewers);
+    // milestone G.4: the view ray under the mouse cursor, while playing
+    int windowW = 0, windowH = 0;
+    SDL_GetWindowSize(mWindow, &windowW, &windowH);
+    const bool cursor = mSettings.cursorOpens && mScreen == Screen::InGame && mMode && windowW > 0 && windowH > 0 &&
+                        mMouseX >= 0 && mMouseY >= 0 && mMouseX < windowW && mMouseY < windowH;
+    const Vec3 eye = mCamera.Eye();
+    const Vec3 forward = Normalize(mCamera.target - eye);
+    const Vec3 right = Normalize(Cross(forward, Vec3(0, 1, 0)));
+    const Vec3 up = Cross(right, forward);
+    const float tanHalf = std::tan(mCamera.ViewFov() * 0.5f), aspect = (float)windowW / (float)std::max(1, windowH);
+    const float ndcX = (mMouseX + 0.5f) / std::max(1, windowW) * 2.f - 1.f;
+    const float ndcY = 1.f - (mMouseY + 0.5f) / std::max(1, windowH) * 2.f;
+    const Vec3 direction = Normalize(forward + right * (ndcX * tanHalf * aspect) + up * (ndcY * tanHalf));
+    mBuildingViews.SetHeights(mRenderer->BuildingTops());
+    mBuildingViews.SetCursor(cursor, eye, direction, (double)SDL_GetTicks64() / 1000.0);
     mBuildingViews.Update(mCamera, viewers, mSettings.cutAway);
     mRenderer->SetBuildingViews(mBuildingViews.Views());
+    std::vector<int> ruins;
+    if (mMode) mMode->AppendRuins(ruins);
+    mRenderer->SetRuins(ruins);
+}
+
+// Milestone G.10: this frame's weather (the setting, or --weather for tests) and the sound of the rain, heard while
+// the city is on the screen.
+void App::UpdateWeather() {
+    const WeatherOverride forced = ParseWeatherOverride(mOptions.weather);
+    Weather w;
+    mWeather.SetWinter(mSettings.weather == 2);
+    if (!mLevelLoaded || (mSettings.weather == 0 && forced == WeatherOverride::None)) w = Weather();
+    else if (forced == WeatherOverride::Clear) w = Weather();
+    else if (forced == WeatherOverride::Fog) w.fog = 1.f;
+    else if (forced == WeatherOverride::Rain) {
+        w.rain = w.wetness = w.cloud = 1.f;
+        w.wind = Vec3(1.2f, 0, 0.7f);
+    } else if (forced == WeatherOverride::Snow) {   // G.11: snowing on a white city
+        w.snow = w.snowCover = w.cloud = 1.f;
+        w.wind = Vec3(0.6f, 0, 0.35f);
+    } else w = mWeather.At(mClock.day, mClock.hour);
+    mWeatherNow = w;
+    const bool hearing = mLevelLoaded && (mScreen == Screen::InGame || mScreen == Screen::Paused);
+    GetAudio().SetRain(hearing ? w.rain : 0.f);
 }
 
 void App::UpdateMusic() {
@@ -369,6 +450,7 @@ void App::GoTo(Screen screen) {
 void App::GoBack() {
     switch (mScreen) {
     case Screen::CreateProfile:
+    case Screen::Skirmish:
     case Screen::Campaign: GoTo(Screen::PlayerSelect); break;
     case Screen::Settings:
         SaveSettings();
@@ -539,16 +621,29 @@ void App::Frame(float dt, bool draw) {
     // --- simulate
     if (mScreen == Screen::InGame && mMode) {
         UpdateCameraFromInput(dt);
+        if (mClock.hour + mClock.speed * dt >= 24.f) ++mClock.day;
         mClock.hour = WrapHour(mClock.hour + mClock.speed * dt);
         mRenderSettings.time += dt;
         mRenderer->dynamics.clear();     // the mode refills the lists every frame
         mRenderer->sprites.clear();
+        mRenderer->lights.clear();
         mRenderer->characters.clear();
         mRenderer->portraits.clear();
+        mRenderer->modelViews.clear();
         GameContext ctx = Context();
+        const Uint64 start = SDL_GetPerformanceCounter();
+        probe::Begin();
         mMode->Update(ctx, dt);
+        probe::Mark("rest");
+        mSimMs = 1000.f * (float)(SDL_GetPerformanceCounter() - start) / (float)SDL_GetPerformanceFrequency();
+        if (mOptions.AutomatedTest() && mScreen == Screen::InGame) {
+            mSimTimes.push_back(mSimMs);
+            if (mSimMs > 100.f)
+                LogInfo("slow frame: simulation %.0f ms (frame %zu): %s", mSimMs, mSimTimes.size(), probe::Report().c_str());
+        }
         UpdateMusic();
     }
+    UpdateWeather();
     if (mReturnToMenuRequested) {   // a mode may not destroy itself during its own update
         mReturnToMenuRequested = false;
         ReturnToMenu();
@@ -575,8 +670,15 @@ void App::Frame(float dt, bool draw) {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     if (WorldVisible()) {
         UpdateBuildingViews();
-        const Lighting light = ComputeLighting(mLevel.DaylightAt(mClock.hour), mClock.hour);
+        Lighting light = ComputeLighting(mLevel.DaylightAt(mClock.hour, mClock.day), mClock.hour);
+        ApplyWeather(light, mWeatherNow);   // milestone G.10
+        const Uint64 start = SDL_GetPerformanceCounter();
         mRenderer->Draw(mCamera, drawableW, drawableH, mRenderSettings, light);
+        if (mSettings.showFps || mOptions.AutomatedTest()) {   // measured: wait for the GPU
+            glFinish();
+            mDrawMs = 1000.f * (float)(SDL_GetPerformanceCounter() - start) / (float)SDL_GetPerformanceFrequency();
+            if (mOptions.AutomatedTest() && mScreen == Screen::InGame) mDrawTimes.push_back(mDrawMs);
+        }
         if (saving) {   // the thumbnail shows the world without menus
             CaptureThumbnail();
             PerformPendingSave();
@@ -599,6 +701,7 @@ void App::Frame(float dt, bool draw) {
     case Screen::PlayerSelect: DrawPlayerSelect(); break;
     case Screen::CreateProfile: DrawCreateProfile(); break;
     case Screen::Campaign: DrawCampaign(); break;
+    case Screen::Skirmish: DrawSkirmish(); break;
     case Screen::Scenarios: DrawScenarioList(false); break;
     case Screen::FreeRoam: DrawScenarioList(true); break;
     case Screen::Settings: DrawSettings(); break;
@@ -681,6 +784,7 @@ int App::RunAutomatedTest() {
         if (code != SDLK_UNKNOWN) keys.push_back({(int)(std::atof(k.c_str()) / kTestStep), code});
     }
 
+    if (!mOptions.testMouse.empty()) std::sscanf(mOptions.testMouse.c_str(), "%d,%d", &mMouseX, &mMouseY);
     for (int step = 0; step < steps + 2; ++step) {
         for (const TimedKey& k : keys)
             if (k.step == step) {
@@ -707,6 +811,8 @@ int App::RunAutomatedTest() {
                 if (mScreen == Screen::InGame && mMode) {
                     GameContext ctx = Context();
                     mMode->HandleEvent(ctx, e);
+                    e.type = SDL_MOUSEBUTTONUP;   // a whole click (the world's selection happens on release)
+                    mMode->HandleEvent(ctx, e);
                 }
             }
         }
@@ -715,7 +821,32 @@ int App::RunAutomatedTest() {
         if (capture) SaveScreenshot(SequenceFramePath(frameNumber++));
     }
     SaveScreenshot(mOptions.shotPath);
+    ReportFrameTimes();
     return 0;
+}
+
+void App::ReportFrameTimes() const {
+    // the test log's line for the frame times (tests read it; drawing uses the test machine's GL, often software)
+    auto stats = [](std::vector<float> v, float& average, float& p95, float& most) {
+        average = p95 = most = 0;
+        if (v.empty()) return;
+        std::sort(v.begin(), v.end());
+        for (float t : v) average += t;
+        average /= (float)v.size();
+        p95 = v[std::min(v.size() - 1, v.size() * 95 / 100)];
+        most = v.back();
+    };
+    float simAvg, simP95, simMax, drawAvg, drawP95, drawMax;
+    stats(mSimTimes, simAvg, simP95, simMax);
+    stats(mDrawTimes, drawAvg, drawP95, drawMax);
+    int people = 0;
+    if (mMode) people = mMode->PeopleCount();
+    LogInfo("frame times: simulation %.2f ms average, %.2f ms 95%%, %.2f ms worst over %zu frames; drawing %.2f / %.2f / "
+            "%.2f ms over %zu frames; %d people, %zu drawn, %zu culled, %zu + %zu draw calls in the last frame (%zu for shadows, %zu for people); city shadow map drawn %zu times",
+            simAvg, simP95, simMax, mSimTimes.size(), drawAvg, drawP95, drawMax, mDrawTimes.size(), people,
+            mRenderer ? mRenderer->CharactersDrawn() : 0, mRenderer ? mRenderer->CharactersCulled() : 0,
+            mRenderer ? mRenderer->DrawCalls() : 0, mUi ? mUi->DrawCalls() : 0, mRenderer ? mRenderer->ShadowDrawCalls() : 0,
+            mRenderer ? mRenderer->CharacterDrawCalls() : 0, mRenderer ? mRenderer->ShadowRebuilds() : 0);
 }
 
 int App::Run() {

@@ -168,6 +168,16 @@ private:
     UiTheme mTheme;
     ShaderProgram mProgram;
     GLuint mVao = 0, mVbo = 0, mWhite = 0;
+    // quads are collected and drawn together while they share a texture (milestone 9.6: a big fight's health bars
+    // and the HUD's letters were a draw call each): x, y, u, v, r, g, b, a, coverage per vertex
+    void Flush();
+    std::vector<float> mBatch;
+    GLuint mBatchTexture = 0;
+public:
+    /// Draw calls of the 2D layer in the last frame.
+    size_t DrawCalls() const { return mLastDrawCalls; }
+private:
+    size_t mDrawCalls = 0, mLastDrawCalls = 0;
     std::unordered_map<std::string, std::unique_ptr<UiImage>> mImages;
     std::string mDragLabel;   // the slider being dragged (identified by its label)
     std::unordered_map<std::string, std::unique_ptr<UiFont>> mFonts;

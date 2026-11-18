@@ -160,6 +160,29 @@ bool Level::LayerBoxCentre(int buildingId, const std::string& layerName, Vec3& p
     return true;
 }
 
+std::vector<std::array<float, 4>> Level::Tables(int buildingId) const {
+    std::vector<std::array<float, 4>> tables;
+    if (buildingId < 0 || buildingId >= (int)mBuildings.size()) return tables;
+    const LevelBuilding& building = mBuildings[buildingId];
+    std::vector<uint8_t> bytes;
+    MmoModel model;
+    if (!GetVfs().Read(building.model, bytes) || !model.Parse(bytes.data(), bytes.size())) return tables;
+    for (const MmoLayer& layer : model.layers) {
+        if (layer.vertices.empty() || ToLower(layer.name).rfind("collision ", 0) != 0) continue;
+        float top = -1e9f, bottom = 1e9f;
+        std::array<float, 4> box = {1e9f, 1e9f, -1e9f, -1e9f};
+        for (const MmoVertex& v : layer.vertices) {
+            top = std::max(top, v.pos[1]);
+            bottom = std::min(bottom, v.pos[1]);
+            const Vec3 p = building.world.TransformPoint(Vec3(v.pos[0], 0, v.pos[2]));
+            box = {std::min(box[0], p.x), std::min(box[1], p.z), std::max(box[2], p.x), std::max(box[3], p.z)};
+        }
+        const float area = (box[2] - box[0]) * (box[3] - box[1]);
+        if (top >= 0.6f && top <= 0.95f && bottom > -0.3f && area > 0.2f && area < 8.f) tables.push_back(box);
+    }
+    return tables;
+}
+
 bool Level::BusinessWorkPoint(int buildingId, Vec3& point, int* partWithPoint) const {
     if (buildingId < 0 || buildingId >= (int)mBuildings.size()) return false;
     const int partner = BuildingPartner(buildingId);

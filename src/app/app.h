@@ -31,6 +31,7 @@
 #include "app/settings.h"
 #include "core/mod_manager.h"
 #include "game/building_visibility.h"
+#include "game/weather.h"
 #include "game/campaign.h"
 #include "game/level.h"
 #include "game/profiles.h"
@@ -53,7 +54,7 @@ class App {
 public:
     enum class Screen {
         MainMenu, PlayerSelect, CreateProfile, Campaign, LoadGame, SaveGame,
-        Scenarios, FreeRoam, Settings, Loading, InGame, Paused
+        Scenarios, FreeRoam, Settings, Loading, InGame, Paused, Skirmish
     };
 
     bool Init(const AppOptions& options, const ModManager& mods);
@@ -117,6 +118,11 @@ private:
     int HeroXpBefore(const std::string& missionId);
     Scenario ChapterScenario(const std::string& level);
 
+    // --- app_skirmish_screen.cpp (milestone 10.2: the original's SKIRMISH, a game against computer families)
+    void OpenSkirmish();
+    void DrawSkirmish();
+    void StartSkirmish();
+
     // --- app_settings_screen.cpp
     void DrawSettings();
     void ChangeDisplay(DisplayMode mode, const Resolution& resolution);
@@ -139,7 +145,12 @@ private:
     VSyncMode mActiveVSync = VSyncMode::On;
     FrameLimiter mLimiter;
     FpsCounter mFps;
+    // frame times (milestone 9.6): simulation and drawing of the last frame, and every in-game frame of a test run
+    float mSimMs = 0, mDrawMs = 0;
+    std::vector<float> mSimTimes, mDrawTimes;
+    void ReportFrameTimes() const;
     SDL_Window* mWindow = nullptr;
+    int mGlVersion = 33;   // the context's OpenGL version, major * 10 + minor (milestone G.6)
     SDL_GLContext mGlContext = nullptr;
     // GPU owners; created after and released before the GL context (see Init / Shutdown)
     std::unique_ptr<Ui> mUi;
@@ -150,6 +161,9 @@ private:
     RenderSettings mRenderSettings;
     bool mDebugOverlay = false;   // F11: Reborn's information bars over the original HUD
     GameClock mClock;
+    WeatherSchedule mWeather;   // milestone G.10: morning fog and rain (the level's own)
+    Weather mWeatherNow;        // this frame's
+    void UpdateWeather();
     Scenario mScenario;
     std::unique_ptr<GameMode> mMode;
 
@@ -166,6 +180,12 @@ private:
     std::string mNameInput, mCreateError;
     int mPortraitChoice = 0;
     Difficulty mNewDifficulty = Difficulty::Normal;
+
+    // the SKIRMISH screen: the maps, the chosen one, your boss (0..3, text::kBosses) and the computer slots
+    // (AI level per slot: 0 NO CPU, 1 weak, 2 local, 3 normal, 4 hard)
+    std::vector<SkirmishMap> mSkirmishMaps;
+    int mSkirmishMap = 0, mSkirmishBoss = 0, mSkirmishScroll = 0;
+    std::vector<int> mSkirmishSlots;
 
     // saved games
     std::vector<SaveInfo> mSaves;
@@ -195,7 +215,7 @@ private:
     Resolution mPreviousResolution;
 
     // input of the current frame (window pixels)
-    int mMouseX = 0, mMouseY = 0;
+    int mMouseX = -1, mMouseY = -1;   // -1: not over the window yet (no building under the cursor)
     bool mMouseDown = false, mClicked = false, mRotating = false;
     float mWheel = 0;
     bool mReturnToMenuRequested = false;   // set by a game mode, handled after its update

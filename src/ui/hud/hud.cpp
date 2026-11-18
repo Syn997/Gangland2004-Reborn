@@ -262,6 +262,12 @@ void Hud::DrawSelected(const HudState& state, HudActions& actions) {
     const HudBox& textAt = mLayout.Box("PanelText");
     Portrait(a, state.selectedPortrait, "boss", mLayout.Box("SelectedPortrait"), mLayout.Box("SelectedFace"), mLayout.Box("SelectedHealth"), true);
     LevelMarks(a, mLayout.Box("SelectedXp"), mLayout.Box("SelectedStar"));
+    // the bars open his info window (0x455370: "Health and Skill Level Progress. Left Click For Details.")
+    HudBox bars = mLayout.Box("SelectedHealth");
+    bars.y += 4;
+    bars.h = 18;
+    if (mLayout.Hover(bars)) mTooltip = OriginalTextRaw(text::kHelpSkillBar);
+    if (mLayout.Clicked(bars)) actions.infoClicked = true;
     HudBox portraitArea = mLayout.Box("SelectedPortrait");
     portraitArea.w = 92;
     if (mLayout.Hover(portraitArea)) mTooltip = a.name;
@@ -300,14 +306,16 @@ void Hud::DrawFunctionBar(const HudState& state, HudActions& actions) {
         uint32_t tooltip;   // the original's help text (core/original_text.h)
     };
     // the original's places (0x428b20, screenshot of job 1): medikit, reload, crouch / stand (the icon shows how the
-    // men stand now), primary / secondary attack (Reborn has no secondary attack yet: the button only shows it)
+    // men stand now), primary / secondary attack (the icon shows the attack they use now)
     const Button crouch = state.crouching == HudMix::All    ? Button{HudFunction::Crouch, "sit", text::kHelpStand}
                           : state.crouching == HudMix::Some ? Button{HudFunction::Crouch, "sit_slash_stand", text::kHelpCrouchAll}
                                                             : Button{HudFunction::Crouch, "stand", text::kHelpCrouch};
     const Button kButtons[] = {{HudFunction::Medikit, "med_kit", text::kHelpMedikit},
                                {HudFunction::Reload, "reload", text::kHelpReload},
                                crouch,
-                               {HudFunction::PrimaryAttack, "primaryattack", text::kHelpSecondaryAttack}};
+                               state.secondary == HudMix::All    ? Button{HudFunction::PrimaryAttack, "secondaryattack", text::kHelpPrimaryAttack}
+                               : state.secondary == HudMix::Some ? Button{HudFunction::PrimaryAttack, "primary_slash_secondaryattack", text::kHelpPrimaryAll}
+                                                                 : Button{HudFunction::PrimaryAttack, "primaryattack", text::kHelpSecondaryAttack}};
     const std::string folder = std::string(kUi) + "functionbar/";
     const float step = mLayout.Box("FunctionStep").x;
     auto button = [&](const HudBox& box, const std::string& icon, const std::string& tooltip, bool pressed) {

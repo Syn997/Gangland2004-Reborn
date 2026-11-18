@@ -11,6 +11,18 @@
 //      2. opaque        static objects, dynamics, characters
 //      3. blended       water -> alpha objects -> alpha dynamics      (depth test on, depth write off)
 //      4. additive      light cones, glows, selection rings           (night-only objects included)
+//      5. remaster      (Look = Remaster, OpenGL 4.5+) the passes above go into an HDR, 4x multisampled buffer; then
+//                       ambient occlusion and bloom (render/post_process.h), soft shadow edges, 8x anisotropic
+//                       texture filtering
+//      6. weather       (milestone G.10, both looks) rain streaks and splashes after the sprites; wet streets, puddles
+//                       and ground fog are part of the lit shader. What is under a roof stays dry: the "rain map" is
+//                       the city's highest surfaces seen from straight above (every building closed), drawn once per
+//                       level when it first rains
+//
+//  Milestone G.6, the shadow map kept between frames: the city's casters are drawn into their own map, which is
+//  only redrawn when its box moves (the box follows the camera in steps of 128 shadow texels), the sun turns more
+//  than 0.25 degrees, a building is opened or closed, or the lamps switch; every frame that map is copied and the
+//  moving things (cars, people, weapons) are drawn on top.
 //
 //  Static objects come from SetStaticScene(); their layers are sorted once into parts (see
 //  SelectLayers in renderer.cpp). Buildings switch between closed, cut away and open every frame
@@ -36,6 +48,7 @@
 #include "render/camera.h"
 #include "render/lighting.h"
 #include "render/model_cache.h"
+#include "render/post_process.h"
 #include "render/scene_types.h"
 #include "render/shader.h"
 #include "render/texture_cache.h"
@@ -51,6 +64,14 @@ struct RenderSettings {
     bool shadows = true;
     bool showHelperLayers = false;   // collision, paths, shadow volumes ... (debugging, F4)
     bool openAllBuildings = false;   // debugging (F3): every building shown open
+    bool remaster = true;            // milestone G.6: the remastered look where the driver can (RemasterSupported)
+    // milestone G.7: its effects one by one (performance on weaker cards)
+    bool smoothEdges = true;         // 4x multisampling
+    bool occlusion = true;           // ambient occlusion
+    bool glow = true;                // bloom
+    // milestone G.8: the world drawn at this share of the window's size and upscaled with FSR 1 (remaster only);
+    // 0 = automatic (67 % above 2560 x 1440, else 100 %)
+    float renderScale = 0.f;
     float time = 0.f;                // seconds since the level started; animates water
 };
 
@@ -59,19 +80,36 @@ public:
     // Filled by the game every frame, cleared by the game.
     std::vector<DynamicDraw> dynamics;
     std::vector<SpriteDraw> sprites;
+    /// Point lights of this frame (muzzle flashes, headlights, fires); the lit lamp posts of the static scene are
+    /// added by the renderer itself.
+    std::vector<PointLight> lights;
     std::vector<CharacterDraw> characters;
     std::vector<PortraitDraw> portraits;   // rendered at the end of Draw(), see PortraitTexture
+    std::vector<ModelViewDraw> modelViews; // the same for single models (milestone G.5), see ModelViewTexture
 
     Renderer() = default;
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
 
-    bool Init();
+    /// `glVersion` major * 10 + minor; shader files / program cache directories (render/shader.h).
+    bool Init(int glVersion = 33, const std::string& shaderDirectory = {}, const std::string& cacheDirectory = {},
+              bool dumpShaders = false);
+    /// The remastered look can be drawn (OpenGL 4.5+ and its shaders built).
+    bool RemasterSupported() const { return mPost != nullptr; }
+    /// FSR 1 upscaling is available (part of the remaster).
+    bool UpscalingSupported() const { return mPost && mPost->CanUpscale(); }
+    /// The world's size in the last frame (smaller than the window when upscaled).
+    int SceneWidth() const { return mSceneWidth; }
+    int SceneHeight() const { return mSceneHeight; }
+    /// Times the city's shadow map was redrawn (milestone G.6: only when it has to be).
+    size_t ShadowRebuilds() const { return mShadowRebuilds; }
     void SetStaticScene(const std::vector<StaticObject>& objects);
     /// How each building is shown, indexed by StaticObject::buildingId (missing = Closed). Cheap: call
     /// it every frame.
     void SetBuildingViews(const std::vector<BuildingView>& views) { mBuildingViews = views; }
+    /// Buildings a time bomb blew up (milestone 9D.9): drawn open - no roof, no upper floors - and burnt dark.
+    void SetRuins(const std::vector<int>& buildings);
     /// Your men are inside these buildings: everything else (the street, other houses, people outside, cars) is drawn
     /// darker, like the original. `darkness` 0..1 fades it in; `areas` are the buildings' footprints (x0, z0, x1, z1)
     /// for the people.
@@ -86,11 +124,32 @@ public:
     /// The picture of a portrait drawn this or an earlier frame (RGBA, kPortraitSize², transparent background,
     /// bottom-up like every GL texture), 0 if none.
     GLuint PortraitTexture(int key) const;
+    /// The picture of a model view drawn this or an earlier frame (RGBA, kPortraitSize², transparent background), or 0.
+    GLuint ModelViewTexture(int key) const {
+        auto it = mModelViewTextures.find(key);
+        return it == mModelViewTextures.end() ? 0 : it->second;
+    }
     static constexpr int kPortraitSize = 256;
 
     TextureCache& Textures() { return *mTextures; }
     ModelCache& Models() { return *mModels; }
     size_t DrawCalls() const { return mDrawCalls; }
+    /// ... of them for the shadow map.
+    size_t ShadowDrawCalls() const { return mShadowDrawCalls; }
+    /// People drawn in the last frame's main pass, and those left out because they were outside the view.
+    size_t CharactersDrawn() const { return mCharactersDrawn; }
+    size_t CharactersCulled() const { return mCharactersCulled; }
+    /// Draw calls of the people (both passes) in the last frame; milestone G.3 draws them in batches.
+    size_t CharacterDrawCalls() const { return mCharacterDrawCalls; }
+    /// The highest point of each building (its model, upper floors and roof; metres), by building id.
+    const std::vector<float>& BuildingTops() const { return mBuildingTops; }
+
+    /// Milestone G.11: footprints and tyre tracks in the snow. True while snow lies (the game stamps them then).
+    bool TrailsWanted() const { return mTrailsWanted; }
+    /// A footprint: an ellipse `halfLength` along `direction` and `halfWidth` across it, `depth` 0..255.
+    void StampTrail(const Vec3& at, const Vec3& direction, float halfLength, float halfWidth, uint8_t depth);
+    /// A tyre track from `from` to `to`, `halfWidth` wide.
+    void StampTrailLine(const Vec3& from, const Vec3& to, float halfWidth, uint8_t depth);
 
     /// Which part of a building an item is (see the table at the top).
     enum class Part : uint8_t { Always, Top, Interior, Ceiling, ClosedDoor, Underlay };
@@ -110,53 +169,134 @@ private:
         bool receivesShadows = true;                // false for interiors (see above)
         float shade = 1.f;                          // colour multiplier (the dark underlay)
         float opacity = 1.f;                        // alpha multiplier (the shop light)
+        bool lampLit = false;                       // a lamp post's lit parts (true) or its dark head
+        float lampSwitch = -1;                      // >= 0: a lamp post's part, shown as LampLit says
+        Vec3 centre;                                // bounding sphere in the world (frustum culling, milestone 9.6)
+        float radius = 1e6f;
     };
     bool PartVisible(const Item& item) const;
 
     void BuildItems(const RenderSettings& settings);
     void RenderShadowMap(const Mat4& shadowViewProj, bool night);
+    /// What the city's shadow map depends on besides its box (building views, ruins, lamps).
+    uint64_t StaticShadowKey(bool night) const;
     void ApplyFrameUniforms(ShaderProgram& program, const Mat4& viewProj, const Mat4& shadowViewProj,
                             const Vec3& eye, const Lighting& lighting, bool useShadows, float time,
                             float ambientScale);
     void DrawStaticItems(ShaderProgram& program, BlendMode blend, bool night, bool shadowPass);
     void DrawWater(ShaderProgram& program, bool night);
     void DrawDynamics(ShaderProgram& program, BlendMode blend, bool shadowPass);
-    void DrawCharacters(ShaderProgram& program, bool shadowPass) { DrawCharacterList(program, characters, shadowPass); }
+    /// Every man of `characters`: in batches with `crowd` (milestone G.3), one by one with `single` for types whose
+    /// frames are not in a texture buffer (or without instancing).
+    void DrawCharacters(ShaderProgram& single, ShaderProgram& crowd, bool shadowPass);
     void DrawCharacterList(ShaderProgram& program, const std::vector<CharacterDraw>& list, bool shadowPass);
+    void DrawCrowd(ShaderProgram& program, const std::vector<const CharacterDraw*>& list, bool shadowPass);
     void RenderPortraits();
     void DrawSprites(const Mat4& viewProj, const Vec3& eye);
+    /// Milestone G.10: the rain map (see the top), and the rain itself.
+    void RenderRainMap();
+    void DrawRain(const Mat4& viewProj, const RtsCamera& camera, const Lighting& light, float time);
 
     static bool IsVisible(Visibility v, bool night) {
         return v == Visibility::Always || (v == Visibility::NightOnly) == night;
     }
+    bool ItemVisible(const Item& item, bool night) const {
+        if (item.lampSwitch >= 0) return LampLit(item.lampSwitch, mDarkness) == item.lampLit;
+        return IsVisible(item.visibility, night);
+    }
+    void ChooseLights(const Vec3& target, float viewRadius);
+    void ApplyLights(ShaderProgram& program, bool on);
+    struct Lamp {
+        Vec3 position;            // the light, 3.8 m above the lamp's foot (0x524af0)
+        float lampSwitch = 0;
+    };
+    std::vector<Lamp> mLamps;
+    float mDarkness = 0;
+    std::vector<float> mLightData;   // the chosen lights: 3 x vec4 each (position, colour, attenuation)
+    int mLightCount = 0;
 
     std::unique_ptr<TextureCache> mTextures;
     std::unique_ptr<ModelCache> mModels;
 
     std::vector<StaticObject> mScene;
     std::vector<BuildingView> mBuildingViews;
+    std::vector<bool> mRuins;
     std::vector<int> mFocusBuildings;
     std::vector<std::array<float, 4>> mFocusAreas;
     float mOutsideShade = 1.f;   // colour of what is outside the focus buildings
     float ShadeOf(int building) const;
     float ShadeAt(const Vec3& p) const;
     std::vector<bool> mBuildingHasLid;   // per building: it has a "ceiling" (needed to be cut away)
+    std::vector<float> mBuildingTops;    // per building: its highest point (BuildingTops)
     std::vector<Item> mItems;
     bool mItemsShowHelpers = false;
     bool mOpenAll = false;            // RenderSettings::openAllBuildings of the current frame
     bool mShadowsThisFrame = false;
 
     ShaderProgram mWorldProgram, mCharacterProgram, mShadowProgram, mCharacterShadowProgram, mSpriteProgram;
+    ShaderProgram mCrowdProgram, mCrowdShadowProgram;   // milestone G.3
+    bool mInstancing = false;
+    GLuint mInstanceBuffer = 0;
+    size_t mInstanceBufferBytes = 0;
+    std::vector<const CharacterDraw*> mCrowdList;
+    std::vector<CharacterDraw> mSingleList;
+    std::vector<float> mInstanceData;
+    size_t mCharacterDrawCalls = 0;
     GLuint mSpriteVao = 0, mSpriteBuffer = 0;
     GLuint mShadowFramebuffer = 0, mShadowTexture = 0;
+    // milestone G.6: the city's casters alone, kept between frames
+    GLuint mStaticShadowFramebuffer = 0, mStaticShadowTexture = 0;
+    bool mStaticShadowValid = false;
+    Mat4 mStaticShadowViewProj = Mat4::Identity();
+    uint64_t mStaticShadowKey = 0;
+    Vec3 mShadowSun{0, -1, 0};   // the sun direction the shadow map was made for (follows in 0.25 degree steps)
+    size_t mShadowRebuilds = 0;
+    std::unique_ptr<PostProcess> mPost;   // the remastered look (null: not supported)
+    bool mRemasterThisFrame = false;
+    int mSceneWidth = 0, mSceneHeight = 0;
+    float mLodBias = 0.f;   // milestone G.8
+    Vec3 mSpriteLight{1, 1, 1};   // milestone G.9: the day's light on smoke
+    // milestone G.10: the weather
+    ShaderProgram mRainProgram;
+    bool mRainReady = false;
+    GLuint mRainVao = 0;
+    GLuint mRainMapFramebuffer = 0, mRainMapTexture = 0;
+    bool mRainMapValid = false, mRainMapOn = false;
+    float mRainArea[4] = {0, 0, 0, 0};   // centre x, z, 1 / half size x, z
+    float mRainTop = 0, mRainRange = 1;  // metres: the map's top and depth range
+    Vec3 mSceneLo{1e9f, 1e9f, 1e9f}, mSceneHi{-1e9f, -1e9f, -1e9f};   // the static scene's box
+    static constexpr int kRainMapSize = 2048;
+    // milestone G.11: the snow's tracks, over the rain map's area (one byte per texel: how deep the snow is trodden)
+    void UpdateTrails(const Lighting& light, float time);
+    bool TrailTexel(const Vec3& p, float& u, float& v) const;
+    static constexpr int kTrailSize = 4096;
+    std::vector<uint8_t> mTrails;
+    GLuint mTrailTexture = 0;
+    bool mTrailsWanted = false, mTrailsUploaded = false;
+    int mTrailDirty[4] = {kTrailSize, kTrailSize, -1, -1};   // x0, y0, x1, y1 of what changed since the upload
+    float mTrailFadeAt = 0;
+    float mAnisotropyMax = 1.f;
     GLuint mExploredTexture = 0;           // SetExploration
     bool mExplorationOn = false;
     unsigned mExploredVersion = ~0u;
     float mExploredScaleX = 0, mExploredScaleZ = 0;   // world metres -> texture coordinates
     GLuint mPortraitFramebuffer = 0, mPortraitDepth = 0;
     std::map<int, GLuint> mPortraitTextures;   // key -> colour texture
+    std::map<int, GLuint> mModelViewTextures;  // key -> colour texture (milestone G.5)
+    void RenderModelViews();
+    void PreparePictureTarget();
     static constexpr int kShadowMapSize = 4096;
     size_t mDrawCalls = 0;
+    size_t mCharactersDrawn = 0, mCharactersCulled = 0, mShadowDrawCalls = 0;
+    // frustum culling of people and dynamic models (review 7.6 item 3): the pass's view x projection
+    Mat4 mCullViewProj = Mat4::Identity();
+    bool mCull = false;
+    // the shadow pass also needs the shadow to fall into the camera's view (InView)
+    bool mShadowCulling = false;
+    Mat4 mViewProj = Mat4::Identity();
+    Vec3 mSunDirection{0, -1, 0};
+    bool InView(const Vec3& centre, float radius) const;
+    bool mCountCharacters = false;   // the main pass counts drawn / culled
 };
 
 }  // namespace reborn

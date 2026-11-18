@@ -27,6 +27,7 @@
 namespace reborn {
 
 class IniFile;
+class BuildingVisibility;
 class Level;
 class Renderer;
 class SaveWriter;
@@ -39,6 +40,7 @@ struct Scenario;
 struct GameClock {
     float hour = 12.f;    // 0..24
     float speed = 0.f;    // game hours per real second
+    int day = 0;          // game days since the level started (the original's daylight table changes each day)
 };
 
 /// Everything a game mode may use. Valid from Start() until the mode is destroyed.
@@ -62,6 +64,8 @@ struct GameContext {
     int difficulty = 1;   // 0 easy, 1 normal, 2 hard (from the player's profile)
     float hudScale = 1;   // the player's HUD size (Settings: [Interface] HudScale; ui/hud/hud_layout.h)
     bool debugOverlay = false;   // F11: Reborn's information bars on top of the original HUD
+    /// Milestone P.2: how the buildings are shown this frame (for picking a building under the cursor).
+    const BuildingVisibility* buildings = nullptr;
 };
 
 class GameMode {
@@ -73,6 +77,8 @@ public:
     /// Called every frame before drawing; fill ctx.renderer.characters / dynamics here
     /// (the App empties both lists right before calling this).
     virtual void Update(GameContext& ctx, float dt) { (void)ctx; (void)dt; }
+    /// The people in the game (alive), for the frame-time report.
+    virtual int PeopleCount() const { return 0; }
     /// 2D overlay on the 1024 x 768 canvas, after the App's top and bottom bars (if the mode keeps them).
     virtual void DrawHud(GameContext& ctx) { (void)ctx; }
     /// Return true to consume the event (the App then ignores it).
@@ -91,6 +97,8 @@ public:
     /// Where the player's units are: a building one of them stands in is shown open
     /// (game/building_visibility.h).
     virtual void AppendViewers(std::vector<Vec3>& out) const { (void)out; }
+    /// Buildings blown up (milestone 9D.9): drawn as burnt-out shells.
+    virtual void AppendRuins(std::vector<int>& out) const { (void)out; }
 
     // --- saving (see game/save_game.h). A mode that can be saved restores itself in Start() from
     //     ctx.restore, which holds everything it wrote in WriteSave().

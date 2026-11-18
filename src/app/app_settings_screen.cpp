@@ -44,8 +44,12 @@ void App::DrawSettings() {
     else mUi->Rect(mUi->VisibleLeft(), 0, mUi->VisibleWidth(), Ui::kCanvasHeight, {0, 0, 0, 0.65f});
     mUi->Text(mUi->Font("impact", 50), Tr("SETTINGS"), 34, 22, kGold, 0.9f);
 
-    const float x = 182, w = 660, rowH = 36, gap = 6;
-    float y = 92;
+    // two columns (milestone G.7: the graphics options no longer fit under each other): display, interface and
+    // audio on the left, graphics on the right
+    constexpr float kLeft = 34, kRight = 520, kTop = 92;
+    float x = kLeft;
+    const float w = 470, rowH = 36, gap = 6;
+    float y = kTop;
     const UiFont* group = mUi->Font("impact", 21);
     auto heading = [&](const char* text) {
         mUi->Text(group, Tr(text), x, y + 6, kCyan);
@@ -97,7 +101,10 @@ void App::DrawSettings() {
     if (mUi->Selector("Show FPS", OnOff(mSettings.showFps), x, y, w, rowH)) mSettings.showFps = !mSettings.showFps;
     row();
 
-    // --- graphics
+    const float leftY = y;
+    // --- graphics (right column)
+    x = kRight;
+    y = kTop;
     heading("GRAPHICS");
     if (mUi->Selector("Shadows", OnOff(mSettings.shadows), x, y, w, rowH)) {
         mSettings.shadows = !mSettings.shadows;
@@ -107,6 +114,51 @@ void App::DrawSettings() {
     if (mUi->Selector("Building cut-away", OnOff(mSettings.cutAway), x, y, w, rowH))
         mSettings.cutAway = !mSettings.cutAway;
     row();
+    if (mUi->Selector("Open building under cursor", OnOff(mSettings.cursorOpens), x, y, w, rowH))
+        mSettings.cursorOpens = !mSettings.cursorOpens;
+    row();
+    // milestone G.6: the remastered look needs OpenGL 4.5; older cards keep the original look
+    const bool canRemaster = mRenderer->RemasterSupported();
+    if (mUi->Selector("Look", canRemaster && mSettings.remaster ? "Remaster" : "Original", x, y, w, rowH) && canRemaster) {
+        mSettings.remaster = !mSettings.remaster;
+        mRenderSettings.remaster = mSettings.remaster;
+    }
+    row();
+    // milestone G.10: morning fog and rain (both looks)
+    // G.11: Off, On (fog and rain), Winter (fog and snow)
+    if (mUi->Selector("Weather", mSettings.weather == 2 ? "Winter" : OnOff(mSettings.weather != 0), x, y, w, rowH))
+        mSettings.weather = (mSettings.weather + 1) % 3;
+    row();
+    // milestone G.7: the remaster's effects one by one (only while it is on)
+    if (canRemaster && mSettings.remaster) {
+        if (mUi->Selector("Smooth edges", OnOff(mSettings.smoothEdges), x, y, w, rowH))
+            mRenderSettings.smoothEdges = mSettings.smoothEdges = !mSettings.smoothEdges;
+        row();
+        if (mUi->Selector("Shading in corners", OnOff(mSettings.occlusion), x, y, w, rowH))
+            mRenderSettings.occlusion = mSettings.occlusion = !mSettings.occlusion;
+        row();
+        if (mUi->Selector("Glow", OnOff(mSettings.glow), x, y, w, rowH))
+            mRenderSettings.glow = mSettings.glow = !mSettings.glow;
+        row();
+        // milestone G.8: the world drawn smaller and upscaled with AMD FSR 1 (for 4K)
+        if (mRenderer->UpscalingSupported()) {
+            static const int kScales[] = {0, 100, 77, 67, 59, 50};
+            int index = 0;
+            for (int i = 0; i < 6; ++i)
+                if (kScales[i] == mSettings.renderScale) index = i;
+            const std::string value = mSettings.renderScale == 0 ? Tr("Auto") : std::to_string(mSettings.renderScale) + "%";
+            if (int step = mUi->Selector("Render scale (FSR)", value, x, y, w, rowH)) {
+                index = (index + (step > 0 ? 1 : 5)) % 6;
+                mSettings.renderScale = kScales[index];
+                mRenderSettings.renderScale = mSettings.renderScale / 100.f;
+            }
+            row();
+        }
+    }
+    // --- interface (left column again)
+    x = kLeft;
+    y = leftY;
+    heading("INTERFACE");
     char hudSize[16];
     std::snprintf(hudSize, sizeof hudSize, "%d%%", (int)std::lround(mSettings.hudScale * 100));
     if (int step = mUi->Selector("HUD size", hudSize, x, y, w, rowH))   // 75% .. 200% in steps of 25%

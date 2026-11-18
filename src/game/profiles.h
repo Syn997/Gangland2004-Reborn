@@ -35,6 +35,8 @@ const char* DifficultyName(Difficulty difficulty);
 /// Damage multipliers of a difficulty: what the player's units take and what enemies take.
 float PlayerDamageTaken(Difficulty difficulty);
 float EnemyDamageTaken(Difficulty difficulty);
+/// The chance that a man who dies leaves a crate (gangland.exe 0x4ccc40).
+float CrateChance(Difficulty difficulty);
 
 struct Profile {
     std::string name;

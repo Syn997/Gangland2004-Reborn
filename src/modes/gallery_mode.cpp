@@ -54,6 +54,7 @@ public:
         Renderer& r = ctx.renderer;
         r.characters.clear();
         r.dynamics.clear();
+        r.lights.clear();
         for (size_t i = 0; i < mEntries.size(); ++i) {
             Entry& e = mEntries[i];
             const CharacterAnimation* anim = e.animations.empty() ? nullptr : e.type->Animation(CurrentAnimation(e));

@@ -74,6 +74,7 @@ constexpr float kTaskTimeout = 180.f;
 constexpr int kExploreWaypoints = 3;
 constexpr int kTakeBizMen = 2;                 // men who go with a leader
 constexpr int kDealAttempts = 3;               // asks the store manager at most this often
+constexpr float kRefusedRetrySeconds = 90.f;   // a business that refused is asked again after this
 constexpr float kHomeRadius = 25.f;
 constexpr float kRememberSeconds = 30.f;       // a man seen is a target this long
 constexpr float kSeeBuildingDistance = 30.f;
@@ -95,6 +96,11 @@ void ConquestMode::StartAiFamilies(GameContext& ctx) {
         const std::string player = "player" + std::to_string(f.id);
         std::string modifier = Trim(map.Get("aiplayers", player + "_modifiers"));
         if (modifier.empty()) modifier = Trim(map.Get("aiplayers", "modifiers"));
+        // gangland.exe 0x56d310: on the multiplayer maps the slot's computer level picks the settings
+        if (ToLower(modifier) == "data/text/aisettings/multiplayer.ini") {
+            static const char* const kLevelModifiers[5] = {"mp_weak", "mp_weak", "mp_nonexpansive", "mp_normal", "mp_hard"};
+            modifier = std::string("data/text/aisettings/") + kLevelModifiers[std::clamp(f.F().aiLevel, 0, 4)] + ".ini";
+        }
         std::string own = Trim(map.Get("aiplayers", player + "_settings"));
         ai.settings.Load(own.empty() ? settings : own, modifier);
         ai.capoPassive = map.GetInt("aiplayers", "capopassive", 0) > 0;
@@ -426,6 +432,7 @@ void ConquestMode::AiLeaders(AiFamily& ai, ScriptFamily& f) {
         const auto [business, priority] = ai.businessWanted[i];
         if (priority * ai.settings.Get("FamilyManager", "TakeBizScale") < minNeed || leaders.empty()) continue;
         if (std::any_of(ai.tasks.begin(), ai.tasks.end(), [&](const AiTask& t) { return t.business == business; })) continue;
+        if (const auto retry = ai.retryAt.find(business); retry != ai.retryAt.end() && mGameTime < retry->second) continue;
         Economy* economy = ActiveEconomy();
         const Business& b = economy->Businesses()[(size_t)business];
         // the nearest leader
@@ -468,6 +475,7 @@ void ConquestMode::AiLookRound(AiFamily& ai, ScriptFamily& f) {
     // of hostile families they come near; only what it knows is attacked
     Economy* economy = ActiveEconomy();
     const float chance = ai.settings.Get("IntelligenceManager", "SeeCharacterChance");
+    const float stealthChance = ai.settings.Get("IntelligenceManager", "SeeStealthCharacterChance");   // the hidden
     for (int id : f.F().members) {
         const Agent* m = mWorld.FindAgent(id);
         if (!m || !m->alive || m->removed) continue;
@@ -476,7 +484,7 @@ void ConquestMode::AiLookRound(AiFamily& ai, ScriptFamily& f) {
             if (!a.alive || a.removed || !a.Fights() || a.police || DistanceXZ(a.position, m->position) > range) continue;
             if (!mWorld.Relations().Hostile(f.id, Economy::FamilyOf(a))) continue;
             if (ai.seen.count(a.id) && mGameTime - ai.seen[a.id] < kCombatSeconds) continue;
-            if (mRandom.Next01() < chance) ai.seen[a.id] = mGameTime;
+            if (mRandom.Next01() < (a.hidden ? stealthChance : chance)) ai.seen[a.id] = mGameTime;
         }
         if (economy)
             for (const Business& b : economy->Businesses())
@@ -726,6 +734,8 @@ void ConquestMode::AiRunTasks(AiFamily& ai, ScriptFamily& f) {
             }
             // at the counter: the store manager's answer (his muscle may refuse and fight)
             if (!economy->Agrees(b, *leader, t.takeOver)) {
+                // Reborn: not again at once if the task ends (it asked again every second)
+                ai.retryAt[t.business] = mGameTime + kRefusedRetrySeconds;
                 if (++t.refusals < kDealAttempts) break;   // fight the muscle, then try again
             } else {
                 if (t.takeOver && f.Money() >= b.Cost()) {

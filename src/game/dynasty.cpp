@@ -147,12 +147,12 @@ std::string Dynasty::StartWedding(int priestId, const FamilyView& family) {
     Agent* priest = mWorld->FindAgent(priestId);
     Agent* capo = mWorld->FindAgent(family.capoId);
     Agent* bride = mWorld->FindAgent(mSpouse);
-    // FUN_004bcc50: the capo, his fiancee (not yet married), a free priest, the fiancee close to the capo
+    // FUN_004bcc50: the capo, his fiancee (not yet married), a free priest; the capo in the church at the priest
+    // (TacticalMode::OrderWedding walks him there first) - she comes to her place from wherever she is
     if (!Alive(priest) || !Alive(capo)) return "";
     if (!Alive(bride)) return "You need a fiancee first - find a beauty in the streets.";
     if (mMarried) return "You are already married.";
     if (mWeddingPhase != 0) return "The priest is busy.";
-    if (DistanceXZ(bride->position, capo->position) > kTalkDistance) return "Your fiancee must be with you.";
     mPriest = priestId;
     mWeddingPhase = 1;
     // side by side in front of the priest (at his counter: where his visitors stand)

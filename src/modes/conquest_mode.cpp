@@ -1,4 +1,5 @@
 // modes/conquest_mode.cpp - ConquestMode: setup, saving, the frame, the scripts' host (see conquest_mode.h)
+#include "core/frame_probe.h"
 #include "modes/conquest_mode.h"
 #include "modes/conquest_internal.h"
 
@@ -58,6 +59,13 @@ bool ConquestMode::Start(GameContext& ctx) {
         ai.id = i;
         ai.core = &mFamilySystem.Ensure(i);   // ai = true, "Family <i>"
         mFamilies.push_back(ai);
+    }
+    // milestone 10: the skirmish's player slots ([Players] TypeN / LevelN; none in the campaign)
+    for (ScriptFamily& f : mFamilies) {
+        const std::string n = std::to_string(f.id);
+        f.F().capoType = ToUpper(ini.Get("players", "type" + n));
+        f.F().aiLevel = std::clamp(ini.GetInt("players", "level" + n, 3), 0, 4);
+        f.F().color = f.id;
     }
     mBossName = ini.Get("conquest", "boss");   // empty: the boss's own name, once the map setup made him
     mPortrait = ini.Get("conquest", "portrait", "data/user_interface/telephoneview/vincenzo.png");
@@ -247,13 +255,18 @@ void ConquestMode::Update(GameContext& ctx, float dt) {
         if (mTestRun && mRealTime - mModalOpened > kTestAnswerSeconds) AnswerForTest();
         return;
     }
+    if (DialogOpen()) return;   // the store manager / shop / hire dialog: the families and scripts wait (P.4)
     mGameTime += dt;
+    probe::Mark("conquest");
     mRuntime->Update();
+    probe::Mark("lua");
     UpdateAiFamilies(dt);
+    probe::Mark("ai families");
     UpdateWinningCriteria();
     StopJobsWithoutBoss();
     UpdateJobs(dt);
     AdoptPlayerUnits(ctx);
+    probe::Mark("jobs");
     if (UnderBoss()) {
         UpdateBossTalk();
     } else {

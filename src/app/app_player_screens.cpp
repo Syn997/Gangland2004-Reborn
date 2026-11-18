@@ -12,6 +12,7 @@
 
 #include "core/localization.h"
 #include "core/log.h"
+#include "core/original_text.h"
 #include "core/strings.h"
 
 #include <algorithm>
@@ -115,13 +116,15 @@ void App::DrawPlayerSelect() {
         const UiFont* body = mUi->Font(kHeadingFont, 19);
         mUi->TextCentered(body, TrF("Campaign: %1 of %2 chapters", {std::to_string(mCampaign.CompletedCount(*active)),
                                                                       std::to_string(mCampaign.Missions().size())}),
-                          px + pw * 0.5f, py + 322, kText);
-        mUi->TextCentered(body, TrF("Difficulty: %1", {Tr(DifficultyName(active->difficulty))}), px + pw * 0.5f, py + 346, kText);
+                          px + pw * 0.5f, py + 310, kText);
+        mUi->TextCentered(body, TrF("Difficulty: %1", {Tr(DifficultyName(active->difficulty))}), px + pw * 0.5f, py + 332, kText);
         const size_t saveCount = mSaves.size();   // the active player's saves (refreshed on selection)
-        mUi->TextCentered(body, TrF("Saved games: %1", {std::to_string(saveCount)}), px + pw * 0.5f, py + 370, kText);
+        mUi->TextCentered(body, TrF("Saved games: %1", {std::to_string(saveCount)}), px + pw * 0.5f, py + 354, kText);
 
-        if (mUi->Button("CAMPAIGN", px + 45, py + 412, pw - 90, 48)) GoTo(Screen::Campaign);
-        if (mUi->Button("LOAD GAME", px + 45, py + 466, pw - 90, 40, saveCount > 0)) GoTo(Screen::LoadGame);
+        // the original's single player menu: CAMPAIGN and SKIRMISH (0x458d20)
+        if (mUi->Button("CAMPAIGN", px + 45, py + 384, pw - 90, 44)) GoTo(Screen::Campaign);
+        if (mUi->Button(OriginalText(text::kSkirmish), px + 45, py + 434, pw - 90, 44)) OpenSkirmish();
+        if (mUi->Button("LOAD GAME", px + 45, py + 482, pw - 90, 34, saveCount > 0)) GoTo(Screen::LoadGame);
         if (mUi->Button("DELETE", px + pw - 130, py + ph - 42, 110, 32)) {
             const std::string name = active->name;
             Confirm(TrF("Delete the profile %1 with all its saved games? This cannot be undone.", {name}), [this, name] {

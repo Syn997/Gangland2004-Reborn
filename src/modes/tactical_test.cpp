@@ -38,9 +38,15 @@ void TacticalMode::StartTestSequence(const IniFile& ini) {
     mTest.follow = ini.GetInt("test", "followcamera", 0) != 0;
     mTest.steal = ini.GetInt("test", "stealcar", 0) != 0;
     mTest.step = TestStep::Walk;
+    std::vector<Agent*> gang;
     if (mTest.hasMove)
         for (Agent& a : mWorld.Agents())
-            if (a.team == Team::Player) mWorld.MoveTo(a, mTest.moveTo, mTest.run);
+            if (a.team == Team::Player) {
+                mWorld.MoveTo(a, mTest.moveTo, mTest.run);
+                gang.push_back(&a);
+            }
+    // [Test] March = 1: they go as a group (P.7)
+    if (ini.GetInt("test", "march", 0) != 0) StartMarch(gang, 0);
 }
 
 void TacticalMode::UpdateTestSequence(GameContext& ctx) {
@@ -50,7 +56,18 @@ void TacticalMode::UpdateTestSequence(GameContext& ctx) {
     Car* car = mTest.carId ? mWorld.FindCar(mTest.carId) : PlayerCar();
     auto everyone = [&](auto predicate) { return std::all_of(gang.begin(), gang.end(), predicate); };
 
+    if (mTest.step == TestStep::Walk) {   // how far apart the gang gets on the way (P.7)
+        float nearest = 1e9f, farthest = 0;
+        for (const Agent* a : gang)
+            if (a->IsMoving()) {
+                const float d = DistanceXZ(a->position, mTest.moveTo);
+                nearest = std::min(nearest, d);
+                farthest = std::max(farthest, d);
+            }
+        if (farthest > 0 && farthest - nearest > mTest.widestGap) mTest.widestGap = farthest - nearest;
+    }
     if (mTest.step == TestStep::Walk && everyone([](Agent* a) { return !a->IsMoving(); })) {
+        LogInfo("test: the walk is over at %.1f s; the gang was at most %.1f m apart", mWorldTime, mTest.widestGap);
         mTest.step = TestStep::Board;
         if (mTest.steal && !gang.empty()) {   // the nearest car of the traffic
             float best = 1e9f;
@@ -92,12 +109,12 @@ void TacticalMode::UpdateTestSequence(GameContext& ctx) {
 /// [Test] Dynasty = 1 (automated runs): the capo engages the nearest beauty, marries her at the nearest
 /// priest and has a child with her - the whole chain without a player.
 void TacticalMode::TestDynasty() {
-    if (mWorldTime - mTestDynastyAt < 2.f) return;
-    mTestDynastyAt = mWorldTime;
+    if (mTime - mTestDynastyAt < 2.f) return;   // real time: the proposal stops the world (P.9)
+    mTestDynastyAt = mTime;
     Agent* capo = mWorld.FindAgent(CapoId());
     if (!capo || !capo->alive || capo->busy) return;
     if (mProposalBeauty) {
-        if (mWorldTime - mProposalOpenedAt < 3.f) return;   // (long enough for a screenshot)
+        if (mTime - mProposalOpenedAt < 3.f) return;   // (long enough for a screenshot)
         LogInfo("autotest dynasty: accepting the proposal");
         AcceptProposal();
         return;
@@ -117,10 +134,10 @@ void TacticalMode::TestDynasty() {
         }
     } else if (!mDynasty.Married()) {
         Agent* priest = nearest([](const Agent& a) { return ToUpper(a.type->Id()) == "PRIEST"; });
-        if (!priest || mDynasty.InCeremony(priest->id) || capo->IsMoving()) return;
+        if (!priest || mDynasty.InCeremony(priest->id) || capo->IsMoving() || mPendingPriest) return;
         if (DistanceXZ(capo->position, priest->position) < Dynasty::kCeremonyDistance) return;   // the blessing
-        const std::string why = mDynasty.StartWedding(priest->id, DynastyView());
-        LogInfo("autotest dynasty: wedding %s", why.empty() ? "started" : why.c_str());
+        OrderWedding(*capo, *priest, true);   // the player's way (P.9): into the church, then the wedding
+        LogInfo("autotest dynasty: wedding ordered (%s)", mPendingPriest ? "walking into the church" : "started");
     } else if (mDynasty.Children().empty() && mDynasty.Grown().empty() && !capo->IsMoving()) {
         const std::string why = mDynasty.StartChild(DynastyView());
         if (!why.empty() && why != "Do not disturb!") LogInfo("autotest dynasty: child: %s", why.c_str());

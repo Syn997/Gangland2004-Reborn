@@ -8,7 +8,9 @@
 #include "core/log.h"
 #include "core/original_text.h"
 #include "core/strings.h"
+#include "game/character_levels.h"
 #include "game/character_library.h"
+#include "game/leaders.h"
 #include "game/goods.h"
 #include "game/level.h"
 #include "game/nav_grid.h"
@@ -54,14 +56,19 @@ std::string TacticalMode::CursorAction(GameContext& ctx, int windowX, int window
         }
         Economy* economy = ActiveEconomy();
         if (economy && mFeatures.recruiting && economy->HiringAt(agent->id)) return "hire";
+        if (std::string special = SpecialCursor(agent, agent->position); !special.empty()) return special;
         if (agent->team == Team::Enemy || agent->Muscle()) return "attack";
         if (economy && economy->ManagedBy(agent->id)) return "talk";
+        if (TalkableChief(*agent) >= 0) return "talk";
         if (TalksTo(*agent)) return "talk";
         return "";
     }
     Vec3 ground;
-    if (PickGround(ctx, windowX, windowY, ground))
+    if (PickAt(ctx, windowX, windowY, ground)) {
+        if (std::string bomb = BombCursor(ground, (SDL_GetModState() & KMOD_CTRL) != 0); !bomb.empty()) return bomb;
+        if (std::string special = SpecialCursor(nullptr, ground); !special.empty()) return special;
         if (const Car* car = mWorld.CarAt(ground)) return car->traffic || car->npcDriver ? "steal_car" : "entervehicle";
+    }
     return "";
 }
 
@@ -92,7 +99,9 @@ void TacticalMode::DrawHud(GameContext& ctx) {
     if (PlayerInputEnabled()) HandleHudActions(ctx, actions);
 
     if (PlayerInputEnabled()) DrawCarPanel(ctx);
-    mInfoRect = mDealRect = mHireRect = mShopRect = mProposalRect = Rect{};
+    mInfoRect = mDealRect = mHireRect = mShopRect = mProposalRect = mCharInfoRect = Rect{};
+    if (PlayerInputEnabled()) DrawCharacterInfo(ctx);
+    DrawChiefDialog(ctx);
     if (mDynastyStarted && mFeatures.dynasty && PlayerInputEnabled()) {
         DrawBeautyHint(ctx);
         DrawProposal(ctx);
@@ -195,13 +204,18 @@ void TacticalMode::FillHud(GameContext& ctx, HudState& state) {
         if (first.weapon && first.weapon->ammoPool >= 0 && first.weapon->ammoPool < 3) state.activePool = first.weapon->ammoPool;
     }
     state.targetMode = mTargetMode;
-    int selected = 0, sitting = 0;
+    int selected = 0, sitting = 0, armed = 0, secondary = 0;
     for (const Agent& a : mWorld.Agents())
         if (a.selected && a.alive && a.team == Team::Player) {
             ++selected;
             sitting += a.sitting;
+            if (World::SecondaryWeapon(a.type)) {
+                ++armed;
+                secondary += a.secondary;
+            }
         }
     state.crouching = sitting == 0 ? HudMix::None : sitting == selected ? HudMix::All : HudMix::Some;
+    state.secondary = secondary == 0 ? HudMix::None : secondary == armed ? HudMix::All : HudMix::Some;
 
     // the middle: the message line
     const float age = mTime - mMessageTime;
@@ -209,7 +223,81 @@ void TacticalMode::FillHud(GameContext& ctx, HudState& state) {
         state.messages.push_back({mMessage, std::clamp(kMessageSeconds - age, 0.f, 1.f)});
 }
 
+void TacticalMode::DrawCharacterInfo(GameContext& ctx) {
+    // Milestone P.6: the original's "XP PROGRESS" window (0x455670, stats/top / middle / bottom_window.png, 600 wide):
+    // Health, XP and XP To Next Level, then COMBAT, LEADERSHIP and BUSINESS LEVEL with a 60 x 7 bar per level
+    // (0x457fb0). Leadership and business only for the heroes, who have those tables (game/leaders.h).
+    const Agent* a = mCharInfoAgent ? mWorld.FindAgent(mCharInfoAgent) : nullptr;
+    if (!a || !a->alive || a->removed) {
+        mCharInfoAgent = 0;
+        return;
+    }
+    Ui& ui = ctx.ui;
+    const std::string stats = "data/user_interface/stats/";
+    const bool hero = leaders::KindOf(a->type) == leaders::Kind::Hero || leaders::HeroThreshold(a->type, 0, 0) >= 0;
+    const float w = 600, h = hero ? 340 : 220;
+    const float x = ui.VisibleLeft() + (ui.VisibleWidth() - w) * 0.5f, y = ui.VisibleTop() + (ui.VisibleHeight() - h) * 0.5f;
+    mCharInfoRect = {x, y, w, h};
+    const float u = 600.f / 1024.f;
+    ui.Draw(ui.Image(stats + "top_window.png"), x, y, w, 40, {}, 0, 0, u, 40.f / 64.f);
+    ui.Draw(ui.Image(stats + "middle_window.png"), x, y + 40, w, h - 80, {}, 0, 0, u, 1);
+    ui.Draw(ui.Image(stats + "bottom_window.png"), x, y + h - 40, w, 40, {}, 0, 0, u, 40.f / 64.f);
+    const UiFont* title = ui.Font("impact", 24);
+    const UiFont* font = ui.Font("impact", 19);
+    const UiColor gold{1, 0.82f, 0.35f, 1}, white{0.95f, 0.93f, 0.88f, 1}, dim{0.7f, 0.75f, 0.78f, 1};
+    ui.Text(title, OriginalText(text::kXpProgress), x + 21, y + 8, gold);
+    ui.Text(font, a->name, x + 230, y + 11, white);
+    // close (profileclosewindow2.png)
+    const float cx = x + w - 34, cy = y + 12;
+    const bool closeHover = ui.Hover(cx - 4, cy - 4, 24, 24);
+    ui.Draw(ui.Image("data/user_interface/preplay/profileview/profileclosewindow2.png"), cx, cy, 16, 16,
+            closeHover ? UiColor{1, 1, 1, 1} : UiColor{0.8f, 0.8f, 0.8f, 1});
+    if (closeHover && ui.Clicked()) mCharInfoAgent = 0;
+
+    auto pair = [&](uint32_t label, const std::string& value, float px, float py) {
+        const std::string text = OriginalText(label);
+        ui.Text(font, text, px, py, gold);
+        ui.Text(font, value, px + ui.TextWidth(font, text) + 12, py, white);
+    };
+    pair(text::kHealthLabel, std::to_string((int)std::ceil(a->health)) + " / " + std::to_string((int)a->maxHealth), x + 21, y + 60);
+    int done = 0, needed = 0;
+    levels::Progress(*a, done, needed);
+    pair(text::kXpLabel, std::to_string(a->xp), x + 21, y + 90);
+    pair(text::kXpToNext, needed > 0 ? std::to_string(needed - done) : "-", x + 230, y + 90);
+
+    // a level row: the label, a bar per level (full when passed, the next one filling up), the level number
+    auto row = [&](uint32_t label, float py, int bars, int passed, float progress) {
+        ui.Text(font, OriginalText(label), x + 21, py, gold);
+        for (int i = 0; i < bars; ++i) {
+            const float bx = x + 230 + (float)i * 50, by = py + 7;
+            ui.Rect(bx, by, 44, 7, {0, 0, 0, 0.67f});
+            const float fill = i < passed ? 1.f : i == passed ? std::clamp(progress, 0.f, 1.f) : 0.f;
+            if (fill > 0) ui.Rect(bx, by, 44 * fill, 7, {1.f, 0.82f, 0.f, 1});
+        }
+        ui.Text(font, TrF("Level %1", {std::to_string(passed + 1)}), x + w - 110, py, passed > 0 ? white : dim);
+    };
+    if (hero) {
+        static const uint32_t kLabels[3] = {text::kCombatLevelTitle, text::kLeadershipLevelTitle, text::kBusinessLevelTitle};
+        for (int track = 0; track < 3; ++track) {
+            const int passed = leaders::HeroLevel(*a, track);
+            const int from = passed > 0 ? leaders::HeroThreshold(a->type, track, passed - 1) : 0;
+            const int to = passed < 6 ? leaders::HeroThreshold(a->type, track, passed) : from;
+            const float progress = to > from ? (float)(a->xp - from) / (float)(to - from) : 0.f;
+            row(kLabels[track], y + 140 + 60.f * (float)track, 6, passed, progress);
+        }
+    } else {
+        row(text::kCombatLevelTitle, y + 140, std::max(1, levels::LevelCount(a->type) - 1), a->level,
+            needed > 0 ? (float)done / (float)needed : 0.f);
+    }
+}
+
 void TacticalMode::HandleHudActions(GameContext& ctx, const HudActions& actions) {
+    if (actions.infoClicked) {   // the bars under the portrait: his info window, a second click closes it
+        const Agent* first = nullptr;
+        for (const Agent& a : mWorld.Agents())
+            if (a.selected && a.alive && a.team == Team::Player && (!first || a.id == CapoId())) first = &a;
+        mCharInfoAgent = first && first->id != mCharInfoAgent ? first->id : 0;
+    }
     if (actions.select) {
         if (Agent* a = mWorld.FindAgent(actions.select->id); a && !a->busy) {
             ClearSelection();
@@ -221,7 +309,7 @@ void TacticalMode::HandleHudActions(GameContext& ctx, const HudActions& actions)
     case HudFunction::Medikit: HealSelected(); break;
     case HudFunction::Reload: ReloadSelected(); break;
     case HudFunction::Crouch: CrouchSelected(); break;
-    case HudFunction::PrimaryAttack: break;   // the secondary attack is not in Reborn yet
+    case HudFunction::PrimaryAttack: SecondarySelected(); break;
     case HudFunction::Target:
         mTargetMode = !mTargetMode;
         if (mTargetMode) Say("Click the target");
@@ -279,19 +367,29 @@ void TacticalMode::UpdateMinimap(GameContext& ctx) {
         mMinimap.Reveal(a.position, kMinimapReveal);   // in a car too: it carries him along
         if (!a.InVehicle()) gang.push_back(&a);
     }
+    // civilians your businessmen bribed are your eyes (0x490860): the map around them, enemies near them
+    std::vector<const Agent*> eyes;
+    for (const Agent& a : mWorld.Agents())
+        if (a.alive && !a.removed && a.bribedBy == kPlayerFamily) {
+            mMinimap.Reveal(a.position, kBribedReveal);
+            eyes.push_back(&a);
+        }
     // the city itself: black where your men have never been (only with men of yours in it)
     const bool fog = mFogOfWar && std::any_of(mWorld.Agents().begin(), mWorld.Agents().end(),
                                               [](const Agent& a) { return a.alive && a.team == Team::Player; });
     ctx.renderer.SetExploration(fog ? &mMinimap.FogCells() : nullptr, mMinimap.FogWidth(), mMinimap.FogHeight(),
                                 Minimap::kFogCell, mMinimap.FogVersion());
+    // the picture itself 20 times a second (it costs more than everything else of the HUD)
+    if (mTime - mMinimapComposedAt < 0.05f && mTime >= mMinimapComposedAt) return;
+    mMinimapComposedAt = mTime;
     for (const Agent& a : mWorld.Agents()) {
         if (!a.alive || a.removed || a.InVehicle() || a.team == Team::Player) continue;
         if (mMinimap.Explored(a.position) < 0.5f) continue;
         if (!a.type->Stats().visibleInMinimap) continue;   // ninjas (VisibleInMinimap = 0, 0x463b8d)
+        if (a.hidden) continue;                             // hidden (stealth)
         if (a.team == Team::Enemy) {   // only near your men
-            const bool seen = std::any_of(gang.begin(), gang.end(), [&a](const Agent* g) {
-                return DistanceXZ(g->position, a.position) < kMinimapEnemySight;
-            });
+            const auto closeBy = [&a](const Agent* g) { return DistanceXZ(g->position, a.position) < kMinimapEnemySight; };
+            const bool seen = std::any_of(gang.begin(), gang.end(), closeBy) || std::any_of(eyes.begin(), eyes.end(), closeBy);
             if (seen) dots.push_back({a.position, 230, 30, 30, 2.2f});
         } else {   // everybody else: small white dots, as in the original
             dots.push_back({a.position, 235, 235, 235, 1.1f});
@@ -361,7 +459,10 @@ void TacticalMode::ReloadSelected() {
             a.outOfAmmo = true;
         }
     }
-    if (reloaded > 0) Say(reloaded == 1 ? Tr("Reloaded") : TrF("%1 men reloaded", {std::to_string(reloaded)}));
+    if (reloaded > 0) {
+        GetAudio().PlaySound("data/sound/ui/reload.wav", 0.8f);   // 0x42abf0: PlayUISound(3) when there is ammunition
+        Say(reloaded == 1 ? Tr("Reloaded") : TrF("%1 men reloaded", {std::to_string(reloaded)}));
+    }
 }
 
 // F3 (0x428b20): all of them crouch when one of them stands, else all stand up
@@ -382,6 +483,16 @@ void TacticalMode::CrouchSelected() {
     }
 }
 
+// F4 (family commands 0x1D / 0x1C): all of them take the secondary attack when none uses it, else all go back
+void TacticalMode::SecondarySelected() {
+    std::vector<Agent*> men;
+    for (Agent& a : mWorld.Agents())
+        if (a.selected && a.alive && a.team == Team::Player && !a.busy && World::SecondaryWeapon(a.type)) men.push_back(&a);
+    if (men.empty()) return;
+    const bool on = std::none_of(men.begin(), men.end(), [](const Agent* a) { return a->secondary; });
+    for (Agent* a : men) mWorld.SetSecondary(*a, on);
+}
+
 void TacticalMode::StopSelected() {
     for (Agent& a : mWorld.Agents()) {
         if (!a.selected || !a.alive || a.team != Team::Player || a.InVehicle()) continue;
@@ -399,10 +510,11 @@ void TacticalMode::DrawHealthBars(GameContext& ctx) {
     Ui& ui = ctx.ui;
     for (const Agent& a : mWorld.Agents()) {
         if (!a.alive || a.InVehicle() || !a.Fights() || !Seen(a.position)) continue;
-        const bool tired = a.team == Team::Player && a.stamina < 1.f;
-        const bool interesting = a.selected || a.targetId || a.health < a.maxHealth || tired;
-        if (!interesting) continue;
-        if (a.team == Team::Civilian && !a.targetId && a.health >= a.maxHealth) continue;   // a cop or muscle at peace
+        // like the original (side-by-side screenshots): a bar over your selected men and over the man the mouse
+        // points at - nobody else, however many fight
+        const bool hovered = a.id == mWorld.Highlighted();
+        if (!a.selected && !hovered) continue;
+        const bool tired = a.team == Team::Player && a.selected && a.stamina < 1.f;
         float x, y;
         if (!ProjectToCanvas(ctx, a.position + Vec3(0, a.type->Height() + 0.35f, 0), x, y)) continue;
         const float fraction = std::clamp(a.health / std::max(1.f, a.maxHealth), 0.f, 1.f);

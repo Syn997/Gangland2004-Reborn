@@ -1,6 +1,7 @@
 // modes/view_helpers.cpp - see view_helpers.h
 #include "modes/view_helpers.h"
 
+#include "game/building_visibility.h"
 #include "render/camera.h"
 #include "ui/ui.h"
 
@@ -35,6 +36,28 @@ bool ProjectToCanvas(const GameContext& ctx, const Vec3& p, float& canvasX, floa
     canvasX = ctx.ui.ToCanvasX(pixelX);
     canvasY = ctx.ui.ToCanvasY(pixelY);
     return true;
+}
+
+void PickRay(const GameContext& ctx, int windowX, int windowY, Vec3& origin, Vec3& direction) {
+    float sx, sy;
+    int w, h;
+    PixelScale(ctx.window, sx, sy, w, h);
+    const float px = windowX * sx, py = windowY * sy;
+    const RtsCamera& cam = ctx.camera;
+    origin = cam.Eye();
+    const Vec3 forward = Normalize(cam.target - origin);
+    const Vec3 right = Normalize(Cross(forward, {0, 1, 0}));
+    const Vec3 up = Cross(right, forward);
+    const float tanHalfFov = std::tan(cam.ViewFov() * 0.5f), aspect = (float)w / std::max(1, h);
+    const float ndcX = px / w * 2 - 1, ndcY = 1 - py / h * 2;
+    direction = Normalize(forward + right * (ndcX * tanHalfFov * aspect) + up * (ndcY * tanHalfFov));
+}
+
+int PickBuilding(const GameContext& ctx, int windowX, int windowY) {
+    if (!ctx.buildings) return -1;
+    Vec3 origin, direction;
+    PickRay(ctx, windowX, windowY, origin, direction);
+    return ctx.buildings->Pick(origin, direction);
 }
 
 bool PickGround(const GameContext& ctx, int windowX, int windowY, Vec3& ground) {

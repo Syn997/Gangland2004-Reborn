@@ -52,8 +52,11 @@ struct MmoModel;
 struct CharacterAnimation {
     std::string name, file;
     float fps = 25.f;
-    int startFrame = 0;
-    MorphAnimation gpu;                 // states that use the same file share gpu.frameBuffer
+    int startFrame = 0;                 // looping states start here (the original: startframe / fps added to the time)
+    /// Milestone G.2: how fast the planted feet slide back at the ini fps (m/s), measured from the .vta when it
+    /// loads; 0 = not a walk / run cycle. Reborn plays walk and run at movement speed / this, so feet stick.
+    float groundSpeed = 0;
+    MorphAnimation gpu;                 // all share the type's frame buffer; states of the same file the same frames
 
     // combat
     std::string weapon;                 // weapon this state is made for (FIST, HANDGUN ...), may be empty
@@ -88,6 +91,16 @@ struct CharacterStats {
     std::array<float, 6> staminaIncrease{5, 7, 9, 11, 13, 15};
     std::array<float, 6> staminaDecrease{8, 5, 3, 2, 1, 1};
     std::array<int, 6> stealPercent{};         // StealPercentageN: a thief's share of a rival's liquor and ammunition
+    // stealth (milestone 9D.8): StealthN hides a man from the other families, RevealStealthN finds hidden ones
+    std::array<int, 6> stealth{}, revealStealth{};
+    // the Bomber (milestone 9D.9, 0x4a2140): [Specials] PlaceBombTime / DisarmBombTime in ms; 0: he cannot
+    int placeBombMs = 0, disarmBombMs = 0;
+    // the Businessman and the Lawyer (milestone 9D.10, 0x4a2e80 / 0x4a69f0), [Specials]: inside a business it earns
+    // InShopBoost more (1.0: double); sitting in the office every business of his family within BoostRange metres
+    // InOfficeBoost more; BribeCost $ buys a civilian (0 = he cannot bribe)
+    float boostRange = 0, inOfficeBoost = 0, inShopBoost = 0;
+    int bribeCost = 0;
+    std::string workerReplacement;              // [Properties] WorkerReplacement: who comes in to become this worker
     int recruitCost = 0;                        // $ to hire one (RecruitCost)
     int foodUpkeep = 0, liquorCost = 0;         // FoodUpkeep, LiquorCost
     std::string uiName;                         // UIName ("Gunman")

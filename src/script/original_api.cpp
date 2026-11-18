@@ -363,6 +363,25 @@ int FamilyGetPlayerInfo(lua_State* L) {
     lua_pushstring(L, "name");
     lua_pushstring(L, f ? f->F().name.c_str() : "");
     lua_settable(L, -3);
+    // milestone 10: the capo's character type and the colour of the player slot (0x586720: type, coloridx)
+    if (f && !f->F().capoType.empty()) {
+        lua_pushstring(L, "type");
+        lua_pushstring(L, f->F().capoType.c_str());
+        lua_settable(L, -3);
+    }
+    lua_pushstring(L, "coloridx");
+    lua_pushnumber(L, f ? f->F().color : 0);
+    lua_settable(L, -3);
+    return 1;
+}
+
+int FamilyUseMoney(lua_State* L) {
+    // family.usemoney(family, amount) -> true and the money is spent, or false when the family has too little
+    ScriptFamily* f = FamilyArg(L, 1);
+    const int amount = (int)luaL_checknumber(L, 2);
+    const bool ok = f && amount >= 0 && f->Money() >= amount;
+    if (ok) f->Money() -= amount;
+    lua_pushboolean(L, ok);
     return 1;
 }
 
@@ -918,6 +937,12 @@ int CmdFortify(lua_State* L) {
     return 0;
 }
 
+int CmdUseSecondaryWeapon(lua_State* L) {
+    // charactercmd.usesecondaryweapon(family, character) (0x583b80: family command 0x1D): the secondary attack on
+    if (Agent* a = UnitArg(L, 2)) W(L).SetSecondary(*a, true);
+    return 0;
+}
+
 int CmdPatrolClick(lua_State* L) {
     // charactercmd.patrolclick(family, character, x, y, run) (0x583f50: patrol order 0x1A): he patrols between
     // where he stands and x, y
@@ -1157,6 +1182,15 @@ int MapGetMapPoints(lua_State* L) {
     return 1;
 }
 
+int MapGetNearestAccessible(lua_State* L) {
+    // map.getnearestaccessible(x, y) -> x, y of the nearest place somebody can stand (the map setups put the
+    // starting points of the families there)
+    const Vec3 p = W(L).Nav().NearestWalkable(Vec3((float)luaL_checknumber(L, 1), 0, (float)luaL_checknumber(L, 2)), 30.f);
+    lua_pushnumber(L, p.x);
+    lua_pushnumber(L, p.z);
+    return 2;
+}
+
 int MapGetSize(lua_State* L) {
     lua_pushnumber(L, Lv(L).WidthMetres());
     lua_pushnumber(L, Lv(L).DepthMetres());
@@ -1390,6 +1424,7 @@ void OriginalApi::Register(lua_State* L, OriginalRuntime& runtime) {
         {"family", "getcapo", FamilyGetCapo}, {"family", "setcapo", FamilySetCapo},
         {"family", "getcaposottos", FamilyGetCaposottos}, {"family", "getkillcount", FamilyGetKillCount},
         {"family", "getmoney", FamilyGetMoney}, {"family", "addmoney", FamilyAddMoney},
+        {"family", "usemoney", FamilyUseMoney}, {"map", "getnearestaccessible", MapGetNearestAccessible},
         {"family", "addammo", FamilyAddAmmo}, {"family", "addmember", FamilyAddMember},
         {"family", "addsoldier", FamilyAddSoldier}, {"family", "addsuperunitmember", FamilyAddSuperUnitMember},
         {"family", "canaddmember", FamilyCanAddMember}, {"family", "getsoldiers", FamilyGetSoldiers},
@@ -1418,7 +1453,7 @@ void OriginalApi::Register(lua_State* L, OriginalRuntime& runtime) {
         {"charactercmd", "inoffice", CmdInOffice}, {"charactercmd", "characterclick", CmdCharacterClick},
         {"charactercmd", "positionclick", CmdPositionClick}, {"charactercmd", "fortify", CmdFortify},
         {"charactercmd", "patrolclick", CmdPatrolClick}, {"charactercmd", "sitdown", CmdNothing},
-        {"charactercmd", "usesecondaryweapon", CmdNothing},
+        {"charactercmd", "usesecondaryweapon", CmdUseSecondaryWeapon},
         {"building", "buildingtoworld", BldBuildingToWorld}, {"building", "getbusinesskind", BldGetBusinessKind},
         {"building", "gettype", BldGetType}, {"building", "getuiname", BldGetUiName},
         {"building", "getowner", BldGetOwner}, {"building", "getextortioner", BldGetExtortioner},

@@ -46,6 +46,11 @@ void BuildStreetTile(const FmpTile& tile, const TileCatalog& catalog, std::vecto
         object.render.model = def->model;
         object.render.world = Mat4::Translate({tile.x + o.dx, tile.height, tile.z + o.dz}) * Mat4::RotateY(o.rotation);
         ApplyObjectType(*def, object.render);
+        if (def->type == "lightpost") {   // 0x524af0: each lamp goes on at its own moment, from its tile
+            object.render.lamp = true;
+            const unsigned hash = ((unsigned)tile.tx * 0xffa1010du + (unsigned)tile.ty * 0xffb56101u) & 0xffffffu;
+            object.render.lampSwitch = (float)hash / 16777216.f * 0.05f;
+        }
         out.push_back(std::move(object));
     }
 }

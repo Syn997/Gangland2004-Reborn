@@ -20,6 +20,7 @@
 #include "game/tile_catalog.h"
 #include "render/scene_types.h"
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -69,6 +70,9 @@ public:
     bool BusinessWorkPoint(int buildingId, Vec3& point, int* partWithPoint = nullptr) const;
     /// The middle of a layer's bounding box in the world (e.g. "operate": the boss's chair, "workzone": his desk).
     bool LayerBoxCentre(int buildingId, const std::string& layer, Vec3& point) const;
+    /// Milestone P.1: the building's tables - its "collision N" layers (the furniture the walk grid avoids) that are
+    /// table high (tops 0.6 - 0.95 m); each as its box in the world (min x, min z, max x, max z).
+    std::vector<std::array<float, 4>> Tables(int buildingId) const;
     /// The original's building coordinates (Lua building.buildingtoworld): metres from the back left
     /// corner of the whole business, y towards the front door. A "_front" model counts its "_back"
     /// partner behind it, so (5, 5) of a 2x4 safehouse is the middle of the back room (the office) and
@@ -85,7 +89,9 @@ public:
     std::vector<StaticObject> RenderObjects() const;
 
     float StartHour() const { return mStartHour; }
-    Vec3 DaylightAt(float hour) const { return mDaylight.At(hour); }
+    /// The level's light colour at this hour of game day `day` (milestone G.7: the original cycles through the
+    /// file's [Daylight1..N] tables, one per game day - gangland.exe 0x4efd10).
+    Vec3 DaylightAt(float hour, int day = 0) const { return mDaylight.At(hour, day); }
     std::string Music(bool night) const { return night ? mNightMusic : mDayMusic; }
 
     float WidthMetres() const { return mMap.width * kTileSize; }

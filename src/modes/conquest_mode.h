@@ -307,6 +307,7 @@ private:
         std::vector<std::pair<int, float>> businessWanted;   // business index, priority (the BusinessManager's list)
         std::vector<bool> businessTakeOver;
         std::vector<AiTask> tasks;
+        std::unordered_map<int, float> retryAt;   // business index -> game seconds: refused there, try again then
         // what its men have seen (the IntelligenceManager's knowledge): men (id -> game seconds), safehouses
         std::unordered_map<int, float> seen;
         std::set<int> knownBuildings;

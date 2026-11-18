@@ -66,6 +66,12 @@ struct Family {
 
     int id = 0;                   // 0 = the human player's family, 1.. = rivals
     bool ai = false;              // run by the game
+    // milestone 10: the player slot of a skirmish (gangland.exe World+0x3c, 0x20 bytes per player; Lua
+    // family.getplayerinfo 0x586720): the capo's character type, the computer's level (0x56d310: 0 / 1 weak,
+    // 2 non-expansive, 3 normal, 4 hard) and the colour index
+    std::string capoType;         // MARIO, SONNY, ROMANO, ANGELO ... ("" in the campaign: its scripts decide)
+    int aiLevel = 3;
+    int color = 0;
     std::string name = "Family";
     int money = 0;
     std::array<int, kAmmoTypes> ammo{};

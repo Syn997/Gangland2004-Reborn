@@ -59,15 +59,74 @@ void ComputeMorphNormals(const MmoLayer& rest, const CloneMap& clones, const std
 
 /// GPU data of one .vta file, shared by every state that plays it.
 struct UploadedClip {
-    GLuint frameBuffer = 0;
+    std::vector<float> data;          // frames x vertices x {position, normal}, until appended to the type's buffer
+    uint32_t firstFrame = 0;          // its first key frame in the type's buffer (MorphMesh::frameBuffer)
     std::vector<float> keyTimes;
     uint32_t lastFrameNumber = 1;
     std::shared_ptr<std::vector<Vec3>> socketFrames;   // see CharacterAnimation::socketFrames
+    float groundMetresPerFrame = 0;                     // see CharacterAnimation::groundSpeed
 };
+
+/// How far the planted feet move per frame number (milestone G.2): the soles are the vertices that come
+/// within 1.5 cm of the lowest point of the clip; between two key frames where a foot's sole is on the
+/// ground (within 2.5 cm of that frame's lowest point) in both, it slides backwards (+Z, characters face
+/// -Z) by as much as the body moves forwards. 0 when fewer than 3 such steps are found (no walk cycle).
+float GroundMetresPerFrame(const VtaAnimation& vta) {
+    if (vta.frames.size() < 3) return 0;
+    const size_t n = vta.frames[0].positions.size() / 3;
+    for (const VtaFrame& f : vta.frames)
+        if (f.positions.size() != n * 3) return 0;
+    std::vector<float> lowest(n, 1e9f);
+    float ground = 1e9f;
+    for (const VtaFrame& f : vta.frames)
+        for (size_t i = 0; i < n; ++i) lowest[i] = std::min(lowest[i], f.positions[i * 3 + 1]);
+    for (float y : lowest) ground = std::min(ground, y);
+    // the soles of the left (x < 0) and the right foot
+    std::vector<size_t> feet[2];
+    for (size_t i = 0; i < n; ++i) {
+        if (lowest[i] >= ground + 0.015f) continue;
+        float x = 0;
+        for (const VtaFrame& f : vta.frames) x += f.positions[i * 3];
+        feet[x < 0 ? 0 : 1].push_back(i);
+    }
+    auto frameGround = [&](const VtaFrame& f) {
+        float y = 1e9f;
+        for (size_t i = 0; i < n; ++i) y = std::min(y, f.positions[i * 3 + 1]);
+        return y;
+    };
+    auto soleHeight = [](const VtaFrame& f, const std::vector<size_t>& sole) {
+        float y = 1e9f;
+        for (size_t i : sole) y = std::min(y, f.positions[i * 3 + 1]);
+        return y;
+    };
+    constexpr float kOnGround = 0.025f;
+    double distance = 0, frames = 0;
+    int steps = 0;
+    std::vector<float> dz;
+    for (size_t k = 0; k + 1 < vta.frames.size(); ++k) {
+        const VtaFrame& a = vta.frames[k];
+        const VtaFrame& b = vta.frames[k + 1];
+        if (b.number <= a.number) continue;
+        const float groundA = frameGround(a), groundB = frameGround(b);
+        for (const std::vector<size_t>& sole : feet) {
+            if (sole.empty() || soleHeight(a, sole) >= groundA + kOnGround || soleHeight(b, sole) >= groundB + kOnGround)
+                continue;
+            dz.clear();
+            for (size_t i : sole) dz.push_back(b.positions[i * 3 + 2] - a.positions[i * 3 + 2]);
+            std::nth_element(dz.begin(), dz.begin() + dz.size() / 2, dz.end());
+            const float moved = dz[dz.size() / 2];
+            if (moved <= 0) continue;
+            distance += moved;
+            frames += b.number - a.number;
+            ++steps;
+        }
+    }
+    return steps >= 3 && frames > 0 ? (float)(distance / frames) : 0.f;
+}
 
 constexpr size_t kSocketVerticesPerFrame = 6;   // 2 hands x 3 corners
 
-/// Builds the GPU buffer of one .vta file: frames x vertices x {position, normal}. Also keeps the
+/// Builds the key frames of one .vta file: frames x vertices x {position, normal}. Also keeps the
 /// positions of `socketVertices` (up to 6) per frame on the CPU for attaching weapons.
 bool UploadAnimation(const VtaAnimation& vta, const MmoLayer& rest, const CloneMap& clones,
                      const std::vector<uint16_t>& socketVertices, UploadedClip& out) {
@@ -98,12 +157,11 @@ bool UploadAnimation(const VtaAnimation& vta, const MmoLayer& rest, const CloneM
         }
     }
     out.lastFrameNumber = vta.frames.empty() ? 1 : std::max(1u, vta.frames.back().number);
+    out.groundMetresPerFrame = GroundMetresPerFrame(vta);
     // the files' own times are seconds at the exporter's frame rate (24, 30, 36 ...); the game plays the
     // frame numbers at the ini's fps, so the key times are the frame numbers over the last one (0..1)
     for (float& t : out.keyTimes) t /= (float)out.lastFrameNumber;
-    glGenBuffers(1, &out.frameBuffer);
-    glBindBuffer(GL_ARRAY_BUFFER, out.frameBuffer);
-    glBufferData(GL_ARRAY_BUFFER, interleaved.size() * sizeof(float), interleaved.data(), GL_STATIC_DRAW);
+    out.data = std::move(interleaved);
     return true;
 }
 
@@ -182,10 +240,8 @@ void CharacterLibrary::Clear() {
 // ------------------------------------------------------------------------------------------- type
 
 CharacterType::~CharacterType() {
-    std::set<GLuint> buffers;   // animations may share a buffer
-    for (auto& entry : mAnimations)
-        if (entry.second.gpu.frameBuffer) buffers.insert(entry.second.gpu.frameBuffer);
-    for (GLuint buffer : buffers) glDeleteBuffers(1, &buffer);
+    if (mMesh.frameTexture) glDeleteTextures(1, &mMesh.frameTexture);
+    if (mMesh.frameBuffer) glDeleteBuffers(1, &mMesh.frameBuffer);   // all animations share it
     if (mMesh.uvBuffer) glDeleteBuffers(1, &mMesh.uvBuffer);
     if (mMesh.indexBuffer) glDeleteBuffers(1, &mMesh.indexBuffer);
     if (mMesh.vao) glDeleteVertexArrays(1, &mMesh.vao);
@@ -317,7 +373,11 @@ bool CharacterType::Load(const std::string& id, const std::string& displayName, 
     mDefaultWeapon = ToUpper(Trim(ini.Get("general", "weaponfire")));
     LoadStats();
     LoadAnimations(ini, ini.Get("general", "animpath"), rest, clones);
-    LogInfo("Character %s: %zu vertices, %zu animations", id.c_str(), mMesh.vertexCount, mAnimations.size());
+    const CharacterAnimation* walk = FindAnimation("walk");
+    const CharacterAnimation* run = FindAnimation("run");
+    LogInfo("Character %s: %zu vertices, %zu animations, feet walk %.2f m/s (moves %.2f), run %.2f m/s (moves %.2f)",
+            id.c_str(), mMesh.vertexCount, mAnimations.size(), walk ? walk->groundSpeed : 0.f, mStats.walkSpeed,
+            run ? run->groundSpeed : 0.f, mStats.runSpeed);
     return !mAnimations.empty();
 }
 
@@ -325,6 +385,8 @@ bool CharacterType::LoadAnimations(const IniFile& ini, const std::string& animPa
                                    const CloneMap& clones) {
     std::map<std::string, UploadedClip> byFile;
     std::vector<uint8_t> bytes;
+    std::vector<float> allFrames;   // every clip's key frames one after another (milestone G.3)
+    const size_t floatsPerFrame = rest.vertices.size() * 6;
     for (const IniFile::Section& s : ini.Sections()) {
         if (s.name.empty() || s.name == "general") continue;
         const std::string file = s.Get("file");
@@ -363,14 +425,39 @@ bool CharacterType::LoadAnimations(const IniFile& ini, const std::string& animPa
                 LogWarn("animation %s does not match %s", anim.file.c_str(), mId.c_str());
                 continue;
             }
+            uploaded.firstFrame = (uint32_t)(allFrames.size() / std::max<size_t>(1, floatsPerFrame));
+            allFrames.insert(allFrames.end(), uploaded.data.begin(), uploaded.data.end());
+            uploaded.data = std::vector<float>();
             clip = byFile.emplace(anim.file, std::move(uploaded)).first;
         }
-        anim.gpu.frameBuffer = clip->second.frameBuffer;
+        anim.gpu.firstFrame = clip->second.firstFrame;
         anim.gpu.keyTimes = clip->second.keyTimes;
         anim.gpu.looping = s.GetInt("looping", 1) != 0;
         anim.gpu.duration = clip->second.lastFrameNumber / std::max(1.f, anim.fps);
+        // a plausible walking or running pace only (a dance or a fidget that happens to step is not one)
+        const float ground = clip->second.groundMetresPerFrame * anim.fps;
+        anim.groundSpeed = ground >= 0.3f && ground <= 8.f ? ground : 0.f;
         anim.socketFrames = clip->second.socketFrames;
         mAnimations[s.name] = std::move(anim);
+    }
+    if (allFrames.empty()) return false;
+    glGenBuffers(1, &mMesh.frameBuffer);
+    glBindBuffer(GL_ARRAY_BUFFER, mMesh.frameBuffer);
+    glBufferData(GL_ARRAY_BUFFER, allFrames.size() * sizeof(float), allFrames.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    for (auto& entry : mAnimations) entry.second.gpu.frameBuffer = mMesh.frameBuffer;
+    // the same floats as a texture buffer for instanced drawing, if the driver takes that many (OpenGL 3.3
+    // only promises 65536 texels; desktop drivers take 2^27 and more)
+    GLint maxTexels = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &maxTexels);
+    if ((double)allFrames.size() <= (double)maxTexels) {
+        glGenTextures(1, &mMesh.frameTexture);
+        glBindTexture(GL_TEXTURE_BUFFER, mMesh.frameTexture);
+        glTexBuffer(GL_TEXTURE_BUFFER, GL_R32F, mMesh.frameBuffer);
+        glBindTexture(GL_TEXTURE_BUFFER, 0);
+    } else {
+        LogWarn("character %s: %zu animation floats exceed the driver's texture buffers (%d), drawn one by one",
+                mId.c_str(), allFrames.size(), maxTexels);
     }
     return !mAnimations.empty();
 }
@@ -407,7 +494,19 @@ void CharacterType::LoadStats() {
             mStats.staminaIncrease[(size_t)n] = ini.GetFloat("levels", "staminaincrease" + i, mStats.staminaIncrease[(size_t)n]);
             mStats.staminaDecrease[(size_t)n] = ini.GetFloat("levels", "staminadecrease" + i, mStats.staminaDecrease[(size_t)n]);
             mStats.stealPercent[(size_t)n] = ini.GetInt("levels", "stealpercentage" + i, n > 0 ? mStats.stealPercent[(size_t)n - 1] : 0);
+            mStats.stealth[(size_t)n] = ini.GetInt("levels", "stealth" + i, n > 0 ? mStats.stealth[(size_t)n - 1] : 0);
+            mStats.revealStealth[(size_t)n] = ini.GetInt("levels", "revealstealth" + i, n > 0 ? mStats.revealStealth[(size_t)n - 1] : 0);
         }
+        // the original reads the same key for all three levels (defaults 5000 / 3000 / 1000 ms)
+        mStats.placeBombMs = ini.GetInt("specials", "placebombtime", 0);
+        mStats.disarmBombMs = ini.GetInt("specials", "disarmbombtime", 0);
+        if (ini.Find("specials") && ini.Get("specials", "boostrange") != "") {   // 0x4a2e80's defaults
+            mStats.boostRange = ini.GetFloat("specials", "boostrange", 100.f);
+            mStats.inOfficeBoost = ini.GetFloat("specials", "inofficeboost", 0.1f);
+            mStats.inShopBoost = ini.GetFloat("specials", "inshopboost", 0.5f);
+            mStats.bribeCost = ini.GetInt("specials", "bribecost", 0);
+        }
+        mStats.workerReplacement = ToUpper(Trim(ini.Get("properties", "workerreplacement")));
         mStats.accuracy = mStats.accuracyLevels[0];
         mStats.damageTaken = mStats.armorLevels[0];
         mStats.recruitCost = ini.GetInt("properties", "recruitcost", 0);

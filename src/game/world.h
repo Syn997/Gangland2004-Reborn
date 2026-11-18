@@ -22,15 +22,18 @@
 // =====================================================================================================
 #pragma once
 
+#include "audio/audio.h"
 #include "core/random.h"
 #include "game/cover_map.h"
 #include "game/family_relations.h"
 #include "game/nav_grid.h"
+#include "game/particles.h"
 #include "game/speech.h"
 #include "game/spatial_grid.h"
 #include "game/vehicles.h"
 
 #include <algorithm>
+#include <array>
 #include <deque>
 #include <functional>
 #include <unordered_map>
@@ -72,12 +75,13 @@ struct Agent {
     std::string blendFrom;
     float blendFromTime = 0, blendLeft = 0;
     /// Starts another animation from its beginning and fades the current pose out (the original cuts hard).
-    void SwitchAnimation(const std::string& name) {
+    /// `startTime`: where it starts (the original's startframe / fps for walk and run).
+    void SwitchAnimation(const std::string& name, float startTime = 0) {
         blendFrom = animation;   // the same one again (the next shot): fades from its end into its start
         blendFromTime = animationTime;
         blendLeft = kAnimationBlend;
         animation = name;
-        animationTime = 0;
+        animationTime = startTime;
     }
     static constexpr float kAnimationBlend = 0.15f;   // seconds
 
@@ -101,6 +105,9 @@ struct Agent {
     float paralyzed = 0;                 // seconds left stunned (stun weapons, sprays): no moving, no fighting
     int lastAttackerId = 0;              // who hurt him last (a store manager's muscle goes after him)
     int medikits = -1;                   // his own medikits when he has no family stock (-1: not counted yet)
+    Vec3 push;                           // a blast throws him back (0x4e1c70: 3 m/s away from it) ...
+    float pushLeft = 0;                  // ... for this many seconds more
+    int ownThrows = -1;                  // ... and his own explosives / gas (pools 4, 5) (-1: not counted yet)
     bool healing = false;                // using medikits on himself (World::StartHealing)
     float healTimer = 0;                 // seconds since the last 30 HP
     // standing orders (original: patrolclick = command 0x1A, fortify = guard a building); World::Patrol / Guard
@@ -144,9 +151,24 @@ struct Agent {
     // armed man who defends the business; -1 = none, else the business index
     int muscleOf = -1;
     int workerOf = -1;            // a business's worker (game/goods.h: distiller, ...), the business index
+    // milestone P.5: a business's collector (the original's COLLECTER with its Skimmer 0x48dfe0): the business index,
+    // the money he carries to his family's safehouse and the money bag he last dropped (World::DropMoney)
+    int collectorOf = -1;
+    int carryingMoney = 0;
+    float paceCap = 0;            // milestone P.7: > 0 the most m/s he walks or runs (his group's pace, TacticalMode)
+    Vec3 lastPrint;               // milestone G.11: where his last footprint in the snow is ...
+    bool printLeft = false;       // ... and which foot made it
+    int droppedBag = 0;
     float stealSince = -1;        // a thief: game seconds since when he waits inside another family's business
     bool aiAvailable = true;      // an AI family's man its managers may send (charactercmd.setavailabletounitmanager)
     int aiTask = 0;               // the AI task he works on (modes/conquest_ai.cpp), 0: none
+    float nextCloseIn = 0;        // world seconds: when he may look for a new way to his target (milestone 9.6)
+    // the secondary attack and stealth (milestone 9D.8, world_combat.cpp)
+    bool secondary = false;       // F4: he uses his secondary weapon (Character+0x241)
+    std::string primaryWeapon;    // ... and goes back to this one with ...
+    int primaryAmmo = 0;          // ... this much in its magazine
+    bool hidden = false;          // the other families do not see him (Character+0x218)
+    int bribedBy = -1;            // a civilian a family's businessman or lawyer paid: its eyes (Civilian+0x1D4)
     bool Muscle() const { return muscleOf >= 0; }
     bool Fights() const { return team != Team::Civilian || police || muscleOf >= 0; }
     float policeScan = 0;           // seconds until he looks around for wanted men again
@@ -175,6 +197,8 @@ struct Car {
     float blockedByCarTime = 0;     // seconds waiting for another car (jam detection)
     float ignoreCarsTime = 0;       // > 0: squeezing past a jam
     float reverseTime = 0;
+    std::array<Vec3, 4> lastWheels{};   // milestone G.11: where its wheels were when the last track was drawn
+    bool wheelsKnown = false;
     float cruiseSpeed = 6.5f;       // m/s
     std::vector<int> passengers;    // agent ids inside
     int seats = 4;
@@ -183,6 +207,10 @@ struct Car {
     bool obstacleOn = false;        // standing for long: its footprint blocks the walk grid (people walk around it)
     Vec3 obstaclePosition, obstacleForward;
 
+    int engineSound = 0;            // the running engine's loop (Audio::StartLoop), 0 = silent
+    bool engineOn = false;
+    float exhaustDue = 0;           // milestone G.9: exhaust puffs owed (16 a second)
+
     bool HasDriver() const { return traffic || npcDriver || !passengers.empty(); }
 };
 
@@ -190,6 +218,7 @@ struct WorldTuning {
     float damageScale = 1.f;        // scenario knob for the pace of fights
     float playerDamageTaken = 1.f;  // difficulty: damage the player's units take
     float enemyDamageTaken = 1.f;   // difficulty: damage enemies take
+    float crateChance = 0.f;        // difficulty: chance that a man who dies leaves a crate (0x4ccc40; 0 = none)
     float personalSpace = 0.6f;     // metres agents keep between each other
     float laneOffset = 1.3f;        // metres right of the road centre
     float wanderRadius = 35.f;
@@ -215,8 +244,12 @@ public:
 
     // --- speech (game/speech.h): the man says the original's line for the situation, if his type has one
     bool Say(const Agent& speaker, int event, bool forPlayer = false);
-    /// Where the camera looks: voices and noises further away are quieter.
-    void SetListener(const Vec3& position) { mListener = position; }
+    /// Where the camera looks (and its yaw): the sounds are heard from here (audio/audio.h, the original's FMOD
+    /// listener), the voices and noises further away are quieter or not started at all.
+    void SetListener(const Vec3& position, float yaw);
+    /// A sound of the world at `at` (gangland.exe 0x50a620): see Audio::PlaySoundAt. Heard about 1 m up.
+    bool PlaySoundAt(const std::string& path, const Vec3& at, SoundKind kind, float minDistance = 1.f,
+                     bool cull = true, float volume = 1.f) const;
     const Vec3& Listener() const { return mListener; }
 
     // --- the police's wanted level of each family (gangland.exe Family+0x160: 0-999)
@@ -228,17 +261,31 @@ public:
     void AppendDraws(Renderer& renderer, bool night, float time);
     /// The man the mouse points at gets the original's corner brackets (0 = nobody).
     void SetHighlighted(int agentId) { mHighlighted = agentId; }
+    int Highlighted() const { return mHighlighted; }
     /// The man's live portrait for the HUD (Renderer::PortraitTexture(agent.id) after drawing): the original's
     /// camera from his animation's crwcampos.
     void AppendPortrait(Renderer& renderer, const Agent& agent);
 
     // --- orders
-    void MoveTo(Agent& agent, const Vec3& target, bool run);
+    /// maxNodes: how far the path search may look (a short walk - a civilian's stroll, his flight - gives up early
+    /// when there is no way: milestone 9.6).
+    void MoveTo(Agent& agent, const Vec3& target, bool run, int maxNodes = 160000);
+    static constexpr int kShortWalkNodes = 8000;
     void DriveTo(Car& car, const Vec3& target);
     void PlayOnce(Agent& agent, const std::string& animation);
     /// Attack an agent until it is dead (player orders set `ordered`, so the unit chases its target).
     void Attack(Agent& attacker, Agent& target, bool ordered);
     void GiveWeapon(Agent& agent, const std::string& weaponId);
+    /// Weapon NONE: the fists (FIST) for a man whose character has the HANDS state (heroes); civilians stay unarmed.
+    void ArmWithFists(Agent& agent);
+    /// The secondary attack (family commands 0x1D on / 0x1C off): Mario, Sonny and the Bomber throw dynamite,
+    /// Angelo and Romano gas grenades, ninjas fight with the sai (and sneak). Null: his type has none.
+    static const char* SecondaryWeapon(const CharacterType* type);
+    bool SetSecondary(Agent& agent, bool on);
+    /// His stealth now (0 = never hidden): StealthN, for ninjas only with the secondary attack on.
+    int Stealth(const Agent& agent) const;
+    /// A ninja with the sai walks, he does not run (0x4a3ca0).
+    bool Sneaks(const Agent& agent) const;
     /// Makes a building's inside walkable (see NavGrid::OpenBuilding).
     bool OpenBuilding(const LevelBuilding& building);
     /// Sends the agent to the car's door; it gets in on arrival (if a seat is free). A car of the traffic stops
@@ -270,6 +317,9 @@ public:
     /// The level's seek-cover map (empty if the level has none).
     const CoverMap& Cover() const { return mCover; }
     /// Which families are at war (game/family_relations.h); AreEnemies asks it.
+    /// Frames simulated so far (idle men look for enemies every 4th frame, staggered by id - as the original runs
+    /// its AI players, 0x56d200).
+    uint32_t Frame() const { return mFrame; }
     FamilyRelations& Relations() { return mRelations; }
     const FamilyRelations& Relations() const { return mRelations; }
     /// Everybody sorted into 8 m squares at the start of the last Update (game/spatial_grid.h).
@@ -332,6 +382,69 @@ public:
     };
     const std::vector<Shot>& Shots() const { return mShots; }
 
+    /// Dynamite, a grenade or a rocket on its way (milestone 9D.9): it lands at `to` after `flight` seconds and
+    /// explodes there (World::Explode).
+    struct Projectile {
+        Vec3 from, to;
+        float age = 0, flight = 1;
+        int throwerId = 0;
+        const WeaponDef* weapon = nullptr;
+    };
+    /// An explosion's flash: data/effect_textures/grenade (20 frames), or a building blowing up (shop_explosion,
+    /// 32 frames, and the dust of shop_explosion_01, 15 frames).
+    struct Blast {
+        Vec3 position;
+        float radius = 4, age = 0;
+        bool building = false;
+    };
+    /// The Bomber's time bomb (milestone 9D.9; gangland.exe TimeBomb, class 0x4ecb50): the nitro_bomb model at a
+    /// business's door, ticking (bomb_tik.wav) until it goes off - World::Update then calls onBombExplodes and
+    /// takes it away. The game mode destroys the building (TacticalMode::BombExploded).
+    struct TimeBomb {
+        int id = 0;
+        Vec3 position;
+        float left = 10;          // seconds until it goes off
+        int planterId = 0;
+        int family = -1;          // the planter's family
+        int business = -1;        // the business it is meant for
+        float nextTick = 0;
+    };
+    TimeBomb& PlaceTimeBomb(const Vec3& position, float seconds, const Agent* planter, int family, int business);
+    std::vector<TimeBomb>& Bombs() { return mBombs; }
+    const std::vector<TimeBomb>& Bombs() const { return mBombs; }
+    TimeBomb* FindBomb(int id);
+    /// The bomb near a ground point (within `radius`), or null.
+    TimeBomb* BombAt(const Vec3& point, float radius = 1.5f);
+    void RemoveBomb(int id);
+    /// A crate a dead man leaves (milestone 9D.12; gangland.exe 0x4ccc40, item 0x487630): the Ammo_box model, there
+    /// for 30 s; it holds some of one of the family stocks 0-4 (bullets, dumdum and explosive bullets, medikits,
+    /// explosives). The game mode lets the player's men pick it up (TacticalMode, "pickupcrate").
+    struct Crate {
+        int id = 0;
+        Vec3 position;
+        float left = 30;
+        std::array<int, 6> contents{};
+        int money = 0;   // milestone P.5: a money bag (MoneyBag 0x4888c0, the briefcase model) instead of a crate
+    };
+    std::vector<Crate>& Crates() { return mCrates; }
+    const std::vector<Crate>& Crates() const { return mCrates; }
+    Crate* FindCrate(int id);
+    /// The crate nearest a ground point within `radius`, or null.
+    Crate* CrateAt(const Vec3& point, float radius = 1.f);
+    void RemoveCrate(int id);
+    /// A man carrying money is hit, stunned or killed (Skimmer 0x48e980): he drops it as a money bag that lies for
+    /// 30 s (0x488a10) and whoever picks it up keeps it. Returns the bag's id (0: he carried nothing).
+    int DropMoney(Agent& agent);
+    /// How fast he walks or runs now (walk / run / limp speed of his type), without a group's pace (P.7).
+    float BaseMoveSpeed(const Agent& agent) const;
+    std::function<void(const TimeBomb&)> onBombExplodes;
+    /// A building goes up (0x4ece80): the big flash and dust over `centre`, explosion.wav and building_collapse.wav,
+    /// civilians run, the families around come to look.
+    void BuildingExplosion(const Vec3& centre, float size);
+    /// The blast (0x4e1c70): everybody within the radius whom the walls do not shield takes
+    /// (radius - distance) x damage / radius - his own family too, then without counting it against the thrower.
+    void Explode(const Vec3& at, const WeaponDef& weapon, Agent* thrower);
+
     /// Blood pools left by the dead (drawn by AppendDraws).
     struct BloodPool {
         Vec3 position;
@@ -345,7 +458,7 @@ private:
     void UpdateStamina(Agent& agent, float dt);
     /// Wounded with a limping walk (WALK_DETERIORATED): he walks at WalkDeterioratedSpeed.
     bool Limps(const Agent& agent) const;
-    float MoveSpeed(const Agent& agent) const;
+    float MoveSpeed(const Agent& agent) const;   // BaseMoveSpeed, held to his paceCap
     void UpdateHealing(Agent& agent, float dt);
     void UpdateHealer(Agent& agent, float dt);
     void UpdatePatrol(Agent& agent);
@@ -353,10 +466,15 @@ private:
     // combat (world_combat.cpp)
     void UpdateCombat(Agent& agent, float dt);
     Agent* FindVisibleEnemy(const Agent& agent);
+    void UpdateStealth(Agent& agent);
+    bool SpotsHidden(const Agent& looker, Agent& hidden);
     bool AreEnemies(const Agent& a, const Agent& b) const;
     void FireShot(Agent& shooter, Agent& target);
     /// A bullet aimed at the target with the shooter's aim error; the man it hits first (null: it missed).
     Agent* AimedShot(Agent& shooter, Agent& target);
+    float AimError(const Agent& shooter, const Agent& target) const;
+    void ThrowExplosive(Agent& shooter, Agent& target);
+    void UpdateProjectiles(float dt);
     void Damage(Agent& victim, float amount, Agent* attacker);
     void Kill(Agent& victim, Agent* killer);
     void ScareCivilians(const Vec3& noise, float radius);
@@ -376,10 +494,13 @@ private:
     /// The AI's wounded man runs to the best cover against the enemies around him; false if there is none.
     bool SeekCover(Agent& agent, float radius, int maxScore);
     void AppendWeaponDraw(Renderer& renderer, const Agent& agent);
+    /// Milestone G.11: footprints and tyre tracks in the snow (Renderer::StampTrail) while snow lies.
+    void StampTrails(Renderer& renderer);
     void TryEnterVehicle(Agent& agent);
     void UpdateCar(Car& car, float dt);
     /// A car that stands still is an obstacle in the walk grid (paths go around it); a moving one is not.
     void UpdateCarObstacle(Car& car, float dt);
+    void UpdateCarSound(Car& car);
     /// True if the point lies on a car's body (people cannot walk through cars).
     bool OnCar(const Vec3& point) const;
     void PlanTrafficRoute(Car& car);
@@ -399,11 +520,29 @@ private:
     CoverMap mCover;
     WorldTuning mTuning;
     std::deque<Agent> mAgents;
+    uint32_t mFrame = 0;
     std::deque<Car> mCars;
     std::unordered_map<int, Agent*> mAgentById;   // deque elements keep their address
     std::unordered_map<int, Car*> mCarById;
     std::vector<BloodPool> mBlood;
     std::vector<Shot> mShots;
+    std::vector<Projectile> mProjectiles;
+    std::vector<Blast> mBlasts;
+    // milestone G.9: smoke, sparks and flames (game/particles.h)
+    ParticleField mParticles;
+    std::unordered_map<const VehicleType*, ParticleStyle> mExhaustStyles;   // from each car type's [Visual] Exhaust*
+    struct RuinFire {
+        Vec3 centre;
+        float radius = 5, age = 0, due = 0;
+    };
+    std::vector<RuinFire> mRuinFires;   // a blown-up building burns 30 s and smokes 60 s (Reborn)
+    void UpdateParticles(float dt);
+    void EmitBlastParticles(const Vec3& at, float radius, bool building);
+    std::vector<TimeBomb> mBombs;
+    std::vector<Crate> mCrates;
+    int mNextCrateId = 1;
+    Random mCrateRandom{0x9d12};   // apart from mRandom: crates do not change the fights' dice
+    int mNextBombId = 1;
     std::vector<GasCloud> mGas;
     int mHighlighted = 0;
     FamilyRelations mRelations;

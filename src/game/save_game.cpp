@@ -124,8 +124,23 @@ bool ReadSaveFile(const std::string& diskPath, IniFile& out) {
 }
 
 bool ReadSaveInfo(const std::string& diskPath, SaveInfo& info) {
+    // only the [Save] header (written first): the save list reads every save after each save, and a whole
+    // conquest save is large (milestone 9D.12: the autosave's stall)
+    std::ifstream in(fs::u8path(diskPath), std::ios::binary);
+    if (!in) return false;
+    std::string text, line;
+    bool inSave = false;
+    while (std::getline(in, line)) {
+        const size_t first = line.find_first_not_of(" \t");
+        if (first != std::string::npos && line[first] == '[') {
+            if (inSave) break;
+            inSave = ToLower(line).find("[save]") != std::string::npos;
+        }
+        if (inSave) text += line + "\n";
+    }
     IniFile ini;
-    if (!ReadSaveFile(diskPath, ini)) return false;
+    ini.Parse(text);
+    if (!ini.Find("save")) return false;
     info.path = diskPath;
     info.thumbnail = fs::u8path(diskPath).replace_extension(".bmp").u8string();
     info.title = SaveValue(ini, "save", "title", fs::u8path(diskPath).stem().u8string());

@@ -64,6 +64,16 @@ void ReadHeader(Scenario& s) {
 
 }  // namespace
 
+std::string SkirmishBoss(int slot, const std::string& yours) {
+    // you play `yours`; the computer families take the other brothers in turn
+    static const char* const kBrothers[] = {"MARIO", "SONNY", "ROMANO", "ANGELO"};
+    if (slot == 0) return ToUpper(yours);
+    std::vector<std::string> others;
+    for (const char* b : kBrothers)
+        if (ToUpper(yours) != b) others.push_back(b);
+    return others[(size_t)(slot - 1) % others.size()];
+}
+
 std::string ChapterLevel(int number) {
     IniFile list;
     if (number < 1 || !list.Load("data/maps/singleplayer.ini")) return {};
@@ -76,6 +86,48 @@ std::string ChapterLevel(int number) {
     return {};
 }
 
+std::vector<SkirmishMap> SkirmishMaps() {
+    std::vector<SkirmishMap> maps;
+    IniFile list;
+    if (!list.Load("data/maps/multiplayer.ini")) return maps;
+    for (const IniFile::Section& section : list.Sections()) {
+        const std::string level = section.Get("mapfile");
+        IniFile info;
+        if (level.empty() || !info.Load(level)) continue;
+        if (ToUpper(info.Get("lobby", "type")).find("CONQUEST") == std::string::npos) continue;
+        SkirmishMap m;
+        m.level = level;
+        m.area = Trim(info.Get("lobby", "area"));
+        m.name = Trim(info.Get("lobby", "name", level));
+        m.setup = Trim(info.Get("lobby", "setup"));
+        m.image = info.Get("lobby", "image");
+        m.headline = info.Get("startup", "splashheadline");
+        m.story = info.Get("startup", "splashtext");
+        m.numPlayers = std::clamp(info.GetInt("logic", "numplayers", 2), 2, 8);
+        maps.push_back(m);
+    }
+    return maps;
+}
+
+Scenario MakeSkirmishScenario(const SkirmishMap& map, const std::string& familyName, const std::string& boss,
+                              const std::vector<int>& computerLevels) {
+    Scenario s = MakeChapterScenario(map.level, familyName);
+    // the slots of the lobby: yours, then every computer family that is not NO CPU, in order
+    std::string players = "[Players]\nType0 = " + ToUpper(boss) + "\nLevel0 = 3\n";
+    int families = 0;
+    for (int level : computerLevels) {
+        if (level <= 0) continue;
+        ++families;
+        const std::string n = std::to_string(families);
+        players += "Type" + n + " = " + SkirmishBoss(families, boss) + "\nLevel" + n + " = " + std::to_string(std::min(level, 4)) + "\n";
+    }
+    IniFile overlay;
+    overlay.Parse("[Conquest]\nAIFamilies = " + std::to_string(families) + "\n" + players);
+    s.ini = Overlay(overlay, s.ini);
+    s.name = map.area.empty() ? map.name : map.area + " - " + map.name;
+    return s;
+}
+
 Scenario MakeChapterScenario(const std::string& levelIniPath, const std::string& familyName, int capoXp) {
     Scenario s;
     s.source = "Gangland";
@@ -84,6 +136,10 @@ Scenario MakeChapterScenario(const std::string& levelIniPath, const std::string&
     if (!info.Load(levelIniPath)) LogWarn("chapter: %s not found", levelIniPath.c_str());
     const bool aiOff = info.GetInt("aiplayers", "disabled", 0) != 0;
     const int rivals = aiOff ? 0 : std::max(0, info.GetInt("logic", "numplayers", 2) - 1);
+    // milestone 10: a multiplayer map played as a skirmish - the default setup and the player slots
+    const bool skirmish = ToUpper(info.Get("lobby", "type")).find("MULTIPLAYER") != std::string::npos;
+    std::string setup = info.Get("logic", "setup");
+    if (setup.empty() && skirmish) setup = kDefaultMapSetup;   // gangland.exe's default (0x694... stdsetup.lua)
     // everything comes from the player's files; Reborn only says which of its modes runs them
     std::string text = "[Scenario]\nType = conquest\nLevel = " + levelIniPath + "\n";
     text += "Name = " + info.Get("lobby", "name", levelIniPath) + "\n";
@@ -92,8 +148,15 @@ Scenario MakeChapterScenario(const std::string& levelIniPath, const std::string&
     text += "[Features]\nFamily = 1\nEconomy = 1\nRecruiting = 1\nDynasty = 1\n";
     text += "[Family]\nCapoXp = " + std::to_string(std::max(0, capoXp)) + "\n";
     if (!familyName.empty()) text += "Name = " + familyName + "\n";
-    text += "[Conquest]\nMapSetup = " + info.Get("logic", "setup") + "\nBossGraph = " + info.Get("logic", "bossgraph") +
+    text += "[Conquest]\nMapSetup = " + setup + "\nBossGraph = " + info.Get("logic", "bossgraph") +
             "\nWorld = " + info.Get("logic", "worldscript") + "\nAIFamilies = " + std::to_string(rivals) + "\n";
+    if (skirmish) {
+        // the slots as the original's lobby fills them by default: you with your boss, the others normal computers,
+        // each with another of the brothers (SkirmishSlots in game/scenario.h)
+        text += "[Players]\n";
+        for (int i = 0; i <= rivals; ++i)
+            text += "Type" + std::to_string(i) + " = " + SkirmishBoss(i, "MARIO") + "\nLevel" + std::to_string(i) + " = 3\n";
+    }
     s.ini.Parse(text);
     ReadHeader(s);
     s.description = info.Get("startup", "splashtext");

@@ -3,6 +3,7 @@
 
 #include "game/building_cost_map.h"
 
+#include "core/frame_probe.h"
 #include "core/log.h"
 #include "core/strings.h"
 #include "core/vfs.h"
@@ -64,6 +65,7 @@ std::vector<Vec3> LoadPathTriangles(const std::string& modelPath) {
 // ------------------------------------------------------------------------------------------ build
 
 void NavGrid::Build(const Level& level) {
+    ++mVersion;
     const FmpMap& map = level.Map();
     mTilesX = map.width;
     mTilesZ = map.height;
@@ -221,6 +223,7 @@ bool NavGrid::LineOfSight(const Vec3& a, const Vec3& b) const {
 }
 
 bool NavGrid::OpenBuilding(const LevelBuilding& building) {
+    ++mVersion;
     // the original's own walk data: the interior's cost map, cell for cell (same 0.625 m cells as this grid)
     BuildingCostMap costMap;
     if (costMap.Load(building)) {
@@ -376,6 +379,7 @@ bool NavGrid::OpenBuilding(const LevelBuilding& building) {
 }
 
 void NavGrid::AddObstacle(const Vec3& centre, float radius, int delta) {
+    ++mVersion;
     const int x0 = CellOf(centre.x - radius), x1 = CellOf(centre.x + radius);
     const int z0 = CellOf(centre.z - radius), z1 = CellOf(centre.z + radius);
     for (int z = z0; z <= z1; ++z)
@@ -389,6 +393,7 @@ void NavGrid::AddObstacle(const Vec3& centre, float radius, int delta) {
 }
 
 void NavGrid::AddObstacleBox(const Vec3& centre, const Vec3& forward, float halfLength, float halfWidth, int delta) {
+    ++mVersion;
     const float reach = std::sqrt(halfLength * halfLength + halfWidth * halfWidth);
     const int x0 = CellOf(centre.x - reach), x1 = CellOf(centre.x + reach);
     const int z0 = CellOf(centre.z - reach), z1 = CellOf(centre.z + reach);
@@ -440,7 +445,77 @@ Vec3 NavGrid::RandomWalkable(Random& random, const Vec3& centre, float radius) c
     return centre;
 }
 
+void NavGrid::UpdateComponents() const {
+    // 4-neighbour flood fill: a diagonal step needs both side cells free, so it never joins two areas
+    const size_t n = (size_t)mCellsX * mCellsZ;
+    mComponent.assign(n, -1);
+    std::vector<int> stack;
+    int next = 0;
+    for (size_t seed = 0; seed < n; ++seed) {
+        if (mComponent[seed] >= 0 || !mWalkable[seed] || mObstacle[seed]) continue;
+        mComponent[seed] = next;
+        stack.assign(1, (int)seed);
+        while (!stack.empty()) {
+            const int cell = stack.back();
+            stack.pop_back();
+            const int x = cell % mCellsX, z = cell / mCellsX;
+            const int around[4][2] = {{x + 1, z}, {x - 1, z}, {x, z + 1}, {x, z - 1}};
+            for (const auto& c : around) {
+                if (!Walkable(c[0], c[1])) continue;
+                const int index = c[1] * mCellsX + c[0];
+                if (mComponent[index] >= 0) continue;
+                mComponent[index] = next;
+                stack.push_back(index);
+            }
+        }
+        ++next;
+    }
+    mComponentsVersion = mVersion;
+}
+
+bool NavGrid::Reachable(const Vec3& from, const Vec3& to) const {
+    if (!WalkableAt(to)) return false;
+    const Vec3 start = WalkableAt(from) ? from : NearestWalkable(from, 4);
+    if (!WalkableAt(start)) return false;
+    if (mComponentsVersion != mVersion) UpdateComponents();
+    return mComponent[(size_t)(CellOf(start.z) * mCellsX + CellOf(start.x))] ==
+           mComponent[(size_t)(CellOf(to.z) * mCellsX + CellOf(to.x))];
+}
+
+bool NavGrid::ReachableWithin(const Vec3& from, const Vec3& to, int maxCells) const {
+    if (!WalkableAt(to)) return false;
+    const Vec3 startPoint = WalkableAt(from) ? from : NearestWalkable(from, 4);
+    if (!WalkableAt(startPoint)) return false;
+    const int start = CellOf(startPoint.z) * mCellsX + CellOf(startPoint.x);
+    if (start != mFloodStart || mFloodVersion != mVersion || mFloodLimit != maxCells) {
+        mFlooded.assign((size_t)mCellsX * mCellsZ, 0);
+        std::queue<int> queue;
+        queue.push(start);
+        mFlooded[(size_t)start] = 1;
+        int count = 1;
+        while (!queue.empty() && count < maxCells) {
+            const int cell = queue.front();
+            queue.pop();
+            const int x = cell % mCellsX, z = cell / mCellsX;
+            const int around[4][2] = {{x + 1, z}, {x - 1, z}, {x, z + 1}, {x, z - 1}};
+            for (const auto& c : around) {
+                if (!Walkable(c[0], c[1])) continue;
+                const int index = c[1] * mCellsX + c[0];
+                if (mFlooded[(size_t)index]) continue;
+                mFlooded[(size_t)index] = 1;
+                queue.push(index);
+                if (++count >= maxCells) break;
+            }
+        }
+        mFloodStart = start;
+        mFloodVersion = mVersion;
+        mFloodLimit = maxCells;
+    }
+    return mFlooded[(size_t)(CellOf(to.z) * mCellsX + CellOf(to.x))] != 0;
+}
+
 std::vector<Vec3> NavGrid::FindPath(const Vec3& from, const Vec3& toIn, int maxExpandedNodes) const {
+    probe::Count("path searches");
     const Vec3 to = NearestWalkable(toIn);
     int sx = CellOf(from.x), sz = CellOf(from.z);
     const int gx = CellOf(to.x), gz = CellOf(to.z);
@@ -451,6 +526,10 @@ std::vector<Vec3> NavGrid::FindPath(const Vec3& from, const Vec3& toIn, int maxE
         sz = CellOf(start.z);
     }
     if (LineWalkable(from, to)) return {to};
+    const int start = sz * mCellsX + sx, goal = gz * mCellsX + gx;
+    // cut off from the goal (a closed building, the other side of a wall): no search over the whole map
+    if (mComponentsVersion != mVersion) UpdateComponents();
+    if (Walkable(sx, sz) && mComponent[(size_t)start] != mComponent[(size_t)goal]) return {};
 
     // --- A*: octile distance heuristic, diagonal moves only when both neighbours are free
     struct Node {
@@ -458,15 +537,31 @@ std::vector<Vec3> NavGrid::FindPath(const Vec3& from, const Vec3& toIn, int maxE
         int index;
         bool operator<(const Node& o) const { return f > o.f; }   // min-heap
     };
-    std::vector<float> cost((size_t)mCellsX * mCellsZ, 1e30f);
-    std::vector<int> parent((size_t)mCellsX * mCellsZ, -1);
+    const size_t cellCount = (size_t)mCellsX * mCellsZ;
+    if (mSearchStamp.size() != cellCount) {
+        mSearchCost.assign(cellCount, 0.f);
+        mSearchParent.assign(cellCount, -1);
+        mSearchStamp.assign(cellCount, 0);
+        mSearchGeneration = 0;
+    }
+    if (++mSearchGeneration == 0) {   // wrapped around: forget every old stamp
+        std::fill(mSearchStamp.begin(), mSearchStamp.end(), 0);
+        mSearchGeneration = 1;
+    }
+    const uint32_t generation = mSearchGeneration;
+    auto cost = [&](int index) { return mSearchStamp[(size_t)index] == generation ? mSearchCost[(size_t)index] : 1e30f; };
+    auto parentOf = [&](int index) { return mSearchStamp[(size_t)index] == generation ? mSearchParent[(size_t)index] : -1; };
+    auto set = [&](int index, float c, int parent) {
+        mSearchStamp[(size_t)index] = generation;
+        mSearchCost[(size_t)index] = c;
+        mSearchParent[(size_t)index] = parent;
+    };
     std::priority_queue<Node> open;
-    const int start = sz * mCellsX + sx, goal = gz * mCellsX + gx;
     auto heuristic = [&](int index) {
         const float dx = (float)std::abs(index % mCellsX - gx), dz = (float)std::abs(index / mCellsX - gz);
         return std::max(dx, dz) + 0.414f * std::min(dx, dz);
     };
-    cost[start] = 0;
+    set(start, 0, -1);
     open.push({heuristic(start), start});
 
     static const int kDx[8] = {1, -1, 0, 0, 1, 1, -1, -1};
@@ -476,7 +571,8 @@ std::vector<Vec3> NavGrid::FindPath(const Vec3& from, const Vec3& toIn, int maxE
         const Node node = open.top();
         open.pop();
         if (node.index == goal) break;
-        if (node.f - heuristic(node.index) > cost[node.index] + 1e-3f) continue;   // outdated entry
+        const float nodeCost = cost(node.index);
+        if (node.f - heuristic(node.index) > nodeCost + 1e-3f) continue;   // outdated entry
         ++expanded;
         const int x = node.index % mCellsX, z = node.index / mCellsX;
         for (int k = 0; k < 8; ++k) {
@@ -485,29 +581,34 @@ std::vector<Vec3> NavGrid::FindPath(const Vec3& from, const Vec3& toIn, int maxE
             const bool diagonal = k >= 4;
             if (diagonal && (!Walkable(x + kDx[k], z) || !Walkable(x, z + kDz[k]))) continue;
             const int next = nz * mCellsX + nx;
-            const float nextCost = cost[node.index] + (diagonal ? 1.414f : 1.f);
-            if (nextCost < cost[next]) {
-                cost[next] = nextCost;
-                parent[next] = node.index;
+            const float nextCost = nodeCost + (diagonal ? 1.414f : 1.f);
+            if (nextCost < cost(next)) {
+                set(next, nextCost, node.index);
                 open.push({nextCost + heuristic(next), next});
             }
         }
     }
-    if (parent[goal] < 0 && goal != start) return {};
+    probe::Count("expanded", expanded);
+    if (parentOf(goal) < 0 && goal != start) {
+        probe::Count("failed searches");
+        return {};
+    }
 
     std::vector<Vec3> cells;
-    for (int i = goal; i >= 0 && i != start; i = parent[i])
+    for (int i = goal; i >= 0 && i != start; i = parentOf(i))
         cells.push_back({(i % mCellsX + 0.5f) * kCellSize, 0, (i / mCellsX + 0.5f) * kCellSize});
     std::reverse(cells.begin(), cells.end());
     if (!cells.empty()) cells.back() = to;
 
-    // --- string pulling: from each waypoint jump to the farthest cell still in straight line
+    // --- string pulling: from each waypoint jump to the farthest cell still in straight line - looking at most
+    // kPullCells ahead (a long path checked against every later cell cost a slow frame; it gets a few more corners)
+    constexpr size_t kPullCells = 80;   // 50 m
     std::vector<Vec3> path;
     Vec3 current = from;
     size_t i = 0;
     while (i < cells.size()) {
         size_t farthest = i;
-        for (size_t j = cells.size() - 1; j > i; --j)
+        for (size_t j = std::min(cells.size() - 1, i + kPullCells); j > i; --j)
             if (LineWalkable(current, cells[j])) {
                 farthest = j;
                 break;

@@ -43,6 +43,8 @@ const WeaponDef* WeaponLibrary::Get(const std::string& idIn) {
         weapon->type = ToUpper(ini.Get("properties", "weapontype", "BULLET"));
         const std::string object = ini.Get("properties", "object");
         if (!object.empty()) weapon->model = kWeaponModelDir + object;
+        const std::string display = ini.Get("display", "object");
+        if (!display.empty()) weapon->displayModel = kWeaponModelDir + display;
         weapon->sound = ini.Get("sound", "file");
         weapon->cost = ini.GetInt("properties", "cost", 0);
         weapon->ammoUsage = ini.GetInt("properties", "ammousage", 0);

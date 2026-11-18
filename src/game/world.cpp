@@ -1,4 +1,5 @@
 // game/world.cpp - see world.h
+#include "core/frame_probe.h"
 #include "game/world.h"
 #include "audio/audio.h"
 #include "core/strings.h"
@@ -7,10 +8,12 @@
 #include "game/character_levels.h"
 #include "game/character_library.h"
 #include "game/level.h"
+#include "game/weapons.h"
 #include "render/renderer.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace reborn {
 
@@ -23,14 +26,21 @@ const char* const kSelectionRingModel = "data/models/general/characters/characte
 constexpr float kChairRadius = 0.7f;   // the round wall around a seated man (World::SitDown)
 const char* const kSelectedRingModel = "data/models/general/characters/team_color/team_color_s.mmo";
 const Vec3 kPlayerFamilyColour(1.f, 0.12f, 0.08f);
-// sounds of the original's data: out of a car and the medikit (gangland.exe 0x68cf50, 0x68992c); car_enter.wav is
-// in the data but not named in the exe - Reborn plays it when your man gets in
+// sounds of the original's data: the engine going off and the medikit (gangland.exe 0x68cf50, 0x68992c);
+// car_enter.wav is in the data but not named in the exe - Reborn plays it when your man gets in
 const char* const kCarEnterSound = "data/sound/vehicle/car_enter.wav";
 const char* const kCarLeaveSound = "data/sound/vehicle/car_leave_last.wav";
+// an engine is heard while it runs; Reborn stops the loop of a car this far from the view (the original keeps it,
+// FMOD's rolloff makes it 1/30 at that distance) and starts it again when it comes back within 20 m
+constexpr float kEngineDropDistance = 30.f;
+constexpr float kTurnSlowdown = 0.381972f;   // 0x671d38 (1.2 / pi): per radian still to turn, 0x4c4660
 const char* const kMedikitSound = "data/sound/ui/health_foley.wav";
 const char* const kStunStarsModel = "data/models/general/effects/Stun_star/Stun_stars.mmo";
 const char* const kBloodModel = "data/models/general/effects/blood/blood.mmo";
 const char* const kBulletTexture = "data/effect_textures/particles/bullet.dds";
+const char* const kTimeBombModel = "data/models/general/items/weapons/nitro_bomb.mmo";   // TimeBombItem
+const char* const kCrateModel = "data/models/general/items/ammo_box/ammo_box.mmo";       // 0x689980
+const char* const kMoneyBagModel = "data/models/general/items/briefcase/briefcase.mmo";   // 0x689aa0 (MoneyBag)
 const char* const kRicochetTexture = "data/effect_textures/particles/ricochet.dds";
 const char* const kBloodTexture = "data/effect_textures/particles/blood.dds";
 constexpr float kPortraitLookDown = -0.02f;  // the portrait camera looks straight ahead (the head sits in the upper half)
@@ -62,6 +72,7 @@ void World::Init(const Level& level) {
 }
 
 void World::Clear() {
+    for (Car& car : mCars) GetAudio().StopLoop(car.engineSound);
     for (const Car& car : mCars)
         if (car.obstacleOn)
             mNav.AddObstacleBox(car.obstaclePosition, car.obstacleForward, car.vehicle.type->halfLength,
@@ -72,6 +83,12 @@ void World::Clear() {
     mCarById.clear();
     mBlood.clear();
     mShots.clear();
+    mParticles.Clear();
+    mRuinFires.clear();
+    mProjectiles.clear();
+    mBlasts.clear();
+    mBombs.clear();
+    mCrates.clear();
     for (const Seat& seat : mSeats) mNav.AddObstacle(seat.position, kChairRadius, -1);
     mSeats.clear();
     mDriversToSpawn.clear();
@@ -192,7 +209,7 @@ Car* World::FindCar(int id) {
     return it == mCarById.end() ? nullptr : it->second;
 }
 
-void World::MoveTo(Agent& agent, const Vec3& target, bool run) {
+void World::MoveTo(Agent& agent, const Vec3& target, bool run, int maxNodes) {
     if (!agent.alive) return;
     if (agent.seated) StandUp(agent);
     agent.healing = false;   // a new order ends healing
@@ -201,10 +218,10 @@ void World::MoveTo(Agent& agent, const Vec3& target, bool run) {
     agent.treating = false;
     agent.guarding = false;  // ... and a guard post (Guard sets it again)
     agent.sitting = false;   // ... and crouching: he stands up to walk
-    agent.path = mNav.FindPath(agent.position, target);
+    agent.path = mNav.FindPath(agent.position, target, maxNodes);
     agent.pathIndex = 0;
     agent.wantsRun = run;
-    agent.running = run && agent.stamina > kRunAgainStamina;   // out of breath: he walks until he can run on
+    agent.running = run && agent.stamina > kRunAgainStamina && !Sneaks(agent);   // out of breath: walks until he can run on
     agent.oneShotPlaying = false;
     agent.boardingVehicleId = 0;   // a new order cancels getting into a car
     agent.seekingCover = agent.healInCover = false;   // ... and running for cover
@@ -253,7 +270,7 @@ void World::TryEnterVehicle(Agent& agent) {
     agent.pathIndex = 0;
     car->passengers.push_back(agent.id);
     car->parked = false;
-    if (agent.team == Team::Player) GetAudio().PlaySound(kCarEnterSound, 0.6f);
+    if (agent.team == Team::Player) PlaySoundAt(kCarEnterSound, car->vehicle.position, SoundKind::Engine, 1.f, false);
     if (onBoard) onBoard(agent, *car);
 }
 
@@ -273,7 +290,6 @@ void World::Unload(Car& car) {
         a->animationTime = 0;
         a->blendLeft = 0;
     }
-    if (!car.passengers.empty()) GetAudio().PlaySound(kCarLeaveSound, 0.6f);
     car.passengers.clear();
     car.route.clear();
     car.routeIndex = 0;
@@ -329,14 +345,30 @@ void World::Update(float dt) {
     for (Shot& s : mShots) s.age += dt;
     mShots.erase(std::remove_if(mShots.begin(), mShots.end(), [](const Shot& s) { return s.age > 0.25f; }), mShots.end());
     UpdateGas(dt);
+    UpdateProjectiles(dt);
+    probe::Mark("gas+projectiles");
     mGrid.Build(mAgents, mNav.CellsX() * NavGrid::kCellSize, mNav.CellsZ() * NavGrid::kCellSize);
+    probe::Mark("grid");
     mClock += dt;
+    ++mFrame;
+    if ((int)(mClock / 60.f) != (int)((mClock - dt) / 60.f)) {   // what was heard (tests: no audio device needed)
+        const Audio::Stats& st = GetAudio().GetStats();
+        int nearCars = 0;
+        for (const Car& c : mCars) nearCars += DistanceXZ(c.vehicle.position, mListener) < Audio::kCullDistance ? 1 : 0;
+        LogInfo("sound: %d played, %d too far, %d too soon, %d engines running (%d started), heard from %.0f,%.0f "
+                "(%d of %d cars within 20 m)", st.played, st.tooFar, st.tooSoon, GetAudio().RunningLoops(),
+                st.loopsStarted, mListener.x, mListener.z, nearCars, (int)mCars.size());
+    }
     DecayWanted(dt);
     for (Agent& a : mAgents) UpdateAgent(a, dt);
+    probe::Mark("people");
     for (Car& c : mCars) {
         UpdateCar(c, dt);
         UpdateCarObstacle(c, dt);
+        UpdateCarSound(c);
     }
+    probe::Mark("cars");
+    UpdateParticles(dt);
     // drivers thrown out of their cars run away, scared
     for (const Vec3& door : mDriversToSpawn) {
         const Vec3 at = mNav.NearestWalkable(door, 6.f);
@@ -429,10 +461,16 @@ void World::UpdateAgent(Agent& a, float dt) {
         return;
     }
     if (a.paralyzed > 0) a.paralyzed = std::max(0.f, a.paralyzed - dt);
+    if (a.pushLeft > 0) {   // thrown back by a blast: slides away, not through walls
+        a.pushLeft -= dt;
+        const Vec3 to = a.position + a.push * dt;
+        if (mNav.WalkableAt(to) && !a.seated) a.position = Vec3(to.x, a.position.y, to.z);
+    }
     if (a.healing) UpdateHealing(a, dt);
     if (a.healer) UpdateHealer(a, dt);
     if (a.patrolling) UpdatePatrol(a);
     if (a.police) UpdatePolice(a, dt);
+    if (a.Fights() && ((mFrame ^ (uint32_t)a.id) & 15u) == 0) UpdateStealth(a);   // a few times a second
     UpdateCombat(a, dt);
     if (a.fleeing && !a.IsMoving()) a.fleeing = false;
     UpdateStamina(a, dt);
@@ -453,8 +491,11 @@ void World::UpdateAgent(Agent& a, float dt) {
             }
         } else {
             const Vec3 direction = toWaypoint * (1.f / distance);
-            velocity = direction * MoveSpeed(a);
             const float wantedYaw = CharacterYawFor(direction.x, direction.z);
+            // the original slows a man while he turns (0x4c4660: x (1 - |turn| x 0.382), 0 from 150 degrees):
+            // he turns on the spot at a sharp corner instead of sliding sideways
+            const float turn = std::fabs(AngleDifference(a.yaw, wantedYaw));
+            velocity = direction * (MoveSpeed(a) * std::clamp(1.f - turn * kTurnSlowdown, 0.f, 1.f));
             a.yaw += AngleDifference(a.yaw, wantedYaw) * std::min(1.f, dt * 10.f);   // turn smoothly
         }
     } else if (a.team == Team::Civilian && !a.oneShotPlaying && !a.fleeing && !a.stationary && !a.targetId) {
@@ -463,7 +504,7 @@ void World::UpdateAgent(Agent& a, float dt) {
             a.wanderTimer = mRandom.Range(4, 14);
             if (mRandom.Chance(0.75f)) {
                 const Vec3 target = mNav.RandomWalkable(mRandom, a.position, mTuning.wanderRadius);
-                if (!mNav.RoadAt(target)) MoveTo(a, target, false);
+                if (!mNav.RoadAt(target)) MoveTo(a, target, false, kShortWalkNodes);
             }
         }
     }
@@ -496,6 +537,7 @@ void World::UpdateAgent(Agent& a, float dt) {
 
 void World::AddGasCloud(const Vec3& position) {
     mGas.push_back({position, 0, 0});
+    PlaySoundAt("data/sound/fx/gasgrenade.wav", position, SoundKind::Attack);   // 0x4e7340: when it lands
     LogInfo("gas grenade at %.0f,%.0f", position.x, position.z);
 }
 
@@ -556,7 +598,7 @@ bool World::StartHealing(Agent& a) {
     if (onUseMedikit && !onUseMedikit(a)) return false;
     a.healing = true;
     a.healTimer = 0;
-    if (a.team == Team::Player) GetAudio().PlaySound(kMedikitSound, 0.6f);
+    if (a.team == Team::Player) GetAudio().PlaySound(kMedikitSound, 0.6f);   // a UI sound (0x42a470): flat
     Say(a, speech::kHealed);
     a.path.clear();
     a.pathIndex = 0;
@@ -653,10 +695,15 @@ bool World::Limps(const Agent& a) const {
     return a.Wounded() && a.type->HasAnimation("walk_deteriorated");
 }
 
-float World::MoveSpeed(const Agent& a) const {
+float World::BaseMoveSpeed(const Agent& a) const {
     const CharacterStats& stats = a.type->Stats();
     if (a.running) return stats.runSpeed;
     return Limps(a) ? std::min(stats.walkSpeed, stats.walkWoundedSpeed) : stats.walkSpeed;
+}
+
+float World::MoveSpeed(const Agent& a) const {
+    const float speed = BaseMoveSpeed(a);
+    return a.paceCap > 0 ? std::min(speed, a.paceCap) : speed;
 }
 
 void World::UpdateStamina(Agent& a, float dt) {
@@ -672,7 +719,7 @@ void World::UpdateStamina(Agent& a, float dt) {
     } else if (a.stamina < 1.f) {
         a.stamina = std::min(1.f, a.stamina + dt * levels::StaminaIncrease(a) * (moving ? 0.5f : 1.f));
     }
-    if (!a.running && a.wantsRun && moving && a.stamina > kRunAgainStamina) a.running = true;
+    if (!a.running && a.wantsRun && moving && a.stamina > kRunAgainStamina && !Sneaks(a)) a.running = true;
 }
 
 void World::UpdateAgentAnimation(Agent& a, float dt) {
@@ -690,15 +737,33 @@ void World::UpdateAgentAnimation(Agent& a, float dt) {
     std::string state = a.healing || a.treating ? "heal" : a.IsMoving() && !a.Paralyzed() ? (a.running ? "run" : "walk") : "idle";
     if (state == "idle" && a.idleState != "idle" && a.type->HasAnimation(a.idleState) && !a.targetId) state = a.idleState;
     if (state == "run" && !a.type->HasAnimation("run")) state = "walk";
+    // a collector with money walks with the briefcase (CARRY_MONEY, the Skimmer's state 0x15 in place of walk and run)
+    if (a.carryingMoney > 0 && (state == "walk" || state == "run") && a.type->HasAnimation("carry_money")) state = "carry_money";
+    const bool stepping = state == "walk" || state == "run" || state == "carry_money";
     // between shots behind furniture he stays down (the _SITTING animations)
     bool crouch = state == "idle" && a.sitting;   // ordered down (F3 / C)
     if (state == "idle" && a.targetId && !crouch)
         if (const Agent* target = FindAgent(a.targetId); target && target->alive) crouch = BehindCover(a, *target);
     const std::string wanted = AnimationVariant(a, state, crouch);   // limps when wounded
-    if (wanted != a.animation) a.SwitchAnimation(wanted);
-    // play walk/run at the speed the agent actually moves, so feet do not slide
-    const float nominal = state == "run" ? a.type->Stats().runSpeed : Limps(a) ? a.type->Stats().walkWoundedSpeed : a.type->Stats().walkSpeed;
-    a.animationTime += state == "idle" ? dt : dt * std::max(0.5f, a.speed / nominal);
+    const CharacterAnimation* anim = a.type->Animation(wanted);
+    if (wanted != a.animation) {
+        // the original starts walk and run at their startframe (0x4b0a60: startframe / fps added to the time)
+        const bool cycle = anim && anim->gpu.looping && stepping;
+        a.SwitchAnimation(wanted, cycle ? anim->startFrame / std::max(1.f, anim->fps) : 0.f);
+    }
+    if (!stepping) {
+        a.animationTime += dt;
+        return;
+    }
+    // Milestone G.2: the original plays walk and run at the ini fps whatever the speed (0x4b0770), so a man
+    // whose RunSpeed is faster than his run cycle skates. Reborn plays them at the speed he moves over the
+    // speed his planted feet move in the animation (measured at load), so the feet stay where they step.
+    // Without a measured cycle: his type's speed for the state, as before. Never below half speed, so a
+    // man turning on the spot still steps.
+    const CharacterStats& stats = a.type->Stats();
+    const float typeSpeed = state == "run" ? stats.runSpeed : Limps(a) ? stats.walkWoundedSpeed : stats.walkSpeed;
+    const float cycleSpeed = anim && anim->groundSpeed > 0 ? anim->groundSpeed : typeSpeed;
+    a.animationTime += dt * std::clamp(a.speed / std::max(0.1f, cycleSpeed), 0.5f, 2.5f);
 }
 
 World::Obstacle World::FindObstacle(const Car& car, bool reverse) {
@@ -747,6 +812,41 @@ void World::StepAside(Agent& pedestrian, const Car& car) {
     const Vec3 offset = pedestrian.position - car.vehicle.position;
     const float away = Dot(offset, side) >= 0 ? 1.f : -1.f;
     MoveTo(pedestrian, pedestrian.position + side * (3.f * away), false);
+}
+
+void World::SetListener(const Vec3& position, float yaw) {
+    mListener = position;
+    GetAudio().SetListener(position.x, position.y, position.z, yaw);
+}
+
+bool World::PlaySoundAt(const std::string& path, const Vec3& at, SoundKind kind, float minDistance, bool cull,
+                        float volume) const {
+    return GetAudio().PlaySoundAt(path, at.x, at.y + 1.f, at.z, kind, minDistance, cull, volume);
+}
+
+// 0x4e0000: the engine runs while somebody drives or the car still rolls; its loop plays at 22050 Hz standing and
+// up to 44100 Hz at top speed (22050 - |speed| / top speed * -22050). When it stops: car_leave_last.wav
+void World::UpdateCarSound(Car& car) {
+    const Vehicle& v = car.vehicle;
+    const bool on = car.HasDriver() || std::fabs(v.speed) > 0.01f;
+    const Vec3 at = v.position + Vec3(0, 1.f, 0);
+    if (car.engineOn && !on) {
+        if (car.engineSound) PlaySoundAt(kCarLeaveSound, v.position, SoundKind::Engine);
+        GetAudio().StopLoop(car.engineSound);
+        car.engineSound = 0;
+    }
+    car.engineOn = on;
+    if (!on) return;
+    if (car.engineSound && DistanceXZ(v.position, mListener) > kEngineDropDistance) {
+        GetAudio().StopLoop(car.engineSound);
+        car.engineSound = 0;
+    }
+    if (!car.engineSound) {   // tried again every frame until the car is near enough (the original does the same)
+        car.engineSound = GetAudio().StartLoop(v.type->engineSound, at.x, at.y, at.z, SoundKind::Engine);
+        if (!car.engineSound) return;
+    }
+    const float ratio = std::min(1.f, std::fabs(v.speed) / std::max(0.1f, v.type->maxSpeed));
+    GetAudio().MoveLoop(car.engineSound, at.x, at.y, at.z, 22050.f * (1.f + ratio));
 }
 
 void World::UpdateCar(Car& car, float dt) {
@@ -846,7 +946,7 @@ Agent* World::AgentAt(const Vec3& p, float radius) {
     Agent* best = nullptr;
     float bestDistance = radius;
     mGrid.ForEachNear(p.x, p.z, radius, [&](Agent& a) {
-        if (a.InVehicle() || a.removed) return;
+        if (a.InVehicle() || a.removed || (a.hidden && a.alive && a.team != Team::Player)) return;   // not seen
         const float d = DistanceXZ(a.position, p);
         if (d < bestDistance) {
             bestDistance = d;
@@ -890,7 +990,107 @@ void World::AppendPortrait(Renderer& renderer, const Agent& a) {
     renderer.portraits.push_back(p);
 }
 
+// Milestone G.9: car exhaust (0x4ddf20: 16 puffs a second while the engine runs, 3 m/s backwards or 3.2 m/s up), the
+// fires of blown-up buildings, then the particles' own movement. Only near the camera: nobody sees the rest.
+void World::UpdateParticles(float dt) {
+    constexpr float kSeen = 70.f;
+    for (Car& c : mCars) {
+        const Vehicle& v = c.vehicle;
+        if (!c.engineOn || !v.type || DistanceXZ(v.position, mListener) > kSeen) {
+            c.exhaustDue = 0;
+            continue;
+        }
+        auto it = mExhaustStyles.find(v.type);
+        if (it == mExhaustStyles.end()) {
+            ParticleStyle s;
+            s.texture = "data/effect_textures/particles/emission_0000.dds";
+            s.gravity = v.type->exhaustGravity;
+            s.decay = v.type->exhaustDecay;
+            s.raise = v.type->exhaustRaise;
+            s.growth = 1.4f;   // Reborn: the original passes it per call (not read out); puffs of about 0.5 m
+            s.color = v.type->exhaustColor;
+            s.alpha = v.type->exhaustAlpha * 2.f;   // a D3D vertex colour's alpha on a soft texture; stronger with ours
+            it = mExhaustStyles.emplace(v.type, s).first;
+        }
+        c.exhaustDue += dt * 16.f;
+        const Vec3 at = v.World().TransformPoint(v.type->exhaustPosition);
+        const Vec3 out = v.type->exhaustVertical ? Vec3(0, 3.2f, 0) : v.Forward() * -3.f + Vec3(0, -0.1f, 0);
+        for (; c.exhaustDue >= 1.f; c.exhaustDue -= 1.f) mParticles.Emit(it->second, at, out);
+    }
+    Random& dice = mParticles.Dice();
+    for (RuinFire& f : mRuinFires) {
+        f.age += dt;
+        f.due += dt * (f.age < 30.f ? 14.f : 5.f);
+        for (; f.due >= 1.f; f.due -= 1.f) {
+            const Vec3 spot = f.centre + Vec3(dice.Range(-f.radius, f.radius) * 0.6f, 0.2f, dice.Range(-f.radius, f.radius) * 0.6f);
+            if (f.age < 30.f && dice.Chance(0.6f)) mParticles.Emit(particles::RuinFire(), spot, Vec3(0, 0.5f, 0), dice.Range(0.7f, 1.3f));
+            else mParticles.Emit(particles::RuinSmoke(), spot + Vec3(0, 1.5f, 0), Vec3(dice.Range(-0.3f, 0.3f), 1.f, dice.Range(-0.3f, 0.3f)));
+        }
+    }
+    mRuinFires.erase(std::remove_if(mRuinFires.begin(), mRuinFires.end(), [](const RuinFire& f) { return f.age > 60.f; }),
+                     mRuinFires.end());
+    mParticles.Update(dt);
+}
+
+// Smoke and sparks of an explosion (0x4d6aa0 / 0x4e45b0: puffs sent out (2r - 1, -1 .. , 2r - 1)); a building also
+// starts to burn.
+void World::EmitBlastParticles(const Vec3& at, float radius, bool building) {
+    Random& dice = mParticles.Dice();
+    const int puffs = building ? 28 : 12, sparks = building ? 40 : 24;
+    for (int i = 0; i < puffs; ++i) {
+        const Vec3 out(dice.Range(-1.f, 1.f), dice.Range(0.4f, 1.4f), dice.Range(-1.f, 1.f));
+        mParticles.Emit(particles::ExplosionSmoke(), at + Vec3(0, building ? radius * 0.3f : 0.6f, 0), out * (radius * 0.6f),
+                        building ? 1.8f : 1.f);
+    }
+    for (int i = 0; i < sparks; ++i) {
+        const Vec3 out(dice.Range(-1.f, 1.f), dice.Range(0.6f, 1.8f), dice.Range(-1.f, 1.f));
+        mParticles.Emit(particles::Sparks(), at + Vec3(0, 0.8f, 0), out * dice.Range(5.f, 11.f), 0.05f);
+    }
+    if (building) mRuinFires.push_back({at, std::max(3.f, radius * 0.5f)});
+}
+
+void World::StampTrails(Renderer& renderer) {
+    // a footprint every 0.7 m, left and right of his way; a car's four wheels draw lines
+    for (Agent& a : mAgents) {
+        if (!a.alive || a.removed || a.InVehicle()) {
+            a.lastPrint = a.position;
+            continue;
+        }
+        Vec3 step = a.position - a.lastPrint;
+        step.y = 0;
+        const float d = Length(step);
+        if (d < 0.7f) continue;
+        if (d > 3.f) {   // he was put somewhere else
+            a.lastPrint = a.position;
+            continue;
+        }
+        const Vec3 dir = step * (1.f / d), side(-dir.z, 0, dir.x);
+        a.printLeft = !a.printLeft;
+        renderer.StampTrail(a.position + side * (a.printLeft ? 0.11f : -0.11f), dir, 0.15f, 0.07f, 210);
+        a.lastPrint = a.position;
+    }
+    for (Car& c : mCars) {
+        const Vehicle& v = c.vehicle;
+        if (!v.type) continue;
+        const Mat4 world = v.World();
+        const VehicleType& t = *v.type;
+        const Vec3 local[4] = {t.frontLeftPivot, t.frontRightPivot, Vec3(t.rearPivot.x, 0, t.frontLeftPivot.z),
+                               Vec3(t.rearPivot.x, 0, t.frontRightPivot.z)};
+        std::array<Vec3, 4> now;
+        for (int i = 0; i < 4; ++i) now[(size_t)i] = world.TransformPoint(Vec3(local[i].x, 0, local[i].z));
+        if (!c.wheelsKnown || DistanceXZ(now[0], c.lastWheels[0]) > 6.f) {
+            c.lastWheels = now;
+            c.wheelsKnown = true;
+            continue;
+        }
+        if (DistanceXZ(now[0], c.lastWheels[0]) < 0.25f && DistanceXZ(now[2], c.lastWheels[2]) < 0.25f) continue;
+        for (int i = 0; i < 4; ++i) renderer.StampTrailLine(c.lastWheels[(size_t)i], now[(size_t)i], 0.13f, 235);
+        c.lastWheels = now;
+    }
+}
+
 void World::AppendDraws(Renderer& renderer, bool night, float time) {
+    if (renderer.TrailsWanted()) StampTrails(renderer);   // milestone G.11
     const GpuModel* ring = renderer.Models().Get(kSelectionRingModel);
     const GpuModel* selectedRing = renderer.Models().Get(kSelectedRingModel);
     // gas clouds: a wide green ring on the ground that fades out (Reborn has no particles yet)
@@ -908,6 +1108,8 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
         }
     for (Agent& a : mAgents) {
         if (a.InVehicle() || a.removed) continue;
+        // a hidden man of another family is not seen; one of yours is drawn darker (Reborn's sign)
+        if (a.hidden && a.alive && a.team != Team::Player) continue;
         const CharacterAnimation* anim = a.type->Animation(a.animation);
         CharacterDraw d;
         d.mesh = &a.type->Mesh();
@@ -922,6 +1124,7 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
         d.position = a.position;
         d.yaw = a.yaw;
         d.textures = &a.type->SkinTextures(a.skin, a.poor, renderer.Textures());
+        if (a.hidden && a.alive) d.tint = Vec3(0.45f, 0.45f, 0.55f);
         renderer.characters.push_back(d);
         AppendWeaponDraw(renderer, a);
 
@@ -962,6 +1165,86 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
     // blood pools spread over two seconds
     // bullets in flight (milestone 9D): the original's bullet streak, a ricochet where one hits a wall, blood
     // where one hits a man (data/effect_textures/particles, as gangland.exe uses them)
+    // explosives in flight (the weapon's model on its arc) and the explosions' flashes
+    for (const Projectile& p : mProjectiles) {
+        const GpuModel* model = p.weapon->model.empty() ? nullptr : renderer.Models().Get(p.weapon->model);
+        const float t = std::clamp(p.age / std::max(0.01f, p.flight), 0.f, 1.f);
+        const float arc = p.weapon->type == "BAZOOKA" ? 1.2f : 1.2f + 4.f * t * (1.f - t) * std::min(4.f, p.flight * 2.f);
+        const Vec3 at = p.from + (p.to - p.from) * t + Vec3(0, arc, 0);
+        if (model) {
+            DynamicDraw d;
+            d.model = model;
+            for (const GpuLayer& layer : model->layers) d.layers.push_back(&layer);
+            d.world = Mat4::Translate(at) * Mat4::RotateY(time * 9.f);
+            renderer.dynamics.push_back(d);
+        } else {
+            renderer.sprites.push_back({kBulletTexture, at, at, 0.3f, {1.f, 0.8f, 0.5f}, 1.f});
+        }
+    }
+    mParticles.Append(renderer.sprites);   // milestone G.9
+    for (const RuinFire& f : mRuinFires) {   // a burning ruin lights its street, flickering (Reborn)
+        if (f.age > 30.f) continue;
+        PointLight fire;
+        fire.position = f.centre + Vec3(0, 2.f, 0);
+        const float flicker = 0.8f + 0.2f * std::sin(time * 23.f + f.centre.x) * std::sin(time * 17.f);
+        fire.color = Vec3(1.f, 0.55f, 0.25f) * (flicker * std::clamp((30.f - f.age) / 5.f, 0.f, 1.f));
+        fire.constant = 0.5f;
+        fire.quadratic = 0.05f;
+        renderer.lights.push_back(fire);
+    }
+    for (const Blast& b : mBlasts) {
+        // the fire lights what is around it (0x4e6ff0: 1 / (0.5 + 0.5 d^2); a burning building 0x4ea4f0:
+        // 1 / (0.1 + 0.004 d^2), fading) - Reborn's colour: the fire ball's orange, fading with the blast
+        PointLight fire;
+        const float life = b.building ? 2.4f : 0.6f;
+        fire.position = b.position + Vec3(0, b.building ? b.radius * 0.45f : 1.2f, 0);
+        fire.color = Vec3(1.f, 0.62f, 0.3f) * std::clamp(1.f - b.age / life, 0.f, 1.f);
+        fire.constant = b.building ? 0.1f : 0.5f;
+        fire.quadratic = b.building ? 0.004f : 0.5f;
+        renderer.lights.push_back(fire);
+        char frame[80];
+        if (b.building) {
+            // the fire ball (0.05 s a frame), the dust after it rising a little
+            const int fire = (int)(b.age / 0.05f);
+            if (fire < 32) {
+                std::snprintf(frame, sizeof(frame), "data/effect_textures/shop_explosion/shop_explosion_%02d.dds", fire);
+                const Vec3 at = b.position + Vec3(0, b.radius * 0.45f, 0);
+                renderer.sprites.push_back({frame, at, at, b.radius * 1.6f, {1, 1, 1}, 1.f});
+            }
+            const int dust = (int)((b.age - 0.6f) / 0.12f);
+            if (dust >= 0 && dust < 15) {
+                std::snprintf(frame, sizeof(frame), "data/effect_textures/shop_explosion_01/shop_explosion_%02d.dds", dust);
+                const Vec3 at = b.position + Vec3(0, b.radius * 0.35f + (b.age - 0.6f) * 0.8f, 0);
+                renderer.sprites.push_back({frame, at, at, b.radius * 2.f, {0.8f, 0.78f, 0.75f}, 0.9f});
+            }
+            continue;
+        }
+        std::snprintf(frame, sizeof(frame), "data/effect_textures/grenade/grenade_%02d.dds", std::min(19, (int)(b.age / 0.03f)));
+        const Vec3 at = b.position + Vec3(0, 1.2f, 0);
+        renderer.sprites.push_back({frame, at, at, b.radius * 1.4f, {1, 1, 1}, 1.f});
+    }
+    // time bombs at the doors: the original's nitro_bomb model, its light blinking with the ticks
+    if (const GpuModel* bomb = mBombs.empty() ? nullptr : renderer.Models().Get(kTimeBombModel))
+        for (const TimeBomb& b : mBombs) {
+            DynamicDraw d;
+            d.model = bomb;
+            for (const GpuLayer& layer : bomb->layers) d.layers.push_back(&layer);
+            d.world = Mat4::Translate(b.position + Vec3(0, 0.02f, 0)) * Mat4::RotateY((float)b.id);
+            d.emissive = std::fmod(b.left, 1.f) > 0.85f ? 0.6f : 0.f;
+            renderer.dynamics.push_back(d);
+        }
+    for (const Crate& c : mCrates) {
+        // a money bag lies on its side, 7.5 cm up (0x488a40: RotateZ -pi/2, +0.075)
+        const GpuModel* model = renderer.Models().Get(c.money > 0 ? kMoneyBagModel : kCrateModel);
+        if (!model) continue;
+        DynamicDraw d;
+        d.model = model;
+        for (const GpuLayer& layer : model->layers) d.layers.push_back(&layer);
+        d.world = c.money > 0 ? Mat4::Translate(c.position + Vec3(0, 0.075f, 0)) * Mat4::RotateY((float)c.id * 1.3f) *
+                                    Mat4::RotateZ(-kPi * 0.5f)
+                              : Mat4::Translate(c.position + Vec3(0, 0.02f, 0)) * Mat4::RotateY((float)c.id * 1.3f);
+        renderer.dynamics.push_back(d);
+    }
     for (const Shot& s : mShots) {
         const float fade = std::clamp(1.f - s.age / 0.25f, 0.f, 1.f);
         if (s.age < 0.12f) renderer.sprites.push_back({kBulletTexture, s.from, s.to, 0.07f, {1.f, 0.9f, 0.6f}, 0.9f * fade});
@@ -982,6 +1265,14 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
     }
     for (Car& car : mCars) {
         car.vehicle.AppendDraws(renderer.dynamics, night);
+        // its headlights light the street while they are on and somebody drives (0x4ddf20): white, 1 / (0.5 + 0.3 d^2)
+        if ((night || car.vehicle.lightsOn) && car.HasDriver()) {
+            PointLight headlights;
+            headlights.position = car.vehicle.World().TransformPoint(car.vehicle.type->lightPosition);
+            headlights.constant = 0.5f;
+            headlights.quadratic = 0.3f;
+            renderer.lights.push_back(headlights);
+        }
         if (!car.selected) continue;
         if (const GpuLayer* outline = car.vehicle.type->gpu->Layer("selectionhigh")) {
             DynamicDraw marker;

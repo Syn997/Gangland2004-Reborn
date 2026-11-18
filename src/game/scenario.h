@@ -65,6 +65,25 @@ bool LoadScenarioFile(const std::string& diskPath, const std::string& source, Sc
 /// rival families (NumPlayers - 1, none if [AIPlayers] Disabled). `familyName`: the player's family; `capoXp`: the
 /// experience the hero brings from the chapters before (the profile's, see game/profiles.h).
 Scenario MakeChapterScenario(const std::string& levelIniPath, const std::string& familyName = "", int capoXp = 0);
+/// Milestone 10: the setup a multiplayer map runs when its [Logic] names none (gangland.exe's default).
+inline constexpr const char* kDefaultMapSetup = "data/lua/mapsetup/stdsetup.lua";
+/// The boss of skirmish slot `slot`: 0 is yours, the computer families take the other brothers in turn.
+std::string SkirmishBoss(int slot, const std::string& yours);
+/// Milestone 10.2: a map of the SKIRMISH screen (data/maps/multiplayer.ini, Type MULTIPLAYER CONQUEST; the
+/// multiplayer challenges are left out - their setups are 2-player duels).
+struct SkirmishMap {
+    std::string level;                  // the map's ini
+    std::string area, name, setup;      // [Lobby] Area / Name / Setup ("Vincenzo Safehouse", "Own Safehouse")
+    std::string image;                  // [Lobby] Image
+    std::string headline, story;        // [Startup] SplashHeadline / SplashText
+    int numPlayers = 2;                 // [Logic] NumPlayers: the slots, yours included
+};
+std::vector<SkirmishMap> SkirmishMaps();
+/// A skirmish on `map`: you play `boss` (MARIO / SONNY / ROMANO / ANGELO) with your family `familyName`; one
+/// computer family per entry of `computerLevels` with that AI level (1 weak, 2 local, 3 normal, 4 hard; 0 = NO CPU,
+/// the slot stays empty). The computer families take the other brothers in turn (SkirmishBoss).
+Scenario MakeSkirmishScenario(const SkirmishMap& map, const std::string& familyName, const std::string& boss,
+                              const std::vector<int>& computerLevels);
 /// The level ini of campaign chapter `number` (1 = the first Conquest map of data/maps/singleplayer.ini), or "".
 std::string ChapterLevel(int number);
 

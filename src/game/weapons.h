@@ -38,6 +38,7 @@ struct WeaponDef {
     std::string attackState = "ATTACK";
     std::string type = "BULLET";
     std::string model;           // virtual path of the .mmo (may be empty)
+    std::string displayModel;    // [Display] Object: the shop's model (weapons/<name>_ui.mmo; 0x4d0040), may be empty
     std::string sound;
     int cost = 0;                // arms dealer price (0 = not for sale)
     int ammoPool = -1;           // family ammunition stock (-1 = none needed)
@@ -51,6 +52,15 @@ struct WeaponDef {
 
     bool IsMelee() const { return type.compare(0, 3, "HIT") == 0; }   // HIT, HIT_PARALYZE, HIT_POISON
     bool IsGasGrenade() const { return type == "GASGRENADE"; }       // lands at the target: World::GasCloud
+    /// Explosives (milestone 9D.9, gangland.exe 0x4ab520 by weapon type): dynamite is thrown (0x4e5610), the bazooka
+    /// fires a rocket (0x4e2170), grenades (0x4e7a00). The blast (0x4e1c70) has its own damage and radius, set by the
+    /// thrown object, not the weapon's Damage: (radius - distance) x damage / radius. HANDGRENADE is no type the
+    /// exe knows (0x4cfca0 makes it BULLET), so the Goombah's hand grenade stays a shot as in the original.
+    bool IsExplosive() const { return type == "DYNAMITE" || type == "BAZOOKA" || type == "GRENADE" || type == "CLUSTERBOMB"; }
+    float BlastDamage() const { return type == "DYNAMITE" ? 800.f : type == "BAZOOKA" ? 200.f : 150.f; }
+    float BlastRadius() const { return type == "DYNAMITE" ? 4.f : type == "BAZOOKA" ? 7.f : 6.f; }   // metres
+    /// Flight time per metre: thrown 0.2 s (0x4e56e0, at most the fuse, 1.5-2 s), the rocket 0.05 s (0x4e2390).
+    float FlightSecondsPerMetre() const { return type == "BAZOOKA" ? 0.05f : 0.2f; }
     /// Seconds a hit paralyzes the victim (gangland.exe FUN_004ab520, by weapon type): HIT_PARALYZE 1 s
     /// (refreshed by every further hit), ACIDSPRAY / PEPPERSPRAY 5 s, HIT_POISON 15 s; others 0.
     float ParalyzeSeconds() const {

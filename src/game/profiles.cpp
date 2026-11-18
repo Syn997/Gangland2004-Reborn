@@ -63,12 +63,17 @@ const char* DifficultyName(Difficulty difficulty) {
     }
 }
 
+// gangland.exe 0x4f3f74: a family a person plays gets the damage factor (family +0x1B0, used by 0x4aa910) of
+// [Logic] ArmorEasy / ArmorNormal / ArmorHard - 0.3 / 1.0 / 1.5 by default; every other family keeps 1.0
 float PlayerDamageTaken(Difficulty difficulty) {
-    return difficulty == Difficulty::Easy ? 0.6f : difficulty == Difficulty::Hard ? 1.35f : 1.f;
+    return difficulty == Difficulty::Easy ? 0.3f : difficulty == Difficulty::Hard ? 1.5f : 1.f;
 }
 
-float EnemyDamageTaken(Difficulty difficulty) {
-    return difficulty == Difficulty::Easy ? 1.25f : difficulty == Difficulty::Hard ? 0.85f : 1.f;
+float EnemyDamageTaken(Difficulty) { return 1.f; }
+
+// 0x4ccc40: 0.4 / 0.2 / 0.1 by the profile's SinglePlayerDifficulty
+float CrateChance(Difficulty difficulty) {
+    return difficulty == Difficulty::Easy ? 0.4f : difficulty == Difficulty::Hard ? 0.1f : 0.2f;
 }
 
 bool Profile::HasCompleted(const std::string& missionId) const {

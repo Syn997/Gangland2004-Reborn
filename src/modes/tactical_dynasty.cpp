@@ -19,6 +19,7 @@
 #include "render/camera.h"
 #include "render/lighting.h"
 #include "render/renderer.h"
+#include "ui/hud/npc_dialog.h"
 #include "ui/ui.h"
 
 #include <algorithm>
@@ -88,12 +89,37 @@ bool TacticalMode::DynastyOrder(Agent* clicked, const std::vector<Agent*>& units
         ApproachBeauty(*capo, *clicked, run);
         return true;
     }
+    if (priest && !mDynasty.Married()) {
+        OrderWedding(*capo, *clicked, run);
+        return true;
+    }
     const std::string why = priest ? mDynasty.StartWedding(clicked->id, DynastyView()) : mDynasty.StartChild(DynastyView());
     Say(!why.empty() ? why : priest ? "To the priest!" : "Home to the safehouse...");
     mMarker = clicked->position;
     mMarkerTime = mTime;
     mMarkerTint = Vec3(1.f, 0.5f, 0.75f);
     return true;
+}
+
+void TacticalMode::OrderWedding(Agent& capo, Agent& priest, bool run) {
+    const Business* church = ActiveEconomy() ? mEconomy.ManagedBy(priest.id) : nullptr;
+    const bool inChurch = !church || mEconomy.InsideBusiness(*church, capo.position);
+    if (inChurch && DistanceXZ(capo.position, priest.position) <= Dynasty::kTalkDistance) {
+        const std::string why = mDynasty.StartWedding(priest.id, DynastyView());
+        Say(!why.empty() ? why : "To the priest!");
+        mPendingPriest = 0;
+        return;
+    }
+    // into the church first, to where his visitors stand (0x4ba5b0 only asks him when he is there)
+    capo.targetId = 0;
+    capo.orderedAttack = false;
+    mWorld.MoveTo(capo, church ? church->customerSpot : priest.position, run);
+    mPendingPriest = priest.id;
+    mPendingPriestSince = mTime;
+    mMarker = priest.position;
+    mMarkerTime = mTime;
+    mMarkerTint = Vec3(1.f, 0.5f, 0.75f);
+    Say("To the church!");
 }
 
 void TacticalMode::ApproachBeauty(Agent& capo, Agent& beauty, bool run) {
@@ -112,7 +138,8 @@ void TacticalMode::ApproachBeauty(Agent& capo, Agent& beauty, bool run) {
 }
 
 void TacticalMode::UpdateDynasty(GameContext& ctx) {
-    (void)ctx;
+    // her live portrait for the proposal dialog (drawn with the frame, P.9)
+    if (const Agent* her = mProposalBeauty ? mWorld.FindAgent(mProposalBeauty) : nullptr) mWorld.AppendPortrait(ctx.renderer, *her);
     if (mPendingBeauty) {
         Agent* her = mWorld.FindAgent(mPendingBeauty);
         Agent* capo = mWorld.FindAgent(CapoId());
@@ -123,10 +150,30 @@ void TacticalMode::UpdateDynasty(GameContext& ctx) {
             capo->pathIndex = 0;
             capo->yaw = std::atan2(-(her->position.x - capo->position.x), -(her->position.z - capo->position.z));
             mProposalBeauty = mPendingBeauty;
-            mProposalOpenedAt = mWorldTime;
+            mProposalOpenedAt = mTime;
             mPendingBeauty = 0;
         } else if (!capo->IsMoving()) {
             mWorld.MoveTo(*capo, her->position, false);
+        }
+    }
+    if (mPendingPriest) {   // P.9: in the church - the wedding begins when his fiancee is with him
+        Agent* priest = mWorld.FindAgent(mPendingPriest);
+        Agent* capo = mWorld.FindAgent(CapoId());
+        if (!priest || !priest->alive || !capo || !capo->alive || mDynasty.Married() || !mDynasty.SpouseId()) {
+            mPendingPriest = 0;
+        } else if (!capo->IsMoving()) {
+            const Business* church = ActiveEconomy() ? mEconomy.ManagedBy(priest->id) : nullptr;
+            const bool there = (!church || mEconomy.InsideBusiness(*church, capo->position)) &&
+                               DistanceXZ(capo->position, priest->position) <= Dynasty::kTalkDistance + 1.f;
+            if (there) {   // 0x4bcc50 asks only for the capo; she walks to her place at the priest
+                const int id = mPendingPriest;
+                mPendingPriest = 0;
+                const std::string why = mDynasty.StartWedding(id, DynastyView());
+                if (!why.empty()) Say(why);
+            } else if (mTime - mPendingPriestSince > 20.f) {   // could not get there, or she did not come
+                mPendingPriest = 0;
+                Say("Can't get to the priest.");
+            }
         }
     }
     if (mProposalBeauty) {   // the dialog closes when she or the capo is gone
@@ -160,21 +207,24 @@ void TacticalMode::AcceptProposal() {
 void TacticalMode::DrawProposal(GameContext& ctx) {
     const Dynasty::Beauty* beauty = mProposalBeauty ? mDynasty.BeautyOf(mProposalBeauty) : nullptr;
     if (!beauty) return;
-    Ui& ui = ctx.ui;
-    // the original's proposal (FUN_00492620): text 0x689e50, her wish and price, two answers
-    const float w = 560, h = 250, x = (Ui::kCanvasWidth - w) * 0.5f, y = Ui::kCanvasHeight - h - 60;
-    mProposalRect = {x, y, w, h};
-    ui.Panel(x, y, w, h, OriginalText(text::kBeautyName));
-    ui.TextBox(ui.Font(GetFontTable().Get("NPCDialog", "Texts")), Dynasty::ProposalText(*beauty), x + 20, y + 46, w - 40,
-               {0.95f, 0.93f, 0.9f, 1}, 0.9f);
-    const bool poor = mFamily.money < beauty->price;
-    if (poor) ui.Text(ui.Font("impact", 17), "Not enough money.", x + 20, y + h - 82, {1, 0.45f, 0.35f, 1});
-    if (ui.Button(Dynasty::AcceptLabel(*beauty), x + 30, y + h - 56, 220, 40, !poor)) {
+    // the original's proposal (FUN_00492620): its NPC dialog (0x4424b0 / 0x442b10 / 0x442950) with her live portrait,
+    // "Civilian Beauty", her wish and price, "I'll buy it!" / "I'll pay!" and "Forget it baby!"; the game waits (P.9)
+    const Agent* her = mWorld.FindAgent(mProposalBeauty);
+    if (!her) return;
+    NpcDialog dialog;
+    dialog.portraitTexture = ctx.renderer.PortraitTexture(her->id);
+    dialog.name = OriginalText(text::kBeautyName);
+    dialog.text = Dynasty::ProposalText(*beauty);
+    dialog.buttons = {Dynasty::AcceptLabel(*beauty), OriginalText(text::kForgetIt)};
+    const int clicked = DrawNpcDialog(HudBoxes(), dialog);
+    if (clicked == 0) {
+        if (mFamily.money < beauty->price) {
+            Say(OriginalText(text::kLowOnCash));   // the original's "low on cash" message
+            return;
+        }
         AcceptProposal();
-        return;
-    }
-    if (ui.Button(OriginalText(text::kForgetIt), x + w - 250, y + h - 56, 220, 40)) {
-        if (Agent* her = mWorld.FindAgent(mProposalBeauty)) her->stationary = false;
+    } else if (clicked == 1) {
+        if (Agent* h = mWorld.FindAgent(mProposalBeauty)) h->stationary = false;
         mProposalBeauty = 0;
     }
 }

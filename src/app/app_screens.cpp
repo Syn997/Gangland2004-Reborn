@@ -298,11 +298,18 @@ void App::DrawToastAndFps() {
         mUi->TextCentered(font, mToast, 512, 45, {1, 0.85f, 0.4f, alpha});
     }
     if (mSettings.showFps) {
-        char fps[32];
-        std::snprintf(fps, sizeof(fps), "%d FPS", (int)std::lround(mFps.Fps()));
+        char fps[160];
+        if (mScreen == Screen::InGame || mScreen == Screen::Paused)   // with the frame's times and the people drawn
+            std::snprintf(fps, sizeof(fps), "%d FPS   sim %.1f ms   draw %.1f ms   people %zu / %zu   calls %zu + %zu",
+                          (int)std::lround(mFps.Fps()), mSimMs, mDrawMs, mRenderer->CharactersDrawn(),
+                          mRenderer->CharactersDrawn() + mRenderer->CharactersCulled(), mRenderer->DrawCalls(), mUi->DrawCalls());
+        else
+            std::snprintf(fps, sizeof(fps), "%d FPS", (int)std::lround(mFps.Fps()));
         const UiFont* font = mUi->Font(kHeadingFont, 17);
-        const float x = mUi->VisibleLeft() + mUi->VisibleWidth() - mUi->TextWidth(font, fps) - 12;
-        mUi->Text(font, fps, x, mScreen == Screen::InGame || mScreen == Screen::Paused ? 34 : 4, {0.5f, 1, 0.5f, 0.9f});
+        // in the game at the top in the middle, clear of the minimap (top right) and the leader bar (top left)
+        const bool game = mScreen == Screen::InGame || mScreen == Screen::Paused;
+        const float x = game ? 512 - mUi->TextWidth(font, fps) * 0.5f : mUi->VisibleLeft() + mUi->VisibleWidth() - mUi->TextWidth(font, fps) - 12;
+        mUi->Text(font, fps, x, 4, {0.5f, 1, 0.5f, 0.9f});
     }
 }
 

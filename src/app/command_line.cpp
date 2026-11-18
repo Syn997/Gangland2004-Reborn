@@ -32,6 +32,11 @@ AppOptions ParseCommandLine(int argc, char** argv) {
         else if (arg == "--test-path") o.testPath = value();
         else if (arg == "--shot-every") o.shotEvery = (float)std::atof(value().c_str());
         else if (arg == "--shot") o.shotPath = value();
+        else if (arg == "--mouse") o.testMouse = value();
+        else if (arg == "--dump-shaders") o.dumpShaders = true;
+        else if (arg == "--look") o.look = value();
+        else if (arg == "--render-scale") o.renderScale = std::atoi(value().c_str());
+        else if (arg == "--weather") o.weather = value();
         else if (arg == "--screen") o.shotScreen = value();
         else if (arg == "--seconds") o.shotSeconds = (float)std::atof(value().c_str());
         else if (arg == "--click") o.shotClicks.push_back(value());
