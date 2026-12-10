@@ -50,6 +50,10 @@ target_include_directories(reborn_lua50 SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR
 set_target_properties(reborn_lua50 PROPERTIES C_STANDARD 99 LINKER_LANGUAGE C)
 if(MSVC)
     target_compile_options(reborn_lua50 PRIVATE /W0)
+    # MSVC 14.51 (Visual Studio 2026) miscompiles ltable.c's resize() when optimizing: the first table the
+    # base library fills crashes (luaopen_base -> luaH_set -> resize). Unoptimized it is correct, and so is
+    # clang/gcc at -O2. Table resizing is rare, so the cost is nil.
+    set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/lua-5.0/ltable.c PROPERTIES COMPILE_OPTIONS /Od)
 else()
     target_compile_options(reborn_lua50 PRIVATE -w)
 endif()
