@@ -257,8 +257,9 @@ int FwSetObjective(lua_State* L) {
 }
 
 int FwSplashScreen(lua_State* L) {
-    // fw.splashscreen(picture, text, music, headline)
-    Host(L).HostSplash(StringArg(L, 1), StringArg(L, 2), StringArg(L, 3), StringArg(L, 4));
+    // fw.splashscreen(picture, headline, text, music): the order every call in the chapters and challenges uses
+    // (their string constants: picture, headline, story text, music; music may be left out)
+    Host(L).HostSplash(StringArg(L, 1), StringArg(L, 3), StringArg(L, 4), StringArg(L, 2));
     return 0;
 }
 

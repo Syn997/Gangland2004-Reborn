@@ -394,6 +394,7 @@ void ConquestMode::HostDescription(int family, const std::string& text) {
 void ConquestMode::HostSplash(const std::string& image, const std::string& text, const std::string& music, const std::string& headline) {
     mSplash = {true, image, text, headline};
     mModalOpened = mRealTime;
+    LogInfo("conquest: splash \"%s\" (%s) at %.0f s", headline.c_str(), image.c_str(), mGameTime);
     if (!music.empty()) GetAudio().PlayMusic(music);
 }
 

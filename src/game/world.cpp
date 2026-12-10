@@ -1221,7 +1221,12 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
                 s.model = stars;
                 for (const GpuLayer& layer : stars->layers) s.layers.push_back(&layer);
                 s.world = Mat4::Translate(a.position + Vec3(0, 2.1f + 0.05f * std::sin(time * 6.f), 0)) * Mat4::RotateY(time * 4.f);
+                // its material ("Gunfire", hit_effect_64: a blue glow on black, material alpha 0) is a flash like
+                // the muzzle's: added to the picture, so the black disappears (drawn opaque it showed as white
+                // shards); kept out of the modern look's bloom
+                s.blend = BlendMode::Additive;
                 s.emissive = 1;
+                s.noGlow = true;
                 renderer.dynamics.push_back(s);
             }
 

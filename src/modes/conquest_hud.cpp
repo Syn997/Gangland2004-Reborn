@@ -161,7 +161,7 @@ void ConquestMode::DrawSplash(GameContext& ctx) {
         return;
     }
     // the original's splash screen (any click goes on, like START)
-    DrawSplashScreen(ui, {mSplash.image, mSplash.headline, mSplash.text, true});
+    DrawSplashScreen(ui, {mSplash.image, Tr(mSplash.headline), Tr(mSplash.text), true, OriginalText(text::kGoOn)});
     if (ui.Clicked() && mRealTime - mModalOpened > 0.4f) mSplash = Splash{};
 }
 

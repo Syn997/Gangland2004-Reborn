@@ -8,7 +8,7 @@
 //
 //      headline   orange, fonts.ini [SplashScreen] Headline (26 Impact), at (173, 824)
 //      text       white, [SplashScreen] Text (21 Impact), from (173, 867), 1230 wide
-//      START      preplay/Main_Button_Normal.png, 128 x 32 at 140 / 40 px from the right / bottom edge
+//      START      (GO ON! for the splashes during a level, text::kGoOn) preplay/Main_Button_Normal.png, 128 x 32 at 140 / 40 px from the right / bottom edge
 //                 (gangland.exe 0x47c270), PrePlayMenu*Buttons; "LOADING..." in its place while the level loads
 //
 //      SplashScreen s{picture, Tr(headline), Tr(text), levelLoaded};
@@ -26,6 +26,7 @@ struct SplashScreen {
     std::string image;      // VFS path; empty = draw on what is there
     std::string headline, text;
     bool ready = true;      // false: "LOADING..." instead of START
+    std::string button;     // the button's label; empty = START (before a level); GO ON! between a chapter's parts
 };
 
 /// Draws the whole screen (canvas units); true when START was clicked.

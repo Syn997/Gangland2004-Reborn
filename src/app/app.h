@@ -107,6 +107,8 @@ private:
     bool DrawLoading();
     /// The game modes zoom and tilt like the original (config/user.ini [Camera]).
     void ApplyOriginalCameraLimits();
+    /// The original's start view: looking along the streets, its start zoom and tilt (App::ApplyOriginalCameraLimits).
+    void ApplyOriginalStartView();
     void DrawHud();
     void DrawPause();
     void DrawToastAndFps();

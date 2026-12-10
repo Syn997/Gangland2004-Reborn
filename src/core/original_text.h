@@ -162,6 +162,8 @@ inline constexpr BossTexts kBosses[4] = {
     {"ROMANO", 0x6882e0, 0x6882d0, 0x6884f8, 0x6883dc, 0x6882c0, 0x6881d0},   // Sniper Rifle, Business, Combat, Low Hitpoints
     {"ANGELO", 0x6881c8, 0x6881c0, 0x688504, 0x6884f8, 0x6881b4, 0x6880dc},   // Shotgun, Leadership, Business, Low Stamina
 };
+// the splash screen (gangland.exe SplashScreen, next to its fonts.ini keys SplashScreen*Headline / *Text)
+inline constexpr uint32_t kGoOn = 0x6860b4;             // its button during a level (fw.splashscreen); START before one
 }  // namespace text
 
 }  // namespace reborn

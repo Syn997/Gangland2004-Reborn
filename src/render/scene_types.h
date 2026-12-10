@@ -88,6 +88,7 @@ struct DynamicDraw {
     BlendMode blend = BlendMode::Opaque;
     float emissive = 0;                // 0 = lit by the sun, 1 = full bright (lights, markers)
     Vec3 tint{1, 1, 1};
+    bool noGlow = false;               // modern look: an additive flash kept below the bloom (melee hits, stun stars)
 };
 
 // ---------------------------------------------------------------- morph-animated characters

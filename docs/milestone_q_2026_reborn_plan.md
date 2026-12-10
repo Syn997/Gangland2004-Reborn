@@ -45,6 +45,36 @@ optional, not the default) and should simply look nice - at night like a modern 
    streets); re-check the distance and which FOV is kept at wide aspects (keep the vertical FOV).
 4. **Splash layout** at 16:9 / 21:9: the picture fills the screen (letterboxed, not a 4:3 box), text sized to it.
 
+**Q.1 done (2026-12-10)** - checked against the original itself: the original was started on the developer's PC
+(windowed, 1600 x 1200) and driven to the same moments (chapter 1's story splash and its first frame), next to
+Reborn's automated run at the same size.
+
+1. Splash: `fw.splashscreen` is (picture, headline, text, music) - the order of the string constants at every call
+   in the 16 chapters and 12 challenges; Reborn read (picture, text, music, headline). Chapter 1 now shows
+   KONKURRENZ IM NORDOSTEN! / WICHTIGE ANGELEGENHEIT! / GUTE NACHT, JIMMY ... with their story text, translated, and
+   the button of the original during a level, GO ON! (gangland.exe 0x6860b4, next to the SplashScreen fonts; WEITER!
+   on a German copy). The chapter was won by the autopilot at 529 s.
+2. Stun: the stars (`Stun_stars.mmo`, material "Gunfire", `hit_effect_64` - a blue glow on black) were drawn opaque:
+   now added like the muzzle flash. A punch's blue hit flash (`fist_01.mmo` is only that layer) is the original's;
+   in the modern look it and the stars stay below the bloom (`DynamicDraw::noGlow`), so there is no blue blob.
+3. Camera: the original's start view is Reborn's yaw -90 deg (along the streets, the safehouse front above the hero)
+   at pitch 0.8, zoom 0.4. The zoom value is the original's *horizontal* field of view at 4:3: read as the vertical
+   one, everything was 1.33 x too small (door 120 / 160 px, hero 110 / 145 px, the hero - newspaper distance
+   125 / 165 px). Start 13.6 m, limits 5.4 - 17.2 m; the vertical view is kept at wide aspects. The game modes start
+   with it unless a scenario or `--cam` sets a camera. Checked on chapter 1 and 3 skirmish maps.
+4. Splash layout: the picture's scene (rows 101 - 666 of its upper 1024 x 768, the same in all 125 pictures) fills
+   the screen width on wide screens, fitted to the height when it would be cut (21:9); headline and text sit on the
+   picture and grow with it; the button stays in the screen's corner. 4:3 is unchanged (matches the original).
+
+Found on the way (for Q.2 / later):
+* The original shows **the safehouse opened** (Vincenzo's room) at the start of chapter 1; Reborn keeps it closed.
+* The **"GIRLS" neon sign** on the building east of the safehouse is missing in Reborn.
+* **HD textures** (`UpscaleTextures.bat`): the pack loads, but makes the world ~20 % *darker* (roof 18 vs 23) and
+  smoother (Real-ESRGAN x4plus removes the painted grain) - against Q.2's goal. Parked; off by default is better.
+* The repository did not build (SDL2, Lua 5.0 and the engine's lowest layers had been deleted in October); restored
+  from history, a build draws chapter 1 like the shipped exe pixel for pixel. MSVC 14.51 miscompiles Lua's
+  `ltable.c` with optimization (built with /Od).
+
 ## Q.2 Classic: the original's colours, cleaned up
 
 1. The original's Direct3D setup of the world pass in `gangland.exe` / `gangland.dll` (texture stage COLOROP -

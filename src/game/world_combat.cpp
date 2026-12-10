@@ -868,6 +868,8 @@ void World::AppendWeaponDraw(Renderer& renderer, const Agent& a) {
                 d.world = body * grip;
                 d.blend = BlendMode::Additive;
                 d.emissive = 1;
+                // a punch's blue hit flash (fist_01.mmo is only this layer): no bloom blob around the fighters
+                d.noGlow = a.weapon && a.weapon->IsMelee();
                 renderer.dynamics.push_back(d);
             }
     }

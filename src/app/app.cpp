@@ -378,6 +378,9 @@ bool App::FinishLoading() {
     mClock.speed = mScenario.timeSpeed;
 
     mMode = GameModeRegistry::Create(mScenario.type);
+    // the game modes start with the original's view unless the scenario or the command line chose one;
+    // before Start, so a mission's script can still move the camera
+    if (mMode->OwnsHud() && !mScenario.hasCamera && !mOptions.hasCamera) ApplyOriginalStartView();
     GameContext ctx = Context();
     if (mRestorePending) ctx.restore = &mRestoreData;
     if (!mMode->Start(ctx)) LogWarn("scenario start reported problems: %s", mScenario.name.c_str());
@@ -545,28 +548,51 @@ bool App::WorldVisible() const {
     }
 }
 
-// ------------------------------------------------------------------------------------------ input
+namespace {
+
+// The original's camera (Game::StartGame, gangland.exe 0x5afee0) floats 30 m above the ground and zooms by changing
+// its field of view: zoom = the view angle in radians. Measured against the original at 4:3 (chapter 1, 1600 x 1200,
+// 2026-12-10): the angle is the *horizontal* one - doors, men and street distances all came out 1.33 x larger than
+// Reborn's earlier reading as the vertical angle (= 1 / 0.75). Reborn keeps that vertical view at every aspect, so
+// wide screens see more to the sides and nothing is cut off at the top and bottom.
+constexpr float kOriginalEyeHeight = 30.f;
+constexpr float kOriginalStartZoom = 0.4f, kOriginalStartPitch = 0.8f;
+// The original's start view looks along the streets with north up; in Reborn's axes that is a quarter turn.
+constexpr float kOriginalStartYaw = -kPi * 0.5f;
+
+/// The `RtsCamera::distance` (a fovY camera that shows the same picture) for one of the original's zoom values.
+float OriginalZoomDistance(float zoom, float fovY) {
+    const float slant = kOriginalEyeHeight / std::sin(kOriginalStartPitch);
+    const float verticalHalf = std::tan(std::clamp(zoom, 0.02f, 2.f) * 0.5f) * 0.75f;   // horizontal angle at 4:3
+    return slant * verticalHalf / std::tan(fovY * 0.5f);
+}
+
+}  // namespace
+
+void App::ApplyOriginalStartView() {
+    mCamera.yaw = kOriginalStartYaw;
+    mCamera.pitch = kOriginalStartPitch;
+    mCamera.distance = OriginalZoomDistance(kOriginalStartZoom, mCamera.fovY);
+}
 
 void App::ApplyOriginalCameraLimits() {
-    // The original (Game::StartGame, gangland.exe 0x5afee0) reads config/user.ini [Camera] PitchMin = 0.5,
-    // PitchMax = 1.5, ZoomMin = 0.16, ZoomMax = 0.5. Its camera stays 30 m above the ground and zooms by changing
-    // its field of view (zoom = the view angle in radians; the start view is 0.4 at pitch 0.8). Reborn keeps a
-    // 50 degree view and moves the camera instead: the same picture size comes at
-    //     distance = 30 / sin(0.8) * tan(zoom / 2) / tan(25 deg)       (0.16 -> 7.2 m, 0.4 -> 18 m, 0.5 -> 22.9 m)
+    // config/user.ini [Camera] PitchMin = 0.5, PitchMax = 1.5, ZoomMin = 0.16, ZoomMax = 0.5 (the original's zoom
+    // values, see OriginalZoomDistance: 0.16 -> 5.4 m, 0.4 -> 13.6 m, 0.5 -> 17.2 m)
     IniFile user;
     user.Load("config/user.ini");
     const float zoomMin = user.GetFloat("camera", "zoommin", 0.16f), zoomMax = user.GetFloat("camera", "zoommax", 0.5f);
-    const float slant = 30.f / std::sin(0.8f), halfView = std::tan(mCamera.fovY * 0.5f);
-    auto distanceFor = [&](float zoom) { return slant * std::tan(std::clamp(zoom, 0.02f, 2.f) * 0.5f) / halfView; };
-    mCamera.minDistance = distanceFor(zoomMin);
-    mCamera.maxDistance = std::max(mCamera.minDistance + 1.f, distanceFor(zoomMax));
+    mCamera.minDistance = OriginalZoomDistance(zoomMin, mCamera.fovY);
+    mCamera.maxDistance = std::max(mCamera.minDistance + 1.f, OriginalZoomDistance(zoomMax, mCamera.fovY));
     mCamera.minPitch = std::clamp(user.GetFloat("camera", "pitchmin", 0.5f), 0.1f, 1.5f);
     mCamera.maxPitch = std::clamp(user.GetFloat("camera", "pitchmax", 1.5f), mCamera.minPitch, 1.5f);
     mCamera.ClampZoom();
     mCamera.fixedHeight = true;   // the original's eye: 30 m above the ground, zoom narrows the view
+    mCamera.height = kOriginalEyeHeight;
     LogInfo("camera: zoom %.1f - %.1f m, pitch %.2f - %.2f (config/user.ini)", mCamera.minDistance, mCamera.maxDistance,
             mCamera.minPitch, mCamera.maxPitch);
 }
+
+// ------------------------------------------------------------------------------------------ input
 
 void App::UpdateCameraFromInput(float dt) {
     if (!mMode->CameraControlsEnabled() || mOptions.AutomatedTest()) return;

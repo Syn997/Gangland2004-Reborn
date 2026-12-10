@@ -68,7 +68,7 @@ installed next to the program.
 | 12 | Every campaign chapter and the twelve challenges playable and tested; wife and children carried into the next chapter; polish: the original's start-up logos, car damage, doors ([plan](docs/milestone11_12_finish_plan.md)) | done |
 | R | Resolution: Full HD and 4K screens - the screen's own resolution on the first start, Windows display scaling no longer blurs the picture, sharp text drawn from the system's fonts at the screen's pixel size, the world at full resolution unless it runs slow ([plan](docs/milestone_r_resolution.md)) | done |
 | M | Modern graphics: the Classic and Modern looks plus the film look (real-time light in linear HDR, lit rooms with their own lamps, light at the doors at night, relief and highlights on every surface, light shafts and lamp halos in fog and rain, reflections on wet streets, shadows of the lamps and the rooms' lamps) and HD textures made on your PC from your own copy with Real-ESRGAN (`UpscaleTextures.bat`) ([plan](docs/milestone_m_modern_graphics.md)) | done |
-| **Q** | **A real 2026 Reborn** - quality, measured against footage of the original: see the roadmap below ([plan](docs/milestone_q_2026_reborn_plan.md), [comparison](docs/footage_compare_2026_12_10.md)) | **next** |
+| **Q** | **A real 2026 Reborn** - quality, measured against footage of the original: see the roadmap below ([plan](docs/milestone_q_2026_reborn_plan.md), [comparison](docs/footage_compare_2026_12_10.md)) | **in progress** (Q.1 done) |
 | 15 | Setup program: pick the original game folder, Reborn is installed next to it | planned |
 
 The details of every package - what the original does (with the addresses in `gangland.exe`), what Reborn does and
@@ -147,11 +147,11 @@ has to be downloaded. OpenGL is loaded at run time, so no GL SDK is needed eithe
 The result is a single executable, `GanglandReborn(.exe)`, with no DLLs beside it. A post-build step copies
 `scenarios/` next to it.
 
-### Windows - Visual Studio 2022
+### Windows - Visual Studio 2026 / 2022
 
 ```powershell
-cmake --preset vs2022
-cmake --build --preset vs2022-release
+cmake --preset vs2026            # or vs2022
+cmake --build --preset vs2026-release
 ```
 
 Or open the folder in Visual Studio ("Open a local folder") and pick the `vs2022` preset. Without presets:
@@ -161,7 +161,7 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release
 ```
 
-The exe is in `build\src\Release\`.
+The exe is in `build\vs2026\src\Release\` (with a preset) or `build\src\Release\` (without).
 
 ### Windows - MinGW / llvm-mingw
 

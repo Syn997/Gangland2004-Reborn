@@ -588,7 +588,10 @@ void Renderer::DrawDynamics(ShaderProgram& program, BlendMode blend, bool shadow
         program.Set("uModel", d.world);
         if (!shadowPass) program.Set("uEmissive", d.emissive);
         // markers and lights stay bright; cars and props outside darken with the street
-        const float shade = d.emissive >= 0.5f ? 1.f : ShadeAt(d.world.TransformPoint(Vec3()));
+        float shade = d.emissive >= 0.5f ? 1.f : ShadeAt(d.world.TransformPoint(Vec3()));
+        // the modern look adds flashes in linear light x 1.6: a white texel reaches ~1.6, over the bloom threshold
+        // (1.4); at 0.85 it stays ~1.1 - bright, but without the glowing blob around the fighters
+        if (d.noGlow && mModernThisFrame && d.blend == BlendMode::Additive) shade *= 0.85f;
         glBindVertexArray(d.model->vao);
         for (const GpuLayer* layer : d.layers)
             for (const DrawBatch& batch : layer->batches) {
