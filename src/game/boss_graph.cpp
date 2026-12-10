@@ -5,6 +5,8 @@
 #include "core/log.h"
 #include "core/strings.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 namespace reborn {
@@ -53,6 +55,22 @@ const BossJob* BossGraph::Find(const std::string& id) const {
     for (const BossJob& job : mJobs)
         if (job.id == key) return &job;
     return nullptr;
+}
+
+const BossJob::Edge* BossGraph::Pick(const std::vector<const BossJob::Edge*>& edges, Random& random) {
+    float maxWeight = 0;
+    for (const BossJob::Edge* e : edges) maxWeight = std::max(maxWeight, std::fabs(e->weight));
+    const BossJob::Edge* best = nullptr;
+    float bestScore = -1;
+    for (const BossJob::Edge* e : edges) {
+        const float w = maxWeight > 0 ? std::fabs(e->weight) / maxWeight : std::fabs(e->weight);
+        const float score = random.Range(0, 1) * w;
+        if (score > bestScore) {
+            bestScore = score;
+            best = e;
+        }
+    }
+    return best;
 }
 
 const BossJob* BossGraph::Next(const BossJob& job, Random& random) const {

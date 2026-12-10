@@ -127,10 +127,28 @@ std::vector<SelectedLayer> SelectLayers(const GpuModel& model, const StaticObjec
     return result;
 }
 
+// milestone M.2: in the modern looks the scene's alpha holds how much each opaque surface mirrors - blending keeps it
+bool gKeepAlpha = false;
+
 void SetBlendState(BlendMode blend) {
-    if (blend == BlendMode::Additive) glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-    else glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    const GLenum dst = blend == BlendMode::Additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA;
+    if (gKeepAlpha) glBlendFuncSeparate(GL_SRC_ALPHA, dst, GL_ZERO, GL_ONE);
+    else glBlendFunc(GL_SRC_ALPHA, dst);
 }
+
+Vec3 ToLinear(const Vec3& c) {
+    return Vec3(std::pow(std::max(0.f, c.x), 2.2f), std::pow(std::max(0.f, c.y), 2.2f), std::pow(std::max(0.f, c.z), 2.2f));
+}
+
+// milestone M.2, the modern light's numbers
+constexpr float kLightScale = 2.3f;        // the original's light values (0..1, gamma) -> linear light
+constexpr float kSunShare = 1.6f;          // the sun stronger than the sky (the shader's)
+const Vec3 kLampColor(1.f, 0.8f, 0.58f);   // lamp posts: warm (the original's are white)
+const Vec3 kRoomColor(1.f, 0.76f, 0.5f);   // the lamps in the rooms
+constexpr float kRoomLight = 4.f;
+constexpr float kRoomSpacing = 6.f;        // metres between a room's lamps
+constexpr int kMaxModernLights = 1024;
+constexpr int kMaxLightsPerTile = 48;
 
 }  // namespace
 
@@ -150,6 +168,11 @@ Renderer::~Renderer() {
     if (mRainMapTexture) glDeleteTextures(1, &mRainMapTexture);
     if (mRainVao) glDeleteVertexArrays(1, &mRainVao);
     if (mTrailTexture) glDeleteTextures(1, &mTrailTexture);
+    for (GLuint* t : {&mLightTexture, &mTileTexture, &mPointShadowTexture})
+        if (*t) glDeleteTextures(1, t);
+    if (mPointShadowFbo) glDeleteFramebuffers(1, &mPointShadowFbo);
+    for (GLuint* b : {&mLightTbo, &mTileTbo})
+        if (*b) glDeleteBuffers(1, b);
 }
 
 bool Renderer::Init(int glVersion, const std::string& shaderDirectory, const std::string& cacheDirectory,
@@ -217,6 +240,52 @@ bool Renderer::Init(int glVersion, const std::string& shaderDirectory, const std
             mAnisotropyMax = std::max(1.f, std::min(8.f, most));
         }
     }
+    // milestone M.2: the modern looks' programs (the lit shader with MODERN) and the tiles' light lists
+    if (mPost && mPost->CanModern()) {
+        mModernReady = mWorldModern.Build("world modern", shaders::Modern(shaders::kWorldVertex), shaders::Modern(shaders::kLitFragment)) &&
+                       mCharacterModern.Build("character modern", shaders::Modern(shaders::kCharacterVertex),
+                                              shaders::Modern(shaders::kLitFragment));
+        mCrowdModernReady = mInstancing && mCrowdModern.Build("crowd modern", shaders::Modern(shaders::kCrowdVertex),
+                                                              shaders::Modern(shaders::InstancedLitFragment()));
+        if (mInstancing && !mCrowdModernReady) mModernReady = false;
+        // milestone M.5: the lamps' shadow cubes
+        if (mModernReady) {
+            mPointShadowsReady = mPointShadowProgram.Build("point shadow", shaders::kPointShadowVertex, shaders::kPointShadowFragment) &&
+                                 mCharacterPointShadowProgram.Build("character point shadow", shaders::kCharacterPointShadowVertex,
+                                                                    shaders::kPointShadowFragment) &&
+                                 (!mInstancing || mCrowdPointShadowProgram.Build("crowd point shadow", shaders::kCrowdPointShadowVertex,
+                                                                                 shaders::kPointShadowFragment));
+            glGenTextures(1, &mPointShadowTexture);
+            glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, mPointShadowTexture);
+            glTexImage3D(GL_TEXTURE_CUBE_MAP_ARRAY, 0, GL_DEPTH_COMPONENT24, kPointShadowSize, kPointShadowSize,
+                         6 * kPointShadowSlots, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP_ARRAY, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+            glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, 0);
+            if (mPointShadowsReady) {
+                glGenFramebuffers(1, &mPointShadowFbo);
+                glBindFramebuffer(GL_FRAMEBUFFER, mPointShadowFbo);
+                glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, mPointShadowTexture, 0, 0);
+                const GLenum noColor = GL_NONE;
+                glDrawBuffers(1, &noColor);
+                mPointShadowsReady = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            }
+            if (!mPointShadowsReady) LogWarn("lamp shadows: not supported by the driver");
+        }
+        if (mModernReady) {
+            glGenBuffers(1, &mLightTbo);
+            glGenBuffers(1, &mTileTbo);
+            glGenTextures(1, &mLightTexture);
+            glGenTextures(1, &mTileTexture);
+        } else {
+            LogWarn("modern look: its shaders did not build; the remaster's light");
+        }
+    }
     LogInfo("Renderer: OpenGL %d.%d, look %s, anisotropy up to %.0fx, programs %d cached / %d compiled", glVersion / 10,
             glVersion % 10, mPost ? "remaster available" : "original only", mAnisotropyMax,
             ShaderProgram::CachedPrograms(), ShaderProgram::CompiledPrograms());
@@ -237,6 +306,8 @@ void Renderer::BuildItems(const RenderSettings& settings) {
     mSceneHi = Vec3(-1e9f, -1e9f, -1e9f);
     mItems.clear();
     mLamps.clear();
+    mRoomLights.clear();
+    mRoomBoxes.clear();
     mBuildingHasLid.clear();
     mBuildingTops.clear();
     mItemsShowHelpers = settings.showHelperLayers;
@@ -287,6 +358,22 @@ void Renderer::BuildItems(const RenderSettings& settings) {
             (IsWaterLayer(selected.layer->name) ? item.waterLayers : item.layers).push_back(selected.layer);
         }
         if (object.lamp) mLamps.push_back({object.world.TransformPoint(Vec3(0, 3.8f, 0)), object.lampSwitch});
+        // milestone M.2: the rooms' lamps are made from the building's box (MakeRoomLights)
+        if (object.buildingId >= 0 && !parts[(int)Part::Interior].layers.empty()) {
+            Vec3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
+            for (int corner = 0; corner < 8; ++corner) {
+                const Vec3 p(corner & 1 ? model->boundsMax[0] : model->boundsMin[0], corner & 2 ? model->boundsMax[1] : model->boundsMin[1],
+                             corner & 4 ? model->boundsMax[2] : model->boundsMin[2]);
+                const Vec3 w = object.world.TransformPoint(p);
+                lo = Vec3(std::min(lo.x, w.x), std::min(lo.y, w.y), std::min(lo.z, w.z));
+                hi = Vec3(std::max(hi.x, w.x), std::max(hi.y, w.y), std::max(hi.z, w.z));
+            }
+            RoomBox room;
+            room.building = object.buildingId;
+            room.floorY = object.world.TransformPoint(Vec3(0, floorDepth, 0)).y;
+            room.x0 = lo.x, room.z0 = lo.z, room.x1 = hi.x, room.z1 = hi.z;
+            mRoomBoxes.push_back(room);
+        }
         if (object.buildingId >= 0 && !parts[(int)Part::Ceiling].layers.empty()) {
             if ((int)mBuildingHasLid.size() <= object.buildingId) mBuildingHasLid.resize(object.buildingId + 1, false);
             mBuildingHasLid[object.buildingId] = true;
@@ -335,7 +422,43 @@ void Renderer::BuildItems(const RenderSettings& settings) {
                 mItems.push_back(std::move(glow));
             }
     }
+    MakeRoomLights();
     LogInfo("Renderer: %zu objects, %zu models, %zu textures", mItems.size(), mModels->Count(), mTextures->Count());
+}
+
+void Renderer::SetBuildingFootprints(const std::vector<std::array<float, 4>>& footprints) {
+    if (footprints == mFootprints) return;
+    mFootprints = footprints;
+    MakeRoomLights();
+}
+
+// A grid of warm lamps under each room's ceiling (one every kRoomSpacing metres, 2.5 m above its floor), each lighting
+// only its building's footprint (the models' boxes reach over the pavement and into the neighbours).
+void Renderer::MakeRoomLights() {
+    mRoomLights.clear();
+    for (const RoomBox& box : mRoomBoxes) {
+        float x0 = box.x0, z0 = box.z0, x1 = box.x1, z1 = box.z1;
+        if (box.building < (int)mFootprints.size() && mFootprints[box.building][2] > mFootprints[box.building][0]) {
+            const auto& f = mFootprints[box.building];
+            x0 = f[0], z0 = f[1], x1 = f[2], z1 = f[3];
+        }
+        const float sizeX = std::max(0.f, x1 - x0 - 2.4f), sizeZ = std::max(0.f, z1 - z0 - 2.4f);
+        const int nx = std::max(1, (int)std::lround(sizeX / kRoomSpacing)), nz = std::max(1, (int)std::lround(sizeZ / kRoomSpacing));
+        for (int ix = 0; ix < nx; ++ix)
+            for (int iz = 0; iz < nz; ++iz) {
+                ModernLight room;
+                room.position = Vec3(x0 + 1.2f + sizeX * (ix + 0.5f) / nx, box.floorY + 2.5f, z0 + 1.2f + sizeZ * (iz + 0.5f) / nz);
+                room.color = kRoomColor * kRoomLight;
+                room.constant = 1.f;
+                room.quadratic = 0.22f;
+                room.range = 10.f;
+                room.boxed = true;
+                room.castsShadow = true;
+                room.lo = Vec3(x0 - 0.15f, box.floorY - 0.6f, z0 - 0.15f);
+                room.hi = Vec3(x1 + 0.15f, box.floorY + 4.5f, z1 + 0.15f);
+                mRoomLights.push_back(room);
+            }
+    }
 }
 
 void Renderer::SetInteriorFocus(const std::vector<int>& buildings, const std::vector<std::array<float, 4>>& areas,
@@ -383,7 +506,9 @@ bool Renderer::PartVisible(const Item& item) const {
     case Part::Top: return view == BuildingView::Closed;
     case Part::Interior: return true;   // always loaded and drawn: a closed building's open sides show it
     case Part::Ceiling: return view == BuildingView::CutAway;
-    case Part::ClosedDoor: return view != BuildingView::Open;
+    case Part::ClosedDoor:
+        return view != BuildingView::Open &&
+               !(item.building >= 0 && item.building < (int)mDoorsOpen.size() && mDoorsOpen[(size_t)item.building]);
     case Part::Underlay: return view == BuildingView::Open;
     default: return true;
     }
@@ -398,11 +523,19 @@ void Renderer::DrawStaticItems(ShaderProgram& program, BlendMode blend, bool nig
     for (const Item& item : mItems) {
         const bool glassOnly = glassPass && item.blend == BlendMode::Opaque;
         if ((item.blend != blend && !glassOnly) || !ItemVisible(item, night) || !PartVisible(item)) continue;
+        if (mPointShadowPass && item.lampSwitch >= 0) continue;   // a lamp's own post and head do not hide its light
         if (mCull && !InView(item.centre, item.radius)) continue;   // outside the view
         program.Set("uModel", item.world);
         if (!shadowPass) {
             const bool litWindow = item.visibility == Visibility::NightOnly && blend == BlendMode::Opaque;
-            program.Set("uEmissive", litWindow ? kLitWindowGlow : item.emissive);
+            float emissive = litWindow ? kLitWindowGlow : item.emissive;
+            if (mModernThisFrame) {   // milestone M.2: rooms have their own light instead of the original's full colour
+                const bool room = item.part == Part::Interior;
+                if (room) emissive = 0.f;
+                if (item.lampSwitch >= 0 && item.lampLit) emissive = 0.9f;   // a lit lamp head glows (and shows in the wet)
+                program.Set("uInterior", room ? 1.f : 0.f);
+            }
+            program.Set("uEmissive", emissive);
             if (item.receivesShadows != receivingShadows) {   // interiors: lit evenly, like the original
                 receivingShadows = item.receivesShadows;
                 program.Set("uUseShadows", receivingShadows && mShadowsThisFrame ? 1.f : 0.f);
@@ -714,6 +847,244 @@ void Renderer::ChooseLights(const Vec3& target, float viewRadius) {
     }
 }
 
+// Milestone M.2: every light that can reach the view - the lit lamp posts, the game's lights (headlights, flashes,
+// fires), the rooms' lamps and at night the light at the doors - sorted into screen tiles of mTileSize pixels; the
+// lit shader reads its tile's list. The nearest unboxed ones also go to the light in the air (ModernPost).
+void Renderer::BuildModernLights(const Mat4& viewProj, int width, int height, const Vec3& target, float viewRadius,
+                                 bool night, ModernPost& post) {
+    struct Entry {
+        ModernLight light;
+        float distance;
+    };
+    std::vector<Entry> all;
+    auto add = [&](const ModernLight& l) {
+        const float d = DistanceXZ(l.position, target);
+        if (d - l.range < viewRadius) all.push_back({l, d});
+    };
+    auto fromOriginal = [&](const PointLight& p, const Vec3& tint) {
+        ModernLight l;
+        l.position = p.position;
+        l.color = Vec3(ToLinear(p.color).x * tint.x, ToLinear(p.color).y * tint.y, ToLinear(p.color).z * tint.z) * kLightScale;
+        l.constant = std::max(0.05f, p.constant);
+        l.quadratic = std::max(0.002f, p.quadratic);
+        l.range = std::min(80.f, p.Range());
+        return l;
+    };
+    PointLight lamp;
+    lamp.constant = kLampConstant;
+    lamp.quadratic = kLampQuadratic;
+    for (const Lamp& l : mLamps)
+        if (LampLit(l.lampSwitch, mDarkness)) {
+            lamp.position = l.position;
+            ModernLight m = fromOriginal(lamp, kLampColor);
+            m.castsShadow = true;
+            add(m);
+        }
+    for (const PointLight& l : lights) add(fromOriginal(l, Vec3(1, 1, 1)));
+    // the rooms' lamps are on by day too (the light inside a shop); at night they glow at the door
+    for (const ModernLight& l : mRoomLights) add(l);
+    if (night)
+        for (size_t i = 0; i < mDoorPoints.size() && i < mDoorHas.size(); ++i)
+            if (mDoorHas[i]) {
+                ModernLight door;
+                door.position = mDoorPoints[i] + Vec3(0, 2.2f, 0);
+                door.color = kRoomColor * 0.9f;
+                door.constant = 1.f;
+                door.quadratic = 0.35f;
+                door.range = 8.f;
+                add(door);
+            }
+    std::sort(all.begin(), all.end(), [](const Entry& a, const Entry& b) { return a.distance < b.distance; });
+    if ((int)all.size() > kMaxModernLights) all.resize(kMaxModernLights);
+
+    mTileSize = std::max(32, std::min(width, height) / 20);
+    mTilesX = (width + mTileSize - 1) / mTileSize;
+    const int tilesY = (height + mTileSize - 1) / mTileSize;
+    std::vector<std::vector<uint32_t>> tiles((size_t)mTilesX * tilesY);
+    mModernLightData.clear();
+    post.lightCount = 0;
+    uint32_t index = 0;
+    for (ShadowSlot& slot : mShadowSlots) slot.keep = false;
+    int shadowsWanted = mLightShadowsThisFrame ? kPointShadowSlots : 0;
+    for (Entry& e : all) {
+        ModernLight& l = e.light;
+        // the screen rectangle of the light's box (its reach, cut to its room)
+        Vec3 lo = l.position - Vec3(l.range, l.range, l.range), hi = l.position + Vec3(l.range, l.range, l.range);
+        if (l.boxed) {
+            lo = Vec3(std::max(lo.x, l.lo.x), std::max(lo.y, l.lo.y), std::max(lo.z, l.lo.z));
+            hi = Vec3(std::min(hi.x, l.hi.x), std::min(hi.y, l.hi.y), std::min(hi.z, l.hi.z));
+            if (lo.x > hi.x || lo.y > hi.y || lo.z > hi.z) continue;
+        }
+        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+        bool behind = false;
+        for (int c = 0; c < 8; ++c) {
+            const Vec3 p(c & 1 ? hi.x : lo.x, c & 2 ? hi.y : lo.y, c & 4 ? hi.z : lo.z);
+            const float* m = viewProj.m;
+            const float cx = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12];
+            const float cy = m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13];
+            const float cw = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15];
+            if (cw <= 0.05f) {
+                behind = true;
+                break;
+            }
+            x0 = std::min(x0, cx / cw), x1 = std::max(x1, cx / cw);
+            y0 = std::min(y0, cy / cw), y1 = std::max(y1, cy / cw);
+        }
+        if (behind) x0 = y0 = -1.f, x1 = y1 = 1.f;
+        if (x1 < -1.f || y1 < -1.f || x0 > 1.f || y0 > 1.f) continue;   // outside the view
+        // milestone M.5: the nearest casting lights in view get a shadow cube
+        l.shadowSlot = -1;
+        if (l.castsShadow && shadowsWanted > 0) {
+            l.shadowSlot = AssignShadowSlot(l);
+            if (l.shadowSlot >= 0) --shadowsWanted;
+        }
+        const int tx0 = std::clamp((int)((x0 * 0.5f + 0.5f) * width) / mTileSize, 0, mTilesX - 1);
+        const int tx1 = std::clamp((int)((x1 * 0.5f + 0.5f) * width) / mTileSize, 0, mTilesX - 1);
+        const int ty0 = std::clamp((int)((y0 * 0.5f + 0.5f) * height) / mTileSize, 0, tilesY - 1);
+        const int ty1 = std::clamp((int)((y1 * 0.5f + 0.5f) * height) / mTileSize, 0, tilesY - 1);
+        for (int ty = ty0; ty <= ty1; ++ty)
+            for (int tx = tx0; tx <= tx1; ++tx) {
+                std::vector<uint32_t>& list = tiles[(size_t)ty * mTilesX + tx];
+                if ((int)list.size() < kMaxLightsPerTile) list.push_back(index);
+            }
+        mModernLightData.insert(mModernLightData.end(),
+                                {l.position.x, l.position.y, l.position.z, l.range, l.color.x, l.color.y, l.color.z,
+                                 (l.boxed ? 1.f : 0.f) + 2.f * (float)(l.shadowSlot + 1), l.lo.x, l.lo.y, l.lo.z, l.constant, l.hi.x, l.hi.y, l.hi.z, l.quadratic});
+        ++index;
+        if (!l.boxed && post.lightCount < 16) {   // halos in the air
+            float* p = &post.lightPosition[post.lightCount * 4];
+            float* c = &post.lightColor[post.lightCount * 4];
+            p[0] = l.position.x, p[1] = l.position.y, p[2] = l.position.z, p[3] = std::min(l.range, 14.f);
+            c[0] = l.color.x, c[1] = l.color.y, c[2] = l.color.z, c[3] = l.quadratic / std::max(0.05f, l.constant);
+            ++post.lightCount;
+        }
+    }
+    mModernLightCount = index;
+    for (ShadowSlot& slot : mShadowSlots)   // lights no longer chosen give their slot back
+        if (!slot.keep) slot.used = false;
+    if (mModernLightData.empty()) mModernLightData.assign(16, 0.f);
+    mTileData.assign(tiles.size() * 2, 0);
+    for (size_t t = 0; t < tiles.size(); ++t) {
+        mTileData[t * 2] = (uint32_t)mTileData.size();
+        mTileData[t * 2 + 1] = (uint32_t)tiles[t].size();
+        mTileData.insert(mTileData.end(), tiles[t].begin(), tiles[t].end());
+    }
+    glBindBuffer(GL_TEXTURE_BUFFER, mLightTbo);
+    glBufferData(GL_TEXTURE_BUFFER, (GLsizeiptr)(mModernLightData.size() * sizeof(float)), mModernLightData.data(), GL_STREAM_DRAW);
+    glBindBuffer(GL_TEXTURE_BUFFER, mTileTbo);
+    glBufferData(GL_TEXTURE_BUFFER, (GLsizeiptr)(mTileData.size() * sizeof(uint32_t)), mTileData.data(), GL_STREAM_DRAW);
+    glBindBuffer(GL_TEXTURE_BUFFER, 0);
+    glActiveTexture(GL_TEXTURE6);
+    glBindTexture(GL_TEXTURE_BUFFER, mLightTexture);
+    glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, mLightTbo);
+    glActiveTexture(GL_TEXTURE7);
+    glBindTexture(GL_TEXTURE_BUFFER, mTileTexture);
+    glTexBuffer(GL_TEXTURE_BUFFER, GL_R32UI, mTileTbo);
+    glActiveTexture(GL_TEXTURE0);
+}
+
+// A light keeps the slot it had (found by its place); a new one takes a free slot and is drawn this frame.
+int Renderer::AssignShadowSlot(const ModernLight& light) {
+    for (int i = 0; i < kPointShadowSlots; ++i) {
+        ShadowSlot& s = mShadowSlots[i];
+        if (s.used && !s.keep && Length(s.position - light.position) < 0.01f) {
+            s.keep = true;
+            return i;
+        }
+    }
+    for (int i = 0; i < kPointShadowSlots; ++i) {
+        ShadowSlot& s = mShadowSlots[i];
+        if (s.used || s.keep) continue;
+        // a slot freed this frame may still be claimed by its light later in the list: take only those not in use
+        s.used = s.keep = s.dirty = true;
+        s.position = light.position;
+        s.range = light.range;
+        return i;
+    }
+    return -1;
+}
+
+// Milestone M.5: the six faces of each slot due this frame - from the light, 90 degrees each, the distance to the
+// light / its reach as depth; the city (without the lamp posts themselves), cars and people.
+void Renderer::RenderPointShadows(bool night) {
+    mPointShadowsDrawn = 0;
+    if (!mLightShadowsThisFrame) return;
+    ++mFrameNumber;
+    int order[kPointShadowSlots], count = 0;
+    for (int i = 0; i < kPointShadowSlots; ++i)
+        if (mShadowSlots[i].used) order[count++] = i;
+    // new ones first, then those drawn longest ago
+    std::sort(order, order + count, [this](int a, int b) {
+        const ShadowSlot &sa = mShadowSlots[a], &sb = mShadowSlots[b];
+        if (sa.dirty != sb.dirty) return sa.dirty;
+        return sa.drawnFrame < sb.drawnFrame;
+    });
+    int budget = kPointShadowsPerFrame;
+    glBindFramebuffer(GL_FRAMEBUFFER, mPointShadowFbo);
+    glViewport(0, 0, kPointShadowSize, kPointShadowSize);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(1.5f, 2.f);
+    glActiveTexture(GL_TEXTURE0);
+    static const Vec3 kAxis[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    static const Vec3 kUp[6] = {{0, -1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {0, -1, 0}};
+    const bool cull = mCull, shadowCulling = mShadowCulling, counting = mCountCharacters;
+    const Mat4 cullViewProj = mCullViewProj;
+    mCull = true;
+    mShadowCulling = false;
+    mCountCharacters = false;
+    mPointShadowPass = true;
+    for (int k = 0; k < count && (budget > 0 || mShadowSlots[order[k]].dirty); ++k) {
+        ShadowSlot& s = mShadowSlots[order[k]];
+        --budget;
+        const Mat4 projection = Mat4::Perspective(kPi * 0.5f, 1.f, 0.05f, s.range);
+        for (int face = 0; face < 6; ++face) {
+            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, mPointShadowTexture, 0, order[k] * 6 + face);
+            glClear(GL_DEPTH_BUFFER_BIT);
+            const Mat4 viewProj = projection * Mat4::LookAt(s.position, s.position + kAxis[face], kUp[face]);
+            mCullViewProj = viewProj;
+            for (ShaderProgram* p : {&mPointShadowProgram, &mCharacterPointShadowProgram, &mCrowdPointShadowProgram}) {
+                if (p == &mCrowdPointShadowProgram && !mInstancing) continue;
+                p->Use();
+                p->Set("uViewProj", viewProj);
+                p->Set("uTexture", 0);
+                p->Set("uLightPosition", s.position.x, s.position.y, s.position.z, s.range);
+            }
+            mPointShadowProgram.Use();
+            DrawStaticItems(mPointShadowProgram, BlendMode::Opaque, night, true);
+            DrawDynamics(mPointShadowProgram, BlendMode::Opaque, true);
+            DrawCharacters(mCharacterPointShadowProgram, mCrowdPointShadowProgram, true);
+        }
+        s.dirty = false;
+        s.drawnFrame = mFrameNumber;
+        ++mPointShadowsDrawn;
+    }
+    mPointShadowPass = false;
+    mCull = cull;
+    mShadowCulling = shadowCulling;
+    mCountCharacters = counting;
+    mCullViewProj = cullViewProj;
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    mPost->BindScene();
+}
+
+void Renderer::ApplyModernUniforms(ShaderProgram& p, const Lighting& light, bool night) {
+    p.Set("uPointShadows", 8);
+    p.Set("uLightList", 6);
+    p.Set("uTileList", 7);
+    p.Set("uTileInfo", (float)mTileSize, (float)mTilesX, 0.f, 0.f);
+    p.Set("uInterior", 0.f);
+    // a room's own light besides its lamps: daylight through the windows, dimmer at night
+    const float day = night ? 0.55f : 1.f;
+    p.Set("uRoomAmbient", Vec3(0.32f, 0.29f, 0.25f) * day);
+    p.Set("uLightScale", kLightScale);
+    p.Set("uBump", 3.f);
+    p.Set("uNight", std::clamp(light.darkness, 0.f, 1.f));
+}
+
 void Renderer::ApplyLights(ShaderProgram& program, bool on) {
     program.Set("uLightCount", on ? mLightCount : 0);
     if (!on || mLightCount == 0) return;
@@ -841,9 +1212,14 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     mRemasterThisFrame = settings.remaster && mPost != nullptr;
     mTextures->SetMipmaps(mRemasterThisFrame);   // milestone G.9: Reborn's mipmaps belong to the remaster
     mTextures->SetAnisotropy(mRemasterThisFrame ? mAnisotropyMax : 1.f);
+    // milestone M.2: the modern looks (part of the remaster)
+    mModernThisFrame = mRemasterThisFrame && mModernReady && settings.modern > 0;
+    gKeepAlpha = mModernThisFrame;
 
     // milestone G.10: the rain map, once per level when the weather first needs it
-    if ((light.rain > 0 || light.wetness > 0 || light.snowCover > 0) && !mRainMapValid) RenderRainMap();
+    // (milestone M.2: the modern looks need it too - a room's lamps light only what is under a roof)
+    const bool modernWanted = mRemasterThisFrame && mModernReady && settings.modern > 0;
+    if ((light.rain > 0 || light.wetness > 0 || light.snowCover > 0 || modernWanted) && !mRainMapValid) RenderRainMap();
     mRainMapOn = mRainMapValid && mRainMapTexture;
     UpdateTrails(light, settings.time);   // milestone G.11
 
@@ -876,7 +1252,7 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     const int outWidth = width, outHeight = height;
     if (mRemasterThisFrame && mPost->CanUpscale()) {
         float scale = settings.renderScale;
-        if (scale <= 0.f) scale = (double)width * height > 2560.0 * 1440.0 * 1.05 ? 0.67f : 1.f;
+        if (scale <= 0.f) scale = 1.f;   // "Auto" is decided by the App (UpdateAutoRenderScale)
         scale = std::clamp(scale, 0.33f, 1.f);
         width = std::max(1, (int)std::lround(width * scale));
         height = std::max(1, (int)std::lround(height * scale));
@@ -890,6 +1266,7 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     if (!mRemasterThisFrame) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, width, height);
+        mModernThisFrame = gKeepAlpha = false;
     }
     mSceneWidth = width;
     mSceneHeight = height;
@@ -897,7 +1274,12 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     mLodBias = mRemasterThisFrame && width < outWidth ? std::log2((float)width / (float)outWidth) : 0.f;
     // the background only shows through gaps between models (and past the edge of the map): a dark shade of the fog,
     // not the light sky blue that looked like holes in the buildings
-    glClearColor(light.fogColor.x * 0.3f, light.fogColor.y * 0.3f, light.fogColor.z * 0.3f, 1);
+    if (mModernThisFrame) {   // linear light; alpha 0: the background mirrors nothing
+        const Vec3 c = ToLinear(light.fogColor * 0.3f) * kLightScale;
+        glClearColor(c.x, c.y, c.z, 0);
+    } else {
+        glClearColor(light.fogColor.x * 0.3f, light.fogColor.y * 0.3f, light.fogColor.z * 0.3f, 1);
+    }
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);   // the original data mixes winding orders; draw both sides
@@ -922,37 +1304,55 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     mCountCharacters = true;
     mCharactersDrawn = mCharactersCulled = 0;
     ChooseLights(camera.target, std::max(40.f, camera.EyeDistance() * 1.5f));
-    for (ShaderProgram* program : {&mCharacterProgram, &mCrowdProgram}) {
-        if (program == &mCrowdProgram && !mInstancing) continue;
+    ModernPost modernPost;
+    mLightShadowsThisFrame = mModernThisFrame && mPointShadowsReady && settings.lightShadows;
+    if (mModernThisFrame) {
+        BuildModernLights(viewProj, width, height, camera.target, std::max(40.f, camera.EyeDistance() * 1.5f), night,
+                          modernPost);
+        RenderPointShadows(night);   // milestone M.5 (binds the scene again)
+        glActiveTexture(GL_TEXTURE8);
+        glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, mPointShadowTexture);
+        glActiveTexture(GL_TEXTURE0);
+    }
+    ShaderProgram& characterProgram = mModernThisFrame ? mCharacterModern : mCharacterProgram;
+    ShaderProgram& crowdProgram = mModernThisFrame ? mCrowdModern : mCrowdProgram;
+    ShaderProgram& worldProgram = mModernThisFrame ? mWorldModern : mWorldProgram;
+    for (ShaderProgram* program : {&characterProgram, &crowdProgram}) {
+        if (program == &crowdProgram && !mInstancing) continue;
         ApplyFrameUniforms(*program, viewProj, shadowViewProj, eye, light, useShadows, settings.time,
                            kCharacterAmbientBoost);
         program->Set("uRainState", mRainTop, mRainRange, 0.f, light.rain);   // the men are not wet streets
         program->Set("uSnow", 0.f, light.snow, 0.f, 0.f);                      // ... nor snowy ones
         ApplyLights(*program, true);
+        if (mModernThisFrame) {
+            ApplyModernUniforms(*program, light, night);
+            program->Set("uBump", 1.5f);
+        }
     }
-    DrawCharacters(mCharacterProgram, mCrowdProgram, false);
+    DrawCharacters(characterProgram, crowdProgram, false);
     mCountCharacters = false;
 
-    ApplyFrameUniforms(mWorldProgram, viewProj, shadowViewProj, eye, light, useShadows, settings.time, 1.f);
-    ApplyLights(mWorldProgram, true);
-    DrawStaticItems(mWorldProgram, BlendMode::Opaque, night, false);
-    DrawDynamics(mWorldProgram, BlendMode::Opaque, false);
+    ApplyFrameUniforms(worldProgram, viewProj, shadowViewProj, eye, light, useShadows, settings.time, 1.f);
+    ApplyLights(worldProgram, true);
+    if (mModernThisFrame) ApplyModernUniforms(worldProgram, light, night);
+    DrawStaticItems(worldProgram, BlendMode::Opaque, night, false);
+    DrawDynamics(worldProgram, BlendMode::Opaque, false);
 
     // 3. blended: no depth writes so overlapping transparent surfaces do not cut each other
     glEnable(GL_BLEND);
     glDepthMask(GL_FALSE);
-    mWorldProgram.Set("uAlphaRef", kBlendedAlphaRef);
-    mWorldProgram.Set("uBlendMode", 1.f);
+    worldProgram.Set("uAlphaRef", kBlendedAlphaRef);
+    worldProgram.Set("uBlendMode", 1.f);
     SetBlendState(BlendMode::Alpha);
-    DrawWater(mWorldProgram, night);
-    DrawStaticItems(mWorldProgram, BlendMode::Alpha, night, false);
-    DrawDynamics(mWorldProgram, BlendMode::Alpha, false);
+    DrawWater(worldProgram, night);
+    DrawStaticItems(worldProgram, BlendMode::Alpha, night, false);
+    DrawDynamics(worldProgram, BlendMode::Alpha, false);
 
     // 4. additive
     SetBlendState(BlendMode::Additive);
-    mWorldProgram.Set("uBlendMode", 2.f);
-    DrawStaticItems(mWorldProgram, BlendMode::Additive, night, false);
-    DrawDynamics(mWorldProgram, BlendMode::Additive, false);
+    worldProgram.Set("uBlendMode", 2.f);
+    DrawStaticItems(worldProgram, BlendMode::Additive, night, false);
+    DrawDynamics(worldProgram, BlendMode::Additive, false);
 
     DrawSprites(viewProj, camera.Eye());   // tracers and sparks, still additive and without depth writes
     DrawRain(viewProj, camera, light, settings.time);   // milestone G.10
@@ -963,7 +1363,23 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
 
     // the remastered look: occlusion, bloom, onto the window
     if (mRemasterThisFrame) {
-        mPost->Finish(camera.Projection((float)width / (float)std::max(1, height)), settings.occlusion, settings.glow);
+        if (mModernThisFrame) {   // milestone M.2: the light in the air, reflections, the tone curve
+            modernPost.grade = settings.modern;
+            modernPost.viewProj = viewProj;
+            modernPost.eye = camera.Eye();
+            modernPost.shadowMap = useShadows ? mShadowTexture : 0;
+            modernPost.shadowViewProj = shadowViewProj;
+            modernPost.sunDirection = Normalize(light.sunDirection);
+            modernPost.sunColor = ToLinear(light.sunColor) * (kLightScale * kSunShare);
+            modernPost.medium[0] = light.fogDensity * 0.45f;
+            modernPost.medium[1] = light.groundFog * 0.6f;
+            modernPost.medium[2] = std::max(1.f, light.groundFogHeight);
+            modernPost.medium[3] = 1.f;
+            modernPost.exposure = 1.f;
+        }
+        mPost->Finish(camera.Projection((float)width / (float)std::max(1, height)), settings.occlusion, settings.glow,
+                      mModernThisFrame ? &modernPost : nullptr);
+        gKeepAlpha = false;
         width = outWidth;
         height = outHeight;
         glViewport(0, 0, width, height);
@@ -1003,6 +1419,7 @@ void Renderer::DrawSprites(const Mat4& viewProj, const Vec3& eye) {
     mSpriteProgram.Use();
     mSpriteProgram.Set("uViewProj", viewProj);
     mSpriteProgram.Set("uTexture", 0);
+    mSpriteProgram.Set("uLinear", mModernThisFrame ? 1.f : 0.f);   // milestone M.2: linear light
     glBindVertexArray(mSpriteVao);
     glBindBuffer(GL_ARRAY_BUFFER, mSpriteBuffer);
     glActiveTexture(GL_TEXTURE0);
@@ -1038,6 +1455,7 @@ void Renderer::DrawSprites(const Mat4& viewProj, const Vec3& eye) {
             current.clear();
             SetBlendState(BlendMode::Additive);
         }
+        if (index == blendedCount && mModernThisFrame) mSpriteProgram.Set("uLinear", 2.f);   // flashes and sparks glow
         if (s.texture != current) {
             flush(current);
             current = s.texture;
@@ -1152,6 +1570,7 @@ void Renderer::DrawRain(const Mat4& viewProj, const RtsCamera& camera, const Lig
     const int splashes = std::min(5000, (int)(light.rain * 2600.f * area));
     mRainProgram.Use();
     mRainProgram.Set("uViewProj", viewProj);
+    mRainProgram.Set("uLinear", mModernThisFrame ? kLightScale * 0.5f : 0.f);
     mRainProgram.Set("uEye", camera.Eye());
     mRainProgram.Set("uCentre", camera.target);
     mRainProgram.Set("uBox", half, 30.f, 9.f, 0.9f);

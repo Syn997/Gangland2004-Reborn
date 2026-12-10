@@ -17,10 +17,12 @@ void Campaign::Load() {
         LogWarn("campaign: data/maps/singleplayer.ini not found");
         return;
     }
-    // the game lists its single player maps in numbered sections; the campaign are the Conquest maps
+    // the game lists its single player maps in numbered sections: the Conquest chapters and, between them, the
+    // challenges (milestone 12)
     for (const IniFile::Section& section : list.Sections()) {
         const std::string level = section.Get("mapfile");
-        if (level.empty() || ToLower(level).find("/conquest/") == std::string::npos) continue;
+        const std::string lower = ToLower(level);
+        if (level.empty() || (lower.find("/conquest/") == std::string::npos && lower.find("/challenge/") == std::string::npos)) continue;
         IniFile info;
         if (!info.Load(level)) continue;
         CampaignMission m;
@@ -34,12 +36,16 @@ void Campaign::Load() {
         m.headline = info.Get("startup", "splashheadline");
         m.text = info.Get("startup", "splashtext");
         m.playable = !info.Get("logic", "setup").empty() && !info.Get("logic", "worldscript").empty();
+        m.challenge = ToLower(level).find("/challenge/") != std::string::npos;
+        m.index = 1 + (int)std::count_if(mMissions.begin(), mMissions.end(), [&](const CampaignMission& o) { return o.challenge == m.challenge; });
+        if (m.challenge) m.area = "Challenges";   // their own tab (their maps belong to several districts)
         mMissions.push_back(std::move(m));
     }
 
     const long available = std::count_if(mMissions.begin(), mMissions.end(),
                                          [](const CampaignMission& m) { return m.Available(); });
-    LogInfo("Campaign: %zu chapters, %ld playable", mMissions.size(), available);
+    const long challenges = std::count_if(mMissions.begin(), mMissions.end(), [](const CampaignMission& m) { return m.challenge; });
+    LogInfo("Campaign: %zu chapters and %ld challenges, %ld playable", mMissions.size() - challenges, challenges, available);
 }
 
 const CampaignMission* Campaign::Find(const std::string& id) const {
@@ -58,7 +64,10 @@ std::vector<std::string> Campaign::Areas() const {
 bool Campaign::Unlocked(const CampaignMission& mission, const Profile& profile) const {
     if (!mission.Available()) return false;
     if (mission.number <= 1) return true;
-    return profile.HasCompleted(mMissions[mission.number - 2].id);
+    // the chapter before it must be won; the challenges are a bonus on the way, nothing waits for them
+    for (int i = mission.number - 2; i >= 0; --i)
+        if (!mMissions[(size_t)i].challenge) return profile.HasCompleted(mMissions[(size_t)i].id);
+    return true;
 }
 
 int Campaign::CompletedCount(const Profile& profile) const {

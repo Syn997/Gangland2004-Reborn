@@ -18,6 +18,7 @@
 
 #include <array>
 #include <deque>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -99,6 +100,10 @@ public:
     virtual leaders::Count HostLeaders(int family) { (void)family; return {}; }
     /// The experience the family's capo starts with (the campaign hero's, kept in the profile).
     virtual int HostCapoStartXp(int family) { (void)family; return 0; }
+    /// world.activatevehicle (gangland.exe 0x58bcf0 -> World::ActivateVehicle): a parked car; 0 if the type is unknown.
+    virtual int HostActivateVehicle(const std::string& type, float yaw, float x, float z, int family) {
+        (void)type; (void)yaw; (void)x; (void)z; (void)family; return 0;
+    }
 };
 
 class OriginalApi {
@@ -113,6 +118,9 @@ public:
 
     // state the scripts keep in the engine (one game; the host saves it)
     std::set<std::string> worldStateTags;   // fw.definewstag ("CON1_REWARD_GIVEN" ...)
+    std::map<std::string, std::string> spKeys;           // fw.addspkey: the single player keys ("globalstatus" ...)
+    std::map<int, std::string> alliedBossScripts;
+    std::set<std::string> unlockedSuperUnits;            // world.addunlockedsuperunit (the challenges' reward)        // family.setalliedbossscript: talking to that family's capo runs it
     std::set<int> contracts;                // charactercmd.setcontract: units marked for a hit
     int currentFamily = 0;                  // the family the last family.* call named
     // World::UpdateWinningCriteria's switches (world+0xE4 / +0xE5, both on after World::Init)

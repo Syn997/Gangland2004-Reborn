@@ -165,4 +165,43 @@ void ConquestMode::DrawSplash(GameContext& ctx) {
     if (ui.Clicked() && mRealTime - mModalOpened > 0.4f) mSplash = Splash{};
 }
 
+// Milestone 10.5: the win / lose window of a skirmish (gangland.exe 0x4823f0 builds it: 512 x 141 in the middle of the
+// screen, fonts.ini [WinLose] Text = 29 Impact over winlarge.png / loselarge.png; 0x482910 runs it). It does not
+// stop the game; the reason is the text of World::UpdateWinningCriteria.
+void ConquestMode::UpdateWinLose() {
+    if (!mWinLose.active) return;
+    const float t = mRealTime - mWinLose.shownAt;
+    if (mWinLose.slams == 0 && t > 3.f) {
+        GetAudio().PlaySound(kSlamSounds[0], 1.f);
+        mWinLose.slams = 1;
+        mShakeUntil = mRealTime + kShakeSeconds;
+    }
+    if (mWinLose.slams == 1 && t > 4.f) {
+        GetAudio().PlaySound(kSlamSounds[1], 1.f);
+        mWinLose.slams = 2;
+        mShakeUntil = mRealTime + kShakeSeconds;
+    }
+    if (t > 4.f + kWinLoseSeconds) mWinLose.active = false;   // single player: gone 10 s after the second slam
+}
+
+void ConquestMode::UpdateShake(GameContext& ctx) {
+    // gangland.exe shakes the camera with each slam (0x4827c0); Reborn: 0.4 s, up to 0.25 m, dying away
+    const float left = mShakeUntil - mRealTime;
+    if (left <= 0) {
+        ctx.camera.shake = Vec3(0, 0, 0);
+        return;
+    }
+    const float amount = 0.25f * left / kShakeSeconds;
+    ctx.camera.shake = Vec3(mRandom.Range(-amount, amount), mRandom.Range(-amount, amount) * 0.5f, mRandom.Range(-amount, amount));
+}
+
+void ConquestMode::DrawWinLose(GameContext& ctx) {
+    if (!mWinLose.active) return;
+    Ui& ui = ctx.ui;
+    const float w = 512, x = (Ui::kCanvasWidth - w) * 0.5f, y = (Ui::kCanvasHeight - 141) * 0.5f;
+    if (!mWinLose.reason.empty())
+        ui.TextCentered(ui.Font("impact", 29), Tr(mWinLose.reason), x + w * 0.5f, y - 10, {0, 1, 1, 1});
+    if (const UiImage* banner = ui.Image(mWinLose.won ? kWinBanner : kLoseBanner)) ui.Draw(banner, x, y + 45, 512, 128);
+}
+
 }  // namespace reborn

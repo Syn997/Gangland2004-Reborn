@@ -5,23 +5,28 @@
 //  to the executable, so the original installation is never written to:
 //
 //      [Display]
-//      Mode       = borderless          windowed | borderless | fullscreen
+//      Mode       = borderless          windowed | borderless | fullscreen (first start: borderless, desktop size)
 //      Width      = 1920                window size, and the resolution used in exclusive fullscreen
 //      Height     = 1080
 //      VSync      = on                  off | on | adaptive (adaptive falls back to on if unsupported)
 //      FrameLimit = 144                 frames per second, 0 = unlimited
 //      ShowFps    = 0
 //      [Graphics]
-//      Shadows    = 1
-//      CutAway    = 1                   buildings between camera and target show only their ground floor
+//      Look       = modern              classic | modern (release polish: one switch for the whole look)
+//                                       classic: the original's renderer, as in 2004 (sun shadows, no extras)
+//                                       modern (OpenGL 4.5): everything Reborn adds - smooth edges, shading in corners,
+//                                       glow, real-time light, lit rooms, lamp shadows, light in the air, reflections
+//      FilmLook   = 0                   modern only: a film grade (ACES, warm lights, cool shadows, vignette)
 //      CursorOpens = 1                  the building under the mouse cursor is cut open (Reborn)
-//      Look       = remaster            remaster | original (milestone G.6; remaster needs OpenGL 4.5)
-//      SmoothEdges = 1, Occlusion = 1, Glow = 1   the remaster's effects (milestone G.7)
+//      HdTextures = 1                   the HD texture pack made by UpscaleTextures.bat (milestone M.1)
 //      Weather    = 1                   morning fog and rain (milestone G.10, Reborn's own); 2 = winter, snow (G.11)
-//      RenderScale = auto               auto | 100 | 77 | 67 | 59 | 50: the world drawn smaller, FSR 1 upscales (G.8)
+//      RenderScale = auto               auto | 100 | 77 | 67 | 59 | 50: the world drawn smaller, FSR 1 upscales (G.8);
+//                                       auto = 100 %, lowered only while a game above 1440p runs below 45 fps
 //      [Interface]
 //      HudScale   = 1.0                 size of the in-game HUD, 0.75 .. 2 (1 = as the original at 1600 x 1200)
 //      Language   = auto                auto (the language of your game copy) | english
+//      SharpText  = 1                   the game's bitmap fonts redrawn from the system's TrueType fonts (Impact ...)
+//                                       at the screen's resolution; Reborn/fonts/<face>.ttf replaces a face (milestone R)
 //      [Audio]
 //      Music      = 0.7
 //      Effects    = 1.0
@@ -51,17 +56,19 @@ struct Settings {
     VSyncMode vsync = VSyncMode::On;
     int frameLimit = 0;   // fps, 0 = unlimited
     bool showFps = false;
-    bool shadows = true;
-    bool cutAway = true;   // the original's building cut-away (see game/building_visibility.h)
     bool cursorOpens = true;   // milestone G.4: the building under the mouse cursor is cut open
-    bool remaster = true;      // milestone G.6: the remastered look (OpenGL 4.5+), else the original's
-    bool smoothEdges = true, occlusion = true, glow = true;   // milestone G.7: its effects one by one
+    // release polish: one switch for the look - classic (the original's renderer) or modern (the remaster's effects,
+    // the modern light, lamp shadows ...); the film grade is the modern look's one option
+    bool modernLook = true;
+    bool filmLook = false;
     int weather = 1;       // milestone G.10: 0 off, 1 morning fog and rain, 2 winter (G.11: snow instead of rain)
+    bool hdTextures = true;   // milestone M.1: the HD texture pack (Reborn/textures/hd) when it has been made
     int renderScale = 0;   // milestone G.8: percent of the window the world is drawn at (FSR 1 upscales); 0 = auto
     float musicVolume = 0.7f;
     float effectsVolume = 1.f;
     float hudScale = 1.f;  // size of the in-game HUD (1 = the original's at 1600 x 1200; ui/hud/hud_layout.h)
     std::string language = "auto";   // auto (the game copy's language) | english (core/localization.h)
+    bool sharpText = true;  // milestone R: text from the system's TrueType fonts at the screen's pixel size (ui/ui.h)
 
     bool Load(const std::string& diskPath);
     bool Save(const std::string& diskPath) const;
@@ -76,6 +83,11 @@ const std::vector<int>& FrameLimitChoices();
 /// Resolutions of the window's display (largest first), without duplicates; a standard list if SDL
 /// cannot enumerate them.
 std::vector<Resolution> AvailableResolutions(SDL_Window* window);
+
+/// The desktop's size on the first display (the screen's native resolution), or 0 x 0 without one.
+Resolution DesktopResolution(SDL_Window* window = nullptr);
+/// The display settings of a first start: borderless at the desktop's size (Full HD, 4K ... as the screen is).
+void UseDesktopDisplay(Settings& settings);
 
 /// Switches between window, borderless fullscreen and exclusive fullscreen at `resolution`.
 bool ApplyDisplayMode(SDL_Window* window, DisplayMode mode, const Resolution& resolution);

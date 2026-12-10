@@ -682,6 +682,7 @@ void Economy::UpdateBoosts() {
 }
 
 void Economy::UpdateStoreManagers(float time) {
+    if (mNoStoreManagers) return;   // [Logic] NoStoreManagers (the challenge maps)
     for (Business& b : mBusinesses) {
         if (!b.hasCounter) continue;
         Agent* manager = mWorld->FindAgent(b.storeManagerId);

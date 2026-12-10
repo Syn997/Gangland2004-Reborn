@@ -87,8 +87,12 @@ public:
     void WriteSave(SaveWriter& out) override;
     float PlayTime() const override { return mTime; }
     int HeroExperience() const override;
+    bool CarriedFamily(std::string& spouseType, std::vector<std::pair<std::string, int>>& children) const override;
     void AppendViewers(std::vector<Vec3>& out) const override;
     void AppendRuins(std::vector<int>& out) const override;
+    /// Your goods or ammunition were stolen (a rival's THIEF): the skirmish counts it for the Hall of Shame.
+    virtual void ResourcesLost(int amount) { (void)amount; }
+    void DoorsInUse(const std::vector<Vec3>& doors, const std::vector<uint8_t>& has, std::vector<uint8_t>& open) const override;
 
 protected:
     /// The HUD's layout (valid while drawing the HUD): dialogs of derived modes draw with it.
@@ -184,6 +188,7 @@ protected:
     float mTestAttackCivilianAt = -1;              // [Test] AttackCivilian
     std::vector<float> mTestExtortAt;              // [Test] Extort = seconds, ...
     float mTestCrouchAt = -1;                      // [Test] Crouch = seconds
+    float mTestCarDamageAt = -1, mTestCarDamage = 0;   // [Test] CarDamage = seconds, amount: the car nearest your gang
     float mTestSecondaryAt = -1;                   // [Test] Secondary = seconds
     float mTestBombAt = -1;                        // [Test] Bomb = seconds, x, z: the first Bomber blows up the business there
     Vec3 mTestBombTarget;
@@ -338,6 +343,16 @@ private:
     void ChiefGoHome(ChiefVisit& v);
     void ChiefAnswered(int visit, bool paid);
     void DrawChiefDialog(GameContext& ctx);
+    /// A blue alert on the minimap (the Chief of Police waiting, every 2 s like 0x49c970); modes with a minimap
+    /// alert list override it.
+    virtual void MinimapAlert(const Vec3& where) { (void)where; }
+    /// A magic pack was picked up (world.spawnmagicpack): its script runs (ConquestMode).
+    virtual void PackScript(const std::string& script, const std::string& argument) { (void)script; (void)argument; }
+    float mNextChiefAlert = 0;
+    /// The visits in a saved game: [ChiefN] State, Family, Safehouse, Target, Left, LastDay (applied by StartPolice).
+    void WriteChiefs(SaveWriter& out) const;
+    void RestoreChief(ChiefVisit& v, const IniFile::Section& saved);
+    std::vector<IniFile::Section> mSavedChiefs;
     /// The chief waiting in one of your safehouses (state Waiting) you may talk to: the visit's index, else -1.
     int TalkableChief(const Agent& agent) const;
     bool ChiefOrder(Agent& clicked, const std::vector<Agent*>& units, bool run);

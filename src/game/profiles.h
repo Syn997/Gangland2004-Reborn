@@ -46,6 +46,13 @@ struct Profile {
     /// The experience the hero earned in each chapter (mission id -> XP), like the original's profile
     /// ([level_N_D] hero_xp, 0x5095c0): a chapter starts the hero with the sum of the chapters before it.
     std::map<std::string, int> heroXp;
+    /// Milestone 12: the capo's wife and grown children at the end of the last chapter won (the original's profile
+    /// keys per level, EndOfLevel 0x5095c0: the spouse, three child slots with character type and XP - children
+    /// still small are turned into the men they grow into). They come along into the next chapter.
+    std::string spouseType;                              // empty: none (or she was killed)
+    std::vector<std::pair<std::string, int>> children;   // grown character type, XP
+    std::string carriedFrom;                             // the chapter they were saved after
+    std::vector<std::string> superUnits;                 // unlocked by the challenges (world.addunlockedsuperunit)
     std::string created, lastPlayed;
     std::string folder;                   // disk folder of the profile and its saves
 

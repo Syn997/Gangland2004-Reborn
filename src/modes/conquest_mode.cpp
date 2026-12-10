@@ -5,6 +5,7 @@
 
 #include "audio/audio.h"
 #include "core/ini_file.h"
+#include "core/localization.h"
 #include "core/log.h"
 #include "core/strings.h"
 #include "game/boss_graph.h"
@@ -39,6 +40,7 @@ bool ConquestMode::Start(GameContext& ctx) {
     if (!TacticalMode::Start(ctx)) return false;
     if (!ActiveEconomy()) SetFeature(ctx, "economy", true);   // the scripts deal with businesses
     mTestRun = ctx.automatedTest;
+    if (mTestRun) mTestKillBossesAt = ctx.scenario.ini.GetFloat("test", "killbosses", -1);
     const IniFile& ini = ctx.scenario.ini;
 
     const IniFile* restore = ctx.restore;   // a saved game: no map setup, everything comes from the save
@@ -67,10 +69,17 @@ bool ConquestMode::Start(GameContext& ctx) {
         f.F().aiLevel = std::clamp(ini.GetInt("players", "level" + n, 3), 0, 4);
         f.F().color = f.id;
     }
+    // milestone 10.5: a skirmish (the player slots) counts for the Hall of Fame
+    mSkirmish = !ini.Get("players", "type0").empty();
+    {   // Reborn's skirmish option [Conquest] Victory = all | endless | none
+        const std::string victory = ToLower(Trim(ini.Get("conquest", "victory", "all")));
+        mVictory = victory == "endless" ? Victory::Endless : victory == "none" ? Victory::None : Victory::AllBosses;
+    }
     mBossName = ini.Get("conquest", "boss");   // empty: the boss's own name, once the map setup made him
     mPortrait = ini.Get("conquest", "portrait", "data/user_interface/telephoneview/vincenzo.png");
 
     mApi = std::make_unique<OriginalApi>(*this);
+    for (const std::string& type : SplitList(ini.Get("conquest", "superunits"))) mApi->unlockedSuperUnits.insert(ToUpper(Trim(type)));
     mRuntime = std::make_unique<OriginalRuntime>(*mApi);
     auto previous = mWorld.onDeath;
     mWorld.onDeath = [this, previous](Agent& victim, Agent* killer) {
@@ -94,6 +103,7 @@ bool ConquestMode::Start(GameContext& ctx) {
     if (restore) RestoreConquest(*restore);
     else if (!setup.empty()) mRuntime->RunNow(setup, 0, {}, 10);
     AdoptPlayerUnits(ctx);
+    if (!restore) ApplyCarriedFamily(ctx);
     if (mBossName.empty()) {
         const Agent* boss = mWorld.FindAgent(mFamilies.front().F().bossId);
         mBossName = boss && !boss->name.empty() ? boss->name : "The boss";
@@ -130,7 +140,12 @@ bool ConquestMode::Start(GameContext& ctx) {
         const std::string job = SaveValue(*restore, "conquest", "job"), next = SaveValue(*restore, "conquest", "nextjob");
         mNextJob = !job.empty() ? mGraph.Find(job) : !next.empty() ? mGraph.Find(next) : nullptr;
         mRestartingJob = !job.empty() && mNextJob;
-        if (job.empty() && next.empty()) mNextJob = nullptr;   // the chain was over
+        if (job.empty() && next.empty()) mNextJob = nullptr;   // the chain was over (or the next is still to choose)
+        for (const std::string& id : SplitList(SaveValue(*restore, "conquest", "jobpath"), ','))
+            if (!Trim(id).empty()) mJobPath.push_back(Trim(id));
+        for (const std::string& id : SplitList(SaveValue(*restore, "conquest", "jobsplayed"), ','))
+            if (!Trim(id).empty()) mJobsPlayed.insert(Trim(id));
+        mChooseNext = !mNextJob && SaveValue(*restore, "conquest", "choosenext") == "1";
     }
     return true;
 }
@@ -157,13 +172,32 @@ void ConquestMode::WriteSave(SaveWriter& out) {
     out.Section("Conquest");
     out.Set("Job", mJob && mJobHandle ? mJob->id : std::string());
     out.Set("NextJob", mNextJob ? mNextJob->id : std::string());
+    out.Set("JobPath", join(mJobPath));
+    out.Set("JobsPlayed", join(mJobsPlayed));
+    out.Set("ChooseNext", mChooseNext && !mNextJob ? 1 : 0);
     out.Set("GameTime", mGameTime);
     out.Set("Description", mDescription);
     out.Set("Tags", join(mApi->worldStateTags));
+    {   // fw.addspkey values and family.setalliedbossscript (milestone 12)
+        std::string keys, allied;
+        for (const auto& [key, value] : mApi->spKeys) keys += (keys.empty() ? "" : ";") + key + "=" + value;
+        for (const auto& [family, script] : mApi->alliedBossScripts) allied += (allied.empty() ? "" : ";") + std::to_string(family) + "=" + script;
+        out.Set("SpKeys", keys);
+        out.Set("AlliedBossScripts", allied);
+    }
     out.Set("Contracts", join(mContracts));
     out.Set("Markers", join(mBuildingMarkers));
     out.Set("CheckOtherFamilies", mApi->checkOtherFamilies);
     out.Set("CheckSafehouseLost", mApi->checkSafehouseLost);
+    if (mSkirmish) {   // the Hall of Fame's statistics so far (10.5)
+        out.Set("Statistics", join(mRecord.stats));
+        out.Set("DeathSeconds", mRecord.deathSeconds);
+        out.Set("FirstFamilyLost", mFirstFamilyLost);
+        std::string units;
+        for (const auto& [id, kills] : mUnitKills) units += (units.empty() ? "" : ",") + std::to_string(id) + ":" + std::to_string(kills);
+        out.Set("UnitKills", units);
+        out.Set("OwnedBusinesses", join(mOwnedBusinesses));
+    }
     for (const AiFamily& ai : mAi)
         if (ai.hasSpouse) ai.dynasty->Write(out, "AiDynasty" + std::to_string(ai.id));
     for (ScriptFamily& f : mFamilies) {
@@ -201,6 +235,11 @@ void ConquestMode::RestoreConquest(const IniFile& save) {
     mGameTime = save.GetFloat("conquest", "gametime", 0);
     mDescription = SaveValue(save, "conquest", "description");
     for (const std::string& tag : SplitList(SaveValue(save, "conquest", "tags"))) mApi->worldStateTags.insert(tag);
+    for (const std::string& pair : SplitList(SaveValue(save, "conquest", "spkeys"), ';'))
+        if (const size_t eq = pair.find('='); eq != std::string::npos) mApi->spKeys[pair.substr(0, eq)] = pair.substr(eq + 1);
+    for (const std::string& pair : SplitList(SaveValue(save, "conquest", "alliedbossscripts"), ';'))
+        if (const size_t eq = pair.find('='); eq != std::string::npos)
+            mApi->alliedBossScripts[std::atoi(pair.substr(0, eq).c_str())] = pair.substr(eq + 1);
     for (int id : ids(save.Get("conquest", "contracts"))) {
         mContracts.insert(id);
         mApi->contracts.insert(id);
@@ -208,6 +247,15 @@ void ConquestMode::RestoreConquest(const IniFile& save) {
     for (int id : ids(save.Get("conquest", "markers"))) mBuildingMarkers.insert(id);
     mApi->checkOtherFamilies = save.GetInt("conquest", "checkotherfamilies", 1) != 0;
     mApi->checkSafehouseLost = save.GetInt("conquest", "checksafehouselost", 1) != 0;
+    const std::vector<int> statistics = ids(save.Get("conquest", "statistics"));
+    for (size_t i = 0; i < statistics.size() && i < mRecord.stats.size(); ++i) mRecord.stats[i] = statistics[i];
+    mRecord.deathSeconds = save.GetInt("conquest", "deathseconds", 0);
+    mFirstFamilyLost = save.GetInt("conquest", "firstfamilylost", -1);
+    for (const std::string& entry : SplitList(save.Get("conquest", "unitkills"))) {
+        const size_t colon = entry.find(':');
+        if (colon != std::string::npos) mUnitKills[std::atoi(entry.c_str())] = std::atoi(entry.c_str() + colon + 1);
+    }
+    for (int id : ids(save.Get("conquest", "ownedbusinesses"))) mOwnedBusinesses.insert(id);
     for (AiFamily& ai : mAi)
         if (save.Find("aidynasty" + std::to_string(ai.id))) {
             ai.dynasty->Read(save, "AiDynasty" + std::to_string(ai.id));
@@ -251,6 +299,8 @@ void ConquestMode::Update(GameContext& ctx, float dt) {
     mRealTime += dt;
     TacticalMode::Update(ctx, dt);
     QueueMarkers(ctx);
+    UpdateWinLose();
+    UpdateShake(ctx);
     if (Modal()) {
         if (mTestRun && mRealTime - mModalOpened > kTestAnswerSeconds) AnswerForTest();
         return;
@@ -263,9 +313,11 @@ void ConquestMode::Update(GameContext& ctx, float dt) {
     UpdateAiFamilies(dt);
     probe::Mark("ai families");
     UpdateWinningCriteria();
+    UpdateStatistics();
     StopJobsWithoutBoss();
     UpdateJobs(dt);
     AdoptPlayerUnits(ctx);
+    UpdateAlliedTalk();
     probe::Mark("jobs");
     if (UnderBoss()) {
         UpdateBossTalk();
@@ -303,6 +355,7 @@ void ConquestMode::DrawHud(GameContext& ctx) {
     mContext = &ctx;
     TacticalMode::DrawHud(ctx);   // with the boss corner and the messages (FillHud)
     DrawTimer(ctx);
+    DrawWinLose(ctx);
     if (mSplash.active || mEnd.active) DrawSplash(ctx);
     else if (mOpenCall.active) DrawCall(ctx);
 }
@@ -331,6 +384,11 @@ void ConquestMode::HostDescription(int family, const std::string& text) {
     auto withoutClock = [](const std::string& t) { return t.substr(0, t.find(" [")); };
     if (withoutClock(Trim(text)) != withoutClock(mDescription)) LogInfo("conquest: objective \"%s\"", Trim(text).c_str());
     mDescription = Trim(text);
+    if (mTestRun) {   // the autopilot remembers a request to report, even when the next line replaces it at once
+        const std::string english = ToLower(GetLocalization().English(mDescription.substr(0, mDescription.find(" ["))));
+        if (english.find("talk to") != std::string::npos) mTestTalkWanted = true;
+        else if (english.find("kill") != std::string::npos) mTestTalkWanted = false;
+    }
 }
 
 void ConquestMode::HostSplash(const std::string& image, const std::string& text, const std::string& music, const std::string& headline) {
@@ -359,6 +417,15 @@ void ConquestMode::HostContract(int unit, bool on) {
 void ConquestMode::HostLevelEnd(bool won, const std::string& reason) {
     if (mEnd.active) return;
     LogInfo("conquest: chapter %s after %.0f s (%s)", won ? "won" : "lost", mGameTime, reason.c_str());
+    if (mSkirmish) {
+        // a skirmish ends like gangland.exe's (0x4f7370 -> 0x4827c0): the win / lose window over the game, which goes
+        // on; the Hall of Fame counts the game when you leave it
+        if (mWinLose.shown) return;
+        ScriptFamily& you = mFamilies.front();
+        if (!you.won && !you.lost) (won ? you.won : you.lost) = true;   // a script ended the game
+        mWinLose = {true, true, won, reason, mRealTime, 0};
+        return;
+    }
     mEnd = {true, won, reason};
     mModalOpened = mRealTime;
     if (mContext && mContext->reportResult) mContext->reportResult(won);
@@ -432,6 +499,51 @@ void ConquestMode::UpdateLeaders(GameContext& ctx) {
         if (f.id != 0 && !f.lost) f.F().capo = leaders::Update(f.F(), mWorld, f.F().capo, f.F().members);
 }
 
+void ConquestMode::ApplyCarriedFamily(GameContext& ctx) {
+    // milestone 12: the wife and grown children of the chapter before ([Carried], App::ChapterScenario)
+    const IniFile& ini = ctx.scenario.ini;
+    const std::string spouse = ToUpper(Trim(ini.Get("carried", "spouse")));
+    const std::vector<std::string> children = SplitList(ini.Get("carried", "children"));
+    if (spouse.empty() && children.empty()) return;
+    Agent* capo = mWorld.FindAgent(mFamilies.front().F().capo);
+    if (!capo) return;
+    Vec3 home = capo->position;
+    if (Economy* economy = ActiveEconomy())
+        for (const Business& b : economy->Businesses())
+            if (b.kind == BusinessKind::Safehouse && b.owner == 0) home = b.entrance;
+    bool married = false;
+    if (!spouse.empty() && HostGetSpouse(0, married) == 0)   // the chapter's own setup gives none
+        if (Agent* wife = mWorld.Spawn(spouse, Team::Civilian, mWorld.Nav().RandomWalkable(mRandom, home, 2.f), 0)) {
+            HostSetSpouse(0, wife->id);
+            LogInfo("conquest: your wife %s came along", spouse.c_str());
+        }
+    for (const std::string& entry : children) {
+        const size_t colon = entry.find(':');
+        const std::string type = ToUpper(Trim(entry.substr(0, colon)));
+        Agent* son = mWorld.Spawn(type, Team::Player, mWorld.Nav().RandomWalkable(mRandom, capo->position, 3.f), capo->yaw);
+        if (!son) continue;
+        son->family = 0;
+        if (colon != std::string::npos) mWorld.AddXp(*son, std::atoi(entry.substr(colon + 1).c_str()));
+        mFamily.members.push_back(son->id);
+        mFamily.group.push_back(son->id);
+        mPlayerIds.push_back(son->id);
+        LogInfo("conquest: your %s came along (%d XP)", type.c_str(), son->xp);
+    }
+}
+
+int ConquestMode::HostActivateVehicle(const std::string& type, float yaw, float x, float z, int family) {
+    if (!mContext) return 0;
+    Car* car = mWorld.SpawnCar(type, Vec3(x, 0, z), yaw, false, mContext->renderer.Models());
+    if (!car) {
+        LogWarn("original script: no vehicle type %s", type.c_str());
+        return 0;
+    }
+    car->parked = true;
+    car->family = family;
+    LogInfo("conquest: a %s for family %d at %.0f, %.0f", type.c_str(), family, x, z);
+    return car->id;
+}
+
 int ConquestMode::HostCapoStartXp(int family) {
     // [Family] CapoXp: the campaign gives the hero what he learnt in the chapters before
     return family == 0 && mContext ? std::max(0, mContext->scenario.ini.GetInt("family", "capoxp", 0)) : 0;
@@ -457,6 +569,7 @@ void ConquestMode::AdoptPlayerUnits(GameContext& ctx) {
         if (a.alive && a.family < 0 && a.team == Team::Player) {
             a.family = 0;
             you.F().members.push_back(a.id);
+            if (mGameTime > 0) ++mRecord.stats[hof::kRecruited];   // hired during the game (FamilyMembersRecruited)
         }
     bool first = mPlayerIds.empty();
     for (const Agent& a : mWorld.Agents())

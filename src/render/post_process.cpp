@@ -56,15 +56,19 @@ bool PostProcess::Init() {
     mCanUpscale = mEasu.Build("post fsr easu", shaders::kFullscreenVertex, shaders::kFsrEasuFragment) &&
                   mRcas.Build("post fsr rcas", shaders::kFullscreenVertex, shaders::kFsrRcasFragment);
     if (!mCanUpscale) LogWarn("FSR 1 did not build: the world is drawn at the window's size");
+    // milestone M.2: the modern looks (without them: the remaster's light)
+    mCanModern = mVolume.Build("post volume", shaders::kFullscreenVertex, shaders::kVolumeFragment) &&
+                 mCompositeModern.Build("post composite modern", shaders::kFullscreenVertex, shaders::kCompositeModernFragment);
+    if (!mCanModern) LogWarn("modern look: its post shaders did not build; the remaster's light");
     glGenVertexArrays(1, &mEmptyVao);   // the full-screen triangle comes from gl_VertexID
     return true;
 }
 
 void PostProcess::Release() {
-    for (GLuint* fbo : {&mSceneFbo, &mResolveFbo, &mAoFbo, &mBloomFbo[0], &mBloomFbo[1], &mLowFbo, &mUpFbo})
+    for (GLuint* fbo : {&mSceneFbo, &mResolveFbo, &mAoFbo, &mBloomFbo[0], &mBloomFbo[1], &mLowFbo, &mUpFbo, &mVolumeFbo})
         if (*fbo) glDeleteFramebuffers(1, fbo), *fbo = 0;
     for (GLuint* t : {&mSceneColor, &mSceneDepth, &mResolveColor, &mResolveDepth, &mAoTexture, &mBloomTexture[0],
-                      &mBloomTexture[1], &mLowColor, &mUpColor})
+                      &mBloomTexture[1], &mLowColor, &mUpColor, &mVolumeTexture})
         if (*t) glDeleteTextures(1, t), *t = 0;
     mWidth = mHeight = 0;
 }
@@ -91,6 +95,10 @@ bool PostProcess::MakeTargets(int width, int height) {
     // occlusion at half size, bloom at a quarter
     mAoTexture = MakeTexture(GL_R8, GL_RED, GL_UNSIGNED_BYTE, std::max(1, width / 2), std::max(1, height / 2), GL_LINEAR);
     mAoFbo = MakeFramebuffer(mAoTexture, 0, GL_TEXTURE_2D);
+    complete &= glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    // milestone M.2: the light in the air, half size
+    mVolumeTexture = MakeTexture(GL_RGBA16F, GL_RGBA, GL_FLOAT, std::max(1, width / 2), std::max(1, height / 2), GL_LINEAR);
+    mVolumeFbo = MakeFramebuffer(mVolumeTexture, 0, GL_TEXTURE_2D);
     complete &= glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     for (int i = 0; i < 2; ++i) {
         mBloomTexture[i] = MakeTexture(GL_RGBA16F, GL_RGBA, GL_FLOAT, std::max(1, width / 4), std::max(1, height / 4), GL_LINEAR);
@@ -158,7 +166,8 @@ void PostProcess::Fullscreen(ShaderProgram& program, GLuint framebuffer, int wid
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 
-void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow) {
+void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow, const ModernPost* modern) {
+    if (modern && !mCanModern) modern = nullptr;
     if (!mSceneFbo) return;
     // 1. resolve the multisampled scene
     glBindFramebuffer(GL_READ_FRAMEBUFFER, mSceneFbo);
@@ -194,7 +203,7 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow) {
     if (glow) {
     mBright.Use();
     mBright.Set("uScene", 0);
-    mBright.Set("uThreshold", kBloomThreshold);
+    mBright.Set("uThreshold", modern ? 1.4f : kBloomThreshold);   // modern: linear light, lit windows reach 2 - 3
     mBright.Set("uTexel", 1.f / mWidth, 1.f / mHeight, 0.f, 0.f);
     Fullscreen(mBright, mBloomFbo[0], quarterW, quarterH);
     mBlur.Use();
@@ -207,6 +216,32 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow) {
     }
     }
 
+    // 3b. milestone M.2: the light in the air (modern looks, when there is haze to light)
+    const bool air = modern && (modern->medium[0] > 0.f || modern->medium[1] > 0.f) && modern->medium[3] > 0.f;
+    if (air) {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, mResolveDepth);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, modern->shadowMap);
+        mVolume.Use();
+        mVolume.Set("uDepth", 0);
+        mVolume.Set("uShadowMap", 1);
+        mVolume.Set("uInvViewProj", Inverse(modern->viewProj));
+        mVolume.Set("uShadowViewProj", modern->shadowViewProj);
+        mVolume.Set("uEye", modern->eye);
+        mVolume.Set("uSunDirection", modern->sunDirection);
+        mVolume.Set("uSunColor", modern->sunColor);
+        mVolume.Set("uMedium", modern->medium[0], modern->medium[1], modern->medium[2], modern->medium[3]);
+        mVolume.Set("uUseShadows", modern->shadowMap ? 1.f : 0.f);
+        mVolume.Set("uLightCount", modern->lightCount);
+        if (modern->lightCount > 0) {
+            mVolume.SetArray4("uLightPosition", modern->lightPosition, modern->lightCount);
+            mVolume.SetArray4("uLightColor", modern->lightColor, modern->lightCount);
+        }
+        Fullscreen(mVolume, mVolumeFbo, halfW, halfH);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+
     // 4. composite onto the window
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, mResolveColor);
@@ -216,15 +251,27 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow) {
     glBindTexture(GL_TEXTURE_2D, mBloomTexture[0]);
     glActiveTexture(GL_TEXTURE3);
     glBindTexture(GL_TEXTURE_2D, mResolveDepth);
-    mComposite.Use();
-    mComposite.Set("uScene", 0);
-    mComposite.Set("uAo", 1);
-    mComposite.Set("uBloom", 2);
-    mComposite.Set("uDepth", 3);
-    mComposite.Set("uBloomStrength", glow ? kBloomStrength : 0.f);
-    mComposite.Set("uAoTexel", 1.f / halfW, 1.f / halfH, 0.f, 0.f);
+    ShaderProgram& composite = modern ? mCompositeModern : mComposite;
+    composite.Use();
+    composite.Set("uScene", 0);
+    composite.Set("uAo", 1);
+    composite.Set("uBloom", 2);
+    composite.Set("uDepth", 3);
+    composite.Set("uBloomStrength", glow ? (modern ? 0.35f : kBloomStrength) : 0.f);
+    composite.Set("uAoTexel", 1.f / halfW, 1.f / halfH, 0.f, 0.f);
+    if (modern) {
+        glActiveTexture(GL_TEXTURE4);
+        glBindTexture(GL_TEXTURE_2D, mVolumeTexture);
+        composite.Set("uVolume", 4);
+        composite.Set("uVolumeOn", air ? 1.f : 0.f);
+        composite.Set("uViewProj", modern->viewProj);
+        composite.Set("uInvViewProj", Inverse(modern->viewProj));
+        composite.Set("uEye", modern->eye);
+        composite.Set("uExposure", modern->exposure);
+        composite.Set("uGrade", modern->grade);
+    }
     const bool upscale = Upscaling();
-    Fullscreen(mComposite, upscale ? mLowFbo : 0, mWidth, mHeight);
+    Fullscreen(composite, upscale ? mLowFbo : 0, mWidth, mHeight);
     if (upscale) {
         // 5. FSR 1 (milestone G.8): EASU to the window's size, RCAS sharpens onto the window. Constants as
         // FsrEasuCon(viewport = input = scene size, output = window size) and FsrRcasCon(0.5 stops)
@@ -245,7 +292,7 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow) {
                                                       // textures are already crisp
         Fullscreen(mRcas, 0, mOutWidth, mOutHeight);
     }
-    for (GLenum unit : {GL_TEXTURE3, GL_TEXTURE2, GL_TEXTURE1, GL_TEXTURE0}) {
+    for (GLenum unit : {GL_TEXTURE4, GL_TEXTURE3, GL_TEXTURE2, GL_TEXTURE1, GL_TEXTURE0}) {
         glActiveTexture(unit);
         glBindTexture(GL_TEXTURE_2D, 0);
     }

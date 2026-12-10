@@ -42,6 +42,15 @@
 //
 //  Like the original, interiors are drawn unlit (it uploads them without normals: full texture colour,
 //  no sun shadows), and the "ground" and "outside shadow" layers are never drawn.
+//
+//  Milestone M.2-M.4, the modern looks (Look = Modern / Cinematic, on top of the remaster): the lit shader is built a
+//  second time with MODERN (#version 450) and works in linear light - sky and ground ambient, the sun with GGX
+//  highlights, relief from each texture's brightness, the rooms lit by their own lamps (a grid under each interior's
+//  ceiling, lighting only what is inside the building and under a roof), lit lamp heads and windows glowing, the
+//  rooms' light at the doors at night. Every light reaching the view goes into a list per screen tile (texture
+//  buffers; BuildModernLights), so hundreds of them cost only where they shine. The scene's alpha carries how much a
+//  wet surface mirrors; post_process.h adds the reflections, the light in the air and the tone curve. M.5: the 8
+//  nearest lamp posts and rooms' lamps cast shadows (a depth cube each, RenderPointShadows).
 // =====================================================================================================
 #pragma once
 
@@ -65,6 +74,8 @@ struct RenderSettings {
     bool showHelperLayers = false;   // collision, paths, shadow volumes ... (debugging, F4)
     bool openAllBuildings = false;   // debugging (F3): every building shown open
     bool remaster = true;            // milestone G.6: the remastered look where the driver can (RemasterSupported)
+    int modern = 0;                  // milestone M.2 (with remaster): 1 modern light, 2 modern with a film grade
+    bool lightShadows = true;        // milestone M.5 (modern looks): the nearest lamps and rooms' lamps cast shadows
     // milestone G.7: its effects one by one (performance on weaker cards)
     bool smoothEdges = true;         // 4x multisampling
     bool occlusion = true;           // ambient occlusion
@@ -110,6 +121,9 @@ public:
     void SetBuildingViews(const std::vector<BuildingView>& views) { mBuildingViews = views; }
     /// Buildings a time bomb blew up (milestone 9D.9): drawn open - no roof, no upper floors - and burnt dark.
     void SetRuins(const std::vector<int>& buildings);
+    /// Polish milestone: the buildings whose street door stands open (somebody is in the doorway) - the
+    /// "door closed" layer is not drawn then, the "door open" leaf inside shows.
+    void SetDoorsOpen(const std::vector<uint8_t>& open) { mDoorsOpen = open; }
     /// Your men are inside these buildings: everything else (the street, other houses, people outside, cars) is drawn
     /// darker, like the original. `darkness` 0..1 fades it in; `areas` are the buildings' footprints (x0, z0, x1, z1)
     /// for the people.
@@ -150,6 +164,16 @@ public:
     void StampTrail(const Vec3& at, const Vec3& direction, float halfLength, float halfWidth, uint8_t depth);
     /// A tyre track from `from` to `to`, `halfWidth` wide.
     void StampTrailLine(const Vec3& from, const Vec3& to, float halfWidth, uint8_t depth);
+
+    /// Milestone M.2: each building's street door (index = building id; `has` 0 = none) - at night the light of the
+    /// room spills out there in the modern looks.
+    void SetDoorPoints(const std::vector<Vec3>& points, const std::vector<uint8_t>& has) {
+        if (points.size() != mDoorPoints.size()) mDoorPoints = points, mDoorHas = has;
+    }
+    /// Each building's footprint (x0, z0, x1, z1 by building id): a room's lamps light only that (milestone M.2).
+    void SetBuildingFootprints(const std::vector<std::array<float, 4>>& footprints);
+    /// Lights the modern look drew in the last frame (the rooms', the lamps', the doors' ...).
+    size_t ModernLights() const { return mModernLightCount; }
 
     /// Which part of a building an item is (see the table at the top).
     enum class Part : uint8_t { Always, Top, Interior, Ceiling, ClosedDoor, Underlay };
@@ -205,6 +229,60 @@ private:
         return IsVisible(item.visibility, night);
     }
     void ChooseLights(const Vec3& target, float viewRadius);
+    // ---- milestone M.2, the modern looks: many lights, sorted into screen tiles (TileLights in the lit shader)
+    struct ModernLight {
+        Vec3 position;
+        float range = 10.f;
+        Vec3 color;                 // linear
+        bool boxed = false;         // lights only inside [lo, hi] (a room's lamp)
+        Vec3 lo, hi;
+        float constant = 1.f, quadratic = 0.2f;
+        bool castsShadow = false;   // a lamp post or a room's lamp (milestone M.5)
+        int shadowSlot = -1;
+    };
+    // ---- milestone M.5: shadows of the lamps - a depth cube per casting light (layers of a cube map array), the
+    // nearest kPointShadowSlots lights in view; a light keeps its slot while it stays chosen, each frame the new ones
+    // and a share of the others are drawn again (people move)
+    static constexpr int kPointShadowSlots = 8, kPointShadowSize = 512, kPointShadowsPerFrame = 4;
+    struct ShadowSlot {
+        Vec3 position;
+        float range = 0;
+        bool used = false, keep = false, dirty = false;
+        uint64_t drawnFrame = 0;
+    };
+    ShadowSlot mShadowSlots[kPointShadowSlots];
+    uint64_t mFrameNumber = 0;
+    bool mLightShadowsThisFrame = false, mPointShadowPass = false;
+    ShaderProgram mPointShadowProgram, mCharacterPointShadowProgram, mCrowdPointShadowProgram;
+    bool mPointShadowsReady = false;
+    GLuint mPointShadowTexture = 0, mPointShadowFbo = 0;
+    int AssignShadowSlot(const ModernLight& light);
+    void RenderPointShadows(bool night);
+public:
+    /// Lamps whose shadows were drawn in the last frame (milestone M.5).
+    int PointShadowsDrawn() const { return mPointShadowsDrawn; }
+private:
+    int mPointShadowsDrawn = 0;
+    std::vector<ModernLight> mRoomLights;   // a grid of lamps under each room's ceiling (MakeRoomLights)
+    struct RoomBox {
+        int building = -1;
+        float floorY = 0, x0 = 0, z0 = 0, x1 = 0, z1 = 0;   // the model's box (until the footprints are known)
+    };
+    std::vector<RoomBox> mRoomBoxes;
+    std::vector<std::array<float, 4>> mFootprints;   // by building id: x0, z0, x1, z1
+    void MakeRoomLights();
+    std::vector<Vec3> mDoorPoints;
+    std::vector<uint8_t> mDoorHas;
+    void BuildModernLights(const Mat4& viewProj, int width, int height, const Vec3& target, float viewRadius,
+                           bool night, ModernPost& post);
+    void ApplyModernUniforms(ShaderProgram& program, const Lighting& light, bool night);
+    ShaderProgram mWorldModern, mCharacterModern, mCrowdModern;
+    bool mModernReady = false, mModernThisFrame = false, mCrowdModernReady = false;
+    GLuint mLightTbo = 0, mLightTexture = 0, mTileTbo = 0, mTileTexture = 0;
+    int mTilesX = 1, mTileSize = 48;
+    size_t mModernLightCount = 0;
+    std::vector<float> mModernLightData;
+    std::vector<uint32_t> mTileData;
     void ApplyLights(ShaderProgram& program, bool on);
     struct Lamp {
         Vec3 position;            // the light, 3.8 m above the lamp's foot (0x524af0)
@@ -221,6 +299,7 @@ private:
     std::vector<StaticObject> mScene;
     std::vector<BuildingView> mBuildingViews;
     std::vector<bool> mRuins;
+    std::vector<uint8_t> mDoorsOpen;
     std::vector<int> mFocusBuildings;
     std::vector<std::array<float, 4>> mFocusAreas;
     float mOutsideShade = 1.f;   // colour of what is outside the focus buildings

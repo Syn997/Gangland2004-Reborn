@@ -16,10 +16,12 @@
 //        at the end back to the station (state 8)
 //      * under a boss (ALL / PARTIAL / WAR) he only comes, waits and goes: nobody may talk to him
 //  Reborn: the same; the cops are street cops who follow him (World's partner rule) and go when he is home.
-//  Not yet: the minimap alert every 2 s, the FBI agents of the bigger stations, the visit in a saved game
-//  (after loading the chief is at home).
+//  The minimap alert every 2 s while he waits; the visit is kept in a saved game. His escort is FBIAGENT when the
+//  station's value +0xc8 is above 5 (0x57d450) - what that value counts is not known yet, Reborn sends street cops.
+//  A computer family is let off (0x4f6220 is the slot's AI flag), as in the original.
 // =====================================================================================================
 #include "modes/tactical_mode.h"
+#include "game/save_game.h"
 #include "modes/tactical_internal.h"
 
 #include "audio/audio.h"
@@ -71,6 +73,57 @@ void TacticalMode::StartPolice() {
         mChiefs.push_back(v);
         LogInfo("police: the Chief of Police sits in %s", b.Name().c_str());
     }
+    for (const IniFile::Section& saved : mSavedChiefs)
+        for (ChiefVisit& v : mChiefs)
+            if (v.station == saved.GetInt("station", -1)) RestoreChief(v, saved);
+    mSavedChiefs.clear();
+}
+
+void TacticalMode::WriteChiefs(SaveWriter& out) const {
+    int n = 0;
+    for (const ChiefVisit& v : mChiefs) {
+        out.Section("Chief" + std::to_string(++n));
+        out.Set("Station", v.station);
+        out.Set("State", (int)v.state);
+        out.Set("Family", v.family);
+        out.Set("Safehouse", v.safehouse);
+        out.Set("Target", v.target);
+        out.Set("Left", std::max(0.f, v.deadline - mWorldTime));
+        out.Set("LastDay", v.lastDay);
+        out.Set("Impatient", v.impatientSaid);
+        std::string visited;
+        for (int b : v.visited) visited += (visited.empty() ? "" : ",") + std::to_string(b);
+        out.Set("Visited", visited);
+    }
+}
+
+void TacticalMode::RestoreChief(ChiefVisit& v, const IniFile::Section& saved) {
+    // he comes back where he was: on his way / waiting in the safehouse, raiding, or at home (cops beside him)
+    v.lastDay = saved.GetInt("lastday", -1);
+    const auto state = (ChiefVisit::State)std::clamp(saved.GetInt("state", 0), 0, (int)ChiefVisit::State::Back);
+    if (state == ChiefVisit::State::Home || state == ChiefVisit::State::Back) return;
+    Agent* chief = mWorld.FindAgent(v.chiefId);
+    v.family = saved.GetInt("family", -1);
+    v.safehouse = saved.GetInt("safehouse", -1);
+    v.target = saved.GetInt("target", v.safehouse);
+    v.impatientSaid = saved.GetInt("impatient", 0) != 0;
+    for (const std::string& b : SplitList(SaveValue(saved, "visited"))) v.visited.push_back(std::atoi(b.c_str()));
+    if (!chief || v.target < 0 || v.target >= (int)mEconomy.Businesses().size()) return;
+    Vec3 spot;
+    const Business& b = mEconomy.Businesses()[(size_t)v.target];
+    if (!mEconomy.SpotInside(b, false, spot)) spot = b.entrance;
+    chief->position = spot;
+    for (int i = 0; i < kEscorts; ++i)
+        if (Agent* cop = mWorld.Spawn(kEscortType, Team::Civilian, mWorld.Nav().NearestWalkable(spot + Vec3((float)i - 1.5f, 0, 1.f), 3.f), 0.f)) {
+            cop->police = true;
+            cop->partnerId = chief->id;
+            cop->stationary = true;
+            v.cops.push_back(cop->id);
+        }
+    const bool walking = state == ChiefVisit::State::ToSafehouse || state == ChiefVisit::State::ToBusiness;
+    v.state = walking ? (state == ChiefVisit::State::ToSafehouse ? ChiefVisit::State::Waiting : ChiefVisit::State::Raiding) : state;
+    v.deadline = mWorldTime + (walking ? (v.state == ChiefVisit::State::Waiting ? kWaitSeconds : kRaidSeconds) : saved.GetFloat("left", kWaitSeconds));
+    LogInfo("police: the Chief of Police is back in %s (restored)", b.Name().c_str());
 }
 
 void TacticalMode::ChiefGoTo(ChiefVisit& v, int business) {
@@ -273,6 +326,10 @@ void TacticalMode::UpdatePolice(GameContext& ctx) {
             break;
         }
         case ChiefVisit::State::Waiting:
+            if (v.family == kPlayerFamily && mFamily.bossMode == BossMode::NoBoss && mWorldTime >= mNextChiefAlert) {
+                mNextChiefAlert = mWorldTime + 2.f;   // the minimap alert every 2 s while he waits
+                MinimapAlert(chief->position);
+            }
             // [Test] ChiefVisit = seconds, pay / refuse / show: your man talks to him 3 s after he arrived
             if (ctx.automatedTest && mTestChiefAnswer && v.family == kPlayerFamily && mChiefDialog < 0 &&
                 v.deadline - mWorldTime < kWaitSeconds - 3.f && TalkableChief(*chief) >= 0) {

@@ -77,11 +77,19 @@ bool App::CreateWindowAndContext() {
 
 void App::LoadSettings() {
     const std::string path = (fs::u8path(mOptions.rebornRoot) / "settings.ini").u8string();
-    if (!mSettings.Load(path)) LogInfo("settings: defaults (no %s yet)", path.c_str());
+    if (!mSettings.Load(path)) {
+        UseDesktopDisplay(mSettings);   // first start: borderless at the screen's own resolution
+        LogInfo("settings: defaults (no %s yet), %s %dx%d", path.c_str(), DisplayModeName(mSettings.displayMode),
+                mSettings.resolution.width, mSettings.resolution.height);
+    }
     // the command line wins for this run (and is not written back)
     if (mOptions.hasSize) mSettings.resolution = {mOptions.width, mOptions.height};
     if (mOptions.fullscreen) mSettings.displayMode = DisplayMode::Borderless;
-    if (!mOptions.look.empty()) mSettings.remaster = ToLower(mOptions.look) != "original";
+    if (!mOptions.look.empty()) {
+        const std::string look = ToLower(mOptions.look);
+        mSettings.modernLook = look != "classic" && look != "original";
+        if (look == "cinematic" || look == "film") mSettings.filmLook = true;
+    }
     if (mOptions.renderScale >= 0) mSettings.renderScale = mOptions.renderScale;
     // the language of the copy (or English); --language wins for this run
     GetLocalization().Select(mOptions.language.empty() ? mSettings.language : mOptions.language);
@@ -92,15 +100,24 @@ void App::SaveSettings() {
     mSettings.Save((fs::u8path(mOptions.rebornRoot) / "settings.ini").u8string());
 }
 
+// Release polish: the look is one switch. Classic = the original's renderer (its sun shadows, nothing else); modern =
+// every effect Reborn has (smooth edges, shading in corners, glow, the modern light, lamp shadows), the film grade on
+// top if chosen. The remaster's own light (milestone G.6 / G.7) stays in the renderer but is no longer offered.
+void App::ApplyLook() {
+    const bool modern = mSettings.modernLook && mRenderer && mRenderer->RemasterSupported();
+    mRenderSettings.shadows = true;
+    mRenderSettings.remaster = modern;
+    mRenderSettings.modern = modern ? (mSettings.filmLook ? 2 : 1) : 0;
+    mRenderSettings.smoothEdges = mRenderSettings.occlusion = mRenderSettings.glow = true;
+    mRenderSettings.lightShadows = true;
+}
+
 void App::ApplySettings(bool display) {
     if (display && !mOptions.AutomatedTest()) ApplyDisplayMode(mWindow, mSettings.displayMode, mSettings.resolution);
     mActiveVSync = mOptions.AutomatedTest() ? ApplyVSync(VSyncMode::Off) : ApplyVSync(mSettings.vsync);
-    mRenderSettings.shadows = mSettings.shadows;
-    mRenderSettings.remaster = mSettings.remaster;
-    mRenderSettings.smoothEdges = mSettings.smoothEdges;
-    mRenderSettings.occlusion = mSettings.occlusion;
-    mRenderSettings.glow = mSettings.glow;
-    mRenderSettings.renderScale = mSettings.renderScale / 100.f;
+    ApplyLook();
+    mRenderSettings.renderScale = mSettings.renderScale > 0 ? mSettings.renderScale / 100.f : mAutoRenderScale;
+    if (mUi) mUi->SetSharpText(mSettings.sharpText);
     GetAudio().SetMusicVolume(mSettings.musicVolume);
     GetAudio().SetSoundVolume(mSettings.effectsVolume);
 }
@@ -123,10 +140,17 @@ bool App::Init(const AppOptions& options, const ModManager& mods) {
     if (!CreateWindowAndContext()) return false;
     mRenderer = std::make_unique<Renderer>();
     mUi = std::make_unique<Ui>();
+    // sharp text: TrueType fonts dropped into Reborn/fonts come before the system's (ui/ui.h)
+    mUi->SetFontFolders({(fs::u8path(mOptions.rebornRoot) / "fonts").u8string()});
     if (!mRenderer->Init(mGlVersion, (fs::u8path(mOptions.rebornRoot) / "shaders").u8string(),
                          (fs::u8path(mOptions.rebornRoot) / "cache").u8string(), mOptions.dumpShaders) ||
         !mUi->Init())
         return false;
+    // milestone M.1: the HD textures made on this PC (UpscaleTextures.bat), if any
+    mTexturePack = std::make_unique<TexturePack>();
+    if (!mTexturePack->Open(TexturePackFolder(mOptions.rebornRoot))) mTexturePack.reset();
+    mRenderer->Textures().SetPack(mTexturePack.get());
+    mRenderer->Textures().SetHd(mSettings.hdTextures);
     if (!options.AutomatedTest()) {
         GetAudio().Init();
         SDL_ShowCursor(SDL_DISABLE);   // the game's own cursor is drawn instead
@@ -139,7 +163,10 @@ bool App::Init(const AppOptions& options, const ModManager& mods) {
     mCampaign.Load();
     RefreshSaves(true);
     HandleStartupOptions();
-    if (mScreen != Screen::Loading) GetAudio().PlayMusic(kMenuMusic);
+    const bool introTest = options.AutomatedTest() && options.shotScreen == "intro";
+    if (mScreen == Screen::MainMenu && (introTest || (!options.AutomatedTest() && options.shotScreen.empty())))
+        mScreen = Screen::Intro;   // the original's logos first (skipped with a key or a click)
+    if (mScreen != Screen::Loading && mScreen != Screen::Intro) GetAudio().PlayMusic(kMenuMusic);
     return true;
 }
 
@@ -212,7 +239,7 @@ void App::HandleStartupOptions() {
     } else if (o.shotScreen == "skirmish") {
         OpenSkirmish();
     } else if (o.shotScreen.rfind("skirmish:", 0) == 0) {
-        // tests: --screen skirmish:<map number>:<boss 0-3>:<AI levels, e.g. 4,0,1> starts it like the START button
+        // tests: --screen skirmish:<map number>:<boss 0-3>:<AI levels, e.g. 4,0,1>[:<victory 0-2>] starts it like START
         OpenSkirmish();
         const std::vector<std::string> parts = SplitList(o.shotScreen, ':');
         if (parts.size() > 1) mSkirmishMap = std::atoi(parts[1].c_str());
@@ -224,14 +251,22 @@ void App::HandleStartupOptions() {
                 for (size_t i = 0; i < levels.size() && i < mSkirmishSlots.size(); ++i)
                     mSkirmishSlots[i] = std::clamp(std::atoi(levels[i].c_str()), 0, 4);
             }
+            if (parts.size() > 4) mSkirmishVictory = std::clamp(std::atoi(parts[4].c_str()), 0, 2);   // 0 all, 1 endless, 2 none
             StartSkirmish();
         }
+    } else if (o.shotScreen.rfind("fame:", 0) == 0) {
+        // tests: --screen fame:<map number>:<tab 0-3> shows the SKIRMISH screen's Hall of Fame (milestone 10.5)
+        OpenSkirmish();
+        const std::vector<std::string> parts = SplitList(o.shotScreen, ':');
+        if (parts.size() > 1) mSkirmishMap = std::atoi(parts[1].c_str());
+        if (parts.size() > 2) mFameTab = std::clamp(std::atoi(parts[2].c_str()), -1, 3);
     } else if (o.shotScreen == "load") {
         GoTo(Screen::LoadGame);
     }
 }
 
 void App::Shutdown() {
+    RecordStatistics();
     mMode.reset();
     GetAudio().Shutdown();
     // GPU data must go before the context
@@ -274,6 +309,7 @@ void App::Toast(const std::string& text) {
 // ------------------------------------------------------------------------------------------ scenarios
 
 void App::StartScenario(const Scenario& scenario) {
+    RecordStatistics();
     mMode.reset();
     mScenario = scenario;
     mScreen = Screen::Loading;
@@ -294,6 +330,7 @@ void App::StartScenario(const Scenario& scenario) {
 bool App::FinishLoading() {
     mMode.reset();
     mLevel = Level();
+    mDoorPoints.clear();
     if (!mLevel.Load(mScenario.level)) {
         mStatus = "Could not load " + mScenario.level;
         mScreen = Screen::MainMenu;
@@ -302,6 +339,15 @@ bool App::FinishLoading() {
     }
     mRenderer->SetStaticScene(mLevel.RenderObjects());
     mRenderer->SetInteriorFocus({}, {}, 0);   // nobody inside a building yet
+    {   // milestone M.2: the rooms' lamps light only their own building
+        std::vector<std::array<float, 4>> footprints;
+        for (const LevelBuilding& b : mLevel.Buildings()) {
+            const float halfX = b.tilesX * kTileSize * 0.5f, halfZ = b.tilesZ * kTileSize * 0.5f;
+            if (b.id >= (int)footprints.size()) footprints.resize((size_t)b.id + 1, {0, 0, 0, 0});
+            if (b.id >= 0) footprints[(size_t)b.id] = {b.centre.x - halfX, b.centre.z - halfZ, b.centre.x + halfX, b.centre.z + halfZ};
+        }
+        mRenderer->SetBuildingFootprints(footprints);
+    }
     mRenderer->SetExploration(nullptr, 0, 0, 1, 0);   // no fog of war until a mode with your men sets it
     mBuildingViews.Init(mLevel);
     mRenderer->dynamics.clear();
@@ -351,6 +397,7 @@ bool App::FinishLoading() {
 }
 
 void App::ReturnToMenu() {
+    RecordStatistics();
     mMode.reset();
     mLevelLoaded = false;
     mCampaignMissionId.clear();
@@ -376,11 +423,31 @@ void App::UpdateBuildingViews() {
     const Vec3 direction = Normalize(forward + right * (ndcX * tanHalf * aspect) + up * (ndcY * tanHalf));
     mBuildingViews.SetHeights(mRenderer->BuildingTops());
     mBuildingViews.SetCursor(cursor, eye, direction, (double)SDL_GetTicks64() / 1000.0);
-    mBuildingViews.Update(mCamera, viewers, mSettings.cutAway);
+    mBuildingViews.Update(mCamera, viewers, true);   // the original's cut-away, always
     mRenderer->SetBuildingViews(mBuildingViews.Views());
     std::vector<int> ruins;
     if (mMode) mMode->AppendRuins(ruins);
     mRenderer->SetRuins(ruins);
+    // the street doors (polish milestone): open while somebody stands in them, with the original's door sounds
+    if (mMode && mLevelLoaded) {
+        if (mDoorPoints.size() != mLevel.Buildings().size()) {
+            mDoorPoints.assign(mLevel.Buildings().size(), Vec3());
+            mDoorHas.assign(mLevel.Buildings().size(), 0);
+            mDoorsOpen.assign(mLevel.Buildings().size(), 0);
+            for (size_t i = 0; i < mDoorPoints.size(); ++i) mDoorHas[i] = mLevel.DoorPoint((int)i, mDoorPoints[i]) ? 1 : 0;
+        }
+        mRenderer->SetDoorPoints(mDoorPoints, mDoorHas);   // milestone M.2: the rooms' light at the doors at night
+        std::vector<uint8_t> open;
+        mMode->DoorsInUse(mDoorPoints, mDoorHas, open);
+        if (open.size() == mDoorsOpen.size()) {
+            for (size_t i = 0; i < open.size(); ++i)
+                if (open[i] != mDoorsOpen[i] && DistanceXZ(mDoorPoints[i], mCamera.target) < 25.f)
+                    GetAudio().PlaySoundAt(open[i] ? "data/sound/fx/dooropening.wav" : "data/sound/fx/doorclosing.wav",
+                                           mDoorPoints[i].x, mDoorPoints[i].y, mDoorPoints[i].z, SoundKind::Attack);
+            mDoorsOpen = open;
+            mRenderer->SetDoorsOpen(mDoorsOpen);
+        }
+    }
 }
 
 // Milestone G.10: this frame's weather (the setting, or --weather for tests) and the sound of the rain, heard while
@@ -559,7 +626,7 @@ void App::HandleKey(SDL_Keycode key) {
         break;
     case SDLK_n: if (inGame) mClock.hour = WrapHour(mClock.hour + 1.f); break;
     case SDLK_b: if (inGame) mClock.hour = WrapHour(mClock.hour - 1.f); break;
-    case SDLK_F2: mRenderSettings.shadows = mSettings.shadows = !mSettings.shadows; break;
+    case SDLK_F2: mRenderSettings.shadows = !mRenderSettings.shadows; break;   // debugging: not saved
     case SDLK_F3: mRenderSettings.openAllBuildings = !mRenderSettings.openAllBuildings; break;
     case SDLK_F4: mRenderSettings.showHelperLayers = !mRenderSettings.showHelperLayers; break;
     case SDLK_F11: mDebugOverlay = !mDebugOverlay; break;
@@ -595,7 +662,8 @@ void App::HandleEvent(const SDL_Event& e) {
         if (mRotating && mScreen == Screen::InGame) mCamera.Rotate(-e.motion.xrel * 0.006f, e.motion.yrel * 0.004f);
         break;
     case SDL_MOUSEBUTTONDOWN:
-        if (e.button.button == SDL_BUTTON_LEFT) mMouseDown = mClicked = true;
+        if (e.button.button == SDL_BUTTON_LEFT && mScreen == Screen::Intro) mIntroTime = 1e6f;
+        else if (e.button.button == SDL_BUTTON_LEFT) mMouseDown = mClicked = true;
         if (e.button.button == SDL_BUTTON_MIDDLE || e.button.button == SDL_BUTTON_RIGHT) mRotating = true;
         break;
     case SDL_MOUSEBUTTONUP:
@@ -603,7 +671,10 @@ void App::HandleEvent(const SDL_Event& e) {
         if (e.button.button == SDL_BUTTON_MIDDLE || e.button.button == SDL_BUTTON_RIGHT) mRotating = false;
         break;
     case SDL_MOUSEWHEEL: mWheel += (float)e.wheel.y; break;
-    case SDL_KEYDOWN: HandleKey(e.key.keysym.sym); break;
+    case SDL_KEYDOWN:
+        if (mScreen == Screen::Intro) mIntroTime = 1e6f;   // skip the logos
+        else HandleKey(e.key.keysym.sym);
+        break;
     case SDL_TEXTINPUT: HandleTextInput(e); break;
     default: break;
     }
@@ -617,6 +688,7 @@ void App::Frame(float dt, bool draw) {
     int drawableW, drawableH, windowW, windowH;
     SDL_GL_GetDrawableSize(mWindow, &drawableW, &drawableH);
     SDL_GetWindowSize(mWindow, &windowW, &windowH);
+    UpdateAutoRenderScale(dt, drawableW, drawableH);
 
     // --- simulate
     if (mScreen == Screen::InGame && mMode) {
@@ -698,6 +770,7 @@ void App::Frame(float dt, bool draw) {
     mUi->BlockInput(confirming);
     switch (mScreen) {
     case Screen::MainMenu: DrawMainMenu(); break;
+    case Screen::Intro: DrawIntro(dt); break;
     case Screen::PlayerSelect: DrawPlayerSelect(); break;
     case Screen::CreateProfile: DrawCreateProfile(); break;
     case Screen::Campaign: DrawCampaign(); break;
@@ -732,6 +805,30 @@ void App::Frame(float dt, bool draw) {
 
     mClicked = false;
     mWheel = 0;
+}
+
+// Render scale "Auto" (milestone R): the world at the screen's full resolution - 4K on a 4K screen. Only when a
+// game runs below 45 frames a second for 4 s on a screen larger than 1440p is it drawn smaller and FSR 1 brings it
+// up (77 %, then 67 %); it does not go up again in that run.
+void App::UpdateAutoRenderScale(float dt, int drawableW, int drawableH) {
+    if (mSettings.renderScale != 0 || mOptions.AutomatedTest() || mScreen != Screen::InGame ||
+        (double)drawableW * drawableH <= 2560.0 * 1440.0 * 1.05 || mAutoRenderScale <= 0.67f) {
+        mAutoScaleTime = 0;
+        mAutoScaleFrames = 0;
+        return;
+    }
+    mAutoScaleTime += dt;
+    ++mAutoScaleFrames;
+    if (mAutoScaleTime < 4.f) return;
+    const float fps = mAutoScaleFrames / mAutoScaleTime;
+    const float wanted = mSettings.frameLimit > 0 ? std::min(45.f, mSettings.frameLimit * 0.8f) : 45.f;
+    mAutoScaleTime = 0;
+    mAutoScaleFrames = 0;
+    if (fps >= wanted) return;
+    mAutoRenderScale = mAutoRenderScale > 0.77f ? 0.77f : 0.67f;
+    mRenderSettings.renderScale = mAutoRenderScale;
+    LogInfo("render scale auto: %.0f fps at %dx%d, the world is drawn at %.0f %%", fps, drawableW, drawableH,
+            mAutoRenderScale * 100.f);
 }
 
 void App::SaveScreenshot(const std::string& path) {
@@ -816,7 +913,7 @@ int App::RunAutomatedTest() {
                 }
             }
         }
-        const bool capture = frameEvery && step % frameEvery == 0;
+        const bool capture = frameEvery && step % frameEvery == 0 && step * kTestStep >= mOptions.shotFrom - 1e-4f;
         Frame(kTestStep, capture || step >= steps);   // the last frames feed the final screenshot
         if (capture) SaveScreenshot(SequenceFramePath(frameNumber++));
     }

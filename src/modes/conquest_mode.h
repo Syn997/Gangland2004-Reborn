@@ -39,6 +39,7 @@
 #include "game/ai_settings.h"
 #include "game/boss_graph.h"
 #include "game/dynasty.h"
+#include "game/hall_of_fame.h"
 #include "modes/tactical_mode.h"
 #include "script/original_api.h"
 #include "script/original_runtime.h"
@@ -76,6 +77,12 @@ public:
     std::string HelpLine() const override;
     bool CameraControlsEnabled() const override { return !Modal(); }
 
+    /// Milestone 10.5: a skirmish's statistics for the Hall of Fame (conquest_rules.cpp).
+    bool GameStatistics(hof::GameRecord& out) const override;
+    std::vector<std::string> UnlockedSuperUnits() const override {
+        return mApi ? std::vector<std::string>(mApi->unlockedSuperUnits.begin(), mApi->unlockedSuperUnits.end()) : std::vector<std::string>{};
+    }
+
     // ======================================================================================== OriginalHost
 
     World& HostWorld() override { return mWorld; }
@@ -95,6 +102,8 @@ public:
     void HostLevelEnd(bool won, const std::string& reason) override;
     void HostStartScript(const std::string& path, int family, const std::vector<std::string>& args) override;
     void HostAlert(float x, float y) override { mAlerts.push_back({Vec3(x, 0, y), mRealTime}); }
+    void MinimapAlert(const Vec3& where) override { mAlerts.push_back({where, mRealTime}); }
+    void PackScript(const std::string& script, const std::string& argument) override { HostStartScript(script, 0, {argument}); }
     void HostLookAt(float x, float y) override;
     void HostShowMinimap(bool on) override { ShowMinimap(on); }
     void HostTimer(bool on, float milliseconds, bool countUp) override;
@@ -105,6 +114,9 @@ public:
     std::vector<int> HostCapoChildren(int family) override;
     leaders::Count HostLeaders(int family) override;
     int HostCapoStartXp(int family) override;
+    int HostActivateVehicle(const std::string& type, float yaw, float x, float z, int family) override;
+    /// Milestone 12: the wife and grown children of the chapter before come along ([Carried]).
+    void ApplyCarriedFamily(GameContext& ctx);
 
 protected:
     bool PlayerInputEnabled() const override { return !Modal(); }
@@ -124,6 +136,10 @@ protected:
     /// Right click the boss: your men go to him, and the job he has for you opens when one of them is there.
     bool TalkOrder(Agent& clicked, const std::vector<Agent*>& units, bool run) override;
     bool TalksTo(const Agent& agent) const override;
+    /// The family whose allied boss script (family.setalliedbossscript) this capo runs when you talk to him, else -1.
+    int AlliedBossFamily(const Agent& agent) const;
+    void UpdateAlliedTalk();
+    int mAlliedTalkWith = 0;
     void HudBossClicked() override {
         if (!Modal()) PhoneClicked();
     }
@@ -199,6 +215,39 @@ private:
 
     void FamilyLost(ScriptFamily& f, const std::string& reason);
 
+    // ---------------------------------------------------------------------------------- the Hall of Fame (10.5)
+
+    /// What gangland.exe counts for a family during a game (0x5ab0b0 kills, 0x5aad90 a man's kills): your family's
+    /// kills of bosses, underbosses, police and civilians, the best man of each unit type, your losses.
+    void StatisticsOnDeath(Agent& victim, Agent* killer);
+    /// Once a second: the peaks of cash and businesses, and the businesses you lost.
+    void UpdateStatistics();
+    void ResourcesLost(int amount) override {
+        if (mSkirmish) mRecord.stats[hof::kResourcesLost] += amount;
+    }
+    bool mSkirmish = false;
+    enum class Victory { AllBosses, Endless, None };   // [Conquest] Victory (Reborn's skirmish option)
+    Victory mVictory = Victory::AllBosses;                  // a skirmish ([Players] in the scenario): the Hall of Fame counts it
+    hof::GameRecord mRecord;                 // this game's statistics of your family
+    std::unordered_map<int, int> mUnitKills; // a man's kills this game
+    std::set<int> mOwnedBusinesses;          // your businesses at the last check
+    int mFirstFamilyLost = -1;               // the first family out of the game (FirstToDie)
+    float mNextStatistics = 0;
+
+    // the original's win / lose window of a skirmish (gangland.exe 0x4823f0 / 0x4827c0 / 0x482910): the text and
+    // the banner, logo_slam1.wav after 3 s, logo_slam2.wav after 4 s, gone 10 s later - the game goes on
+    struct WinLose {
+        bool active = false, shown = false, won = false;
+        std::string reason;
+        float shownAt = 0;
+        int slams = 0;
+    };
+    WinLose mWinLose;
+    void UpdateWinLose();
+    void UpdateShake(GameContext& ctx);
+    float mShakeUntil = -1;
+    void DrawWinLose(GameContext& ctx);
+
     // ---------------------------------------------------------------------------------- jobs
 
     void UpdateJobs(float dt);
@@ -257,7 +306,22 @@ private:
     void TestFight();
 
     /// The marked business: walk the gang there; at the counter, extort it (or take it over).
-    void TestDeal(int building);
+    /// mode 0: by the objective (extort / take over), 1 extort, 2 take over.
+    void TestDeal(int building, int mode = 0);
+    /// Out of bullets: the gang gets an arms dealer (its deliveries are the family's ammunition); true while busy.
+    bool TestGetAmmunition();
+
+    /// Milestone 10.6: a skirmish without a boss to work for (the "Own Safehouse" maps): the autopilot hires men and
+    /// storms the rival capos one after the other, so a test game can be played to its end.
+    bool TestFreePlay() const;
+
+    /// Milestone 10.6: once a game minute in automated skirmish runs, each family's men, businesses, money and kills
+    /// ("skirmish report" lines in the log; the test of every map reads them).
+    void TestReportFamilies();
+    float mNextTestReport = 60;
+    bool mTestNavChecked = false;
+    bool mTestTalkWanted = false;   // a job asked "Talk to ..." (another objective may have replaced the text at once)
+    float mTestKillBossesAt = -1;   // [Test] KillBosses
 
     // ---------------------------------------------------------------------------------- drawing
 
@@ -335,6 +399,8 @@ private:
     void AiExplore(AiFamily& ai, ScriptFamily& f);
     void AiRunTasks(AiFamily& ai, ScriptFamily& f);
     void AiIdle(AiFamily& ai, ScriptFamily& f);
+    /// Free men fetch the money bags lying near them (the open item of P.5).
+    void AiMoneyBags(ScriptFamily& f);
     /// The family's home: its first safehouse's door (false: it has none).
     bool AiHome(const ScriptFamily& f, Vec3& home) const;
     /// Its men the managers may send now.
@@ -361,6 +427,13 @@ private:
     int mJobHandle = 0;
     int mWorldScript = 0;
     bool mRestartingJob = false;   // the next job start is the saved job starting again
+    // gangland.exe's EventEngine (0x5a1a20 advance / 0x5a1da0 retreat): every job is played once per game; when the
+    // current job has no playable next job the boss goes back along the path and offers another branch
+    std::vector<std::string> mJobPath;    // the first job ... the current one
+    std::set<std::string> mJobsPlayed;
+    bool mChooseNext = false;             // a job ended: the next one is chosen when the timer runs out
+    const BossJob* ChooseNextJob(bool& retry);
+    void StartNextJob();
     float mRegroupSince = -1;   // test autopilot: gathering for an assault since
     int mAssaultTarget = 0;     // test autopilot: the target the gang is attacking (no more hiring meanwhile)
     bool mJobEnded = false;
@@ -378,7 +451,7 @@ private:
     std::deque<Alert> mAlerts;
     Timer mTimer;
     std::set<int> mContracts, mBuildingMarkers;
-    float mRealTime = 0, mGameTime = 0, mModalOpened = 0, mLastRing = -10, mCalledAt = -10, mLastTestAction = 0;
+    float mRealTime = 0, mGameTime = 0, mModalOpened = 0, mLastRing = -10, mCalledAt = -10, mLastTestAction = 0, mLastTestReport = 0;
     bool mTestRun = false;
     bool mAtBoss = false;          // the capo stands with the boss (a report needs a new arrival)
     bool mTalkRequested = false;   // you right-clicked the boss: his job opens when one of mTalkUnits is there

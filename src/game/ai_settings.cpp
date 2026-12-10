@@ -10,7 +10,8 @@ void AiSettings::Load(const std::string& settings, const std::string& modifier) 
     mModifier = IniFile();
     mModifierFile = modifier;
     if (!settings.empty() && !mSettings.Load(settings)) LogError("AI settings %s not found", settings.c_str());
-    if (!modifier.empty() && !mModifier.Load(modifier)) LogError("AI modifier %s not found", modifier.c_str());
+    // a few chapters name a modifier the game files do not have (passive.ini): everything stays 1.0, as in gangland.exe
+    if (!modifier.empty() && !mModifier.Load(modifier)) LogWarn("AI modifier %s not found - using the settings alone", modifier.c_str());
 }
 
 float AiSettings::Get(const char* section, const char* key) const {

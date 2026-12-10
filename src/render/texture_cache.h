@@ -22,7 +22,10 @@ struct Texture {
     bool mipmapped = false;
     int levels = 1;            // mip levels uploaded
     int generatedLevels = 0;   // of them made by Reborn (milestone G.9: the original's have none)
+    bool hd = false;           // milestone M.1: from the HD texture pack (render/texture_pack.h)
 };
+
+class TexturePack;
 
 class TextureCache {
 public:
@@ -41,9 +44,17 @@ public:
     void SetAnisotropy(float amount);
     /// Milestone G.9: show the mipmaps Reborn made (the remastered look) or only the full-size level (the original's).
     void SetMipmaps(bool on);
+    /// Milestone M.1: the HD texture pack (may be null) and whether its textures are shown; switching reloads the
+    /// loaded textures in place (pointers handed out stay valid).
+    void SetPack(const TexturePack* pack) { mPack = pack; }
+    void SetHd(bool on);
+    size_t HdCount() const;
 
 private:
     std::unique_ptr<Texture> LoadDds(const std::string& vfsPath);
+    bool LoadFromPack(const std::string& vfsPath, size_t sourceSize, Texture& texture);
+    const TexturePack* mPack = nullptr;
+    bool mHd = true;
 
     std::unordered_map<std::string, std::unique_ptr<Texture>> mTextures;   // null entry = known missing
     Texture mWhite;

@@ -1,7 +1,9 @@
 // render/shader_sources.cpp - see shader_sources.h
 #include "render/shader_sources.h"
 
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace reborn::shaders {
 
@@ -102,6 +104,88 @@ uniform int uLightCount;
 uniform vec4 uLightPosition[kMaxLights];
 uniform vec4 uLightColor[kMaxLights];
 uniform vec4 uLightAttenuation[kMaxLights];
+#ifdef MODERN
+// milestone M.2, the modern light: everything below works in linear light (the picture is tone mapped at the end,
+// post_process.cpp). The lights come from a list per screen tile (Renderer::BuildModernLights): 4 texels per light -
+// position + range, colour + boxed, box min + constant, box max + quadratic (a boxed light only lights what is inside
+// its box: a room's lamps stay in the room)
+uniform samplerBuffer uLightList;
+uniform usamplerBuffer uTileList;   // per tile: offset, count; then the light numbers
+uniform vec4 uTileInfo;             // tile size (pixels), tiles across, -, -
+uniform float uInterior;            // 1: a room (no sky, no sun: its own light)
+uniform vec3 uRoomAmbient;          // linear
+uniform float uLightScale;          // the original's light values -> linear light
+uniform float uBump;                // relief from the texture's brightness (0 = flat)
+uniform float uNight;               // 0..1
+uniform samplerCubeArrayShadow uPointShadows;   // milestone M.5: the casting lights' depth cubes
+const float kPi = 3.14159265;
+vec3 ToLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+float GgxD(float nh, float a) { float a2 = a * a; float d = nh * nh * (a2 - 1.0) + 1.0; return a2 / (kPi * d * d); }
+// GGX with Schlick-Smith visibility; times pi so it matches the diffuse term that has no 1 / pi
+vec3 Specular(vec3 n, vec3 v, vec3 l, float rough, vec3 f0) {
+    vec3 h = normalize(v + l);
+    float nl = max(dot(n, l), 0.0), nv = max(dot(n, v), 1e-3), nh = max(dot(n, h), 0.0), vh = max(dot(v, h), 0.0);
+    float a = max(rough * rough, 0.002), k = a * 0.5;
+    vec3 f = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
+    return GgxD(nh, a) * f * (0.25 / ((nv * (1.0 - k) + k) * (nl * (1.0 - k) + k))) * nl * kPi;
+}
+float Luma(vec2 uv) { return dot(texture(uTexture, uv, uLodBias).rgb, vec3(0.3, 0.59, 0.11)); }
+// the texture's brightness read as height: a bent normal from screen derivatives, no tangents needed
+vec3 BumpNormal(vec3 n, vec2 uv) {
+    vec3 dp1 = dFdx(vWorld), dp2 = dFdy(vWorld);
+    vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
+    vec3 dp2perp = cross(dp2, n), dp1perp = cross(n, dp1);
+    vec3 t = dp2perp * duv1.x + dp1perp * duv2.x;
+    vec3 b = dp2perp * duv1.y + dp1perp * duv2.y;
+    float m = max(dot(t, t), dot(b, b));
+    if (m < 1e-12 || uBump <= 0.0) return n;
+    mat3 tbn = mat3(t * inversesqrt(m), b * inversesqrt(m), n);
+    vec2 texel = 1.0 / vec2(textureSize(uTexture, 0));
+    float gx = Luma(uv + vec2(texel.x, 0.0)) - Luma(uv - vec2(texel.x, 0.0));
+    float gy = Luma(uv + vec2(0.0, texel.y)) - Luma(uv - vec2(0.0, texel.y));
+    return normalize(tbn * normalize(vec3(-gx * uBump, -gy * uBump, 1.0)));
+}
+float Outdoors();
+vec3 TileLights(vec3 n, vec3 v, vec3 albedo, float rough, inout vec3 spec) {
+    vec3 sum = vec3(0.0);
+    float indoors = -1.0;   // a room's lamps light only what is under a roof (the rain map), found when first needed
+    ivec2 tile = ivec2(gl_FragCoord.xy / uTileInfo.x);
+    int t = tile.y * int(uTileInfo.y) + tile.x;
+    int offset = int(texelFetch(uTileList, t * 2).r), count = int(texelFetch(uTileList, t * 2 + 1).r);
+    for (int k = 0; k < count; ++k) {
+        int i = int(texelFetch(uTileList, offset + k).r) * 4;
+        vec4 a = texelFetch(uLightList, i), c = texelFetch(uLightList, i + 1);
+        vec4 lo = texelFetch(uLightList, i + 2), hi = texelFetch(uLightList, i + 3);
+        bool boxed = mod(c.w, 2.0) > 0.5;          // c.w = boxed + 2 x (shadow slot + 1)
+        int slot = int(c.w * 0.5) - 1;
+        vec3 toLight = a.xyz - vWorld;
+        float d = length(toLight);
+        if (d > a.w) continue;
+        if (boxed) {
+            if (any(lessThan(vWorld, lo.xyz)) || any(greaterThan(vWorld, hi.xyz))) continue;
+            if (indoors < 0.0) indoors = 1.0 - Outdoors();
+            if (indoors < 0.02) continue;
+        }
+        vec3 l = toLight / max(d, 1e-3);
+        float edge = (1.0 - smoothstep(0.7, 1.0, d / a.w)) * (boxed ? indoors : 1.0);   // no hard end at the range
+        if (slot >= 0 && edge > 0.0) {   // milestone M.5: what stands between the lamp and this point
+            // pushed off the surface and biased by the slope: a cube texel covers more at a glancing angle (no acne
+            // on the floor far from a room's lamp)
+            float nl = clamp(dot(n, l), 0.05, 1.0);
+            vec3 p = vWorld + n * (0.03 + 0.012 * d) - a.xyz;
+            float bias = 0.04 + min(0.03 * d * sqrt(1.0 - nl * nl) / nl, 0.6);
+            float ref = (length(p) - bias) / a.w;
+            edge *= texture(uPointShadows, vec4(p, float(slot)), ref);
+        }
+        // the original's attenuation is a gamma-space amount: taken to linear light its pool is as wide as the original's
+        // (a d^-4.4 fall-off: tight pools, a bright core), not a grey veil over the whole street
+        vec3 radiance = c.rgb * edge * min(pow(1.0 / (lo.w + hi.w * d * d), 2.2), 4.0);
+        sum += radiance * max(dot(n, l), 0.0);
+        spec += radiance * Specular(n, v, l, rough, vec3(0.04));
+    }
+    return sum;
+}
+#endif
 
 out vec4 oColor;
 
@@ -228,6 +312,9 @@ vec2 WaterUv() {
 
 void main() {
     bool water = uWater > 0.5;
+#ifdef MODERN
+    vec3 bumped = BumpNormal(normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0), vUv);   // before any discard
+#endif
     vec4 tex = texture(uTexture, water ? WaterUv() : vUv, uLodBias);
     if (water) tex.a = 0.6;
     if (tex.a < uAlphaRef) discard;
@@ -256,7 +343,8 @@ void main() {
     // milestone G.11: snow on what faces the open sky - streets, roofs, sills; thin snow leaves patches; the tracks
     // show the trodden snow (greyer, with the ground through it)
     if (uSnow.x > 0.0 && uEmissive < 0.5 && !water && uBlendMode < 1.5) {
-        float lie = uSnow.x * Outdoors() * smoothstep(0.35, 0.85, normal.y);
+        // cut-out leaves (tree crowns) stand under the open sky anyway: the rain map's texels would show as squares
+        float lie = uSnow.x * (uAlphaRef > 0.05 ? 1.0 : Outdoors()) * smoothstep(0.35, 0.85, normal.y);
         if (lie > 0.0) {
             float n = Noise(vWorld.xz * 0.6) * 0.6 + Noise(vWorld.xz * 2.7 + 1.7) * 0.4;
             lie *= smoothstep(0.0, 0.3, n + uSnow.x - 0.6);
@@ -268,6 +356,58 @@ void main() {
             tex.rgb = mix(tex.rgb, mix(snowColor, trodden, clamp(track * 1.3, 0.0, 1.0)), lie);
         }
     }
+#ifdef MODERN
+    {   // milestone M.2: the modern light (linear, tone mapped later)
+        vec3 n = (water || uEmissive >= 0.5) ? normal : bumped;
+        if (shineNormal != normal) n = normalize(n + shineNormal - normal);
+        vec3 view = normalize(uEye - vWorld);
+        vec3 albedo = ToLinear(tex.rgb * uColor.rgb);
+        float rough = water ? 0.12 : mix(0.82, 0.08, clamp(max(puddle, wet * 0.75), 0.0, 1.0));
+        vec3 spec = vec3(0.0), light;
+        if (uInterior > 0.5) {   // a room: its ambient and its lamps
+            light = uRoomAmbient;
+        } else {                 // outdoors: the sky above, the street's bounce below, the sun or the moon
+            vec3 amb = ToLinear(uAmbient) * uLightScale;
+            // in linear light the original's 50 / 50 of sky and sun gives pale shadows: less sky, more sun keeps its contrast
+            vec3 sky = amb * vec3(0.52, 0.56, 0.64), ground = amb * 0.34;
+            light = mix(ground, sky, n.y * 0.5 + 0.5);
+            float nl = max(dot(n, -uSunDirection), 0.0);
+            float sunShadow = uUseShadows > 0.5 && nl > 0.0 ? ShadowFactor(max(dot(normal, -uSunDirection), 0.0)) : 1.0;
+            vec3 sun = ToLinear(uSunColor) * uLightScale * 1.6 * sunShadow;
+            light += sun * nl;
+            spec += sun * Specular(n, view, -uSunDirection, rough, vec3(0.04));
+        }
+        light += TileLights(n, view, albedo, rough, spec);
+        vec3 color = albedo * light + spec * (uBlendMode > 1.5 ? 0.0 : 1.0);
+        if (uEmissive > 0.0) {   // lit windows glow (their light is in the bloom), markers keep their colour
+            vec3 glow = albedo * (uEmissive < 0.95 ? 1.5 + 0.7 * uNight : 1.0);
+            color = mix(color, glow, uEmissive);
+        }
+        float reflectivity = 0.0;
+        if (wet > 0.0 || puddle > 0.0) {   // the sky in the wet; the city's reflection comes in post (SSR)
+            float gloss = max(wet * 0.45, puddle);
+            float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(normal, view), 0.0), 5.0);
+            reflectivity = clamp((fresnel * 0.8 + 0.25) * gloss, 0.0, 0.85);
+            color = mix(color, ToLinear(uFogColor) * uLightScale * 0.6, clamp(fresnel * gloss * 0.8, 0.0, 0.4));
+            // the lamps and the sun mirrored far along the wet street (the remaster's broad shine, in linear light)
+            float sunShine = uInterior > 0.5 ? 0.0 : pow(max(dot(shineNormal, normalize(view - uSunDirection)), 0.0), 60.0);
+            color += ToLinear(uSunColor) * uLightScale * sunShine * gloss;
+            color += ToLinear(min(PointShine(shineNormal, view) * gloss * 2.5, vec3(1.5))) * uLightScale * vec3(1.0, 0.85, 0.65);
+        }
+        float fog = Haze();
+        float seen = Explored();
+        if (uBlendMode > 1.5) {
+            oColor = vec4(ToLinear(tex.rgb * uColor.rgb) * 1.6 * (1.0 - fog) * seen, tex.a * uColor.a);
+            return;
+        }
+        // the haze mixed as the original mixes it (in its gamma space), or a thin fog would bury the dark roofs
+        vec3 hazeColor = ToLinear(uFogColor) * uLightScale * 0.75;
+        color = pow(mix(pow(max(color, vec3(0.0)), vec3(1.0 / 2.2)), pow(hazeColor, vec3(1.0 / 2.2)), fog), vec3(2.2)) * seen;
+        // opaque: the alpha carries how much the surface mirrors (SSR); blended ones keep their alpha
+        oColor = vec4(color, uBlendMode > 0.5 ? tex.a * uColor.a : reflectivity);
+        return;
+    }
+#endif
     float diffuse = max(dot(normal, -uSunDirection), 0.0);
     float shadow = uUseShadows > 0.5 && diffuse > 0.0 ? ShadowFactor(diffuse) : 1.0;
     vec3 lamps = uEmissive < 1.0 ? PointLights(normal) : vec3(0.0);
@@ -374,7 +514,79 @@ void main() {
     gl_Position = uViewProj * vec4(Turn() * mix(Fetch(a, 0), Fetch(b, 0), iFrames.z) + iPlace.xyz, 1.0);
 }
 )GLSL";
+const char* const kCrowdPointShadowVertex = REBORN_CROWD_COMMON R"GLSL(
+out vec2 vUv;
+out vec3 vPointWorld;
+void main() {
+    int a = int(iFrames.x + 0.5), b = int(iFrames.y + 0.5);
+    vUv = aUv;
+    vPointWorld = Turn() * mix(Fetch(a, 0), Fetch(b, 0), iFrames.z) + iPlace.xyz;
+    gl_Position = uViewProj * vec4(vPointWorld, 1.0);
+}
+)GLSL";
+
 #undef REBORN_CROWD_COMMON
+
+const char* Modern(const char* source) {
+    static std::vector<std::unique_ptr<std::string>> made;   // kept for the program's life (sources are const char*)
+    std::string s = source;
+    const std::string from = "#version 330 core";
+    const size_t at = s.find(from);
+    if (at != std::string::npos) s.replace(at, from.size(), "#version 450 core\n#define MODERN 1");
+    made.push_back(std::make_unique<std::string>(std::move(s)));
+    return made.back()->c_str();
+}
+
+// ---- milestone M.5: shadows of the lamps and the rooms' lamps. Each casting light gets a cube of depth (a layer of a
+// cube map array); its six faces are drawn with these, storing the distance to the light / its reach.
+const char* const kPointShadowVertex = R"GLSL(
+#version 330 core
+layout(location = 0) in vec3 aPosition;
+layout(location = 2) in vec2 aUv;
+uniform mat4 uViewProj;
+uniform mat4 uModel;
+out vec2 vUv;
+out vec3 vPointWorld;
+void main() {
+    vec4 world = uModel * vec4(aPosition, 1.0);
+    vUv = aUv;
+    vPointWorld = world.xyz;
+    gl_Position = uViewProj * world;
+}
+)GLSL";
+
+const char* const kCharacterPointShadowVertex = R"GLSL(
+#version 330 core
+layout(location = 0) in vec3 aPositionA;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in vec3 aPositionB;
+uniform mat4 uViewProj;
+uniform mat4 uModel;
+uniform float uLerp;
+out vec2 vUv;
+out vec3 vPointWorld;
+void main() {
+    vec4 world = uModel * vec4(mix(aPositionA, aPositionB, uLerp), 1.0);
+    vUv = aUv;
+    vPointWorld = world.xyz;
+    gl_Position = uViewProj * world;
+}
+)GLSL";
+
+
+const char* const kPointShadowFragment = R"GLSL(
+#version 330 core
+in vec2 vUv;
+in vec3 vPointWorld;
+uniform sampler2D uTexture;
+uniform vec4 uLightPosition;   // xyz, its reach
+void main() {
+    if (texture(uTexture, vUv).a < 0.45) discard;
+    float d = length(vPointWorld - uLightPosition.xyz);
+    if (d < 0.7) discard;   // the lamp's own head and arm (the light sits inside them) do not hide it
+    gl_FragDepth = clamp(d / uLightPosition.w, 0.0, 1.0);
+}
+)GLSL";
 
 const char* InstancedLitFragment() {
     static const std::string source = [] {
@@ -504,6 +716,164 @@ void main() {
     if (texture(uDepth, vUv).r >= 0.99999) ao = 1.0;
     vec3 glow = texture(uBloom, vUv).rgb * uBloomStrength;
     oColor = vec4(color * ao + glow, 1.0);
+}
+)GLSL";
+
+// ---- milestone M.2 / M.4: the modern look's passes
+// Light in the air (half size): along each view ray 24 steps through the haze and the ground fog; at each the sun
+// where the shadow map lets it through (shafts between the houses on a foggy morning) and the lamps near it (halos at
+// night, in rain and fog). RGB the light gathered, A how much of what lies behind still shows.
+const char* const kVolumeFragment = R"GLSL(
+#version 330 core
+in vec2 vUv;
+uniform sampler2D uDepth;
+uniform sampler2DShadow uShadowMap;
+uniform mat4 uInvViewProj;
+uniform mat4 uShadowViewProj;
+uniform vec3 uEye;
+uniform vec3 uSunDirection;
+uniform vec3 uSunColor;        // linear
+uniform vec4 uMedium;          // even density per metre, ground fog density, its height (m per e), strength
+uniform float uUseShadows;
+uniform int uLightCount;
+uniform vec4 uLightPosition[16];   // xyz, range
+uniform vec4 uLightColor[16];      // linear rgb, quadratic
+out vec4 oColor;
+
+float Phase(float c, float g) { float g2 = g * g; return (1.0 - g2) / (12.566 * pow(1.0 + g2 - 2.0 * g * c, 1.5)); }
+float Ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+
+void main() {
+    float depth = texture(uDepth, vUv).r;
+    vec4 p = uInvViewProj * vec4(vec3(vUv, depth) * 2.0 - 1.0, 1.0);
+    vec3 end = p.xyz / p.w;
+    vec3 ray = end - uEye;
+    float len = length(ray);
+    vec3 dir = ray / max(len, 1e-3);
+    len = min(len, depth >= 0.99999 ? 120.0 : 160.0);
+    const int kSteps = 24;
+    float stepLen = len / float(kSteps);
+    float jitter = Ign(gl_FragCoord.xy);
+    float sunPhase = Phase(dot(dir, -uSunDirection), 0.55);
+    vec3 gathered = vec3(0.0);
+    float transmittance = 1.0;
+    for (int i = 0; i < kSteps; ++i) {
+        vec3 x = uEye + dir * ((float(i) + jitter) * stepLen);
+        float density = (uMedium.x + uMedium.y * exp(-max(x.y, 0.0) / uMedium.z)) * uMedium.w;
+        if (density <= 0.0) continue;
+        float lit = 1.0;
+        if (uUseShadows > 0.5) {
+            vec4 s = uShadowViewProj * vec4(x, 1.0);
+            vec3 q = s.xyz / s.w * 0.5 + 0.5;
+            if (q.x > 0.0 && q.y > 0.0 && q.x < 1.0 && q.y < 1.0 && q.z < 1.0) lit = texture(uShadowMap, vec3(q.xy, q.z - 0.002));
+        }
+        vec3 inscatter = uSunColor * lit * sunPhase;
+        for (int k = 0; k < uLightCount; ++k) {
+            vec3 d = uLightPosition[k].xyz - x;
+            float dd = dot(d, d), r = uLightPosition[k].w;
+            if (dd > r * r) continue;
+            inscatter += uLightColor[k].rgb * pow(1.0 / (1.0 + uLightColor[k].w * dd), 2.2) * (1.0 - sqrt(dd) / r) * 0.15;
+        }
+        float stepT = exp(-density * stepLen);
+        gathered += transmittance * inscatter * (1.0 - stepT);
+        transmittance *= stepT;
+    }
+    oColor = vec4(gathered, transmittance);
+}
+)GLSL";
+
+// The modern look's composite: occlusion, reflections in the wet (screen space: the scene's alpha says how much a
+// surface mirrors; only upward faces - streets, puddles), the light in the air, bloom, then exposure and the tone
+// curve: uGrade 1 keeps the original's mood (a soft shoulder, no grade), 2 a film look (ACES, warm lights and cool
+// shadows, a little more saturation, a vignette).
+const char* const kCompositeModernFragment = R"GLSL(
+#version 330 core
+in vec2 vUv;
+uniform sampler2D uScene;
+uniform sampler2D uAo;
+uniform sampler2D uBloom;
+uniform sampler2D uDepth;
+uniform sampler2D uVolume;
+uniform float uBloomStrength;
+uniform float uVolumeOn;
+uniform vec4 uAoTexel;
+uniform mat4 uViewProj;
+uniform mat4 uInvViewProj;
+uniform vec3 uEye;
+uniform float uExposure;
+uniform int uGrade;
+out vec4 oColor;
+
+vec3 WorldAt(vec2 uv, float depth) {
+    vec4 p = uInvViewProj * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
+    return p.xyz / p.w;
+}
+
+vec3 Reflection(vec3 p, out float found) {
+    found = 0.0;
+    vec3 v = normalize(p - uEye);
+    vec3 r = reflect(v, vec3(0.0, 1.0, 0.0));
+    float t = 0.4;
+    for (int i = 0; i < 40; ++i) {
+        vec3 q = p + r * t;
+        vec4 c = uViewProj * vec4(q, 1.0);
+        vec3 s = c.xyz / c.w * 0.5 + 0.5;
+        if (s.x < 0.0 || s.y < 0.0 || s.x > 1.0 || s.y > 1.0 || c.w <= 0.0) break;
+        float sceneDepth = texture(uDepth, s.xy).r;
+        if (sceneDepth < s.z - 0.00002) {
+            vec3 hit = WorldAt(s.xy, sceneDepth);
+            if (length(hit - q) < max(0.6, t * 0.12)) {   // close to the ray: a hit
+                vec2 edge = min(s.xy, 1.0 - s.xy);
+                found = smoothstep(0.0, 0.08, min(edge.x, edge.y)) * (1.0 - float(i) / 40.0);
+                return texture(uScene, s.xy).rgb;
+            }
+        }
+        t *= 1.12;
+        t += 0.15;
+    }
+    return vec3(0.0);
+}
+
+vec3 Aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+
+void main() {
+    vec4 scene = texture(uScene, vUv);
+    float depth = texture(uDepth, vUv).r;
+    vec3 color = scene.rgb;
+    float ao = 0.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x)
+            ao += texture(uAo, vUv + vec2(x, y) * uAoTexel.xy).r;
+    ao /= 9.0;
+    if (depth >= 0.99999) ao = 1.0;
+    color *= ao;
+    if (scene.a > 0.01 && depth < 0.99999) {
+        float found;
+        vec3 mirrored = Reflection(WorldAt(vUv, depth), found);
+        color = mix(color, mirrored, clamp(scene.a * found, 0.0, 0.9));
+    }
+    if (uVolumeOn > 0.5) {
+        vec4 air = texture(uVolume, vUv);
+        color = color * air.a + air.rgb;
+    }
+    color += texture(uBloom, vUv).rgb * uBloomStrength;
+    color *= uExposure;
+    vec3 outColor;
+    if (uGrade == 2) {
+        float l = dot(color, vec3(0.2126, 0.7152, 0.0722));
+        color = mix(vec3(l), color, 1.08);                                   // a little more colour
+        color *= mix(vec3(0.93, 1.0, 1.07), vec3(1.06, 1.0, 0.92), smoothstep(0.05, 0.6, l));   // cool shadows, warm lights
+        outColor = pow(Aces(color * 1.1), vec3(1.0 / 2.2));
+        vec2 c = vUv - 0.5;
+        outColor *= 1.0 - 0.28 * smoothstep(0.25, 0.75, dot(c, c) * 2.2);  // vignette
+    } else {
+        // the original's mood: linear up to 0.6, then a soft shoulder (bright lamps do not clip), gamma 2.2
+        float l = max(color.r, max(color.g, color.b));
+        float shoulder = l < 0.6 ? l : 0.6 + 0.4 * (1.0 - exp(-(l - 0.6) / 0.4));
+        color *= l > 0.0 ? shoulder / l : 0.0;
+        outColor = pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2));
+    }
+    oColor = vec4(outColor, 1.0);
 }
 )GLSL";
 
@@ -661,10 +1031,12 @@ const char* const kSpriteFragment = R"GLSL(
 in vec2 vUv;
 in vec4 vColor;
 uniform sampler2D uTexture;
+uniform float uLinear;      // milestone M.2: the modern look works in linear light
 out vec4 oColor;
 void main() {
     vec4 t = texture(uTexture, vUv);
     oColor = vec4(t.rgb * vColor.rgb, t.a * vColor.a);
+    if (uLinear > 0.0) oColor.rgb = pow(max(oColor.rgb, vec3(0.0)), vec3(2.2)) * uLinear;
 }
 )GLSL";
 
@@ -762,6 +1134,7 @@ in vec2 vUv;
 in float vFade;
 uniform vec4 uColor;
 uniform int uMode;
+uniform float uLinear;      // milestone M.2: the modern look works in linear light
 out vec4 oColor;
 void main() {
     float a;
@@ -774,6 +1147,7 @@ void main() {
         a = smoothstep(0.5, 0.8, r) * (1.0 - smoothstep(0.85, 1.0, r));
     }
     oColor = vec4(uColor.rgb, uColor.a * a * vFade);
+    if (uLinear > 0.0) oColor.rgb = pow(max(oColor.rgb, vec3(0.0)), vec3(2.2)) * uLinear;
 }
 )GLSL";
 

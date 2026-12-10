@@ -20,7 +20,8 @@
 //      he only goes when fewer than two other leaders are out. The AI never names caposottos itself: they come
 //      from its heroes and children (milestone 9.5). The capo learns CapoXPPerSecond.
 //  UnitManager (0x59c080): the needs GunmanNeed, HenchmanNeed, BouncerNeed, StreetGirlNeed; nothing while the
-//      family has [AIPlayers] RecruitLimit (x the modifier) men or more. Reborn: the boss hires at the safehouse.
+//      family has [AIPlayers] RecruitLimit (x the modifier) men or more, nor while its leaders cannot command another
+//      (0x4f6960). It does not test money. Reborn: one man every 30 s joins at the safehouse.
 //  AttackManager (task COMBAT_PERSON / COMBAT_BUILDING): men of hostile families within MaxPersonDist of the
 //      safehouse, a hostile safehouse; DefenceManager (DefenceBusiness / DefenceCharacter): a man of the family
 //      hurt, its business with an enemy inside; IntelligenceManager: exploration teams of MinTeamSize ..
@@ -67,7 +68,7 @@ constexpr float kRichMoney = 40000.f;          // above: 1.4 instead of 2.5 (0x5
 // --- Reborn's pacing and measures (not found in the original)
 constexpr float kCombatSeconds = 2.f;
 constexpr float kExploreSeconds = 5.f;
-constexpr float kHireSeconds = 20.f;           // one man at a time
+constexpr float kHireSeconds = 30.f;           // one man at a time (Reborn)
 constexpr float kFightRadius = 20.f;           // the enemy's strength around a target
 constexpr float kDealDistance = 3.f;
 constexpr float kTaskTimeout = 180.f;
@@ -353,14 +354,16 @@ void ConquestMode::AiUnits(AiFamily& ai, ScriptFamily& f) {
         }
     }
     CharacterType* type = best ? GetCharacters().Get(best->type) : nullptr;
-    if (!type || f.Money() < type->Stats().recruitCost) return;
+    if (!type) return;
+    // milestone 10.6 / 11: gangland.exe's UnitManager (0x59c080) weighs the needs and takes the men waiting for it; it
+    // does not test the family's money (MoneyManager keeps a computer family at MinMoney, $1500 on Normal - never
+    // enough for a $10000 gunman). Reborn: one man every kHireSeconds while it has a safehouse, free of charge.
     Agent* a = mWorld.Spawn(best->type, Team::Enemy, mWorld.Nav().RandomWalkable(mRandom, home, 3.f), 0);
     if (!a) return;
-    f.Money() -= type->Stats().recruitCost;
     a->family = f.id;
     f.F().members.push_back(a->id);
     ai.nextHire = mGameTime + kHireSeconds;
-    LogInfo("AI family %d hires a %s ($%d, %d men)", f.id, best->type, type->Stats().recruitCost, members + 1);
+    LogInfo("AI family %d hires a %s (%d men)", f.id, best->type, members + 1);
 }
 
 // ================================================================================================ businesses
@@ -384,6 +387,9 @@ void ConquestMode::AiBusinesses(AiFamily& ai, ScriptFamily& f) {
     float bestDistance = 1e6f, bestArmsDistance = 1e6f;
     for (const Business& b : economy->Businesses()) {
         if (b.owner != kNoFamily || !b.hasCounter) continue;
+        // nobody to deal with: its store manager is dead until he is replaced (the task would end at once)
+        if (const Agent* manager = mWorld.FindAgent(b.storeManagerId); !manager || !manager->alive) continue;
+        if (const auto retry = ai.retryAt.find(b.index); retry != ai.retryAt.end() && mGameTime < retry->second) continue;
         const bool restaurant = b.kind == BusinessKind::Restaurant, arms = b.kind == BusinessKind::ArmsDealer;
         if (!restaurant && !arms && b.kind != BusinessKind::Factory) continue;
         float distance = DistanceXZ(b.entrance, home);
@@ -429,7 +435,8 @@ void ConquestMode::AiLeaders(AiFamily& ai, ScriptFamily& f) {
         leaders.push_back(capo);
     const float minNeed = ai.settings.Get("FamilyManager", "TakeBizMinNeed");
     for (size_t i = 0; i < ai.businessWanted.size(); ++i) {
-        const auto [business, priority] = ai.businessWanted[i];
+        const int business = ai.businessWanted[i].first;
+        const float priority = ai.businessWanted[i].second;
         if (priority * ai.settings.Get("FamilyManager", "TakeBizScale") < minNeed || leaders.empty()) continue;
         if (std::any_of(ai.tasks.begin(), ai.tasks.end(), [&](const AiTask& t) { return t.business == business; })) continue;
         if (const auto retry = ai.retryAt.find(business); retry != ai.retryAt.end() && mGameTime < retry->second) continue;
@@ -714,13 +721,27 @@ void ConquestMode::AiRunTasks(AiFamily& ai, ScriptFamily& f) {
             Business& b = economy->Businesses()[(size_t)t.business];
             const Agent* manager = mWorld.FindAgent(b.storeManagerId);
             if (b.owner != kNoFamily || !manager || !manager->alive) {
+                ai.retryAt[t.business] = mGameTime + kRefusedRetrySeconds;   // Reborn: not again at once
                 done = true;
                 break;
             }
             // refused: the men fight the store manager's muscle first, then ask again
             if (t.refusals > 0 && economy->MuscleReady(b) > 0) {
+                // Reborn: the capo leaves the fight to his men (he steps back; without men he goes home)
+                if (leader->id == f.F().capo) {
+                    const bool alone = t.men.size() <= 1;
+                    Vec3 home;
+                    if (alone && AiHome(f, home)) {
+                        done = true;
+                        mWorld.MoveTo(*leader, home, true);
+                        break;
+                    }
+                    if (leader->targetId) leader->targetId = 0, leader->orderedAttack = false;
+                    if (!leader->IsMoving() && DistanceXZ(leader->position, b.entrance) < 10.f)
+                        mWorld.MoveTo(*leader, mWorld.Nav().RandomWalkable(mRandom, b.entrance, 14.f), true);
+                }
                 for (int id : t.men)
-                    if (Agent* a = mWorld.FindAgent(id); a && !a->targetId)
+                    if (Agent* a = mWorld.FindAgent(id); a && a->id != f.F().capo && !a->targetId)
                         for (int m : b.muscle)
                             if (Agent* muscle = mWorld.FindAgent(m); muscle && muscle->alive && !muscle->Paralyzed()) {
                                 mWorld.Attack(*a, *muscle, true);
@@ -728,12 +749,23 @@ void ConquestMode::AiRunTasks(AiFamily& ai, ScriptFamily& f) {
                             }
                 break;
             }
-            if (DistanceXZ(leader->position, t.where) > kDealDistance) {
-                if (!leader->IsMoving() && !leader->targetId) mWorld.MoveTo(*leader, t.where, false);
+            // Reborn: a capo with men sends one of them to the counter (the muscle attacks the man who asks) and
+            // waits a little apart; the capo only asks himself when he came alone
+            Agent* asker = leader;
+            if (leader->id == f.F().capo)
+                for (int id : t.men)
+                    if (Agent* a = mWorld.FindAgent(id); a && a->alive && a->id != leader->id && a->aiTask == t.id) {
+                        asker = a;
+                        break;
+                    }
+            if (asker != leader && !leader->IsMoving() && !leader->targetId && DistanceXZ(leader->position, t.where) < 6.f)
+                mWorld.MoveTo(*leader, mWorld.Nav().RandomWalkable(mRandom, t.where, 12.f), false);
+            if (DistanceXZ(asker->position, t.where) > kDealDistance) {
+                if (!asker->IsMoving() && !asker->targetId) mWorld.MoveTo(*asker, t.where, false);
                 break;
             }
             // at the counter: the store manager's answer (his muscle may refuse and fight)
-            if (!economy->Agrees(b, *leader, t.takeOver)) {
+            if (!economy->Agrees(b, *asker, t.takeOver)) {
                 // Reborn: not again at once if the task ends (it asked again every second)
                 ai.retryAt[t.business] = mGameTime + kRefusedRetrySeconds;
                 if (++t.refusals < kDealAttempts) break;   // fight the muscle, then try again
@@ -757,7 +789,32 @@ void ConquestMode::AiRunTasks(AiFamily& ai, ScriptFamily& f) {
     AiIdle(ai, f);
 }
 
+void ConquestMode::AiMoneyBags(ScriptFamily& f) {
+    // a money bag lying near one of the family's free men (a robbed collector's, 0x488b90): he fetches it and the
+    // family keeps it all - as your men do (Reborn: within 25 m, the nearest man, one bag at a time)
+    constexpr float kReach = 25.f, kTake = 1.2f;
+    std::vector<Agent*> free = AiFreeMen(f);
+    for (const World::Crate& bag : std::vector<World::Crate>(mWorld.Crates())) {
+        if (bag.money <= 0) continue;
+        Agent* nearest = nullptr;
+        for (Agent* a : free)
+            if (DistanceXZ(a->position, bag.position) < kReach &&
+                (!nearest || DistanceXZ(a->position, bag.position) < DistanceXZ(nearest->position, bag.position)))
+                nearest = a;
+        if (!nearest) continue;
+        if (DistanceXZ(nearest->position, bag.position) <= kTake) {
+            f.Money() += bag.money;
+            LogInfo("AI family %d picks up a money bag ($%d)", f.id, bag.money);
+            mWorld.RemoveCrate(bag.id);
+        } else if (!nearest->IsMoving()) {
+            mWorld.MoveTo(*nearest, bag.position, true);
+        }
+        free.erase(std::find(free.begin(), free.end(), nearest));
+    }
+}
+
 void ConquestMode::AiIdle(AiFamily& ai, ScriptFamily& f) {
+    AiMoneyBags(f);
     // men without a task: home to the safehouse (IdleInSafehousePriority above IdlePriority), else where they are
     const AiSettings& s = ai.settings;
     if (s.Get("FamilyManager", "IdleInSafehousePriority") <= s.Get("FamilyManager", "IdlePriority")) return;

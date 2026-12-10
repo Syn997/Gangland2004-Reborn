@@ -26,8 +26,6 @@ namespace reborn {
 namespace {
 
 constexpr float kMaxWanted = 999.f;
-constexpr float kWantedShotAt = 20.f;
-constexpr float kWantedHurt = 1000.f;
 constexpr float kEngageChancePerWanted = 0.0005f;   // 0x4a0d10: [0x6703f0]
 constexpr float kBeatRadius = 20.f;                 // 4 tiles
 constexpr float kTick = 0.1f;

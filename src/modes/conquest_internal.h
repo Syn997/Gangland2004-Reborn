@@ -17,6 +17,10 @@ inline const char* const kMarkerModel = "data/models/general/cursor/cursor_move.
 inline const char* const kBuildingMarkerModel = "data/models/general/buildings/building_marker/building_marker.mmo";
 inline const char* const kWinBanner = "data/user_interface/winlose/winlarge.png";
 inline const char* const kLoseBanner = "data/user_interface/winlose/loselarge.png";
+// the win / lose window's sounds (gangland.exe 0x4823f0) and how long it stays after the second one (0x482910)
+inline const char* const kSlamSounds[2] = {"data/sound/fx/logo_slam1.wav", "data/sound/fx/logo_slam2.wav"};
+inline constexpr float kWinLoseSeconds = 10.f;
+inline constexpr float kShakeSeconds = 0.4f;   // the slams' camera shake
 inline constexpr float kFirstJobDelay = 4.f;      // seconds after the start until the boss calls
 inline constexpr float kNextJobDelay = 8.f;       // ... and between jobs
 inline constexpr float kGuardRetry = 20.f;        // a job that cannot be played now is tried again later

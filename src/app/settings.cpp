@@ -49,14 +49,15 @@ bool Settings::Load(const std::string& diskPath) {
     vsync = ParseVSync(ini.Get("display", "vsync", "on"));
     frameLimit = std::clamp(ini.GetInt("display", "framelimit", frameLimit), 0, 1000);
     showFps = ini.GetInt("display", "showfps", showFps) != 0;
-    shadows = ini.GetInt("graphics", "shadows", shadows) != 0;
-    cutAway = ini.GetInt("graphics", "cutaway", cutAway) != 0;
     cursorOpens = ini.GetInt("graphics", "cursoropens", cursorOpens) != 0;
-    remaster = ToLower(ini.Get("graphics", "look", remaster ? "remaster" : "original")) != "original";
-    smoothEdges = ini.GetInt("graphics", "smoothedges", smoothEdges) != 0;
-    occlusion = ini.GetInt("graphics", "occlusion", occlusion) != 0;
-    glow = ini.GetInt("graphics", "glow", glow) != 0;
+    {   // classic | modern; the names of earlier versions: original -> classic, remaster -> modern, cinematic -> modern
+        // with the film look
+        const std::string look = ToLower(Trim(ini.Get("graphics", "look", "modern")));
+        modernLook = look != "classic" && look != "original";
+        filmLook = ini.GetInt("graphics", "filmlook", look == "cinematic" ? 1 : 0) != 0;
+    }
     weather = std::clamp(ini.GetInt("graphics", "weather", weather), 0, 2);
+    hdTextures = ini.GetInt("graphics", "hdtextures", hdTextures) != 0;
     {
         const std::string scale = ToLower(ini.Get("graphics", "renderscale", "auto"));
         renderScale = scale == "auto" ? 0 : std::clamp(std::atoi(scale.c_str()), 33, 100);
@@ -65,6 +66,7 @@ bool Settings::Load(const std::string& diskPath) {
     effectsVolume = std::clamp(ini.GetFloat("audio", "effects", effectsVolume), 0.f, 1.f);
     hudScale = std::clamp(ini.GetFloat("interface", "hudscale", hudScale), 0.75f, 2.f);
     language = ToLower(Trim(ini.Get("interface", "language", language))) == "english" ? "english" : "auto";
+    sharpText = ini.GetInt("interface", "sharptext", sharpText) != 0;
     return true;
 }
 
@@ -85,18 +87,16 @@ bool Settings::Save(const std::string& diskPath) const {
         << "FrameLimit = " << frameLimit << "\n"
         << "ShowFps = " << (showFps ? 1 : 0) << "\n\n"
         << "[Graphics]\n"
-        << "Shadows = " << (shadows ? 1 : 0) << "\n"
-        << "CutAway = " << (cutAway ? 1 : 0) << "\n"
-        << "CursorOpens = " << (cursorOpens ? 1 : 0) << "\n"
-        << "Look = " << (remaster ? "remaster" : "original") << "\n"
-        << "SmoothEdges = " << (smoothEdges ? 1 : 0) << "\n"
-        << "Occlusion = " << (occlusion ? 1 : 0) << "\n"
-        << "Glow = " << (glow ? 1 : 0) << "\n"
+        << "Look = " << (modernLook ? "modern" : "classic") << "\n"
+        << "FilmLook = " << (filmLook ? 1 : 0) << "\n"
         << "Weather = " << weather << "\n"
+        << "HdTextures = " << (hdTextures ? 1 : 0) << "\n"
+        << "CursorOpens = " << (cursorOpens ? 1 : 0) << "\n"
         << "RenderScale = " << (renderScale > 0 ? std::to_string(renderScale) : std::string("auto")) << "\n\n"
         << "[Interface]\n"
         << "HudScale = " << hudScale << "\n"
-        << "Language = " << language << "\n\n"
+        << "Language = " << language << "\n"
+        << "SharpText = " << (sharpText ? 1 : 0) << "\n\n"
         << "[Audio]\n"
         << "Music = " << musicVolume << "\n"
         << "Effects = " << effectsVolume << "\n";
@@ -130,8 +130,25 @@ const std::vector<int>& FrameLimitChoices() {
     return choices;
 }
 
+Resolution DesktopResolution(SDL_Window* window) {
+    SDL_DisplayMode desktop{};
+    const int display = window ? std::max(0, SDL_GetWindowDisplayIndex(window)) : 0;
+    if (SDL_GetDesktopDisplayMode(display, &desktop) != 0 || desktop.w <= 0 || desktop.h <= 0) return {};
+    return {desktop.w, desktop.h};
+}
+
+void UseDesktopDisplay(Settings& settings) {
+    const Resolution desktop = DesktopResolution();
+    if (desktop.width < 640 || desktop.height < 480) return;
+    settings.displayMode = DisplayMode::Borderless;
+    settings.resolution = desktop;
+}
+
 std::vector<Resolution> AvailableResolutions(SDL_Window* window) {
     std::vector<Resolution> list;
+    // the desktop's own size first (a driver may leave the native mode out of its list)
+    const Resolution desktop = DesktopResolution(window);
+    if (desktop.width >= 800 && desktop.height >= 600) list.push_back(desktop);
     const int display = window ? std::max(0, SDL_GetWindowDisplayIndex(window)) : 0;
     const int count = SDL_GetNumDisplayModes(display);
     for (int i = 0; i < count; ++i) {
@@ -157,7 +174,17 @@ bool ApplyDisplayMode(SDL_Window* window, DisplayMode mode, const Resolution& re
     case DisplayMode::Windowed:
         result = SDL_SetWindowFullscreen(window, 0);
         SDL_SetWindowBordered(window, SDL_TRUE);
-        SDL_SetWindowSize(window, resolution.width, resolution.height);
+        {   // a window as large as the screen would hide its title bar under the screen's edge: fit the work area
+            int w = resolution.width, h = resolution.height;
+            SDL_Rect usable{};
+            if (SDL_GetDisplayUsableBounds(std::max(0, SDL_GetWindowDisplayIndex(window)), &usable) == 0 && usable.w > 0 &&
+                (w > usable.w || h > usable.h - 32)) {
+                const float fit = std::min((float)usable.w / w, (float)(usable.h - 32) / h);
+                w = (int)(w * fit);
+                h = (int)(h * fit);
+            }
+            SDL_SetWindowSize(window, w, h);
+        }
         SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
         break;
     case DisplayMode::Borderless:
@@ -174,8 +201,16 @@ bool ApplyDisplayMode(SDL_Window* window, DisplayMode mode, const Resolution& re
         break;
     }
     }
-    if (result != 0) LogWarn("display mode %s: %s", DisplayModeName(mode), SDL_GetError());
-    else LogInfo("display: %s %dx%d", DisplayModeName(mode), resolution.width, resolution.height);
+    if (result != 0) {
+        LogWarn("display mode %s: %s", DisplayModeName(mode), SDL_GetError());
+    } else {   // what the screen really shows (borderless: the desktop's size)
+        int w = 0, h = 0, drawW = 0, drawH = 0;
+        SDL_GetWindowSize(window, &w, &h);
+        SDL_GL_GetDrawableSize(window, &drawW, &drawH);
+        const Resolution desktop = DesktopResolution(window);
+        LogInfo("display: %s %dx%d (window %dx%d, drawn %dx%d, desktop %dx%d)", DisplayModeName(mode), resolution.width,
+                resolution.height, w, h, drawW, drawH, desktop.width, desktop.height);
+    }
     return result == 0;
 }
 

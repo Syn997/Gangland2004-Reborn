@@ -31,6 +31,7 @@ AppOptions ParseCommandLine(int argc, char** argv) {
         else if (arg == "--model-info") o.modelInfo = value();
         else if (arg == "--test-path") o.testPath = value();
         else if (arg == "--shot-every") o.shotEvery = (float)std::atof(value().c_str());
+        else if (arg == "--shot-from") o.shotFrom = (float)std::atof(value().c_str());
         else if (arg == "--shot") o.shotPath = value();
         else if (arg == "--mouse") o.testMouse = value();
         else if (arg == "--dump-shaders") o.dumpShaders = true;
@@ -41,6 +42,10 @@ AppOptions ParseCommandLine(int argc, char** argv) {
         else if (arg == "--seconds") o.shotSeconds = (float)std::atof(value().c_str());
         else if (arg == "--click") o.shotClicks.push_back(value());
         else if (arg == "--key") o.shotKeys.push_back(value());
+        else if (arg == "--upscale-textures") o.upscaleTextures = true;
+        else if (arg == "--upscaler") o.upscaler = value();
+        else if (arg == "--upscale-model") o.upscaleModel = value();
+        else if (arg == "--upscale-limit") o.upscaleLimit = std::atoi(value().c_str());
         else if (arg == "--load") o.loadSave = value();
         else if (arg == "--profile") o.profile = value();
         else if (arg == "--difficulty") {

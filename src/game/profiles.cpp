@@ -130,6 +130,13 @@ bool ProfileStore::LoadProfile(const std::string& folder, Profile& p) const {
     p.created = ini.Get("profile", "created");
     p.lastPlayed = ini.Get("profile", "lastplayed", p.created);
     for (const std::string& id : SplitList(ini.Get("campaign", "completed"))) p.completed.push_back(ToLower(id));
+    p.spouseType = ToUpper(Trim(ini.Get("family", "spouse")));
+    for (const std::string& type : SplitList(ini.Get("campaign", "superunits"))) p.superUnits.push_back(ToUpper(Trim(type)));
+    p.carriedFrom = ToLower(Trim(ini.Get("family", "from")));
+    for (const std::string& entry : SplitList(ini.Get("family", "children"))) {   // TYPE:xp, ...
+        const size_t colon = entry.find(':');
+        p.children.push_back({ToUpper(Trim(entry.substr(0, colon))), colon == std::string::npos ? 0 : std::atoi(entry.substr(colon + 1).c_str())});
+    }
     for (const std::string& entry : SplitList(ini.Get("campaign", "heroxp"))) {   // id=xp, ...
         const size_t eq = entry.rfind('=');
         if (eq != std::string::npos) p.heroXp[ToLower(Trim(entry.substr(0, eq)))] = std::atoi(entry.substr(eq + 1).c_str());
@@ -198,6 +205,15 @@ bool ProfileStore::Save(const Profile& p) const {
     std::string xp;
     for (const auto& [id, value] : p.heroXp) xp += (xp.empty() ? "" : ", ") + id + "=" + std::to_string(value);
     out << "HeroXp = " << xp << "\n";
+    std::string units;
+    for (const std::string& type : p.superUnits) units += (units.empty() ? "" : ", ") + type;
+    out << "SuperUnits = " << units << "\n";
+    std::string children;
+    for (const auto& [type, childXp] : p.children) children += (children.empty() ? "" : ", ") + type + ":" + std::to_string(childXp);
+    out << "\n[Family]\n"
+        << "Spouse = " << p.spouseType << "\n"
+        << "Children = " << children << "\n"
+        << "From = " << p.carriedFrom << "\n";
     return true;
 }
 

@@ -129,6 +129,11 @@ bool TacticalMode::CrateWanted(int crateId) const {
 }
 
 void TacticalMode::PickUpCrate(const World::Crate& crate) {
+    if (!crate.script.empty()) {   // a magic pack (world.spawnmagicpack): its script runs
+        PackScript(crate.script, crate.scriptArg);
+        GetAudio().PlaySound("data/sound/fx/reward.wav", 0.8f);
+        return;
+    }
     if (crate.money > 0) {   // a money bag (0x488b90): the family gets it all, "You found $ %d!" and the slam
         mFamily.money += crate.money;
         Say(OriginalFormat(text::kFoundMoney, {std::to_string(crate.money)}));

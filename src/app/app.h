@@ -39,6 +39,7 @@
 #include "game/scenario.h"
 #include "render/camera.h"
 #include "render/renderer.h"
+#include "render/texture_pack.h"
 #include "ui/ui.h"
 
 #include <SDL.h>
@@ -54,7 +55,7 @@ class App {
 public:
     enum class Screen {
         MainMenu, PlayerSelect, CreateProfile, Campaign, LoadGame, SaveGame,
-        Scenarios, FreeRoam, Settings, Loading, InGame, Paused, Skirmish
+        Scenarios, FreeRoam, Settings, Loading, InGame, Paused, Skirmish, Intro
     };
 
     bool Init(const AppOptions& options, const ModManager& mods);
@@ -84,6 +85,8 @@ private:
     void Frame(float dt, bool draw = true);
     int RunAutomatedTest();
     void SaveScreenshot(const std::string& path);
+    void UpdateAutoRenderScale(float dt, int drawableW, int drawableH);
+    void ApplyLook();   // the look switch -> the renderer's effects (release polish)
     std::string SequenceFramePath(int index) const;
     GameContext Context();
     void Toast(const std::string& text);
@@ -92,6 +95,13 @@ private:
     void DrawMenuBackground(float dim);
     void DrawLogo(float y, float width);
     void DrawMainMenu();
+    /// The original's start-up (Launcher::Init 0x485510): the MediaMobsters logo 6 s, the burning GANGLAND
+    /// lettering (gangland_logo/logo_01..20, logofire.wav + intro_logo.wav), then the menu. Any key or click skips.
+    void DrawIntro(float dt);
+    float mIntroTime = 0;
+    int mIntroStage = -1;
+    std::vector<Vec3> mDoorPoints;              // each building's street door (polish milestone)
+    std::vector<uint8_t> mDoorHas, mDoorsOpen;
     void DrawScenarioList(bool freeRoam);
     /// The level's splash screen; true when START was clicked.
     bool DrawLoading();
@@ -122,6 +132,10 @@ private:
     void OpenSkirmish();
     void DrawSkirmish();
     void StartSkirmish();
+    /// Milestone 10.5: the Hall of Fame of the chosen map (the original lobby's four tabs, 0x42f4f0).
+    void DrawHallOfFame(const std::string& map, float x, float y, float w, float h);
+    /// The game that stops now goes into the profile's Hall of Fame (gangland.exe Game::StopGame 0x5b1d90 -> 0x5ad210).
+    void RecordStatistics();
 
     // --- app_settings_screen.cpp
     void DrawSettings();
@@ -186,6 +200,8 @@ private:
     std::vector<SkirmishMap> mSkirmishMaps;
     int mSkirmishMap = 0, mSkirmishBoss = 0, mSkirmishScroll = 0;
     std::vector<int> mSkirmishSlots;
+    int mSkirmishVictory = 0;   // 0 defeat all bosses, 1 endless, 2 none (Reborn's option, milestone 10)
+    int mFameTab = -1;   // the Hall of Fame tab shown instead of the map's story (-1: the story)
 
     // saved games
     std::vector<SaveInfo> mSaves;
@@ -210,6 +226,10 @@ private:
     std::function<void()> mConfirmYes, mConfirmNo;
     // display changes wait for "keep" (and are reverted automatically otherwise)
     bool mDisplayPending = false;
+    std::unique_ptr<TexturePack> mTexturePack;   // milestone M.1 (render/texture_pack.h); null without one
+    float mAutoRenderScale = 1.f;   // render scale "Auto": 1, lowered when a 4K game runs slow (UpdateAutoRenderScale)
+    float mAutoScaleTime = 0;
+    int mAutoScaleFrames = 0;
     float mDisplayPendingTime = 0;
     DisplayMode mPreviousDisplayMode = DisplayMode::Windowed;
     Resolution mPreviousResolution;

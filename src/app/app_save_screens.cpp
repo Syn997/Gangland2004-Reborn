@@ -147,6 +147,17 @@ void App::PerformPendingSave() {
     out.Set("Profile", profile ? profile->name : std::string(kGuestFolder));
     out.Set("Scenario", scenario);
     if (mScenario.file.empty() && !mScenario.chapter.empty()) out.Set("Chapter", mScenario.chapter);   // no file of its own
+    // milestone 10.5: a skirmish keeps its players - your boss and the computer families' AI levels (NO CPU slots are
+    // not in the game) - so loading it builds the same game again
+    if (const std::string boss = mScenario.ini.Get("players", "type0"); !boss.empty()) {
+        std::string levels;
+        const int families = mScenario.ini.GetInt("conquest", "aifamilies", 0);
+        for (int i = 1; i <= families; ++i)
+            levels += (levels.empty() ? "" : ",") + std::to_string(mScenario.ini.GetInt("players", "level" + std::to_string(i), 3));
+        out.Set("SkirmishBoss", boss);
+        out.Set("SkirmishLevels", levels);
+        out.Set("SkirmishVictory", mScenario.ini.Get("conquest", "victory", "all"));
+    }
     out.Set("Campaign", mCampaignMissionId);
     out.Set("Created", NowText());
     out.Set("PlayTime", mMode->PlayTime());
@@ -194,6 +205,20 @@ bool App::LoadSavedGame(const std::string& path) {
         const std::string profileName = SaveValue(save, "save", "profile");
         if (mProfiles.Find(profileName)) SelectProfile(profileName);
         scenario = ChapterScenario(chapter);
+        if (const std::string boss = SaveValue(save, "save", "skirmishboss"); !boss.empty()) {
+            // a skirmish: the same players as when it was saved (MakeSkirmishScenario like the START button)
+            SkirmishMap map;
+            map.level = chapter;
+            for (const SkirmishMap& m : SkirmishMaps())
+                if (ToLower(m.level) == ToLower(chapter)) map = m;
+            std::vector<int> levels;
+            for (const std::string& level : SplitList(SaveValue(save, "save", "skirmishlevels"), ','))
+                levels.push_back(std::atoi(level.c_str()));
+            const Profile* active = ActiveProfile();
+            const std::string victory = ToLower(SaveValue(save, "save", "skirmishvictory"));
+            scenario = MakeSkirmishScenario(map, active ? active->name : std::string(), boss, levels,
+                                            victory == "endless" ? 1 : victory == "none" ? 2 : 0);
+        }
     } else if (!LoadScenarioFile(scenarioPath, "Saved game", scenario)) {
         Toast("The scenario of this save is missing.");
         LogError("load: scenario %s not found", scenarioPath.c_str());

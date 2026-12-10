@@ -216,7 +216,7 @@ void App::DrawCampaign() {
     for (size_t i = 0; i < areas.size(); ++i) {
         const float tx = 36 + i * tabW;
         const bool selected = (int)i == mSelectedArea;
-        if (mUi->ListItem(ToUpper(areas[i]), tx, 92, tabW - 6, 34, selected)) {
+        if (mUi->ListItem(ToUpper(Tr(areas[i])), tx, 92, tabW - 6, 34, selected)) {
             mSelectedArea = (int)i;
             for (const CampaignMission& m : missions)
                 if (m.area == areas[i]) {
@@ -230,11 +230,16 @@ void App::DrawCampaign() {
     std::vector<const CampaignMission*> chapters;
     for (const CampaignMission& m : missions)
         if (m.area == areas[mSelectedArea]) chapters.push_back(&m);
-    const float cardW = 176, cardH = 88, gap = 16;
-    const float rowW = chapters.size() * (cardW + gap) - gap;
+    // one row of cards; the challenges' tab has twelve: two rows of smaller cards
+    const int perRow = chapters.size() > 6 ? 6 : (int)chapters.size();
+    const int rows = ((int)chapters.size() + perRow - 1) / std::max(1, perRow);
+    const float cardW = rows > 1 ? 140.f : 176.f, cardH = cardW * 0.5f, gap = 16;
+    const float rowW = perRow * (cardW + gap) - gap;
+    int cardIndex = 0;
     float cx = 512 - rowW * 0.5f;
     for (const CampaignMission* m : chapters) {
-        const float cy = 142;
+        if (cardIndex > 0 && cardIndex % perRow == 0) cx = 512 - rowW * 0.5f;
+        const float cy = 142 + (float)(cardIndex++ / perRow) * (cardH + 34);
         const bool selected = m->number - 1 == mSelectedMission;
         const bool unlocked = mCampaign.Unlocked(*m, *profile);
         const bool hover = mUi->Hover(cx, cy, cardW, cardH + 26);
@@ -252,9 +257,10 @@ void App::DrawCampaign() {
             mUi->TextCentered(mUi->Font(kHeadingFont, 17), Tr("COMING SOON"), cx + cardW * 0.5f, cy + cardH - 26, kDim);
         }
         char caption[64];
-        std::snprintf(caption, sizeof(caption), "%d. %s", m->number, m->name.c_str());
-        mUi->TextCentered(mUi->Font(kHeadingFont, 17), caption, cx + cardW * 0.5f, cy + cardH + 10,
-                          selected ? kGold : unlocked ? kText : kDim);
+        std::snprintf(caption, sizeof(caption), "%d. %s", m->index, m->name.c_str());
+        const UiFont* captionFont = mUi->Font(kHeadingFont, 17);
+        mUi->TextRaw(captionFont, caption, cx + (cardW - std::min(cardW, mUi->TextWidthRaw(captionFont, caption))) * 0.5f, cy + cardH + 10,
+                     selected ? kGold : unlocked ? kText : kDim, std::min(1.f, cardW / std::max(1.f, mUi->TextWidthRaw(captionFont, caption))));
         if (hover && mUi->Clicked()) mSelectedMission = m->number - 1;
         cx += cardW + gap;
     }
@@ -262,15 +268,17 @@ void App::DrawCampaign() {
     // --- the selected chapter: prologue picture and text
     mSelectedMission = std::clamp(mSelectedMission, 0, (int)missions.size() - 1);
     const CampaignMission& m = missions[mSelectedMission];
-    const float dy = 282;
-    mUi->Panel(30, dy, 964, 400);
+    const float dy = rows > 1 ? 142 + rows * (cardH + 34) + 8 : 282;
+    mUi->Panel(30, dy, 964, 682 - dy);
     if (const UiImage* splash = m.splashImage.empty() ? nullptr : mUi->Image(m.splashImage))
-        mUi->Draw(splash, 46, dy + 16, 448, 336, {}, 0, 0, 1, 768.f / 1024.f);
+        mUi->Draw(splash, 46, dy + 16, (682 - dy - 64) * 448.f / 336.f, 682 - dy - 64, {}, 0, 0, 1, 768.f / 1024.f);
     const float tx = 516, tw = 456;
-    mUi->Text(small, "CONQUEST " + std::to_string(m.number) + "  -  " + ToUpper(m.area), tx, dy + 20, kCyan);
+    mUi->Text(small, std::string(m.challenge ? "CHALLENGE " : "CONQUEST ") + std::to_string(m.index) + "  -  " + ToUpper(Tr(m.area)), tx, dy + 20,
+              kCyan);
     mUi->Text(mUi->Font(kHeadingFont, 32), m.name, tx, dy + 44, kGold);
     std::string story = m.text;
-    if (story.size() > 520) story = story.substr(0, story.rfind(' ', 520)) + " ...";
+    const size_t most = rows > 1 ? 330 : 520;
+    if (story.size() > most) story = story.substr(0, story.rfind(' ', most)) + " ...";
     mUi->TextBox(mUi->Font(kBodyFont, 20), story, tx, dy + 92, tw, kText, 0.82f);
 
     const bool unlocked = mCampaign.Unlocked(m, *profile);
@@ -278,8 +286,8 @@ void App::DrawCampaign() {
                         : unlocked                  ? "Ready."
                         : m.Available()             ? "Locked - complete the previous chapter first."
                                                     : "This chapter is not rebuilt for Reborn yet.";
-    mUi->Text(small, state, tx, dy + 320, unlocked ? kGreen : kDim);
-    if (mUi->Button(profile->HasCompleted(m.id) ? "PLAY AGAIN" : "PLAY", tx + tw - 220, dy + 340, 220, 48, unlocked))
+    mUi->Text(small, state, tx, 682 - 80, unlocked ? kGreen : kDim);
+    if (mUi->Button(profile->HasCompleted(m.id) ? "PLAY AGAIN" : "PLAY", tx + tw - 220, 682 - 60, 220, 48, unlocked))
         StartCampaignMission(m);
     if (mUi->Button("BACK", 34, 700, 200, 48)) GoBack();
 }
@@ -298,7 +306,32 @@ int App::HeroXpBefore(const std::string& missionId) {
 
 Scenario App::ChapterScenario(const std::string& level) {
     const Profile* profile = ActiveProfile();
-    return MakeChapterScenario(level, profile ? profile->name : std::string(), HeroXpBefore(level));
+    Scenario s = MakeChapterScenario(level, profile ? profile->name : std::string(), HeroXpBefore(level));
+    if (profile && !profile->superUnits.empty()) {   // the super units unlocked so far (world.getunlockedsuperunits)
+        std::string units;
+        for (const std::string& type : profile->superUnits) units += (units.empty() ? "" : ",") + type;
+        IniFile unlocked;
+        unlocked.Parse("[Conquest]\nSuperUnits = " + units + "\n");
+        s.ini = OverlayIni(unlocked, s.ini);
+    }
+    // milestone 12: the wife and children of the chapter before this one come along (only into a later chapter of
+    // the campaign - replaying an earlier one starts without them)
+    if (profile && !profile->carriedFrom.empty()) {
+        int from = -1, to = -1, i = 0;
+        for (const CampaignMission& m : mCampaign.Missions()) {
+            if (m.id == profile->carriedFrom) from = i;
+            if (m.id == ToLower(level)) to = i;
+            ++i;
+        }
+        if (from >= 0 && to > from) {
+            std::string children;
+            for (const auto& [type, xp] : profile->children) children += (children.empty() ? "" : ",") + type + ":" + std::to_string(xp);
+            IniFile carried;
+            carried.Parse("[Carried]\nSpouse = " + profile->spouseType + "\nChildren = " + children + "\n");
+            s.ini = OverlayIni(carried, s.ini);
+        }
+    }
+    return s;
 }
 
 void App::StartCampaignMission(const CampaignMission& mission) {
@@ -318,6 +351,18 @@ void App::ReportMissionResult(bool won) {
         profile->heroXp[ToLower(mCampaignMissionId)] = earned;
         LogInfo("campaign: the hero earned %d XP in %s", earned, mCampaignMissionId.c_str());
     }
+    // the wife and the children come along into the next chapter (milestone 12)
+    if (mMode && mMode->CarriedFamily(profile->spouseType, profile->children)) {
+        profile->carriedFrom = ToLower(mCampaignMissionId);
+        LogInfo("campaign: carried into the next chapter: wife %s, %zu children", profile->spouseType.empty() ? "-" : profile->spouseType.c_str(),
+                profile->children.size());
+    }
+    if (mMode)   // the super units a challenge unlocked (the original keeps them in the profile, 0x508900)
+        for (const std::string& type : mMode->UnlockedSuperUnits())
+            if (std::find(profile->superUnits.begin(), profile->superUnits.end(), type) == profile->superUnits.end()) {
+                profile->superUnits.push_back(type);
+                LogInfo("campaign: %s unlocked", type.c_str());
+            }
     if (!profile->HasCompleted(mCampaignMissionId)) profile->completed.push_back(ToLower(mCampaignMissionId));
     mProfiles.Save(*profile);
     LogInfo("campaign: %s completed %s", profile->name.c_str(), mCampaignMissionId.c_str());

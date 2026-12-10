@@ -36,6 +36,7 @@ namespace reborn {
 using namespace conquest;
 
 void ConquestMode::FamilyRulesOnDeath(Agent& victim, Agent* killer) {
+    StatisticsOnDeath(victim, killer);
     const int victimFamily = Economy::FamilyOf(victim);
     if (victimFamily >= 0)
         LogInfo("conquest: %s (family %d) killed by %s (family %d)", victim.type->Id().c_str(), victimFamily,
@@ -56,6 +57,8 @@ void ConquestMode::FamilyRulesOnDeath(Agent& victim, Agent* killer) {
 void ConquestMode::FamilyRulesOnHit(Agent& victim, Agent& attacker) {
     ScriptFamily& you = mFamilies.front();
     if (Economy::FamilyOf(attacker) != 0 || Economy::FamilyOf(victim) != 0 || victim.team == Team::Player) return;
+    // Reborn: only a deliberate attack counts - a stray bullet or a blast in a fight is no rebellion
+    if (attacker.targetId != victim.id) return;
     const BossMode mode = you.F().bossMode;
     if (mode == BossMode::NoBoss || mode == BossMode::War) return;
     you.F().bossMode = BossMode::War;
@@ -83,6 +86,7 @@ void ConquestMode::BossDied(ScriptFamily& f) {
 }
 
 void ConquestMode::UpdateWinningCriteria() {
+    if (mVictory == Victory::None) return;   // nobody wins or loses
     Economy* economy = ActiveEconomy();
     int inGame = 0;
     for (ScriptFamily& f : mFamilies) {
@@ -110,7 +114,7 @@ void ConquestMode::UpdateWinningCriteria() {
         }
         ++inGame;
     }
-    if (mApi->checkOtherFamilies && mFamilies.size() > 1 && inGame == 1)
+    if (mApi->checkOtherFamilies && mVictory != Victory::Endless && mFamilies.size() > 1 && inGame == 1)
         for (ScriptFamily& f : mFamilies)
             if (!f.lost && !f.won) {
                 f.won = true;
@@ -121,9 +125,98 @@ void ConquestMode::UpdateWinningCriteria() {
 
 void ConquestMode::FamilyLost(ScriptFamily& f, const std::string& reason) {
     f.lost = true;
+    if (mFirstFamilyLost < 0) mFirstFamilyLost = f.id;
     LogInfo("conquest: family %d has lost (%s)", f.id, reason.c_str());
+    // gangland.exe 0x4f7370 -> 0x4f6cf0: the family is out of the game - its men die (damage 1000000), its
+    // businesses are free again and its extortions end (Reborn leaves the NPC boss, who is not the family's own)
+    std::vector<int> men = f.F().members;
+    if (f.F().capo) men.push_back(f.F().capo);
+    for (int id : men)
+        if (Agent* a = mWorld.FindAgent(id); a && a->alive && ToUpper(a->type->Id()) != "NPCBOSS") mWorld.Hurt(*a, 1e6f);
+    if (Economy* economy = ActiveEconomy()) {
+        for (Business& b : economy->Businesses()) {
+            if (b.owner == f.id) economy->SetOwner(b, kNoFamily);
+            else if (b.extortioner == f.id) economy->StopExtortion(b);   // its extortions end too (0x574860)
+        }
+    }
     if (f.id == 0) HostLevelEnd(false, reason);
     else Say(TrF("%1's family is gone!", {FamilyDisplayName(f)}));
+}
+
+// ------------------------------------------------------------------------------------------ the Hall of Fame
+
+namespace {
+
+bool IsPolice(const Agent& a) {
+    const std::string t = ToUpper(a.type->Id());
+    return t == "STREETCOP" || t == "FBIAGENT" || t == "CHIEFOFPOLICE";
+}
+
+}  // namespace
+
+void ConquestMode::StatisticsOnDeath(Agent& victim, Agent* killer) {
+    if (!mSkirmish || mFamilies.empty()) return;
+    const int victimFamily = Economy::FamilyOf(victim);
+    const int killerFamily = killer ? Economy::FamilyOf(*killer) : -1;
+    std::array<int, hof::kStatCount>& s = mRecord.stats;
+    if (killer && killerFamily == 0 && victimFamily != 0) {
+        // gangland.exe 0x5ab0b0: the kills of your family
+        const bool contract = mContracts.count(victim.id) != 0;   // a job's target is no civilian
+        if (IsPolice(victim)) ++s[hof::kPoliceKills];
+        else if (victimFamily < 0 && victim.team == Team::Civilian && !contract) ++s[hof::kCiviliansKilled];
+        for (const ScriptFamily& f : mFamilies) {
+            if (f.id != victimFamily || f.id == 0) continue;
+            if (f.F().capo == victim.id) ++s[hof::kBossKills];
+            else if (std::find(f.F().caposottos.begin(), f.F().caposottos.end(), victim.id) != f.F().caposottos.end())
+                ++s[hof::kUnderbossKills];
+        }
+        if (contract) ++s[hof::kContracts];
+        // 0x5aad90: the man's kills - the best of his unit type is the game's
+        const int stat = hof::UnitStat(killer->type->Id());
+        const int kills = ++mUnitKills[killer->id];
+        if (stat >= 0) s[stat] = std::max(s[stat], kills);
+    }
+    if (victimFamily == 0 && victim.id != 0) {
+        ++s[hof::kMenLost];
+        if (victim.id == mFamilies.front().F().capo) {
+            mRecord.deathSeconds = std::max(1, (int)mGameTime);
+            if (killer && IsPolice(*killer)) s[hof::kKilledByPolice] = 1;
+            if (killer && (ToUpper(killer->type->Id()) == "NPCBOSS" || killer->id == mFamilies.front().F().bossId))
+                s[hof::kKilledByVincenzo] = 1;
+        }
+    }
+}
+
+void ConquestMode::UpdateStatistics() {
+    if (!mSkirmish || mFamilies.empty() || mGameTime < mNextStatistics) return;
+    mNextStatistics = mGameTime + 1;
+    std::array<int, hof::kStatCount>& s = mRecord.stats;
+    s[hof::kCashPeak] = std::max(s[hof::kCashPeak], mFamilies.front().Money());
+    Economy* economy = ActiveEconomy();
+    if (!economy) return;
+    std::set<int> owned;
+    const auto& businesses = economy->Businesses();
+    for (size_t i = 0; i < businesses.size(); ++i)
+        if (businesses[i].owner == 0) owned.insert((int)i);
+    s[hof::kTakeOversPeak] = std::max(s[hof::kTakeOversPeak], (int)owned.size());
+    // a business of yours that another family owns now is lost
+    for (int i : mOwnedBusinesses)
+        if (!owned.count(i) && i < (int)businesses.size() && businesses[i].owner > 0) ++s[hof::kBusinessesLost];
+    mOwnedBusinesses = std::move(owned);
+}
+
+bool ConquestMode::GameStatistics(hof::GameRecord& out) const {
+    if (!mSkirmish || mFamilies.empty()) return false;
+    out = mRecord;
+    const ScriptFamily& you = mFamilies.front();
+    out.totalKills = you.F().kills;
+    out.won = you.won;
+    out.families = (int)mFamilies.size();
+    out.seconds = (int)mGameTime;
+    out.stats[hof::kFirstToDie] = mFirstFamilyLost == 0 ? 1 : 0;
+    // leaving a game that is not decided yet gives it up (the original's ResignedGames)
+    out.stats[hof::kResigned] = !you.won && !you.lost ? 1 : 0;
+    return true;
 }
 
 }  // namespace reborn

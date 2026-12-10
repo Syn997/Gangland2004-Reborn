@@ -8,6 +8,7 @@
 #include "formats/mmf_font.h"
 
 #include "stb_image.h"
+#include "stb_truetype.h"
 
 #include <algorithm>
 #include <cmath>
@@ -90,7 +91,52 @@ bool DecodeImage(const std::vector<uint8_t>& bytes, std::vector<uint8_t>& rgba, 
     return true;
 }
 
+// ---- sharp text (UiFont): the TrueType files of the game's faces. Windows' own first, then the names other
+// systems give the same or a metric-compatible font (checked against the bitmap's advances before use).
+std::vector<std::string> TrueTypeNames(const std::string& face) {
+    if (face == "impact") return {"impact.ttf", "Impact.ttf"};
+    if (face == "arial")
+        return {"arial.ttf", "arialbd.ttf", "Arial.ttf", "Arial_Bold.ttf", "LiberationSans-Regular.ttf",
+                "LiberationSans-Bold.ttf"};
+    if (face == "timesnewroman")
+        return {"times.ttf", "timesbd.ttf", "Times_New_Roman.ttf", "Times_New_Roman_Bold.ttf",
+                "LiberationSerif-Regular.ttf", "LiberationSerif-Bold.ttf"};
+    if (face == "verdana") return {"verdana.ttf", "verdanab.ttf", "Verdana.ttf", "Verdana_Bold.ttf"};
+    if (face == "palatinolinotype") return {"pala.ttf", "palab.ttf"};
+    return {};   // terminalbold: a bitmap font on Windows as well
+}
+
+std::vector<std::string> SystemFontFolders() {
+    std::vector<std::string> folders;
+#ifdef _WIN32
+    const char* windows = std::getenv("WINDIR");
+    if (!windows) windows = std::getenv("SystemRoot");
+    folders.push_back(std::string(windows ? windows : "C:\\Windows") + "\\Fonts");
+    if (const char* local = std::getenv("LOCALAPPDATA")) folders.push_back(std::string(local) + "\\Microsoft\\Windows\\Fonts");
+#else
+    for (const char* folder : {"/usr/share/fonts/truetype/msttcorefonts", "/usr/share/fonts/truetype/liberation",
+                               "/usr/share/fonts/truetype/liberation2", "/Library/Fonts", "/System/Library/Fonts/Supplemental"})
+        folders.push_back(folder);
+    if (const char* home = std::getenv("HOME")) folders.push_back(std::string(home) + "/.fonts");
+#endif
+    return folders;
+}
+
+/// The game's text is Windows-1252: its codes 0x80 - 0x9f as Unicode (0: none).
+int AnsiToUnicode(int code) {
+    static const int k80[32] = {0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160,
+                                0x2039, 0x0152, 0, 0x017D, 0, 0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+                                0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178};
+    return code >= 0x80 && code < 0xa0 ? k80[code - 0x80] : code;
+}
+
 }  // namespace
+
+struct UiTrueType {
+    std::vector<uint8_t> data;
+    stbtt_fontinfo info{};
+    std::string path;
+};
 
 bool LoadImageRgba(const std::string& vfsPath, std::vector<uint8_t>& rgba, int& width, int& height) {
     std::vector<uint8_t> bytes;
@@ -100,8 +146,11 @@ bool LoadImageRgba(const std::string& vfsPath, std::vector<uint8_t>& rgba, int& 
 Ui::~Ui() {
     for (auto& entry : mImages)
         if (entry.second) glDeleteTextures(1, &entry.second->texture);
-    for (auto& entry : mFonts)
-        if (entry.second) glDeleteTextures(1, &entry.second->texture);
+    for (auto& entry : mFonts) {
+        if (!entry.second) continue;
+        glDeleteTextures(1, &entry.second->texture);
+        for (auto& atlas : entry.second->sharp) glDeleteTextures(1, &atlas->texture);
+    }
     if (mWhite) glDeleteTextures(1, &mWhite);
     if (mVbo) glDeleteBuffers(1, &mVbo);
     if (mVao) glDeleteVertexArrays(1, &mVao);
@@ -207,7 +256,7 @@ const UiImage* Ui::ImageMasked(const std::string& colorPath, const std::string& 
     return mImages.emplace(key, std::move(image)).first->second.get();
 }
 
-std::unique_ptr<UiFont> Ui::LoadFont(const std::string& vfsPath) {
+std::unique_ptr<UiFont> Ui::LoadFont(const std::string& vfsPath, const std::string& face) {
     std::vector<uint8_t> bytes;
     MmfFont mmf;
     if (!GetVfs().Read(vfsPath, bytes) || !mmf.Parse(bytes.data(), bytes.size())) return nullptr;
@@ -229,7 +278,189 @@ std::unique_ptr<UiFont> Ui::LoadFont(const std::string& vfsPath) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    AttachTrueType(*font, face, mmf.atlas);
     return font;
+}
+
+std::shared_ptr<UiTrueType> Ui::TrueTypeFile(const std::string& diskPath) {
+    auto it = mTrueTypes.find(diskPath);
+    if (it != mTrueTypes.end()) return it->second;
+    std::shared_ptr<UiTrueType> font;
+    std::ifstream in(fs::u8path(diskPath), std::ios::binary);
+    if (in) {
+        font = std::make_shared<UiTrueType>();
+        font->data.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        font->path = diskPath;
+        const int offset = stbtt_GetFontOffsetForIndex(font->data.data(), 0);
+        if (font->data.size() < 12 || offset < 0 || !stbtt_InitFont(&font->info, font->data.data(), offset))
+            font.reset();
+    }
+    mTrueTypes.emplace(diskPath, font);
+    return font;
+}
+
+void Ui::AttachTrueType(UiFont& font, const std::string& face, const std::vector<uint8_t>& atlas) {
+    // the bitmap's baseline and cap height from its "H"
+    const UiFont::Glyph& h = font.glyphs['H'];
+    const int x0 = (int)std::lround(h.u0 * font.atlasWidth), x1 = (int)std::lround(h.u1 * font.atlasWidth);
+    const int y0 = (int)std::lround(h.v0 * font.atlasHeight), y1 = (int)std::lround(h.v1 * font.atlasHeight);
+    int top = -1, bottom = -1;
+    for (int y = y0; y < y1 && y < font.atlasHeight; ++y)
+        for (int x = x0; x < x1 && x < font.atlasWidth; ++x)
+            if (atlas[(size_t)y * font.atlasWidth + x] >= 128) {
+                if (top < 0) top = y;
+                bottom = y;
+                break;
+            }
+    if (top < 0) return;
+    const float baseline = (float)(bottom + 1 - y0), capHeight = (float)(bottom + 1 - top);
+
+    // Reborn/fonts/<face>.ttf is the player's own choice (any look, fitted to the same advances); the system's
+    // fonts must be the face itself
+    struct Candidate { std::string path; bool own; };
+    std::vector<Candidate> candidates;
+    for (const std::string& folder : mFontFolders) candidates.push_back({(fs::u8path(folder) / fs::u8path(face + ".ttf")).u8string(), true});
+    for (const std::string& name : TrueTypeNames(face))
+        for (const std::string& folder : SystemFontFolders()) candidates.push_back({(fs::u8path(folder) / fs::u8path(name)).u8string(), false});
+    std::shared_ptr<UiTrueType> best;
+    float bestError = 0.06f, bestScale = 0;   // mean advance error of a font we accept (Windows rounds to pixels)
+    for (const Candidate& entry : candidates) {
+        {
+            if (best && bestError < 0) break;   // the player's own
+            std::shared_ptr<UiTrueType> candidate = TrueTypeFile(entry.path);
+            if (!candidate) continue;
+            double bitmap = 0, units = 0;
+            for (int c = 33; c < 127; ++c) {
+                int advance = 0, bearing = 0;
+                const int glyph = stbtt_FindGlyphIndex(&candidate->info, c);
+                if (!glyph || font.glyphs[c].advance <= 0) continue;
+                stbtt_GetGlyphHMetrics(&candidate->info, glyph, &advance, &bearing);
+                bitmap += font.glyphs[c].advance;
+                units += advance;
+            }
+            if (bitmap <= 0 || units <= 0) continue;
+            const float scale = (float)(bitmap / units);
+            double error = 0;
+            for (int c = 33; c < 127; ++c) {
+                int advance = 0, bearing = 0;
+                const int glyph = stbtt_FindGlyphIndex(&candidate->info, c);
+                if (!glyph || font.glyphs[c].advance <= 0) continue;
+                stbtt_GetGlyphHMetrics(&candidate->info, glyph, &advance, &bearing);
+                error += std::fabs(advance * scale - font.glyphs[c].advance);
+            }
+            error /= bitmap;
+            int bx0, by0, bx1, by1;
+            if (!stbtt_GetCodepointBox(&candidate->info, 'H', &bx0, &by0, &bx1, &by1)) continue;
+            const float capRatio = by1 * scale / capHeight;
+            if (entry.own) {
+                if (capRatio < 0.5f || capRatio > 2.f) continue;
+                best = candidate;
+                bestError = -1;
+                bestScale = scale;
+                continue;
+            }
+            if (capRatio < 0.8f || capRatio > 1.25f || error >= bestError) continue;
+            best = candidate;
+            bestError = (float)error;
+            bestScale = scale;
+        }
+    }
+    if (!best) return;
+    font.trueType = best;
+    font.trueTypeScale = bestScale;
+    font.baseline = baseline;
+    for (int c = 0; c < 256; ++c) {
+        font.trueTypeAdvance[c] = font.glyphs[c].advance;
+        const int unicode = AnsiToUnicode(c);
+        const int glyph = c >= 32 && unicode ? stbtt_FindGlyphIndex(&best->info, unicode) : 0;
+        if (!glyph) continue;
+        int advance = 0, bearing = 0;
+        stbtt_GetGlyphHMetrics(&best->info, glyph, &advance, &bearing);
+        font.trueTypeAdvance[c] = advance * bestScale;
+    }
+    LogInfo("sharp text: %s %d from %s (%s)", face.c_str(), font.nominal > 0 ? font.nominal : (int)font.size,
+            best->path.c_str(), bestError < 0 ? "Reborn/fonts" : "the system's");
+}
+
+const UiFont::SharpAtlas* Ui::Sharp(const UiFont& font, float pixelsPerUnit) {
+    // drawn for steps of 2^(1/16) (4 %): a resolution or HUD size gets its own, a growing headline a few
+    const float wanted = std::clamp(pixelsPerUnit, 0.5f, 4.f);
+    const float step = std::pow(2.f, std::ceil(std::log2(wanted) * 16.f - 1e-3f) / 16.f);
+    UiFont::SharpAtlas* larger = nullptr;
+    UiFont::SharpAtlas* largest = nullptr;
+    for (auto& atlas : font.sharp) {
+        if (std::fabs(atlas->pixelsPerUnit - step) < 1e-3f) return atlas.get();
+        if (atlas->pixelsPerUnit >= wanted && (!larger || atlas->pixelsPerUnit < larger->pixelsPerUnit)) larger = atlas.get();
+        if (!largest || atlas->pixelsPerUnit > largest->pixelsPerUnit) largest = atlas.get();
+    }
+    if (font.sharp.size() >= 16) return larger ? larger : largest;   // an animated size: reuse
+
+    auto atlas = std::make_unique<UiFont::SharpAtlas>();
+    atlas->pixelsPerUnit = step;
+    const stbtt_fontinfo& info = font.trueType->info;
+    const float pixelScale = font.trueTypeScale * step;   // pixels per font unit
+    constexpr int kPad = 1;
+    struct Box { int glyph = 0, x0 = 0, y0 = 0, w = 0, h = 0, px = 0, py = 0; };
+    Box boxes[256];
+    long area = 0;
+    for (int c = 32; c < 256; ++c) {
+        const int unicode = AnsiToUnicode(c);
+        Box& b = boxes[c];
+        b.glyph = unicode ? stbtt_FindGlyphIndex(&info, unicode) : 0;
+        if (!b.glyph) continue;
+        int x1, y1;
+        stbtt_GetGlyphBitmapBox(&info, b.glyph, pixelScale, pixelScale, &b.x0, &b.y0, &x1, &y1);
+        b.w = std::max(0, x1 - b.x0);
+        b.h = std::max(0, y1 - b.y0);
+        area += (long)(b.w + 2 * kPad) * (b.h + 2 * kPad);
+    }
+    int width = 256;
+    while (width < 4096 && (long)width * width < area * 2) width *= 2;
+    int x = 0, y = 0, rowHeight = 0;
+    for (int c = 32; c < 256; ++c) {   // shelf packing
+        Box& b = boxes[c];
+        if (!b.glyph || !b.w || !b.h) continue;
+        if (x + b.w + 2 * kPad > width) {
+            x = 0;
+            y += rowHeight;
+            rowHeight = 0;
+        }
+        b.px = x;
+        b.py = y;
+        x += b.w + 2 * kPad;
+        rowHeight = std::max(rowHeight, b.h + 2 * kPad);
+    }
+    const int height = std::max(1, y + rowHeight);
+    std::vector<uint8_t> pixels((size_t)width * height, 0);
+    for (int c = 32; c < 256; ++c) {
+        const Box& b = boxes[c];
+        UiFont::SharpGlyph& g = atlas->glyphs[c];
+        if (!b.glyph) continue;
+        g.ok = true;
+        if (!b.w || !b.h) continue;   // a space
+        stbtt_MakeGlyphBitmap(&info, &pixels[(size_t)(b.py + kPad) * width + b.px + kPad], b.w, b.h, width, pixelScale,
+                              pixelScale, b.glyph);
+        g.u0 = (float)b.px / width;
+        g.v0 = (float)b.py / height;
+        g.u1 = (float)(b.px + b.w + 2 * kPad) / width;
+        g.v1 = (float)(b.py + b.h + 2 * kPad) / height;
+        g.left = (float)(b.x0 - kPad) / step;
+        g.top = font.baseline + (float)(b.y0 - kPad) / step;
+        g.width = (float)(b.w + 2 * kPad) / step;
+        g.height = (float)(b.h + 2 * kPad) / step;
+    }
+    atlas->width = width;
+    atlas->height = height;
+    glGenTextures(1, &atlas->texture);
+    glBindTexture(GL_TEXTURE_2D, atlas->texture);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, width, height, 0, GL_RED, GL_UNSIGNED_BYTE, pixels.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    font.sharp.push_back(std::move(atlas));
+    return font.sharp.back().get();
 }
 
 UiFont* Ui::Font(const std::string& face, int size) {
@@ -245,7 +476,7 @@ UiFont* Ui::Font(const std::string& face, int size) {
         if (available > 0 && (best < 0 || std::abs(available - size) < std::abs(best - size))) best = available;
     }
     std::unique_ptr<UiFont> font;
-    if (best > 0) font = LoadFont(directory + std::to_string(best) + ".mmf");
+    if (best > 0) font = LoadFont(directory + std::to_string(best) + ".mmf", face);
     if (font) font->nominal = best;
     if (!font) LogWarn("font not found: %s", key.c_str());
     return mFonts.emplace(key, std::move(font)).first->second.get();
@@ -339,7 +570,7 @@ float Ui::TextWidth(const UiFont* font, const std::string& text, float scale) co
 float Ui::TextWidthRaw(const UiFont* font, const std::string& text, float scale) const {
     if (!font) return 0;
     float width = 0;
-    for (unsigned char ch : text) width += font->glyphs[ch].advance * scale;
+    for (unsigned char ch : text) width += Advance(*font, ch) * scale;
     return width;
 }
 
@@ -349,6 +580,24 @@ void Ui::Text(const UiFont* font, const std::string& text, float x, float y, UiC
 
 void Ui::TextRaw(const UiFont* font, const std::string& text, float x, float y, UiColor color, float scale) {
     if (!font) return;
+    if (mSharpText && font->trueType) {
+        const UiFont::SharpAtlas* atlas = Sharp(*font, mScale * scale);
+        for (unsigned char ch : text) {
+            const UiFont::SharpGlyph& s = atlas->glyphs[ch];
+            if (s.ok && s.width > 0) {
+                // on whole screen pixels: the letters are drawn for them
+                const float px = std::round(ToPixelX(x + s.left * scale)), py = std::round(ToPixelY(y + s.top * scale));
+                Quad(atlas->texture, ToCanvasX(px), ToCanvasY(py), s.width * scale, s.height * scale, s.u0, s.v0, s.u1,
+                     s.v1, color, true);
+            } else if (!s.ok && ch != ' ') {
+                const UiFont::Glyph& g = font->glyphs[ch];
+                Quad(font->texture, x, y, (g.u1 - g.u0) * font->atlasWidth * scale, (g.v1 - g.v0) * font->atlasHeight * scale,
+                     g.u0, g.v0, g.u1, g.v1, color, true);
+            }
+            x += font->trueTypeAdvance[ch] * scale;
+        }
+        return;
+    }
     for (unsigned char ch : text) {
         const UiFont::Glyph& g = font->glyphs[ch];
         if (ch != ' ') {

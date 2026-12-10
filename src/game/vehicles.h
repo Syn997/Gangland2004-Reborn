@@ -44,6 +44,9 @@ struct VehicleType {
     float exhaustGravity = -3.f, exhaustDecay = 2.f, exhaustRaise = 0.3f;
     bool exhaustVertical = false;
     // measured from the model
+    // [GameLogic] Armor / CollisionArmor (0x4d3540): the share of a hit / crash a car takes; [Visual] SmokePos
+    float armor = 1.f, collisionArmor = 0.2f;
+    Vec3 smokePosition{1.5f, 1.f, 0.f};
     float wheelRadius = 0.36f;
     Vec3 frontLeftPivot, frontRightPivot, rearPivot;
     float halfLength = 2.4f, halfWidth = 1.f;

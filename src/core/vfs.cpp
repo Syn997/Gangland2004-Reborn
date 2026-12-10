@@ -168,6 +168,18 @@ std::vector<std::string> Vfs::List(const std::string& prefix) const {
     return result;
 }
 
+std::string Vfs::Resolve(const std::string& path) const {
+    const std::string key = Normalize(path);
+    for (const auto& [from, to] : mRedirects) {
+        const bool folder = !from.empty() && from.back() == '/';
+        if (folder ? StartsWith(key, from) : key == from) {
+            const std::string moved = folder ? to + key.substr(from.size()) : to;
+            if (LookupLayers(moved, nullptr)) return moved;
+        }
+    }
+    return LookupLayers(key, nullptr) ? key : std::string();
+}
+
 std::string Vfs::Origin(const std::string& path) const {
     const Layer* layer = nullptr;
     const Source* src = Lookup(Normalize(path), &layer);

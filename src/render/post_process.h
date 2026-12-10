@@ -17,6 +17,13 @@
 //
 //  The original's colours are kept: no tone curve, no colour grade - only the occlusion darkens and the
 //  bloom adds. The HUD portraits and the shop's models are drawn without it.
+//
+//  Milestone M.2 / M.4, the modern looks (ModernPost): the scene is linear light and its alpha says how much an
+//  opaque surface mirrors; then
+//      volume      half size: the light in the air - the sun through the shadow map (shafts) and the lamps, along
+//                  each view ray through the haze and the ground fog
+//      composite   occlusion, reflections in the wet (screen space), the light in the air, bloom, exposure and the
+//                  tone curve (Modern: the original's mood with a soft shoulder; Cinematic: ACES and a film grade)
 // =====================================================================================================
 #pragma once
 
@@ -25,6 +32,20 @@
 #include "render/shader.h"
 
 namespace reborn {
+
+/// What the modern looks' passes need of the frame (milestone M.2).
+struct ModernPost {
+    int grade = 1;                     // 1 modern, 2 cinematic
+    Mat4 viewProj = Mat4::Identity();  // the camera's (the scene's size)
+    Vec3 eye;
+    GLuint shadowMap = 0;              // the sun's (compare texture); 0 = no shadows
+    Mat4 shadowViewProj = Mat4::Identity();
+    Vec3 sunDirection{0, -1, 0}, sunColor;   // linear
+    float medium[4] = {0, 0, 5, 1};    // haze per metre, ground fog, its height, strength
+    int lightCount = 0;                // the nearest lamps (for their halos)
+    float lightPosition[64] = {}, lightColor[64] = {};
+    float exposure = 1.f;
+};
 
 class PostProcess {
 public:
@@ -43,7 +64,7 @@ public:
     /// Resolves, adds occlusion and bloom, and draws the result onto the window (framebuffer 0).
     /// `projection` is the camera's (for rebuilding positions from depth).
     /// `occlusion` / `glow`: the effects switched on (milestone G.7: one setting each).
-    void Finish(const Mat4& projection, bool occlusion = true, bool glow = true);
+    void Finish(const Mat4& projection, bool occlusion = true, bool glow = true, const ModernPost* modern = nullptr);
 
     static constexpr int kSamples = 4;
 
@@ -53,6 +74,14 @@ private:
     void Fullscreen(ShaderProgram& program, GLuint framebuffer, int width, int height);
 
     ShaderProgram mSsao, mBright, mBlur, mComposite, mEasu, mRcas;
+    ShaderProgram mVolume, mCompositeModern;   // milestone M.2
+    bool mCanModern = false;
+    GLuint mVolumeFbo = 0, mVolumeTexture = 0;   // half size
+public:
+    bool CanModern() const { return mCanModern; }
+    /// Binds the scene buffer again (after drawing elsewhere in the middle of the scene: the lamps' shadows).
+    void BindScene() const { glBindFramebuffer(GL_FRAMEBUFFER, mSceneFbo); glViewport(0, 0, mWidth, mHeight); }
+private:
     bool mCanUpscale = false;
     int mOutWidth = 0, mOutHeight = 0;
     GLuint mLowFbo = 0, mLowColor = 0;    // the composite at the scene's size (upscaled from)

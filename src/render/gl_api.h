@@ -112,6 +112,10 @@ typedef void(APIENTRY* RebornPfnGetFloatv)(GLenum name, GLfloat* data);
     X(PFNGLVERTEXATTRIBDIVISORPROC,          glVertexAttribDivisor)         \
     X(PFNGLDRAWELEMENTSINSTANCEDPROC,        glDrawElementsInstanced)       \
     X(PFNGLTEXBUFFERPROC,                    glTexBuffer)                   \
+    X(PFNGLBLENDFUNCSEPARATEPROC,            glBlendFuncSeparate)           \
+    X(PFNGLTEXIMAGE3DPROC,                   glTexImage3D)                  \
+    X(PFNGLFRAMEBUFFERTEXTURELAYERPROC,      glFramebufferTextureLayer)     \
+    X(PFNGLUNIFORM1IVPROC,                   glUniform1iv)                  \
     /* textures and framebuffers */                                         \
     X(PFNGLACTIVETEXTUREPROC,                glActiveTexture)               \
     X(PFNGLCOMPRESSEDTEXIMAGE2DPROC,         glCompressedTexImage2D)        \
@@ -200,6 +204,10 @@ REBORN_GL_OPTIONAL(REBORN_GL_DECLARE)
 #define glVertexAttribDivisor      reborn_glVertexAttribDivisor
 #define glDrawElementsInstanced    reborn_glDrawElementsInstanced
 #define glTexBuffer                reborn_glTexBuffer
+#define glBlendFuncSeparate        reborn_glBlendFuncSeparate
+#define glTexImage3D               reborn_glTexImage3D
+#define glFramebufferTextureLayer  reborn_glFramebufferTextureLayer
+#define glUniform1iv               reborn_glUniform1iv
 #define glActiveTexture            reborn_glActiveTexture
 #define glCompressedTexImage2D     reborn_glCompressedTexImage2D
 #define glGenFramebuffers          reborn_glGenFramebuffers

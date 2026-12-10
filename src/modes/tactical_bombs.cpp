@@ -202,6 +202,19 @@ void TacticalMode::BombExploded(const World::TimeBomb& bomb) {
     else if (bomb.family == kPlayerFamily) Say(TrF("%1 is destroyed", {Tr(name)}));
 }
 
+void TacticalMode::DoorsInUse(const std::vector<Vec3>& doors, const std::vector<uint8_t>& has, std::vector<uint8_t>& open) const {
+    // polish milestone: a street door stands open while somebody is within 1.4 m of it (Reborn's rule; the original
+    // plays dooropening / doorclosing.wav for whoever walks through, 0x5776e0 / 0x5788e0)
+    open.assign(doors.size(), 0);
+    constexpr float kReach = 1.4f;
+    for (const Agent& a : mWorld.Agents()) {
+        if (!a.alive || a.removed || a.InVehicle()) continue;
+        for (size_t i = 0; i < doors.size(); ++i)
+            if (has[i] && !open[i] && std::fabs(a.position.x - doors[i].x) < kReach && std::fabs(a.position.z - doors[i].z) < kReach)
+                open[i] = 1;
+    }
+}
+
 void TacticalMode::AppendRuins(std::vector<int>& out) const {
     if (!mEconomy.Ready()) return;
     for (const Business& b : mEconomy.Businesses()) {

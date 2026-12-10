@@ -251,7 +251,7 @@ void World::TryEnterVehicle(Agent& agent) {
     constexpr int kMaxRetries = 3;       // the car was still rolling: walk after it again
     Car* car = FindCar(agent.boardingVehicleId);
     agent.boardingVehicleId = 0;
-    if (!car || (int)car->passengers.size() >= car->seats) return;
+    if (!car || car->wrecked || car->burnLeft > 0 || (int)car->passengers.size() >= car->seats) return;
     if (DistanceXZ(agent.position, DoorPosition(*car)) > kReach) {
         if (agent.boardRetries++ < kMaxRetries && DistanceXZ(agent.position, car->vehicle.position) < 30.f) {
             agent.path = mNav.FindPath(agent.position, DoorPosition(*car));
@@ -364,6 +364,7 @@ void World::Update(float dt) {
     probe::Mark("people");
     for (Car& c : mCars) {
         UpdateCar(c, dt);
+        UpdateCarDamage(c, dt);
         UpdateCarObstacle(c, dt);
         UpdateCarSound(c);
     }
@@ -379,6 +380,86 @@ void World::Update(float dt) {
         driver->fleeing = true;
     }
     mDriversToSpawn.clear();
+}
+
+void World::DamageCar(Car& car, float amount, Agent* by) {
+    if (car.wrecked || car.burnLeft > 0 || amount <= 0) return;
+    car.health -= amount * (car.vehicle.type ? car.vehicle.type->armor : 1.f);
+    if (car.health > 0) return;
+    car.health = 0;
+    car.burnLeft = 6.f;
+    car.traffic = false;
+    car.engineOn = false;
+    if (car.npcDriver) {   // the traffic car's own driver gets out and runs
+        car.npcDriver = false;
+        mDriversToSpawn.push_back(DoorPosition(car));
+    }
+    std::vector<int> riders = car.passengers;
+    Unload(car);
+    for (int id : riders)
+        if (Agent* a = FindAgent(id); a && a->alive) Damage(*a, 30.f, by);   // they get out singed
+    PlaySoundAt("data/sound/vehicle/fire.wav", car.vehicle.position, SoundKind::Attack, 1.f, false);
+    ScareCivilians(car.vehicle.position, 20.f);
+    LogInfo("car %d is on fire", car.id);
+}
+
+void World::UpdateCarDamage(Car& car, float dt) {
+    Vehicle& v = car.vehicle;
+    if (!v.type) return;
+    // a crash: the car lost a lot of speed at once (driven cars only; traffic brakes in time)
+    const float lost = std::fabs(car.lastSpeed) - std::fabs(v.speed);
+    if (!car.traffic && !car.wrecked && lost > 4.f && mClock - car.crashSoundAt > 1.f) {
+        car.crashSoundAt = mClock;
+        const char* crash = lost > 8.f ? "data/sound/vehicle/car_crash3.wav" : lost > 6.f ? "data/sound/vehicle/car_crash2.wav"
+                                                                                          : "data/sound/vehicle/car_crash1.wav";
+        PlaySoundAt(crash, v.position, SoundKind::Attack, 1.f, false);
+        DamageCar(car, lost * lost * 4.f * v.type->collisionArmor / std::max(0.05f, v.type->armor));
+    }
+    // skidding: a driven car turning hard at speed
+    if (!car.traffic && std::fabs(v.speed) > 6.f && std::fabs(v.steerAngle) > v.type->maxSteerAngle * 0.5f &&
+        mClock - car.skidSoundAt > 2.f) {
+        car.skidSoundAt = mClock;
+        PlaySoundAt("data/sound/vehicle/car_wheels.wav", v.position, SoundKind::Engine, 1.f, false);
+    }
+    car.lastSpeed = v.speed;
+    if (car.wrecked) return;
+    const Vec3 smoke = v.position + Vec3(0, v.type->smokePosition.y, 0) + v.Forward() * v.type->smokePosition.x;
+    const bool seen = DistanceXZ(v.position, mListener) < 70.f;
+    if (car.burnLeft > 0) {
+        car.burnLeft -= dt;
+        Random& dice = mParticles.Dice();
+        if (seen && dice.Chance(0.7f)) mParticles.Emit(particles::RuinFire(), smoke + Vec3(dice.Range(-0.6f, 0.6f), 0, dice.Range(-0.6f, 0.6f)),
+                                                        Vec3(0, 0.6f, 0), dice.Range(0.5f, 0.9f));
+        if (seen && dice.Chance(0.3f)) mParticles.Emit(particles::RuinSmoke(), smoke + Vec3(0, 0.6f, 0), Vec3(0, 1.f, 0), 0.8f);
+        if (car.burnLeft > 0) return;
+        // it explodes (0x4d6aa0): the blast hurts whoever stands near, the wreck stays
+        car.wrecked = true;
+        car.burnLeft = -1;
+        v.tint = Vec3(0.12f, 0.11f, 0.1f);
+        mBlasts.push_back({v.position, 5.f, 0.f});
+        EmitBlastParticles(v.position, 5.f, false);
+        mRuinFires.push_back({v.position, 2.f});
+        PlaySoundAt("data/sound/vehicle/explosion.wav", v.position, SoundKind::Attack, 30.f, false);
+        ScareCivilians(v.position, 30.f);
+        std::vector<std::pair<int, float>> hit;
+        mGrid.ForEachNear(v.position.x, v.position.z, 5.f, [&](Agent& a) {
+            if (!a.alive || a.removed || a.InVehicle()) return;
+            const float d = DistanceXZ(a.position, v.position);
+            if (d < 5.f) hit.push_back({a.id, (5.f - d) * 120.f});
+        });
+        for (const auto& [id, amount] : hit)
+            if (Agent* a = FindAgent(id)) Damage(*a, amount, nullptr);
+        for (Car& other : mCars)   // a chain reaction for cars parked close
+            if (&other != &car && DistanceXZ(other.vehicle.position, v.position) < 4.f) DamageCar(other, 400.f);
+        LogInfo("car %d explodes", car.id);
+        return;
+    }
+    // badly damaged: it smokes
+    if (seen && car.health < 400.f) {
+        car.smokeDue += dt * (car.health < 200.f ? 8.f : 3.f);
+        for (; car.smokeDue >= 1.f; car.smokeDue -= 1.f)
+            mParticles.Emit(particles::RuinSmoke(), smoke, Vec3(0, 1.2f, 0), car.health < 200.f ? 0.9f : 0.6f);
+    }
 }
 
 void World::UpdateCarObstacle(Car& car, float dt) {
@@ -851,6 +932,10 @@ void World::UpdateCarSound(Car& car) {
 
 void World::UpdateCar(Car& car, float dt) {
     Vehicle& v = car.vehicle;
+    if (car.wrecked || car.burnLeft > 0) {   // a burning car or a wreck does not drive
+        v.speed = 0;
+        return;
+    }
     if (car.routeIndex >= car.route.size() || !car.HasDriver()) {
         if (car.traffic && car.routeIndex >= car.route.size()) PlanTrafficRoute(car);
         if (car.routeIndex >= car.route.size() || !car.HasDriver()) {   // nowhere to go: roll to a stop
@@ -1066,7 +1151,8 @@ void World::StampTrails(Renderer& renderer) {
         }
         const Vec3 dir = step * (1.f / d), side(-dir.z, 0, dir.x);
         a.printLeft = !a.printLeft;
-        renderer.StampTrail(a.position + side * (a.printLeft ? 0.11f : -0.11f), dir, 0.15f, 0.07f, 210);
+        // a shoe print: 0.28 x 0.11 m, so it reads as a print at the track map's 0.1 m texels (not a dot)
+        renderer.StampTrail(a.position + side * (a.printLeft ? 0.12f : -0.12f), dir, 0.28f, 0.11f, 210);
         a.lastPrint = a.position;
     }
     for (Car& c : mCars) {
@@ -1235,7 +1321,7 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
         }
     for (const Crate& c : mCrates) {
         // a money bag lies on its side, 7.5 cm up (0x488a40: RotateZ -pi/2, +0.075)
-        const GpuModel* model = renderer.Models().Get(c.money > 0 ? kMoneyBagModel : kCrateModel);
+        const GpuModel* model = renderer.Models().Get(!c.model.empty() ? c.model : c.money > 0 ? kMoneyBagModel : kCrateModel);
         if (!model) continue;
         DynamicDraw d;
         d.model = model;

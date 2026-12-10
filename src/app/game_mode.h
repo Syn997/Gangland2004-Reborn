@@ -35,6 +35,9 @@ class Ui;
 struct RenderSettings;
 struct RtsCamera;
 struct Scenario;
+namespace hof {
+struct GameRecord;
+}
 
 /// In-game time of day.
 struct GameClock {
@@ -99,6 +102,10 @@ public:
     virtual void AppendViewers(std::vector<Vec3>& out) const { (void)out; }
     /// Buildings blown up (milestone 9D.9): drawn as burnt-out shells.
     virtual void AppendRuins(std::vector<int>& out) const { (void)out; }
+    /// Polish milestone: whether somebody stands in each door (doors[i] valid where has[i]); fills `open`.
+    virtual void DoorsInUse(const std::vector<Vec3>& doors, const std::vector<uint8_t>& has, std::vector<uint8_t>& open) const {
+        (void)doors; (void)has; (void)open;
+    }
 
     // --- saving (see game/save_game.h). A mode that can be saved restores itself in Start() from
     //     ctx.restore, which holds everything it wrote in WriteSave().
@@ -114,6 +121,16 @@ public:
     virtual float PlayTime() const { return 0; }
     /// The experience of the player's hero (the capo) right now, -1 if the mode has none (campaign profile).
     virtual int HeroExperience() const { return -1; }
+    /// Milestone 12: the capo's wife (character type, empty if none) and grown children (type, XP) at the end of a
+    /// chapter, carried into the next one. False if the mode has no family.
+    /// Super units the scripts unlocked in this game (world.addunlockedsuperunit; the challenges' rewards).
+    virtual std::vector<std::string> UnlockedSuperUnits() const { return {}; }
+    virtual bool CarriedFamily(std::string& spouseType, std::vector<std::pair<std::string, int>>& children) const {
+        (void)spouseType; (void)children; return false;
+    }
+    /// Milestone 10.5: the game's statistics for the Hall of Fame (game/hall_of_fame.h), asked when the game stops
+    /// (like gangland.exe's Game::StopGame); false if the mode keeps none (only skirmishes do).
+    virtual bool GameStatistics(hof::GameRecord& out) const { (void)out; return false; }
 };
 
 class GameModeRegistry {

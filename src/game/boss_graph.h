@@ -11,7 +11,9 @@
 //      ExtraArguments = CheckOtherFamilies: 1                         handed to the script (arg[1])
 //      Edge01_1       = ( Target = Mission2_1, Weight = 0.9, Locked = false )   the next jobs, by weight
 //
-//  The first section after [Graph] is the first job; a job without edges ends the chain.
+//  The first job is the one no edge leads to (gangland.exe: the graph's root). Every job is played once per game;
+//  after a job without a playable next job the boss goes back along the path to an earlier job and offers another
+//  of its branches (EventEngine 0x5a1a20 / 0x5a1da0); when none is left the chain is over.
 // =====================================================================================================
 #pragma once
 
@@ -41,6 +43,8 @@ public:
     const BossJob* Find(const std::string& id) const;
     /// The next job after `job`, picked by the edge weights (null: the chain is over).
     const BossJob* Next(const BossJob& job, Random& random) const;
+    /// gangland.exe 0x5a1a20: among the open edges, the one with the highest random(0..1) x weight / max weight.
+    static const BossJob::Edge* Pick(const std::vector<const BossJob::Edge*>& edges, Random& random);
     const std::string& Name() const { return mName; }
 
 private:

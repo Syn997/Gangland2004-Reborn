@@ -1,0 +1,66 @@
+# ======================================================================================================
+#  third_party/CMakeLists.txt - libraries shipped with the source (see README.md in this folder)
+# ======================================================================================================
+#  Targets:
+#    reborn::sdl2      SDL 2.30 (window, input, audio, OpenGL context) - vendored, or the system's
+#    reborn::sdl2main  SDL's WinMain shim (Windows only; empty elsewhere)
+#    reborn::lua50     Lua 5.0.x patched to load Gangland's 32-bit bytecode
+#    reborn::stb       stb_image + stb_vorbis + stb_truetype + stb_dxt + stb_image_write
+# ======================================================================================================
+
+# ---------------------------------------------------------------------------------------------- SDL2
+option(REBORN_USE_SYSTEM_SDL2 "Link the SDL2 installed on the system instead of the vendored copy" OFF)
+
+add_library(reborn_sdl2 INTERFACE)
+add_library(reborn_sdl2main INTERFACE)
+
+if(REBORN_USE_SYSTEM_SDL2)
+    find_package(SDL2 CONFIG REQUIRED)
+    if(TARGET SDL2::SDL2)
+        target_link_libraries(reborn_sdl2 INTERFACE SDL2::SDL2)
+    else()
+        target_link_libraries(reborn_sdl2 INTERFACE SDL2::SDL2-static)
+    endif()
+    if(TARGET SDL2::SDL2main)
+        target_link_libraries(reborn_sdl2main INTERFACE SDL2::SDL2main)
+    endif()
+else()
+    # static library: the game is a single executable without SDL2.dll next to it
+    set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+    set(SDL_STATIC ON CACHE BOOL "" FORCE)
+    set(SDL_TEST OFF CACHE BOOL "" FORCE)
+    set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+    set(SDL2_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
+    set(SDL2_DISABLE_UNINSTALL ON CACHE BOOL "" FORCE)
+    add_subdirectory(SDL2 EXCLUDE_FROM_ALL)
+    target_link_libraries(reborn_sdl2 INTERFACE SDL2::SDL2-static)
+    if(TARGET SDL2::SDL2main)
+        target_link_libraries(reborn_sdl2main INTERFACE SDL2::SDL2main)
+    endif()
+endif()
+
+add_library(reborn::sdl2 ALIAS reborn_sdl2)
+add_library(reborn::sdl2main ALIAS reborn_sdl2main)
+
+# ---------------------------------------------------------------------------------------------- Lua 5.0
+# Everything except the stand-alone interpreter (lua.c / luac.c are not shipped here).
+file(GLOB LUA50_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/lua-5.0/*.c)
+add_library(reborn_lua50 STATIC ${LUA50_SOURCES})
+target_include_directories(reborn_lua50 SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/lua-5.0)
+set_target_properties(reborn_lua50 PROPERTIES C_STANDARD 99 LINKER_LANGUAGE C)
+if(MSVC)
+    target_compile_options(reborn_lua50 PRIVATE /W0)
+else()
+    target_compile_options(reborn_lua50 PRIVATE -w)
+endif()
+add_library(reborn::lua50 ALIAS reborn_lua50)
+
+# ---------------------------------------------------------------------------------------------- stb
+add_library(reborn_stb STATIC ${CMAKE_CURRENT_SOURCE_DIR}/stb/stb_implementation.c)
+target_include_directories(reborn_stb SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/stb)
+if(MSVC)
+    target_compile_options(reborn_stb PRIVATE /W0)
+else()
+    target_compile_options(reborn_stb PRIVATE -w)
+endif()
+add_library(reborn::stb ALIAS reborn_stb)

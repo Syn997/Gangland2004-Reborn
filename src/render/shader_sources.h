@@ -31,6 +31,14 @@ extern const char* const kCrowdVertex;
 extern const char* const kCrowdShadowVertex;
 /// kLitFragment with uColor / uEmissive taken from the vertex shader (per man) instead of uniforms.
 const char* InstancedLitFragment();
+/// Milestone M.2: the same source for the modern look (#version 450, MODERN defined).
+const char* Modern(const char* source);
+extern const char* const kPointShadowVertex;            // milestone M.5: the lamps' depth cubes
+extern const char* const kCharacterPointShadowVertex;
+extern const char* const kCrowdPointShadowVertex;
+extern const char* const kPointShadowFragment;
+extern const char* const kVolumeFragment;            // light in the air (post_process.cpp)
+extern const char* const kCompositeModernFragment;   // reflections, the light in the air, the tone curve
 // Milestone G.6, the remastered look (render/post_process.h): a full-screen triangle and its passes.
 extern const char* const kFullscreenVertex;
 extern const char* const kSsaoFragment;

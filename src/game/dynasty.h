@@ -85,6 +85,8 @@ public:
     enum class Kind { None, Seductive, Intellectual, Sporty };
     /// "SPOUSESEDUCTIVE" -> Kind::Seductive ... (Kind::None for anything else)
     static Kind KindOfType(const std::string& characterType);
+    /// The man a child type grows into (BOYENFORCER -> FAMILYHENCHMAN ...).
+    static std::string GrownTypeOf(const std::string& childType);
     static int BasePrice(Kind kind);   // 8000 / 5000 / 3000
 
     struct Beauty {

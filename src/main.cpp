@@ -14,6 +14,7 @@
 #include "app/app.h"
 #include "app/command_line.h"
 #include "app/dev_tools.h"
+#include "app/texture_upscale.h"
 #include "core/log.h"
 #include "core/mod_manager.h"
 #include "core/vfs.h"
@@ -76,6 +77,10 @@ void ReportMissingGame(bool showDialog) {
 
 int main(int argc, char** argv) {
     AppOptions options = ParseCommandLine(argc, argv);
+    // milestone R: Reborn draws every pixel of a Full HD or 4K screen itself. Without this Windows (display scaling
+    // 125 % / 150 % ...) hands it a smaller desktop and blows the picture up, blurred.
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_SCALING, "0");
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
@@ -98,6 +103,7 @@ int main(int argc, char** argv) {
 
     if (options.luaTest) return LuaSelfTest() == 0 ? 0 : 2;
     if (!options.dumpNavPath.empty()) return DumpNavGrid(options);
+    if (options.upscaleTextures) return UpscaleTextures(options);
     if (options.listBuildings) return ListBuildings(options);
     if (options.checkDoors) return CheckDoors(options);
     if (!options.modelInfo.empty()) return ModelInfo(options);

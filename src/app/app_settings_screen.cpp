@@ -1,8 +1,10 @@
 // app/app_settings_screen.cpp - the settings screen (see app.h and app/settings.h)
 //
 // One page in three groups, every row a selector ("< value >") or a slider:
-//   DISPLAY   display mode, resolution, VSync, frame limit, FPS counter
-//   GRAPHICS  shadows, building cut-away
+//   DISPLAY   display mode, resolution (the screen's own marked native), VSync, frame limit, FPS counter
+//   INTERFACE HUD size, sharp text, language
+//   GRAPHICS  the look (Classic / Modern, the film look), weather, HD textures, open building under cursor, render
+//             scale - release polish: the effects are no longer switched one by one
 //   AUDIO     music and effects volume
 // Changes apply immediately. A new display mode or resolution has to be confirmed within 15 seconds,
 // otherwise it is reverted (in case the screen went black). Settings are written when leaving.
@@ -73,7 +75,14 @@ void App::DrawSettings() {
     const std::vector<Resolution> resolutions = AvailableResolutions(mWindow);
     char resolutionText[32];
     std::snprintf(resolutionText, sizeof(resolutionText), "%d x %d", mSettings.resolution.width, mSettings.resolution.height);
-    if (int step = mUi->Selector("Resolution", borderless ? "Desktop" : resolutionText, x, y, w, rowH, !borderless)) {
+    const Resolution desktop = DesktopResolution(mWindow);
+    std::string resolutionValue = resolutionText;
+    if (mSettings.resolution == desktop) resolutionValue += Tr(" (native)");
+    if (borderless && desktop.width > 0) {   // borderless always shows the desktop's own size
+        std::snprintf(resolutionText, sizeof(resolutionText), "%d x %d", desktop.width, desktop.height);
+        resolutionValue = Tr("Desktop") + " " + resolutionText;
+    }
+    if (int step = mUi->Selector("Resolution", resolutionValue, x, y, w, rowH, !borderless)) {
         // largest first in the list, so "right" goes to the next smaller one
         auto it = std::find(resolutions.begin(), resolutions.end(), mSettings.resolution);
         int index = it == resolutions.end() ? 0 : (int)(it - resolutions.begin());
@@ -106,54 +115,49 @@ void App::DrawSettings() {
     x = kRight;
     y = kTop;
     heading("GRAPHICS");
-    if (mUi->Selector("Shadows", OnOff(mSettings.shadows), x, y, w, rowH)) {
-        mSettings.shadows = !mSettings.shadows;
-        mRenderSettings.shadows = mSettings.shadows;
+    // release polish: the look is one switch - Classic (the original's renderer) or Modern (everything Reborn adds);
+    // the modern look needs OpenGL 4.5, older cards keep the classic one
+    const bool canModern = mRenderer->RemasterSupported();
+    const bool modern = canModern && mSettings.modernLook;
+    if (mUi->Selector("Look", modern ? "Modern" : "Classic", x, y, w, rowH, canModern) && canModern) {
+        mSettings.modernLook = !mSettings.modernLook;
+        ApplyLook();
     }
     row();
-    if (mUi->Selector("Building cut-away", OnOff(mSettings.cutAway), x, y, w, rowH))
-        mSettings.cutAway = !mSettings.cutAway;
+    if (modern) {   // the modern look's one option: a film grade
+        if (mUi->Selector("Film look", OnOff(mSettings.filmLook), x, y, w, rowH)) {
+            mSettings.filmLook = !mSettings.filmLook;
+            ApplyLook();
+        }
+        row();
+    }
+    // milestone G.10 / G.11: Off, On (fog and rain), Winter (fog and snow)
+    if (mUi->Selector("Weather", mSettings.weather == 2 ? "Winter" : OnOff(mSettings.weather != 0), x, y, w, rowH))
+        mSettings.weather = (mSettings.weather + 1) % 3;
+    row();
+    // milestone M.1: the HD texture pack, once made with UpscaleTextures.bat
+    if (mUi->Selector("HD textures", mTexturePack ? OnOff(mSettings.hdTextures) : "Not made yet", x, y, w, rowH,
+                      mTexturePack != nullptr) && mTexturePack) {
+        mSettings.hdTextures = !mSettings.hdTextures;
+        mRenderer->Textures().SetHd(mSettings.hdTextures);
+    }
     row();
     if (mUi->Selector("Open building under cursor", OnOff(mSettings.cursorOpens), x, y, w, rowH))
         mSettings.cursorOpens = !mSettings.cursorOpens;
     row();
-    // milestone G.6: the remastered look needs OpenGL 4.5; older cards keep the original look
-    const bool canRemaster = mRenderer->RemasterSupported();
-    if (mUi->Selector("Look", canRemaster && mSettings.remaster ? "Remaster" : "Original", x, y, w, rowH) && canRemaster) {
-        mSettings.remaster = !mSettings.remaster;
-        mRenderSettings.remaster = mSettings.remaster;
-    }
-    row();
-    // milestone G.10: morning fog and rain (both looks)
-    // G.11: Off, On (fog and rain), Winter (fog and snow)
-    if (mUi->Selector("Weather", mSettings.weather == 2 ? "Winter" : OnOff(mSettings.weather != 0), x, y, w, rowH))
-        mSettings.weather = (mSettings.weather + 1) % 3;
-    row();
-    // milestone G.7: the remaster's effects one by one (only while it is on)
-    if (canRemaster && mSettings.remaster) {
-        if (mUi->Selector("Smooth edges", OnOff(mSettings.smoothEdges), x, y, w, rowH))
-            mRenderSettings.smoothEdges = mSettings.smoothEdges = !mSettings.smoothEdges;
-        row();
-        if (mUi->Selector("Shading in corners", OnOff(mSettings.occlusion), x, y, w, rowH))
-            mRenderSettings.occlusion = mSettings.occlusion = !mSettings.occlusion;
-        row();
-        if (mUi->Selector("Glow", OnOff(mSettings.glow), x, y, w, rowH))
-            mRenderSettings.glow = mSettings.glow = !mSettings.glow;
-        row();
-        // milestone G.8: the world drawn smaller and upscaled with AMD FSR 1 (for 4K)
-        if (mRenderer->UpscalingSupported()) {
-            static const int kScales[] = {0, 100, 77, 67, 59, 50};
-            int index = 0;
-            for (int i = 0; i < 6; ++i)
-                if (kScales[i] == mSettings.renderScale) index = i;
-            const std::string value = mSettings.renderScale == 0 ? Tr("Auto") : std::to_string(mSettings.renderScale) + "%";
-            if (int step = mUi->Selector("Render scale (FSR)", value, x, y, w, rowH)) {
-                index = (index + (step > 0 ? 1 : 5)) % 6;
-                mSettings.renderScale = kScales[index];
-                mRenderSettings.renderScale = mSettings.renderScale / 100.f;
-            }
-            row();
+    // milestone G.8: the world drawn smaller and upscaled with AMD FSR 1 (for slower cards at 4K; modern look)
+    if (modern && mRenderer->UpscalingSupported()) {
+        static const int kScales[] = {0, 100, 77, 67, 59, 50};
+        int index = 0;
+        for (int i = 0; i < 6; ++i)
+            if (kScales[i] == mSettings.renderScale) index = i;
+        const std::string value = mSettings.renderScale == 0 ? Tr("Auto") : std::to_string(mSettings.renderScale) + "%";
+        if (int step = mUi->Selector("Render scale (FSR)", value, x, y, w, rowH)) {
+            index = (index + (step > 0 ? 1 : 5)) % 6;
+            mSettings.renderScale = kScales[index];
+            mRenderSettings.renderScale = mSettings.renderScale > 0 ? mSettings.renderScale / 100.f : mAutoRenderScale;
         }
+        row();
     }
     // --- interface (left column again)
     x = kLeft;
@@ -163,6 +167,12 @@ void App::DrawSettings() {
     std::snprintf(hudSize, sizeof hudSize, "%d%%", (int)std::lround(mSettings.hudScale * 100));
     if (int step = mUi->Selector("HUD size", hudSize, x, y, w, rowH))   // 75% .. 200% in steps of 25%
         mSettings.hudScale = std::clamp(std::round(mSettings.hudScale * 4 + step) / 4.f, 0.75f, 2.f);
+    row();
+    // milestone R: the game's bitmap fonts redrawn from the system's TrueType fonts at the screen's resolution
+    if (mUi->Selector("Sharp text", OnOff(mSettings.sharpText), x, y, w, rowH)) {
+        mSettings.sharpText = !mSettings.sharpText;
+        mUi->SetSharpText(mSettings.sharpText);
+    }
     row();
     // the language of your game copy (core/localization.h) or the original English
     Localization& language = GetLocalization();
@@ -201,6 +211,7 @@ void App::DrawSettings() {
     if (mUi->Button("RESET", 790, 700, 200, 48))
         Confirm("Reset all settings to their defaults?", [this] {
             mSettings = Settings();
+            UseDesktopDisplay(mSettings);
             ApplySettings(true);
         });
     if (mUi->Button("BACK", 34, 700, 200, 48)) GoBack();

@@ -79,6 +79,7 @@ void NavGrid::Build(const Level& level) {
 
     MarkGroundTiles(level);
     BlockAccessoryFootprints(level);
+    OpenBorder(level);
 
     for (int z = 0; z < mTilesZ; ++z)
         for (int x = 0; x < mTilesX; ++x)
@@ -90,12 +91,14 @@ void NavGrid::Build(const Level& level) {
 void NavGrid::MarkGroundTiles(const Level& level) {
     const TileCatalog& catalog = level.Catalog();
     const int cellsPerTile = (int)(kTileSize / kCellSize);
+    // per tile: walkable ground, and the red crosses that mark the border of the district
+    std::vector<uint8_t> ground((size_t)mTilesX * mTilesZ, 0), cross((size_t)mTilesX * mTilesZ, 0);
     for (const FmpTile& t : level.Map().tiles) {
         if (t.tx < 0 || t.ty < 0 || t.tx >= mTilesX || t.ty >= mTilesZ) continue;
         mTileHeight[t.ty * mTilesX + t.tx] = t.height;
         if (t.IsBuilding()) continue;
 
-        // the ground object decides the cost; red crosses mark tiles the designers closed off
+        // the ground object decides the cost
         bool hasGround = false, redCross = false;
         int cost = (int)GroundCost::Blocked;
         for (const FmpObject& o : t.objects) {
@@ -108,14 +111,34 @@ void NavGrid::MarkGroundTiles(const Level& level) {
             if (ToLower(def->model).find("red_cross") != std::string::npos) redCross = true;
         }
         const bool drivable = cost == (int)GroundCost::Road || cost == (int)GroundCost::Crossing;
-        const bool walkable = !redCross && (cost == (int)GroundCost::Pavement || drivable);
-        if (drivable && !redCross) mRoad[t.ty * mTilesX + t.tx] = 1;
-        if (!walkable) continue;
-
-        const int cx = t.tx * cellsPerTile, cz = t.ty * cellsPerTile;
+        if (drivable && !redCross) mRoad[t.ty * mTilesX + t.tx] = 1;   // cars stay off the crosses
+        ground[t.ty * mTilesX + t.tx] = cost == (int)GroundCost::Pavement || drivable;
+        cross[t.ty * mTilesX + t.tx] = redCross;
+    }
+    for (int tile = 0; tile < mTilesX * mTilesZ; ++tile) {
+        if (!ground[tile] || cross[tile]) continue;
+        const int cx = (tile % mTilesX) * cellsPerTile, cz = (tile / mTilesX) * cellsPerTile;
         for (int z = 0; z < cellsPerTile; ++z)
             for (int x = 0; x < cellsPerTile; ++x) mWalkable[(cz + z) * mCellsX + cx + x] = 1;
     }
+    mBorderTiles.clear();
+    for (int tile = 0; tile < mTilesX * mTilesZ; ++tile)
+        if (ground[tile] && cross[tile]) mBorderTiles.push_back(tile);
+}
+
+void NavGrid::OpenBorder(const Level& level) {
+    // milestone 10.6 / 12: the red cross is only a mark (ground_general.ini [200] has no Cost), so in gangland.exe its
+    // tile is walkable as its ground says - business doors on the border open onto it, and the campaign's scripts
+    // send people beyond it (chapter 2's thief lives in a house behind the crosses). Cars stay off the crosses.
+    if (mBorderTiles.empty()) return;
+    const int cellsPerTile = (int)(kTileSize / kCellSize);
+    for (int tile : mBorderTiles) {
+        const int cx = (tile % mTilesX) * cellsPerTile, cz = (tile / mTilesX) * cellsPerTile;
+        for (int z = 0; z < cellsPerTile; ++z)
+            for (int x = 0; x < cellsPerTile; ++x) mWalkable[(cz + z) * mCellsX + cx + x] = 1;
+    }
+    BlockAccessoryFootprints(level);   // again over the border tiles
+    LogInfo("NavGrid: %zu border tiles (red crosses) walkable", mBorderTiles.size());
 }
 
 void NavGrid::BlockAccessoryFootprints(const Level& level) {
@@ -529,7 +552,27 @@ std::vector<Vec3> NavGrid::FindPath(const Vec3& from, const Vec3& toIn, int maxE
     const int start = sz * mCellsX + sx, goal = gz * mCellsX + gx;
     // cut off from the goal (a closed building, the other side of a wall): no search over the whole map
     if (mComponentsVersion != mVersion) UpdateComponents();
-    if (Walkable(sx, sz) && mComponent[(size_t)start] != mComponent[(size_t)goal]) return {};
+    if (Walkable(sx, sz) && mComponent[(size_t)start] != mComponent[(size_t)goal]) {
+        // milestone 12: shut in by people and furniture (a man behind the boss's desk, inside the round wall of his
+        // chair): he squeezes out to the nearest cell within 3 m from which the goal can be reached
+        int best = -1;
+        float bestDistance = 1e9f;
+        constexpr int kSqueeze = 5;   // cells (0.625 m)
+        for (int dz = -kSqueeze; dz <= kSqueeze; ++dz)
+            for (int dx = -kSqueeze; dx <= kSqueeze; ++dx) {
+                const int x = sx + dx, z = sz + dz;
+                if (!InGrid(x, z) || !Walkable(x, z)) continue;
+                const int index = z * mCellsX + x;
+                if (mComponent[(size_t)index] != mComponent[(size_t)goal]) continue;
+                const float d = (float)(dx * dx + dz * dz);
+                if (d < bestDistance) bestDistance = d, best = index;
+            }
+        if (best < 0) return {};
+        std::vector<Vec3> path = FindPath(Vec3((best % mCellsX + 0.5f) * kCellSize, 0, (best / mCellsX + 0.5f) * kCellSize), toIn,
+                                          maxExpandedNodes);
+        if (!path.empty()) path.insert(path.begin(), Vec3((best % mCellsX + 0.5f) * kCellSize, 0, (best / mCellsX + 0.5f) * kCellSize));
+        return path;
+    }
 
     // --- A*: octile distance heuristic, diagonal moves only when both neighbours are free
     struct Node {

@@ -13,6 +13,7 @@
 #include "game/economy.h"
 #include "game/family.h"
 #include "game/goods.h"
+#include "game/speech.h"
 #include "game/level.h"
 #include "game/world.h"
 #include "script/original_runtime.h"
@@ -651,11 +652,6 @@ int FamilyGetCapoChildren(lua_State* L) {
     return 1;
 }
 
-int FamilyEmptyList(lua_State* L) {
-    PushList(L, {});
-    return 1;
-}
-
 int FamilyWin(lua_State* L) {
     ScriptFamily* f = FamilyArg(L, 1);
     if (f) f->won = true;
@@ -1179,6 +1175,10 @@ int MapGetMapPoints(lua_State* L) {
             lua_pushnumber(L, v);
             lua_rawseti(L, -2, i++);
         }
+    // 0x58a130 also sets n = the count (table.getn: the challenges' setups check the start positions with it)
+    lua_pushstring(L, "n");
+    lua_pushnumber(L, i);
+    lua_settable(L, -3);
     return 1;
 }
 
@@ -1208,6 +1208,214 @@ int MapGetBuilding(lua_State* L) {
 int MapIsExploredBy(lua_State* L) {
     lua_pushboolean(L, 1);
     return 1;
+}
+
+// ------------------------------------------------------------------------------------------ the campaign's missing calls
+// (milestone 12: every chapter's scripts; the bindings' addresses are in gangland.exe's Lua tables 0x673e00 ...)
+
+int WorldActivateVehicle(lua_State* L) {
+    // world.activatevehicle(type, yaw, x, y[, family]) -> vehicle (0x58bcf0: World::ActivateVehicle, the family owns it)
+    const int family = lua_gettop(L) >= 5 ? OptFamily(L, 5) : -1;
+    const int id = Host(L).HostActivateVehicle(StringArg(L, 1), (float)luaL_optnumber(L, 2, 0), (float)luaL_checknumber(L, 3),
+                                               (float)luaL_checknumber(L, 4), family);
+    return PushIdOrNil(L, id);
+}
+
+int FamilyGetVehicles(lua_State* L) {
+    // family.getvehicles(family) -> the family's cars
+    const int family = OptFamily(L, 1);
+    std::vector<int> ids;
+    for (const Car& c : W(L).Cars())
+        if (c.family == family && family >= 0) ids.push_back(c.id);
+    PushList(L, ids);
+    return 1;
+}
+
+int FwIsVehicleValid(lua_State* L) {
+    int id;
+    lua_pushboolean(L, ToInt(L, 1, id) && W(L).FindCar(id) != nullptr && !W(L).FindCar(id)->wrecked);   // a burnt-out wreck is gone
+    return 1;
+}
+
+int FwGetVehiclePosition(lua_State* L) {
+    int id;
+    const Car* car = ToInt(L, 1, id) ? W(L).FindCar(id) : nullptr;
+    if (!car) return 0;
+    lua_pushnumber(L, car->vehicle.position.x);
+    lua_pushnumber(L, car->vehicle.position.z);
+    return 2;
+}
+
+int MapIsWatchedBy(lua_State* L) {
+    // map.iswatchedby(family, x, y) (0x5892d0): the map tile there is in sight of the family's men right now.
+    // Reborn: one of its men (alive, not in a car) stands within his sight range of the point.
+    constexpr float kSight = 30.f;   // the men's FindVisibleEnemy reach (World)
+    const int family = OptFamily(L, 1);
+    const Vec3 at((float)luaL_checknumber(L, 2), 0, (float)luaL_checknumber(L, 3));
+    bool seen = false;
+    for (const Agent& a : W(L).Agents())
+        if (a.alive && Economy::FamilyOf(a) == family && DistanceXZ(a.position, at) < kSight) {
+            seen = true;
+            break;
+        }
+    lua_pushboolean(L, seen);
+    return 1;
+}
+
+int CmdHireCop(lua_State* L) {
+    // buildingcmd.hirecop(police station[, fbi]) -> a STREETCOP (or FBIAGENT) at the station (0x581d00)
+    int building;
+    Vec3 door;
+    if (!ToInt(L, 1, building) || !Lv(L).BuildingEntrance(building, door)) return 0;
+    const bool fbi = lua_gettop(L) >= 2 && lua_toboolean(L, 2);
+    Agent* cop = W(L).Spawn(fbi ? "FBIAGENT" : "STREETCOP", Team::Civilian, door);
+    if (!cop) return 0;
+    cop->police = true;
+    return PushIdOrNil(L, cop->id);
+}
+
+int BldAddBuildingMarker(lua_State* L) {
+    // building.addbuildingmarker(family, building): the green arrows over it for that family (0x582110)
+    int building;
+    if (ToInt(L, 2, building)) Host(L).HostBuildingMarker(OptFamily(L, 1), building, true);
+    return 0;
+}
+
+int BldRemoveBuildingMarker(lua_State* L) {
+    int building;
+    if (ToInt(L, 2, building)) Host(L).HostBuildingMarker(OptFamily(L, 1), building, false);
+    return 0;
+}
+
+int BldWorldToBuilding(lua_State* L) {
+    // building.worldtobuilding(building, x, y) -> x, y in the building's coordinates (0x581200)
+    int building;
+    float x, y;
+    if (!ToInt(L, 1, building) ||
+        !Lv(L).WorldToBuilding(building, Vec3((float)luaL_checknumber(L, 2), 0, (float)luaL_checknumber(L, 3)), x, y))
+        return 0;
+    lua_pushnumber(L, x);
+    lua_pushnumber(L, y);
+    return 2;
+}
+
+int CharIsMafioso(lua_State* L) {
+    // character.ismafioso(character) (0x582db0): one of the families' men - not a civilian, cop or store muscle
+    const Agent* a = UnitArg(L, 1);
+    lua_pushboolean(L, a && Economy::FamilyOf(*a) >= 0 && !a->police);
+    return 1;
+}
+
+int FamilySetAlliedBossScript(lua_State* L) {
+    // family.setalliedbossscript(family, script) (0x586b50): talking to that family's capo runs the script
+    const int family = OptFamily(L, 1);
+    if (family >= 0) Api(L).alliedBossScripts[family] = StringArg(L, 2);
+    return 0;
+}
+
+int CmdTalk(lua_State* L) {
+    // charactercmd.talk(family, character, ?): he speaks to you (Reborn: his greeting)
+    if (Agent* a = UnitArg(L, 2)) W(L).Say(*a, speech::kBossGreets);
+    return 0;
+}
+
+int FwAddSpKey(lua_State* L) {
+    // fw.addspkey(key, value) (0x588670): a single player key, kept with the game
+    Api(L).spKeys[StringArg(L, 1)] = StringArg(L, 2);
+    return 0;
+}
+
+int FwGetSpKey(lua_State* L) {
+    // fw.getspkey(key) -> the value, nil if there is none (0x588860)
+    const auto it = Api(L).spKeys.find(StringArg(L, 1));
+    if (it == Api(L).spKeys.end() || it->second.empty()) return 0;
+    lua_pushstring(L, it->second.c_str());
+    return 1;
+}
+
+int FwDeleteSpKey(lua_State* L) {
+    Api(L).spKeys.erase(StringArg(L, 1));
+    return 0;
+}
+
+// ------------------------------------------------------------------------------------------ the challenges' calls
+// (milestone 12: the twelve challenge maps of singleplayer.ini)
+
+int CharGetState(lua_State* L) {
+    // character.getstate(character) (0x582b90): the name of what he does now - Reborn's reading of his animation
+    const Agent* a = UnitArg(L, 1);
+    const char* state = "IDLING";
+    if (!a || !a->alive) state = "DEAD";
+    else if (a->reloading && a->oneShotPlaying) state = "RELOADING";
+    else if (a->targetId && a->oneShotPlaying) state = "ATTACKING";
+    else if (a->IsMoving()) state = a->running ? "RUNNING" : "WALKING";
+    lua_pushstring(L, state);
+    return 1;
+}
+
+int CharGetHitPoints(lua_State* L) {
+    // character.gethitpoints(character) (0x582be0): his type's HitPoints
+    const Agent* a = UnitArg(L, 1);
+    lua_pushnumber(L, a ? a->maxHealth : 0);
+    return 1;
+}
+
+int CharIsInStealthMode(lua_State* L) {
+    const Agent* a = UnitArg(L, 1);
+    lua_pushboolean(L, a && a->hidden);
+    return 1;
+}
+
+int CmdHeal(lua_State* L) {
+    // charactercmd.heal(family, character[, amount]): back to full health (Reborn: or by the amount)
+    if (Agent* a = UnitArg(L, 2); a && a->alive) {
+        const float amount = lua_isnumber(L, 3) ? (float)lua_tonumber(L, 3) : a->maxHealth;
+        a->health = std::min(a->maxHealth, a->health + amount);
+    }
+    return 0;
+}
+
+int CmdUsePrimaryWeapon(lua_State* L) {
+    // charactercmd.useprimaryweapon(family, character) (0x583ac0: command 0x1c)
+    if (Agent* a = UnitArg(L, 2); a && a->secondary) W(L).SetSecondary(*a, false);
+    return 0;
+}
+
+int MapIsVisible(lua_State* L) {
+    // map.isvisible(character, x, y) (0x589b00): the point is within his sight range and in his line of sight
+    const Agent* a = UnitArg(L, 1);
+    const Vec3 at((float)luaL_checknumber(L, 2), 0, (float)luaL_checknumber(L, 3));
+    lua_pushboolean(L, a && DistanceXZ(a->position, at) <= a->type->Stats().visualRange + 1.f && W(L).Nav().LineOfSight(a->position, at));
+    return 1;
+}
+
+int FamilySetAutoAttack(lua_State* L) {
+    // family.setautoattack(family, on) (0x5862a0)
+    const int family = OptFamily(L, 1);
+    if (family >= 0) W(L).SetAutoAttack(family, lua_toboolean(L, 2) != 0);
+    return 0;
+}
+
+int WorldSpawnAmmoPack(lua_State* L) {
+    // world.spawnammopack(x, y, pool 0 .. pool 4[, money]) (0x58c090): an ammunition box that stays until taken
+    std::array<int, 6> contents{};
+    for (int i = 0; i < 5; ++i) contents[(size_t)i] = (int)luaL_optnumber(L, 3 + i, 0);
+    const int money = (int)luaL_optnumber(L, 8, 0);
+    const int id = W(L).AddPack(Vec3((float)luaL_checknumber(L, 1), 0, (float)luaL_checknumber(L, 2)), contents, money);
+    return PushIdOrNil(L, id);
+}
+
+int WorldSpawnMagicPack(lua_State* L) {
+    // world.spawnmagicpack(x, y, model, script, argument) (0x58c1c0): picked up, it runs the script
+    const int id = W(L).AddPack(Vec3((float)luaL_checknumber(L, 1), 0, (float)luaL_checknumber(L, 2)), {}, 0,
+                                StringArg(L, 3), StringArg(L, 4), StringArg(L, 5));
+    return PushIdOrNil(L, id);
+}
+
+int WorldAddUnlockedSuperUnit(lua_State* L) {
+    // world.addunlockedsuperunit(?, type) (0x58c3f0): the profile may use this super unit from now on
+    Api(L).unlockedSuperUnits.insert(ToUpper(StringArg(L, 2)));
+    return 0;
 }
 
 int WorldActivateCharacter(lua_State* L) {
@@ -1378,7 +1586,13 @@ int WorldSetHeroControllableUnits(lua_State* L) {
 }
 
 int WorldGetUnlockedSuperUnits(lua_State* L) {
+    // world.getunlockedsuperunits() -> the super unit types the challenges unlocked (this game's and the profile's)
     lua_newtable(L);
+    int i = 0;
+    for (const std::string& type : Api(L).unlockedSuperUnits) {
+        lua_pushstring(L, type.c_str());
+        lua_rawseti(L, -2, i++);
+    }
     return 1;
 }
 
@@ -1433,7 +1647,7 @@ void OriginalApi::Register(lua_State* L, OriginalRuntime& runtime) {
         {"family", "getwantedlevel", FamilyGetWantedLevel}, {"family", "setbossmode", FamilySetBossMode},
         {"family", "getbossmode", FamilyGetBossMode}, {"family", "setspouse", FamilySetSpouse},
         {"family", "getspouse", FamilyGetSpouse}, {"family", "getcapochildren", FamilyGetCapoChildren},
-        {"family", "getavailableresourcetypes", FamilyGetAvailableResourceTypes}, {"family", "getvehicles", FamilyEmptyList},
+        {"family", "getavailableresourcetypes", FamilyGetAvailableResourceTypes}, {"family", "getvehicles", FamilyGetVehicles},
         {"family", "getworkers", FamilyGetWorkers}, {"family", "isallied", CharIsSuperUnit},
         {"family", "getresourceamount", FamilyGetResourceAmount}, {"family", "useresource", FamilyUseResource},
         {"family", "getliquor", FamilyGetLiquor}, {"family", "addliquor", FamilyAddLiquor},
@@ -1483,6 +1697,18 @@ void OriginalApi::Register(lua_State* L, OriginalRuntime& runtime) {
         {"building", "isoutsidedoor", BuildingIsOutsideDoor}, {"family", "canaddsuperunit", FamilyCanAddSuperUnit},
         {"world", "getunlockedsuperunits", WorldGetUnlockedSuperUnits},
         {"world", "setherocontrollableunits", WorldSetHeroControllableUnits},
+        {"world", "activatevehicle", WorldActivateVehicle}, {"fw", "isvehiclevalid", FwIsVehicleValid},
+        {"fw", "getvehicleposition", FwGetVehiclePosition}, {"map", "iswatchedby", MapIsWatchedBy},
+        {"buildingcmd", "hirecop", CmdHireCop}, {"building", "addbuildingmarker", BldAddBuildingMarker},
+        {"building", "removebuildingmarker", BldRemoveBuildingMarker}, {"building", "worldtobuilding", BldWorldToBuilding},
+        {"character", "ismafioso", CharIsMafioso}, {"family", "setalliedbossscript", FamilySetAlliedBossScript},
+        {"charactercmd", "talk", CmdTalk}, {"fw", "addspkey", FwAddSpKey}, {"fw", "getspkey", FwGetSpKey},
+        {"fw", "deletespkey", FwDeleteSpKey},
+        {"character", "getstate", CharGetState}, {"character", "gethitpoints", CharGetHitPoints},
+        {"character", "isinstealthmode", CharIsInStealthMode}, {"charactercmd", "heal", CmdHeal},
+        {"charactercmd", "useprimaryweapon", CmdUsePrimaryWeapon}, {"map", "isvisible", MapIsVisible},
+        {"family", "setautoattack", FamilySetAutoAttack}, {"world", "spawnammopack", WorldSpawnAmmoPack},
+        {"world", "spawnmagicpack", WorldSpawnMagicPack}, {"world", "addunlockedsuperunit", WorldAddUnlockedSuperUnit},
     };
     for (const auto& f : kFunctions) {
         lua_pushstring(L, f.table);

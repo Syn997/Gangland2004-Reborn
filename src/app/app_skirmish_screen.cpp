@@ -15,8 +15,10 @@
 #include "core/log.h"
 #include "core/original_text.h"
 #include "core/strings.h"
+#include "game/hall_of_fame.h"
 
 #include <algorithm>
+#include <cstdio>
 
 namespace reborn {
 
@@ -74,7 +76,14 @@ void App::StartSkirmish() {
     if (mSkirmishMap >= (int)mSkirmishMaps.size()) return;
     const Profile* profile = ActiveProfile();
     Scenario s = MakeSkirmishScenario(mSkirmishMaps[mSkirmishMap], profile ? profile->name : std::string(),
-                                      text::kBosses[mSkirmishBoss].id, mSkirmishSlots);
+                                      text::kBosses[mSkirmishBoss].id, mSkirmishSlots, mSkirmishVictory);
+    if (profile && !profile->superUnits.empty()) {   // the challenges' super units (world.getunlockedsuperunits)
+        std::string units;
+        for (const std::string& type : profile->superUnits) units += (units.empty() ? "" : ",") + type;
+        IniFile unlocked;
+        unlocked.Parse("[Conquest]\nSuperUnits = " + units + "\n");
+        s.ini = OverlayIni(unlocked, s.ini);
+    }
     LogInfo("skirmish: %s as %s", mSkirmishMaps[mSkirmishMap].level.c_str(), text::kBosses[mSkirmishBoss].id);
     mCampaignMissionId.clear();
     StartScenario(s);
@@ -154,10 +163,27 @@ void App::DrawSkirmish() {
     ty += 34;
     mUi->Text(small, TrF("%1  -  %2 families", {Tr(map.setup), std::to_string(map.numPlayers)}), tx, ty, kCyan);
     ty += 30;
-    std::string story = map.story;
-    for (size_t p; (p = story.find("\\n")) != std::string::npos;) story.replace(p, 2, " ");
-    if (story.size() > 520) story = story.substr(0, story.rfind(' ', 520)) + " ...";
-    mUi->TextBox(mUi->Font(kFont, 19), story, tx, ty, tw, kText, 0.85f);
+    // milestone 10.5: the Hall of Fame's four tabs (the original lobby, 0x42f4f0); a tab clicked again shows the story
+    const float tabW = (mw - 24) / 4.f;
+    for (int t = 0; t < 4; ++t) {
+        const float bx = mx + 12 + t * tabW;
+        const bool on = mFameTab == t, hover = mUi->Hover(bx, ty, tabW - 4, 24);
+        mUi->Rect(bx, ty, tabW - 4, 24, on ? UiColor{1, 0.82f, 0.3f, 0.25f} : hover ? UiColor{1, 1, 1, 0.1f} : UiColor{0, 0, 0, 0.4f});
+        const std::string label = OriginalText(text::kFameTabs[t]);
+        const float scale = std::min(1.f, (tabW - 12) / std::max(1.f, mUi->TextWidthRaw(small, label)));
+        mUi->TextRaw(small, label, bx + (tabW - 4 - mUi->TextWidthRaw(small, label) * scale) * 0.5f, ty + 3,
+                     on ? kGold : hover ? kText : kDim, scale);
+        if (hover && mUi->Clicked()) mFameTab = on ? -1 : t;
+    }
+    ty += 32;
+    if (mFameTab >= 0) {
+        DrawHallOfFame(map.level, mx + 10, ty, mw - 20, my + mh - ty - 8);
+    } else {
+        std::string story = map.story;
+        for (size_t p; (p = story.find("\\n")) != std::string::npos;) story.replace(p, 2, " ");
+        if (story.size() > 440) story = story.substr(0, story.rfind(' ', 440)) + " ...";
+        mUi->TextBox(mUi->Font(kFont, 19), story, tx, ty, tw, kText, 0.85f);
+    }
 
     // --- the players (right): you and your boss, then the computer slots
     const float px = 738, py = 92, pw = 256, ph = 590;
@@ -205,10 +231,154 @@ void App::DrawSkirmish() {
         sy += 36;
     }
 
+    // Reborn's own option: how the game ends (the original always plays to the last family)
+    static const char* const kVictory[3] = {"Defeat all bosses", "Endless", "No winner"};
+    const float vy = std::max(sy + 6, py + ph - 76);
+    mUi->Text(small, "Victory", px + 16, vy, kCyan);
+    if (const int change = Cycler(*mUi, Tr(kVictory[mSkirmishVictory]), px + 36, vy + 22, pw - 50, 32))
+        mSkirmishVictory = (mSkirmishVictory + change + 3) % 3;
+    if (mUi->Hover(px + 16, vy, pw - 32, 56)) {
+        static const char* const kHelp[3] = {
+            "The last family standing wins.",
+            "Beaten families are out, but the game never ends - play on after the last rival is gone.",
+            "Nobody wins or loses: families stay in the game even when their capo dies."};
+        mUi->Rect(mx + 10, my + 230, mw - 20, 90, {0, 0, 0, 0.92f});
+        mUi->TextBox(body, Tr(kHelp[mSkirmishVictory]), mx + 22, my + 240, mw - 44, kText, 0.85f);
+    }
+
     const bool anyComputer = std::any_of(mSkirmishSlots.begin(), mSkirmishSlots.end(), [](int l) { return l > 0; });
     if (!anyComputer) mUi->Text(small, "Choose at least one computer family.", px + 16, py + ph - 24, {1, 0.4f, 0.3f, 1});
     if (mUi->Button("START", 994 - 220, 700, 220, 48, anyComputer)) StartSkirmish();
     if (mUi->Button("BACK", 34, 700, 200, 48)) GoBack();
+}
+
+void App::DrawHallOfFame(const std::string& map, float x, float y, float w, float h) {
+    // the tables of all the profiles of this computer for the map (game/hall_of_fame.h)
+    const UiFont* title = mUi->Font(kFont, 17);
+    const UiFont* head = mUi->Font(kFont, 13);
+    const UiFont* row = mUi->Font(kFont, 15);
+    const std::string nobody = OriginalText(text::kFameNobody);
+    auto fit = [&](const UiFont* font, const std::string& t, float width) {
+        return std::min(1.f, width / std::max(1.f, mUi->TextWidthRaw(font, t)));
+    };
+    auto cell = [&](const UiFont* font, const std::string& t, float cx, float cy, float width, UiColor color) {
+        mUi->TextRaw(font, t, cx, cy, color, fit(font, t, width));
+    };
+    auto money = [](int v) { return "$" + std::to_string(v); };
+    // COMBAT / BUSINESS: four tables RANK NAME <value> GAMES (0x43b750 / 0x430880)
+    struct Table {
+        uint32_t title, valueHead;
+        int stat;
+        bool cash;
+    };
+    auto tables = [&](const Table (&list)[4]) {
+        const float cw = (w - 12) / 2, ch = std::min(h / 2, 112.f);
+        for (int i = 0; i < 4; ++i) {
+            const Table& t = list[i];
+            const float cx = x + (i % 2) * (cw + 12), cy = y + (i / 2) * ch;
+            cell(title, OriginalText(t.title), cx, cy, cw, kGold);
+            const float c0 = cx, c1 = cx + 30, c2 = cx + cw - 82, c3 = cx + cw - 38;
+            cell(head, OriginalText(text::kFameRank), c0, cy + 22, 28, kCyan);
+            cell(head, OriginalText(text::kFameName), c1, cy + 22, c2 - c1 - 4, kCyan);
+            cell(head, OriginalText(t.valueHead), c2, cy + 22, 42, kCyan);
+            cell(head, OriginalText(text::kFameGames), c3, cy + 22, 38, kCyan);
+            const std::vector<hof::Entry> entries = hof::Table(mProfiles, map, t.stat);
+            for (size_t r = 0; r < 4; ++r) {
+                const float ry = cy + 38 + r * 17;
+                cell(row, std::to_string(r + 1) + ".", c0, ry, 28, kDim);
+                if (r >= entries.size()) {
+                    cell(row, nobody, c1, ry, 20, kDim);
+                    continue;
+                }
+                const hof::Entry& e = entries[r];
+                const bool you = ActiveProfile() && ActiveProfile()->name == e.profile;
+                cell(row, e.profile, c1, ry, c2 - c1 - 4, you ? kGold : kText);
+                cell(row, t.cash ? money(e.value) : std::to_string(e.value), c2, ry, 42, kText);
+                cell(row, std::to_string(e.games), c3, ry, 38, kText);
+            }
+        }
+    };
+    switch (mFameTab) {
+    case 0: {
+        static const Table kCombat[4] = {{text::kFameVictories, text::kFameWins, hof::kVictories, false},
+                                         {text::kFameEnemyKills, text::kFameKills, hof::kEnemyKills, false},
+                                         {text::kFameUnderbossKills, text::kFameKills, hof::kUnderbossKills, false},
+                                         {text::kFameBossKills, text::kFameKills, hof::kBossKills, false}};
+        tables(kCombat);
+        break;
+    }
+    case 2: {
+        static const Table kBusiness[4] = {{text::kFameCashPeak, text::kFameCash, hof::kCashPeak, true},
+                                           {text::kFameTakeOversPeak, text::kFameTakeOvers, hof::kTakeOversPeak, false},
+                                           {text::kFameIcm, text::kFameCompleted, hof::kIcmOffers, false},
+                                           {text::kFameContracts, text::kFameCompleted, hof::kContracts, false}};
+        tables(kBusiness);
+        break;
+    }
+    case 1: {
+        // KILLS'N'SKILLS (0x435330 / 0x435910): the best man of each unit type and whose he was
+        static const int kFamily[] = {10, 0xb, 0xc, 0xd, 0xe, 0xf, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17};
+        static const int kSuper[] = {0x25, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x32};
+        const float cw = (w - 12) / 2;
+        const float step = std::min(16.f, (h - 26) / 14.f);
+        const UiFont* unit = mUi->Font(kFont, 13);
+        for (int column = 0; column < 2; ++column) {
+            const float cx = x + column * (cw + 12);
+            cell(title, OriginalText(column == 0 ? text::kFameFamilyUnits : text::kFameSuperUnits), cx, y, cw, kGold);
+            const int* stats = column == 0 ? kFamily : kSuper;
+            for (int r = 0; r < 14; ++r) {
+                const int stat = stats[r];
+                const float ry = y + 24 + r * step;
+                cell(unit, Tr(hof::UnitName(stat)), cx, ry, cw * 0.5f, kDim);
+                const std::vector<hof::Entry> best = hof::Table(mProfiles, map, stat);
+                if (best.empty()) {
+                    cell(unit, nobody, cx + cw * 0.53f, ry, 20, kDim);
+                    continue;
+                }
+                const bool seduces = stat == 0x10 || stat == 0x11 || stat == 0x29;
+                cell(unit, best[0].profile, cx + cw * 0.53f, ry, cw * 0.24f, kText);
+                cell(unit, std::to_string(best[0].value) + " " + OriginalText(seduces ? text::kFameSeductions : text::kFameUnitKills),
+                     cx + cw * 0.79f, ry, cw * 0.21f, kText);
+            }
+        }
+        break;
+    }
+    case 3: {
+        // HALL OF SHAME (0x43a300): the worst of all the profiles on each line
+        const float step = std::min(24.f, h / 9.f);
+        for (int r = 0; r < 9; ++r) {
+            const int stat = hof::kCiviliansKilled + r;
+            const float ry = y + r * step;
+            cell(title, OriginalText(text::kFameShame[r]), x, ry, w * 0.48f, kDim);
+            const std::vector<hof::Entry> worst = hof::Table(mProfiles, map, stat);
+            if (worst.empty()) {
+                cell(row, nobody, x + w * 0.5f, ry + 2, 20, kDim);
+                continue;
+            }
+            std::string value = std::to_string(worst[0].value);
+            if (stat == hof::kFastestDeath) {
+                char clock[16];
+                std::snprintf(clock, sizeof(clock), "%d:%02d", worst[0].value / 60, worst[0].value % 60);
+                value = clock;
+            } else if (stat == hof::kResourcesLost) {
+                value = money(worst[0].value);
+            }
+            cell(row, worst[0].profile, x + w * 0.5f, ry + 2, w * 0.3f, kText);
+            cell(row, value, x + w * 0.82f, ry + 2, w * 0.18f, kText);
+        }
+        break;
+    }
+    default: break;
+    }
+}
+
+void App::RecordStatistics() {
+    // gangland.exe records every game that stops (Game::StopGame 0x5b1d90 -> 0x5ad210) in the profile, by map
+    if (!mMode || mScenario.chapter.empty()) return;
+    const Profile* profile = ActiveProfile();
+    hof::GameRecord record;
+    if (!profile || !mMode->GameStatistics(record)) return;
+    hof::RecordGame(profile->folder, mScenario.chapter, record);
 }
 
 }  // namespace reborn

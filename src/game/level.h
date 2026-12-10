@@ -63,6 +63,8 @@ public:
     /// cost map (game/building_cost_map.h), else the "door closed" layer, else the front wall's centre.
     /// False for an unknown id.
     bool BuildingEntrance(int buildingId, Vec3& outside) const;
+    /// Polish milestone: the centre of each building's "door closed" layer (world); false where it has none.
+    bool DoorPoint(int buildingId, Vec3& point) const;
     /// Where somebody working in the building stands: the centre of its "operate" layer (the original's
     /// work point, e.g. the boss's place in his office), else of its "workzone". False if it has neither.
     bool BuildingWorkPoint(int buildingId, Vec3& point) const;
@@ -78,6 +80,8 @@ public:
     /// partner behind it, so (5, 5) of a 2x4 safehouse is the middle of the back room (the office) and
     /// (5, 23) is 3 m in front of its door.
     bool BuildingToWorld(int buildingId, float x, float y, Vec3& out) const;
+    /// The inverse (Lua building.worldtobuilding, gangland.exe 0x581200 -> 0x510d60): building coordinates of a point.
+    bool WorldToBuilding(int buildingId, const Vec3& point, float& x, float& y) const;
     /// The other half of a two-part business, or -1: the [FRONT] and [BACK] parts of one businessproperties
     /// file standing back to back (a restaurant and its speak-easy), else "..._front" <-> "..._back".
     int BuildingPartner(int buildingId) const;

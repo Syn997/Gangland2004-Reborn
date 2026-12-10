@@ -37,6 +37,7 @@
 #include <deque>
 #include <functional>
 #include <unordered_map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -201,6 +202,7 @@ struct Car {
     bool wheelsKnown = false;
     float cruiseSpeed = 6.5f;       // m/s
     std::vector<int> passengers;    // agent ids inside
+    int family = -1;                // the family that owns it (Lua world.activatevehicle's 5th argument)
     int seats = 4;
     bool npcDriver = false;         // a traffic car's own driver is still inside (he gets out when you take it)
     float stillTime = 0;            // seconds standing still
@@ -211,7 +213,14 @@ struct Car {
     bool engineOn = false;
     float exhaustDue = 0;           // milestone G.9: exhaust puffs owed (16 a second)
 
-    bool HasDriver() const { return traffic || npcDriver || !passengers.empty(); }
+    bool HasDriver() const { return !wrecked && (traffic || npcDriver || !passengers.empty()); }
+    // damage (gangland.exe reads [GameLogic] Armor / CollisionArmor 0x4d3540; smoke at [Visual] SmokePos, the fire
+    // frames data/effect_textures/fire, fire.wav, the explosion 0x4d6aa0 with vehicle/explosion.wav; the crash and
+    // skid sounds car_crash1-3 / car_wheels 0x4dfcd0). Reborn: 1000 hit points, burns 6 s, then explodes.
+    float health = 1000.f;
+    float burnLeft = -1;             // > 0: on fire, explodes at 0
+    bool wrecked = false;            // burnt out: a black wreck that stays
+    float smokeDue = 0, lastSpeed = 0, skidSoundAt = -10, crashSoundAt = -10;
 };
 
 struct WorldTuning {
@@ -307,6 +316,9 @@ public:
     Agent* FindAgent(int id);
     const Agent* FindAgent(int id) const;
     Car* FindCar(int id);
+    /// A car is hit (bullets, a blast, a crash): x its Armor; at 0 it catches fire, everybody gets out, 6 s later it
+    /// explodes (polish milestone).
+    void DamageCar(Car& car, float amount, Agent* by = nullptr);
     /// Gives an object another id (restoring a saved game keeps the saved ids).
     void ChangeId(Agent& agent, int id);
     void ChangeId(Car& car, int id);
@@ -425,6 +437,8 @@ public:
         float left = 30;
         std::array<int, 6> contents{};
         int money = 0;   // milestone P.5: a money bag (MoneyBag 0x4888c0, the briefcase model) instead of a crate
+        std::string model;          // a "magic pack" (world.spawnmagicpack): its own model ...
+        std::string script, scriptArg;   // ... and the script that runs when it is picked up
     };
     std::vector<Crate>& Crates() { return mCrates; }
     const std::vector<Crate>& Crates() const { return mCrates; }
@@ -435,6 +449,12 @@ public:
     /// A man carrying money is hit, stunned or killed (Skimmer 0x48e980): he drops it as a money bag that lies for
     /// 30 s (0x488a10) and whoever picks it up keeps it. Returns the bag's id (0: he carried nothing).
     int DropMoney(Agent& agent);
+    /// A pack the scripts place (world.spawnammopack 0x58c090 / spawnmagicpack 0x58c1c0): it stays until picked up.
+    int AddPack(const Vec3& at, const std::array<int, 6>& contents, int money, const std::string& model = "",
+                const std::string& script = "", const std::string& scriptArg = "");
+    /// family.setautoattack (0x5862a0): false - the family's men do not pick fights by themselves.
+    void SetAutoAttack(int family, bool on) { if (on) mNoAutoAttack.erase(family); else mNoAutoAttack.insert(family); }
+    bool AutoAttack(int family) const { return mNoAutoAttack.count(family) == 0; }
     /// How fast he walks or runs now (walk / run / limp speed of his type), without a group's pace (P.7).
     float BaseMoveSpeed(const Agent& agent) const;
     std::function<void(const TimeBomb&)> onBombExplodes;
@@ -498,6 +518,7 @@ private:
     void StampTrails(Renderer& renderer);
     void TryEnterVehicle(Agent& agent);
     void UpdateCar(Car& car, float dt);
+    void UpdateCarDamage(Car& car, float dt);
     /// A car that stands still is an obstacle in the walk grid (paths go around it); a moving one is not.
     void UpdateCarObstacle(Car& car, float dt);
     void UpdateCarSound(Car& car);
@@ -540,6 +561,7 @@ private:
     void EmitBlastParticles(const Vec3& at, float radius, bool building);
     std::vector<TimeBomb> mBombs;
     std::vector<Crate> mCrates;
+    std::set<int> mNoAutoAttack;
     int mNextCrateId = 1;
     Random mCrateRandom{0x9d12};   // apart from mRandom: crates do not change the fights' dice
     int mNextBombId = 1;

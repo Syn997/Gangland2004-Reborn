@@ -125,6 +125,10 @@ VehicleType* VehicleLibrary::Get(const std::string& idIn, ModelCache& models) {
                                        ini.GetFloat("visual", "lightposy", type->lightPosition.y),
                                        ini.GetFloat("visual", "lightposz", type->lightPosition.z));
             type->turnSpeed = ini.GetFloat("steering", "turnspeed", type->turnSpeed);
+            type->armor = ini.GetFloat("gamelogic", "armor", 1.f);
+            type->collisionArmor = ini.GetFloat("gamelogic", "collisionarmor", 0.2f);
+            type->smokePosition = Vec3(ini.GetFloat("visual", "smokeposx", 1.5f), ini.GetFloat("visual", "smokeposy", 1.f),
+                                       ini.GetFloat("visual", "smokeposz", 0.f));
             type->exhaustPosition = Vec3(ini.GetFloat("visual", "exhaustposx", type->exhaustPosition.x),
                                          ini.GetFloat("visual", "exhaustposy", type->exhaustPosition.y),
                                          ini.GetFloat("visual", "exhaustposz", type->exhaustPosition.z));

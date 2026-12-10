@@ -186,6 +186,8 @@ class Economy {
 public:
     /// Builds the business list for the level (store managers spawn on the first Update).
     void Init(const Level& level, World& world, uint32_t seed);
+    /// [Logic] NoStoreManagers = 1: nobody runs the shops (the challenge maps).
+    void SetNoStoreManagers(bool on) { mNoStoreManagers = on; }
     bool Ready() const { return mLevel != nullptr; }
     /// Building ids that must be walkable inside (everything customers or managers go into).
     std::vector<int> BuildingsToOpen() const;
@@ -266,6 +268,7 @@ public:
     void Read(const IniFile& save);
 
 private:
+    bool mNoStoreManagers = false;
     struct Visitor {
         int agentId = 0;
         int business = 0;

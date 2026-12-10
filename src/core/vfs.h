@@ -54,6 +54,8 @@ public:
 
     /// All virtual paths starting with `prefix` (merged over all layers, sorted, unique).
     std::vector<std::string> List(const std::string& prefix) const;
+    /// The path that is really read for `path` (after the language's redirects), normalized; "" if missing.
+    std::string Resolve(const std::string& path) const;
     /// Which layer serves a path ("models.lfm", "game folder", a mod label, or "" if missing).
     std::string Origin(const std::string& path) const;
 

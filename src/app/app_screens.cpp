@@ -49,6 +49,49 @@ void App::DrawMenuBackground(float dim) {
     if (dim > 0) mUi->Rect(left, mUi->VisibleTop(), width, mUi->VisibleHeight(), {0, 0, 0, dim});
 }
 
+void App::DrawIntro(float dt) {
+    // gangland.exe Launcher::Init (0x485510): MM_logo_Classic2.png fades in (100 ms), stays 6 s ([0x66f358]) and
+    // fades out (200 ms); after loading the 20 frames of data/user_interface/startup/gangland_logo/ burn in with
+    // data/sound/fx/logofire.wav and data/sound/ui/intro_logo.wav, then the menu with the glowing logo.
+    mIntroTime += dt;
+    const float left = mUi->VisibleLeft(), top = mUi->VisibleTop();
+    mUi->Rect(left, top, mUi->VisibleWidth(), mUi->VisibleHeight(), {0, 0, 0, 1});
+    constexpr float kMmIn = 0.1f, kMmHold = 6.f, kMmOut = 0.2f, kGap = 0.4f, kFrame = 1.f / 12.f, kHoldLogo = 2.2f;
+    const float mmEnd = kMmIn + kMmHold + kMmOut;
+    const float fireStart = mmEnd + kGap, fireEnd = fireStart + 20 * kFrame, end = fireEnd + kHoldLogo;
+    if (mIntroTime >= end) {
+        mIntroStage = -1;
+        mScreen = Screen::MainMenu;
+        GetAudio().PlayMusic("data/streams/theme.ogg");
+        return;
+    }
+    if (mIntroTime < mmEnd) {
+        const float alpha = mIntroTime < kMmIn ? mIntroTime / kMmIn : mIntroTime > kMmIn + kMmHold ? 1 - (mIntroTime - kMmIn - kMmHold) / kMmOut : 1.f;
+        const float w = 1024, h = 512;
+        mUi->Draw(mUi->Image("data/user_interface/startup/MM_logo_Classic2.png"), (Ui::kCanvasWidth - w) * 0.5f,
+                  (Ui::kCanvasHeight - h) * 0.5f, w, h, {1, 1, 1, std::clamp(alpha, 0.f, 1.f)});
+        return;
+    }
+    if (mIntroTime < fireStart) return;
+    if (mIntroStage < 1) {
+        mIntroStage = 1;
+        GetAudio().PlaySound("data/sound/fx/logofire.wav");
+        GetAudio().PlaySound("data/sound/ui/intro_logo.wav");
+    }
+    const int frame = std::clamp((int)((mIntroTime - fireStart) / kFrame), 0, 19);
+    char path[96];
+    std::snprintf(path, sizeof path, "data/user_interface/startup/gangland_logo/logo_%02d.png", frame + 1);
+    const float w = 768, h = 192, x = (Ui::kCanvasWidth - w) * 0.5f, y = (Ui::kCanvasHeight - h) * 0.5f;
+    const float fadeOut = std::clamp((end - mIntroTime) / 0.6f, 0.f, 1.f);
+    if (mIntroTime > fireEnd) {   // the light effect (ShowLightEffect): the glow of gl-mask over the lettering
+        mUi->SetAdditive(true);
+        const float pulse = 0.35f * std::sin(std::min(1.f, (mIntroTime - fireEnd) / kHoldLogo) * 3.14159f);
+        mUi->Draw(mUi->Image(path), x - 12, y - 4, w + 24, h + 8, {1.f, 0.55f, 0.2f, pulse * fadeOut});
+        mUi->SetAdditive(false);
+    }
+    mUi->Draw(mUi->Image(path), x, y, w, h, {1, 1, 1, fadeOut});
+}
+
 void App::DrawLogo(float y, float width) {
     // gl-logo.png is 512x512; the lettering sits in rows 150..376
     const UiImage* logo = mUi->ImageMasked("data/user_interface/startup/gl-logo.png", "data/user_interface/startup/gl-mask.png");
@@ -108,7 +151,11 @@ void App::DrawMainMenu() {
     y += kButtonGap;
     if (mUi->Button("SETTINGS", kButtonX, y, kButtonWidth, kButtonHeight)) GoTo(Screen::Settings);
     y += kButtonGap;
-    if (mUi->Button("QUIT", kButtonX, y, kButtonWidth, kButtonHeight)) mRunning = false;
+    if (mUi->Button("QUIT", kButtonX, y, kButtonWidth, kButtonHeight)) {
+        GetAudio().PlaySound("data/sound/ui/outro_logo.wav");   // the original's good-bye (Launcher 0x485510)
+        SDL_Delay(400);
+        mRunning = false;
+    }
 
     // what CONTINUE would load
     const UiFont* small = mUi->Font(kHeadingFont, 17);

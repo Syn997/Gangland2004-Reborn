@@ -51,7 +51,9 @@ struct RtsCamera {
         const float cp = std::cos(pitch), sp = std::sin(pitch);
         return target + Vec3(std::sin(yaw) * cp, sp, std::cos(yaw) * cp) * EyeDistance();
     }
-    Mat4 View() const { return Mat4::LookAt(Eye(), target, {0, 1, 0}); }
+    /// A short shake of the view (milestone 10.6: the win / lose slams); only the picture moves, not the target.
+    Vec3 shake{0, 0, 0};
+    Mat4 View() const { return Mat4::LookAt(Eye() + shake, target + shake, {0, 1, 0}); }
     Mat4 Projection(float aspect) const { return Mat4::Perspective(ViewFov(), aspect, kNearPlane, kFarPlane); }
 
     /// Moves the target relative to the view direction (screen right / screen up).

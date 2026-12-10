@@ -53,6 +53,7 @@ bool TacticalMode::Start(GameContext& ctx) {
     tuning.playerDamageTaken = PlayerDamageTaken(difficulty);
     tuning.enemyDamageTaken = EnemyDamageTaken(difficulty);
     tuning.crateChance = mFeatures.family ? CrateChance(difficulty) : 0.f;   // crates hold family stock
+    if (ctx.level.Info().GetInt("logic", "nocratesondeath", 0) != 0) tuning.crateChance = 0.f;   // the challenges
     // automated runs only: [Test] PlayerDamageTaken scales what your men take, so a test can check a
     // mission's script flow (its end) without depending on how the autopilot fights
     if (ctx.automatedTest) {
@@ -66,6 +67,10 @@ bool TacticalMode::Start(GameContext& ctx) {
         mTestAttackCivilianAt = ini.GetFloat("test", "attackcivilian", -1);
         for (const std::string& t : SplitList(ini.Get("test", "extort"))) mTestExtortAt.push_back((float)std::atof(t.c_str()));
         mTestCrouchAt = ini.GetFloat("test", "crouch", -1);
+        if (const std::vector<std::string> v = SplitList(ini.Get("test", "cardamage")); v.size() == 2) {
+            mTestCarDamageAt = (float)std::atof(v[0].c_str());
+            mTestCarDamage = (float)std::atof(v[1].c_str());
+        }
         mTestSecondaryAt = ini.GetFloat("test", "secondary", -1);
         mTestBribeAt = ini.GetFloat("test", "bribe", -1);
         mTestOfficeAt = ini.GetFloat("test", "office", -1);
@@ -209,6 +214,7 @@ void TacticalMode::WriteSave(SaveWriter& out) {
     if (mFeatures.family) mFamily.Write(out);
     if (mEconomy.Ready()) mEconomy.Write(out);
     WriteBombs(out);
+    WriteChiefs(out);
     if (mDynastyStarted) mDynasty.Write(out);
     out.Section("World");
     out.Set("NextId", mWorld.NextId());
@@ -270,7 +276,7 @@ void TacticalMode::WriteSave(SaveWriter& out) {
     }
     n = 0;
     for (const Car& car : mWorld.Cars()) {
-        if (car.traffic) continue;
+        if (car.traffic && car.health >= 1000.f && !car.wrecked) continue;   // the traffic comes back by itself
         out.Section("Car" + std::to_string(++n));
         out.Set("Id", car.id);
         out.Set("Type", car.vehicle.type->id);
@@ -279,6 +285,9 @@ void TacticalMode::WriteSave(SaveWriter& out) {
         out.Set("Yaw", car.vehicle.yaw);
         out.Set("Parked", car.parked);
         out.Set("Selected", car.selected);
+        out.Set("Family", car.family);
+        out.Set("Health", car.health);
+        out.Set("Wrecked", car.wrecked || car.burnLeft > 0);
         std::string passengers;
         for (int id : car.passengers) passengers += (passengers.empty() ? "" : ",") + std::to_string(id);
         out.Set("Passengers", passengers);
@@ -321,6 +330,8 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
             if (list == "enemy") mEnemyIds.push_back(a->id);
         } else if (StartsWith(section.name, "bomb")) {
             ReadBomb(section);
+        } else if (StartsWith(section.name, "chief")) {
+            mSavedChiefs.push_back(section);
         } else if (StartsWith(section.name, "car")) {
             const Vec3 position(section.GetFloat("x"), 0, section.GetFloat("z"));
             Car* car = mWorld.SpawnCar(SaveValue(section, "type"), position, section.GetFloat("yaw"), false,
@@ -329,6 +340,13 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
             mWorld.ChangeId(*car, section.GetInt("id", car->id));
             car->parked = section.GetInt("parked", 1) != 0;
             car->selected = section.GetInt("selected", 0) != 0;
+            car->family = section.GetInt("family", -1);
+            car->health = section.GetFloat("health", 1000.f);
+            if (section.GetInt("wrecked", 0) != 0) {
+                car->wrecked = true;
+                car->health = 0;
+                car->vehicle.tint = Vec3(0.12f, 0.11f, 0.1f);
+            }
             for (const std::string& id : SplitList(SaveValue(section, "passengers")))
                 car->passengers.push_back(std::atoi(id.c_str()));
         }
@@ -548,6 +566,17 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
         }
     }
     // [Test] Crouch = seconds: the whole gang crouches (F3)
+    if (mTestCarDamageAt >= 0 && mWorldTime > mTestCarDamageAt && !mPlayerIds.empty()) {
+        mTestCarDamageAt = -1;
+        Car* nearest = nullptr;
+        if (const Agent* lead = mWorld.FindAgent(mPlayerIds.front()))
+            for (Car& c : mWorld.Cars())
+                if (!nearest || DistanceXZ(c.vehicle.position, lead->position) < DistanceXZ(nearest->vehicle.position, lead->position)) nearest = &c;
+        if (nearest) {
+            LogInfo("test: car %d takes %.0f damage", nearest->id, mTestCarDamage);
+            mWorld.DamageCar(*nearest, mTestCarDamage);
+        }
+    }
     if (mTestCrouchAt >= 0 && mWorldTime > mTestCrouchAt) {
         mTestCrouchAt = -1;
         for (int id : mPlayerIds)

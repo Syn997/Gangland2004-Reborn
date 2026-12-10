@@ -27,6 +27,8 @@ struct CampaignMission {
     std::string cardImage;       // 256 x 128 map selection picture
     std::string splashImage;     // 1024 x 1024 prologue picture
     bool playable = false;       // the level names the original scripts that run it
+    bool challenge = false;      // one of the twelve challenges between the chapters ([Lobby] Type = CHALLENGE n)
+    int index = 0;               // CONQUEST index / CHALLENGE index (1 based)
 
     bool Available() const { return playable; }
 };

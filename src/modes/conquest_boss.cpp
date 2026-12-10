@@ -41,19 +41,67 @@ void ConquestMode::UpdateJobs(float dt) {
         mRuntime->Stop(mJobHandle);
         mJobHandle = 0;
         mJobEnded = false;
-        mNextJob = mJob ? mGraph.Next(*mJob, mRandom) : nullptr;
-        if (!mNextJob) LogInfo("conquest: the boss has no more jobs");
+        mNextJob = nullptr;
+        mChooseNext = mJob != nullptr;
         mJobTimer = kNextJobDelay;
     }
-    if (mJobHandle || !mNextJob) return;
+    if (mJobHandle || (!mNextJob && !mChooseNext)) return;
     mJobTimer -= dt;
     if (mJobTimer > 0) return;
+    if (mChooseNext) {
+        bool retry = false;
+        mNextJob = ChooseNextJob(retry);
+        if (!mNextJob) {
+            if (retry) {
+                LogInfo("conquest: no job can be played yet");
+                mJobTimer = kGuardRetry;
+            } else {
+                LogInfo("conquest: the boss has no more jobs");
+                mChooseNext = false;
+            }
+            return;
+        }
+        mChooseNext = false;   // its guard has just said yes: it starts now
+    } else
     // the guard script decides whether the job can be played now
     if (!mNextJob->guard.empty() && !mRuntime->RunNow(mNextJob->guard, 0, {mNextJob->arguments}, 3)) {
         LogInfo("conquest: job '%s' cannot be played yet", mNextJob->description.c_str());
         mJobTimer = kGuardRetry;
         return;
     }
+    if (mJobPath.empty() || mJobPath.back() != mNextJob->id) mJobPath.push_back(mNextJob->id);
+    mJobsPlayed.insert(mNextJob->id);
+    StartNextJob();
+}
+
+const BossJob* ConquestMode::ChooseNextJob(bool& retry) {
+    // gangland.exe EventEngine::advance (0x5a1a20): the current job's open edges to jobs not played yet whose guard
+    // says yes, the one with the highest random x weight; none - retreat (0x5a1da0) to the job before and try again
+    retry = false;
+    for (size_t depth = mJobPath.size(); depth > 0; --depth) {
+        const BossJob* at = mGraph.Find(mJobPath[depth - 1]);
+        if (!at) continue;
+        std::vector<const BossJob::Edge*> open;
+        for (const BossJob::Edge& e : at->edges) {
+            const BossJob* target = e.locked ? nullptr : mGraph.Find(e.target);
+            if (!target || mJobsPlayed.count(target->id)) continue;
+            if (!target->guard.empty() && !mRuntime->RunNow(target->guard, 0, {target->arguments}, 3)) {
+                retry = true;   // not now - maybe later
+                continue;
+            }
+            open.push_back(&e);
+        }
+        if (open.empty()) continue;
+        const BossJob::Edge* edge = BossGraph::Pick(open, mRandom);
+        if (depth < mJobPath.size())
+            LogInfo("conquest: back to job '%s' for its other branches", at->description.c_str());
+        mJobPath.resize(depth);
+        return mGraph.Find(edge->target);
+    }
+    return nullptr;
+}
+
+void ConquestMode::StartNextJob() {
     mJob = mNextJob;
     mNextJob = nullptr;
     if (!mRestartingJob)   // a fresh job: nothing paid yet (a job restarted after loading keeps its credit)
@@ -65,8 +113,8 @@ void ConquestMode::UpdateJobs(float dt) {
     mDescription.clear();
     mJobHandle = mRuntime->Start(mJob->script, 0, {mJob->arguments});
     LogInfo("conquest: job '%s' (%s)", mJob->description.c_str(), mJob->id.c_str());
-    if (!mJobHandle) {
-        mNextJob = mGraph.Next(*mJob, mRandom);
+    if (!mJobHandle) {   // the script did not start: on to the next
+        mChooseNext = true;
         mJobTimer = kNextJobDelay;
     }
 }
@@ -92,6 +140,11 @@ bool ConquestMode::TalkOrder(Agent& clicked, const std::vector<Agent*>& units, b
         mWorld.MoveTo(*units[i], clicked.position + Vec3(std::cos(angle) * radius, 0, std::sin(angle) * radius), run);
         mTalkUnits.push_back(units[i]->id);
     }
+    if (AlliedBossFamily(clicked) >= 0) {
+        mAlliedTalkWith = clicked.id;
+        Say(TrF("Go and talk to %1", {Tr(clicked.name)}));
+        return true;
+    }
     mTalkRequested = true;
     Say(TrF("Go and talk to %1", {mBossName}));
     return true;
@@ -99,7 +152,34 @@ bool ConquestMode::TalkOrder(Agent& clicked, const std::vector<Agent*>& units, b
 
 bool ConquestMode::TalksTo(const Agent& agent) const {
     const Agent* boss = const_cast<ConquestMode*>(this)->BossAgent();
-    return boss && boss->id == agent.id && UnderBoss();
+    return (boss && boss->id == agent.id && UnderBoss()) || AlliedBossFamily(agent) >= 0;
+}
+
+int ConquestMode::AlliedBossFamily(const Agent& agent) const {
+    // family.setalliedbossscript: the capo of that family talks to you (chapter 5's Igor)
+    if (!mApi) return -1;
+    for (const auto& [family, script] : mApi->alliedBossScripts)
+        for (const ScriptFamily& f : mFamilies)
+            if (f.id == family && !f.lost && f.F().capo == agent.id && agent.alive && !script.empty()) return family;
+    return -1;
+}
+
+void ConquestMode::UpdateAlliedTalk() {
+    // your men walked up to an allied boss: his script runs (once per visit)
+    if (!mAlliedTalkWith) return;
+    const Agent* capo = mWorld.FindAgent(mAlliedTalkWith);
+    const int family = capo ? AlliedBossFamily(*capo) : -1;
+    if (family < 0) {
+        mAlliedTalkWith = 0;
+        return;
+    }
+    for (int id : mTalkUnits)
+        if (const Agent* a = mWorld.FindAgent(id); a && a->alive && DistanceXZ(a->position, capo->position) <= kTalkDistance) {
+            LogInfo("conquest: talking to the allied boss of family %d", family);
+            HostStartScript(mApi->alliedBossScripts[family], 0, {});
+            mAlliedTalkWith = 0;
+            return;
+        }
 }
 
 void ConquestMode::UpdateBossTalk() {
@@ -153,11 +233,12 @@ void ConquestMode::UpdateBossTalk() {
 void ConquestMode::StopJobsWithoutBoss() {
     const BossMode mode = mFamilies.front().F().bossMode;
     if (mode != BossMode::NoBoss && mode != BossMode::War) return;
-    if (!mJobHandle && !mNextJob && mCalls.empty()) return;
+    if (!mJobHandle && !mNextJob && !mChooseNext && mCalls.empty()) return;
     LogInfo("conquest: no boss above you any more - his jobs end");
     if (mJobHandle) mRuntime->Stop(mJobHandle);
     mJobHandle = 0;
     mNextJob = nullptr;
+    mChooseNext = false;
     mCalls.clear();
     mDeclined = Call{};
 }

@@ -34,10 +34,14 @@ using namespace tactical;
 
 void TacticalMode::StartEconomy(GameContext& ctx, const IniFile* save) {
     mEconomy.Init(ctx.level, mWorld, (uint32_t)ctx.scenario.ini.GetInt("units", "seed", 7) + 11);
+    mEconomy.SetNoStoreManagers(ctx.level.Info().GetInt("logic", "nostoremanagers", 0) != 0);
     for (int id : mEconomy.BuildingsToOpen()) OpenBuildingNow(ctx, id);
     mEconomy.SetFamilyName(kPlayerFamily, mFamily.name);
     mEconomy.onCollect = [this](int family, int amount) {
-        if (family != kPlayerFamily) return amount;
+        if (family != kPlayerFamily) {   // milestone 10.6: the rival families keep what their collectors bring home
+            if (Family* f = mFamilySystem.Find(family)) f->money += amount;
+            return amount;
+        }
         const int kept = mFeatures.family ? mFamily.Share(amount) : amount;   // under Vincenzo: his money
         mFamily.money += kept;
         return kept;
@@ -443,6 +447,7 @@ void TacticalMode::UpdateThieves() {
             ammo += n;
         }
         LogInfo("thief %s stole %d liquor and %d ammunition in %s", a.name.c_str(), liquor, ammo, b->Name().c_str());
+        if (b->owner == kPlayerFamily) ResourcesLost(liquor + ammo);   // the Hall of Shame's Resources Lost
         if (family != kPlayerFamily) continue;
         if (liquor > 0) Say(OriginalFormat(text::kStoleLiquor, {std::to_string(liquor)}));
         if (ammo > 0) Say(OriginalFormat(text::kStoleAmmo, {std::to_string(ammo)}));
@@ -470,6 +475,22 @@ void TacticalMode::UpdateLeaders(GameContext& ctx) {
 int TacticalMode::HeroExperience() const {
     const Agent* capo = mWorld.FindAgent(CapoId());
     return capo ? capo->xp : -1;
+}
+
+bool TacticalMode::CarriedFamily(std::string& spouseType, std::vector<std::pair<std::string, int>>& children) const {
+    // milestone 12 (the original's EndOfLevel 0x5095c0): the wife if she lives and is married, then up to three
+    // children - grown ones as they are, small ones as the men they grow into ("ConvertChild")
+    spouseType.clear();
+    children.clear();
+    if (!mDynastyStarted) return true;
+    if (const Agent* wife = mWorld.FindAgent(mDynasty.SpouseId()); wife && wife->alive && mDynasty.Married())
+        spouseType = wife->type->Id();
+    for (int id : mDynasty.Grown())
+        if (const Agent* a = mWorld.FindAgent(id); a && a->alive && children.size() < 3) children.push_back({a->type->Id(), a->xp});
+    for (const Dynasty::Child& c : mDynasty.Children())
+        if (const Agent* a = mWorld.FindAgent(c.id); a && a->alive && children.size() < 3)
+            children.push_back({Dynasty::GrownTypeOf(c.type), c.xp});
+    return true;
 }
 
 /// The recruiter learns: the man's hit points (0x4978f0). Reborn: the capo hires.

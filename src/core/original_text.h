@@ -122,6 +122,34 @@ inline constexpr uint32_t kBestWeapon = 0x687e18;       // Best Weapon:
 inline constexpr uint32_t kPrimarySkill = 0x687e08;     // Primary Skill:
 inline constexpr uint32_t kSecondarySkill = 0x687df4;   // Secondary Skill:
 inline constexpr uint32_t kWeakness = 0x687de8;         // Weakness:
+// milestone 10.5: the lobby's Hall of Fame (tabs 0x42f4f0, COMBAT 0x43b750, KILLS'N'SKILLS 0x435330 / 0x435910,
+// BUSINESS 0x430880, HALL OF SHAME 0x43a300)
+inline constexpr uint32_t kFameTabs[4] = {0x685a28, 0x685a18, 0x685a0c, 0x6859fc};   // COMBAT, KILLS'N'SKILLS, BUSINESS, HALL OF SHAME
+inline constexpr uint32_t kFameRank = 0x685a84;         // RANK
+inline constexpr uint32_t kFameName = 0x685a7c;         // NAME
+inline constexpr uint32_t kFameGames = 0x685a6c;        // GAMES
+inline constexpr uint32_t kFameWins = 0x685cd8;         // WINS
+inline constexpr uint32_t kFameKills = 0x685ce0;        // KILLS
+inline constexpr uint32_t kFameCash = 0x685a74;         // CASH
+inline constexpr uint32_t kFameTakeOvers = 0x685a60;    // TAKEOVERS
+inline constexpr uint32_t kFameCompleted = 0x685a54;    // COMPLETED
+inline constexpr uint32_t kFameNobody = 0x685b40;       // -
+inline constexpr uint32_t kFameUnitKills = 0x685be0;    // kills
+inline constexpr uint32_t kFameSeductions = 0x685bd4;   // seductions
+inline constexpr uint32_t kFameFamilyUnits = 0x685b58;  // Family Units
+inline constexpr uint32_t kFameSuperUnits = 0x685b4c;   // Super Units
+inline constexpr uint32_t kFameVictories = 0x685cf4;    // Victories
+inline constexpr uint32_t kFameEnemyKills = 0x685ce8;   // Enemy Kills
+inline constexpr uint32_t kFameUnderbossKills = 0x685d00;   // Underboss Kills
+inline constexpr uint32_t kFameBossKills = 0x685d10;    // Boss Kills
+inline constexpr uint32_t kFameCashPeak = 0x685ae4;     // Cash (Peak)
+inline constexpr uint32_t kFameTakeOversPeak = 0x685ad0;    // Take Overs (Peak)
+inline constexpr uint32_t kFameIcm = 0x685ab4;          // Int. Conn. Offers Completed
+inline constexpr uint32_t kFameContracts = 0x685aa0;    // Contracts Completed
+/// The Hall of Shame's lines, statistic 0x1c ... 0x24: Civilians Killed, First To Die, Fastest Death, Resigned Games,
+/// Killed By Police, Killed By Vincenzo, Men Lost, Businesses Lost, Resources Lost.
+inline constexpr uint32_t kFameShame[9] = {0x685cc4, 0x685cb4, 0x685ca4, 0x685c94, 0x685c80,
+                                           0x685c6c, 0x685c60, 0x685c50, 0x685c40};
 /// The four brothers as the profile view shows them (0x46da40, profile key Hero 0..3): name, best weapon,
 /// primary skill, secondary skill, weakness, description.
 struct BossTexts {

@@ -90,6 +90,8 @@ private:
     bool InGrid(int cellX, int cellZ) const { return cellX >= 0 && cellZ >= 0 && cellX < mCellsX && cellZ < mCellsZ; }
     void MarkGroundTiles(const Level& level);
     void BlockAccessoryFootprints(const Level& level);
+    /// Milestone 10.6: the red-cross border tiles become walkable (they are only a mark in the original).
+    void OpenBorder(const Level& level);
     /// The building's floor heights from its model's "inside height" layer (the original's walk surface).
     void AddFloorHeights(const LevelBuilding& building);
     float CellHeight(int cellX, int cellZ) const;
@@ -101,6 +103,7 @@ private:
     std::vector<float> mTileHeight;      // per tile
     std::vector<float> mFloor;           // per cell: an opened building's floor height (NaN = none)
     std::vector<TileCoord> mRoadTiles;
+    std::vector<int> mBorderTiles;   // walkable ground under a red cross (tile index)
 
     // path finding (milestone 9D.12): which walkable cells are connected, worked out again after the grid changed,
     // so a path to a cell that cannot be reached fails at once instead of searching the whole map; and the search's

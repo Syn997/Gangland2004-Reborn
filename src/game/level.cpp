@@ -143,6 +143,10 @@ bool LayerCentre(const LevelBuilding& building, const char* layerName, Vec3& poi
 }
 }  // namespace
 
+bool Level::DoorPoint(int buildingId, Vec3& point) const {
+    return buildingId >= 0 && buildingId < (int)mBuildings.size() && LayerCentre(mBuildings[buildingId], "door closed", point);
+}
+
 bool Level::LayerBoxCentre(int buildingId, const std::string& layerName, Vec3& point) const {
     if (buildingId < 0 || buildingId >= (int)mBuildings.size()) return false;
     const LevelBuilding& building = mBuildings[buildingId];
@@ -257,6 +261,20 @@ bool Level::BuildingToWorld(int buildingId, float x, float y, Vec3& out) const {
     const float modelX = x - width * 0.5f;
     const float modelZ = -partDepth * 0.5f + depth - y;
     out = front.world.TransformPoint(Vec3(modelX, 0, modelZ));
+    return true;
+}
+
+bool Level::WorldToBuilding(int buildingId, const Vec3& point, float& x, float& y) const {
+    // BuildingToWorld is affine in (x, y): solve it from three points
+    Vec3 o, ex, ey;
+    if (!BuildingToWorld(buildingId, 0, 0, o) || !BuildingToWorld(buildingId, 1, 0, ex) || !BuildingToWorld(buildingId, 0, 1, ey))
+        return false;
+    const float ax = ex.x - o.x, az = ex.z - o.z, bx = ey.x - o.x, bz = ey.z - o.z;
+    const float det = ax * bz - az * bx;
+    if (std::fabs(det) < 1e-6f) return false;
+    const float px = point.x - o.x, pz = point.z - o.z;
+    x = (px * bz - pz * bx) / det;
+    y = (ax * pz - az * px) / det;
     return true;
 }
 

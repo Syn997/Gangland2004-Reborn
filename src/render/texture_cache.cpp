@@ -4,10 +4,15 @@
 #include "core/log.h"
 #include "core/vfs.h"
 #include "formats/dds_image.h"
+#include "render/texture_pack.h"
+#include "render/texture_tools.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <utility>
 #include <vector>
 
@@ -20,58 +25,6 @@ namespace {
 // The remastered look builds them here: averaged 2 x 2 (colour weighted by alpha, so cut-outs get no dark rims), the
 // share of a cut-out texture that passes the alpha test kept on every level (fences and leaves do not melt away in
 // the distance), then compressed again (DXT3) so they cost a third more memory, not four times.
-
-constexpr int kAlphaTest = 115;   // 0.45 x 255: kOpaqueAlphaRef
-
-struct Rgba {
-    int width = 0, height = 0;
-    std::vector<uint8_t> pixels;
-    const uint8_t* At(int x, int y) const {
-        x = std::clamp(x, 0, width - 1);
-        y = std::clamp(y, 0, height - 1);
-        return &pixels[((size_t)y * width + x) * 4];
-    }
-};
-
-float Coverage(const Rgba& image, float scale) {
-    size_t passing = 0;
-    for (size_t i = 3; i < image.pixels.size(); i += 4) passing += image.pixels[i] * scale >= kAlphaTest ? 1 : 0;
-    return image.pixels.empty() ? 0.f : (float)passing / (float)(image.pixels.size() / 4);
-}
-
-Rgba Half(const Rgba& src) {
-    Rgba dst;
-    dst.width = std::max(1, src.width / 2);
-    dst.height = std::max(1, src.height / 2);
-    dst.pixels.resize((size_t)dst.width * dst.height * 4);
-    for (int y = 0; y < dst.height; ++y)
-        for (int x = 0; x < dst.width; ++x) {
-            float c[3] = {0, 0, 0}, a = 0, plain[3] = {0, 0, 0};
-            for (int k = 0; k < 4; ++k) {
-                const uint8_t* p = src.At(x * 2 + (k & 1), y * 2 + (k >> 1));
-                for (int i = 0; i < 3; ++i) {
-                    c[i] += p[i] * (float)p[3];
-                    plain[i] += p[i];
-                }
-                a += p[3];
-            }
-            uint8_t* out = &dst.pixels[((size_t)y * dst.width + x) * 4];
-            for (int i = 0; i < 3; ++i) out[i] = (uint8_t)std::lround(a > 0 ? c[i] / a : plain[i] / 4.f);
-            out[3] = (uint8_t)std::lround(a / 4.f);
-        }
-    return dst;
-}
-
-/// Scales the alpha so the same share of the picture passes the alpha test as on the full-size level.
-void KeepCoverage(Rgba& image, float wanted) {
-    float lo = 0.f, hi = 8.f;
-    for (int i = 0; i < 16; ++i) {
-        const float mid = (lo + hi) * 0.5f;
-        (Coverage(image, mid) < wanted ? lo : hi) = mid;
-    }
-    const float scale = (lo + hi) * 0.5f;
-    for (size_t i = 3; i < image.pixels.size(); i += 4) image.pixels[i] = (uint8_t)std::min(255.f, image.pixels[i] * scale);
-}
 
 uint16_t To565(const float c[3]) {
     const int r = std::clamp((int)std::lround(c[0] * 31.f / 255.f), 0, 31);
@@ -183,6 +136,7 @@ std::unique_ptr<Texture> TextureCache::LoadDds(const std::string& vfsPath) {
     static const bool gpuDecodesS3tc = HasGlExtension("GL_EXT_texture_compression_s3tc");
 
     auto texture = std::make_unique<Texture>();
+    if (mHd && mPack && LoadFromPack(vfsPath, bytes.size(), *texture)) return texture;
     texture->width = (int)image.width;
     texture->height = (int)image.height;
     texture->hasAlpha = image.format != DdsImage::Format::DXT1;
@@ -264,6 +218,70 @@ std::unique_ptr<Texture> TextureCache::LoadDds(const std::string& vfsPath) {
     if (hasMips && mAnisotropy > 1.f) glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, mAnisotropy);
     texture->mipmapped = hasMips;
     return texture;
+}
+
+bool TextureCache::LoadFromPack(const std::string& vfsPath, size_t sourceSize, Texture& texture) {
+    // only the game's own file (a mod's texture wins), as the pack recorded it
+    const std::string real = GetVfs().Resolve(vfsPath);
+    const std::string origin = GetVfs().Origin(vfsPath);
+    if (real.empty() || origin.size() < 4 || origin.compare(origin.size() - 4, 4, ".lfm") != 0) return false;
+    const std::string file = mPack->Find(real, sourceSize);
+    if (file.empty()) return false;
+    std::ifstream in(std::filesystem::u8path(file), std::ios::binary);
+    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    DdsImage image;
+    if (bytes.empty() || !image.Parse(bytes.data(), bytes.size()) || image.format == DdsImage::Format::RGBA8) return false;
+    static const bool gpuDecodesS3tc = HasGlExtension("GL_EXT_texture_compression_s3tc");
+    texture.width = (int)image.width;
+    texture.height = (int)image.height;
+    texture.hasAlpha = image.format != DdsImage::Format::DXT1;
+    texture.hd = true;
+    glGenTextures(1, &texture.id);
+    glBindTexture(GL_TEXTURE_2D, texture.id);
+    std::vector<uint8_t> rgba;
+    for (size_t level = 0; level < image.levels.size(); ++level) {
+        const DdsImage::Level& mip = image.levels[level];
+        if (gpuDecodesS3tc) {
+            const GLenum format = image.format == DdsImage::Format::DXT1   ? GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
+                                  : image.format == DdsImage::Format::DXT3 ? GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
+                                                                           : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+            glCompressedTexImage2D(GL_TEXTURE_2D, (GLint)level, format, mip.width, mip.height, 0, (GLsizei)mip.size, mip.data);
+        } else {
+            rgba.resize((size_t)mip.width * mip.height * 4);
+            DecodeDxt(image.format, mip.width, mip.height, mip.data, rgba.data());
+            glTexImage2D(GL_TEXTURE_2D, (GLint)level, GL_RGBA, mip.width, mip.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+        }
+    }
+    texture.levels = (int)image.levels.size();
+    texture.mipmapped = texture.levels > 1;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, texture.levels - 1);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, texture.mipmapped ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    if (texture.mipmapped && mAnisotropy > 1.f) glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, mAnisotropy);
+    return true;
+}
+
+void TextureCache::SetHd(bool on) {
+    if (on == mHd) return;
+    mHd = on;
+    if (!mPack) return;
+    for (auto& entry : mTextures) {   // reload in place: models keep their Texture pointers
+        if (!entry.second) continue;
+        std::unique_ptr<Texture> fresh = LoadDds(entry.first);
+        if (!fresh) continue;
+        glDeleteTextures(1, &entry.second->id);
+        *entry.second = *fresh;
+        fresh->id = 0;
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+size_t TextureCache::HdCount() const {
+    size_t count = 0;
+    for (const auto& entry : mTextures) count += entry.second && entry.second->hd ? 1 : 0;
+    return count;
 }
 
 void TextureCache::SetMipmaps(bool on) {

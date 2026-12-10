@@ -7,7 +7,8 @@
 //
 //  Artwork and fonts come from the game itself:
 //      images  data/user_interface/**.png / .tga / .dds
-//      fonts   data/fonts/ansi/<face>/<size>.mmf   (Font("impact", 19) picks the closest size)
+//      fonts   data/fonts/ansi/<face>/<size>.mmf   (Font("impact", 19) picks the closest size); drawn sharp
+//              from the system's TrueType font of that face when there is one (UiFont, "Sharp text")
 //
 //  Immediate mode: widgets are functions that draw and return whether they were clicked. Their labels are
 //  English and shown in the player's language (core/localization.h: Tr).
@@ -39,6 +40,8 @@ struct UiImage {
     int width = 0, height = 0;
 };
 
+struct UiTrueType;
+
 struct UiFont {
     struct Glyph {
         float u0, v0, u1, v1;
@@ -49,6 +52,26 @@ struct UiFont {
     float size = 0;              // line height in pixels
     int nominal = 0;             // the size in the file name (data/fonts/ansi/impact/19.mmf -> 19)
     Glyph glyphs[256] = {};
+
+    // Sharp text (milestone R): the game's fonts are bitmaps of 12 - 50 pixels, blurred when the canvas is scaled
+    // up to Full HD or 4K. The same face from the system's TrueType font (Windows\Fonts\impact.ttf ...) is fitted
+    // to the bitmap's advances and baseline and drawn at the screen's pixel size; without it, the bitmap.
+    struct SharpGlyph {
+        float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
+        float left = 0, top = 0, width = 0, height = 0;   // canvas units at text scale 1, from the pen / line top
+        bool ok = false;                                  // false: the TrueType font lacks it (the bitmap's)
+    };
+    struct SharpAtlas {
+        GLuint texture = 0;
+        int width = 0, height = 0;
+        float pixelsPerUnit = 0;   // screen pixels per canvas unit it was drawn for
+        SharpGlyph glyphs[256];
+    };
+    std::shared_ptr<UiTrueType> trueType;
+    float trueTypeScale = 0;           // canvas units per font unit
+    float baseline = 0;                // canvas units from the top of the line
+    float trueTypeAdvance[256] = {};   // canvas units (the TrueType font's own, fitted)
+    mutable std::vector<std::unique_ptr<SharpAtlas>> sharp;
 };
 
 /// Mouse state for one frame, in window pixels.
@@ -103,6 +126,10 @@ public:
     void ForgetFile(const std::string& diskPath);
     /// Drops every cached picture (after a language change: the copy's pictures replace some originals).
     void ForgetImages();
+    /// Sharp text (UiFont): on by default; the folders searched for the TrueType fonts besides the system's.
+    void SetSharpText(bool sharp) { mSharpText = sharp; }
+    bool SharpText() const { return mSharpText; }
+    void SetFontFolders(const std::vector<std::string>& folders) { mFontFolders = folders; }
 
     // --- drawing (canvas units)
     void SetAdditive(bool additive);
@@ -163,7 +190,16 @@ public:
 private:
     void Quad(GLuint texture, float x, float y, float w, float h, float u0, float v0, float u1, float v1,
               UiColor color, bool coverageTexture);
-    std::unique_ptr<UiFont> LoadFont(const std::string& vfsPath);
+    std::unique_ptr<UiFont> LoadFont(const std::string& vfsPath, const std::string& face);
+    void AttachTrueType(UiFont& font, const std::string& face, const std::vector<uint8_t>& atlas);
+    std::shared_ptr<UiTrueType> TrueTypeFile(const std::string& diskPath);
+    const UiFont::SharpAtlas* Sharp(const UiFont& font, float pixelsPerUnit);
+    float Advance(const UiFont& font, unsigned char ch) const {
+        return mSharpText && font.trueType ? font.trueTypeAdvance[ch] : font.glyphs[ch].advance;
+    }
+    bool mSharpText = true;
+    std::vector<std::string> mFontFolders;
+    std::unordered_map<std::string, std::shared_ptr<UiTrueType>> mTrueTypes;
 
     UiTheme mTheme;
     ShaderProgram mProgram;

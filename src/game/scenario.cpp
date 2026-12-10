@@ -110,7 +110,7 @@ std::vector<SkirmishMap> SkirmishMaps() {
 }
 
 Scenario MakeSkirmishScenario(const SkirmishMap& map, const std::string& familyName, const std::string& boss,
-                              const std::vector<int>& computerLevels) {
+                              const std::vector<int>& computerLevels, int victory) {
     Scenario s = MakeChapterScenario(map.level, familyName);
     // the slots of the lobby: yours, then every computer family that is not NO CPU, in order
     std::string players = "[Players]\nType0 = " + ToUpper(boss) + "\nLevel0 = 3\n";
@@ -122,7 +122,9 @@ Scenario MakeSkirmishScenario(const SkirmishMap& map, const std::string& familyN
         players += "Type" + n + " = " + SkirmishBoss(families, boss) + "\nLevel" + n + " = " + std::to_string(std::min(level, 4)) + "\n";
     }
     IniFile overlay;
-    overlay.Parse("[Conquest]\nAIFamilies = " + std::to_string(families) + "\n" + players);
+    static const char* const kVictory[3] = {"all", "endless", "none"};
+    overlay.Parse("[Conquest]\nAIFamilies = " + std::to_string(families) + "\nVictory = " + kVictory[std::clamp(victory, 0, 2)] +
+                  "\n" + players);
     s.ini = Overlay(overlay, s.ini);
     s.name = map.area.empty() ? map.name : map.area + " - " + map.name;
     return s;
@@ -134,8 +136,9 @@ Scenario MakeChapterScenario(const std::string& levelIniPath, const std::string&
     s.chapter = levelIniPath;
     IniFile info;
     if (!info.Load(levelIniPath)) LogWarn("chapter: %s not found", levelIniPath.c_str());
-    const bool aiOff = info.GetInt("aiplayers", "disabled", 0) != 0;
-    const int rivals = aiOff ? 0 : std::max(0, info.GetInt("logic", "numplayers", 2) - 1);
+    // the families of the map: [AIPlayers] Disabled only switches their managers off (the challenges' enemy family
+    // is run by the map's scripts, 0x56d310 does not start an AIPlayer for it)
+    const int rivals = std::max(0, info.GetInt("logic", "numplayers", 2) - 1);
     // milestone 10: a multiplayer map played as a skirmish - the default setup and the player slots
     const bool skirmish = ToUpper(info.Get("lobby", "type")).find("MULTIPLAYER") != std::string::npos;
     std::string setup = info.Get("logic", "setup");
@@ -224,5 +227,7 @@ void SortScenarios(std::vector<Scenario>& scenarios) {
         return a.order != b.order ? a.order < b.order : a.name < b.name;
     });
 }
+
+IniFile OverlayIni(const IniFile& top, const IniFile& base) { return Overlay(top, base); }
 
 }  // namespace reborn

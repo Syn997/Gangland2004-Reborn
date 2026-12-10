@@ -265,7 +265,8 @@ Agent* World::FindVisibleEnemy(const Agent& agent) {
     Agent* best = nullptr;
     float bestDistance = reach;
     mGrid.ForEachNear(agent.position.x, agent.position.z, reach, [&](Agent& other) {
-        if (!other.alive || other.InVehicle() || !AreEnemies(agent, other)) return;
+        if (!other.alive || !AreEnemies(agent, other)) return;
+        if (other.InVehicle() && (agent.team != Team::Enemy || other.team != Team::Player)) return;   // they shoot at your cars
         const float d = DistanceXZ(agent.position, other.position);
         if (d < bestDistance && mNav.LineOfSight(agent.position, other.position)) {
             if (other.hidden && !SpotsHidden(agent, other)) return;
@@ -320,14 +321,18 @@ void World::UpdateCombat(Agent& a, float dt) {
         }
     }
     Agent* target = a.targetId ? FindAgent(a.targetId) : nullptr;
-    if (target && (!target->alive || target->InVehicle() || (target->hidden && !a.orderedAttack))) {
+    // a man who got into a car: the enemy (and an ordered attack) shoots at the car (polish milestone)
+    const bool carTarget = target && target->InVehicle() && (a.team == Team::Enemy || a.orderedAttack) && !a.weapon->IsMelee() &&
+                           FindCar(target->vehicleId) && !FindCar(target->vehicleId)->wrecked;
+    if (target && (!target->alive || (target->InVehicle() && !carTarget) || (target->hidden && !a.orderedAttack))) {
         target = nullptr;
         a.targetId = 0;
         a.orderedAttack = false;
     }
     // look for somebody to fight (player units only when they are not walking somewhere)
     // (every 4th frame per man, staggered by his id: hundreds of idle men do not all search each frame)
-    if (!target && (a.team == Team::Enemy || !a.IsMoving()) && ((mFrame ^ (uint32_t)a.id) & 3u) == 0) {
+    if (!target && (a.team == Team::Enemy || !a.IsMoving()) && ((mFrame ^ (uint32_t)a.id) & 3u) == 0 &&
+        (mNoAutoAttack.empty() || AutoAttack(FamilyRelations::CombatFamily(a)))) {
         target = FindVisibleEnemy(a);
         if (target) a.targetId = target->id;
     }
@@ -427,6 +432,13 @@ void World::FireShot(Agent& shooter, Agent& target) {
     }
     if (weapon.IsGasGrenade()) {   // it lands at the target and lets the gas out: no hit roll, no damage
         AddGasCloud(target.position);
+        return;
+    }
+    if (target.InVehicle()) {   // the shot hits the car (most of them: it is big)
+        if (Car* car = FindCar(target.vehicleId)) {
+            const float chance = std::clamp(1.f - AimError(shooter, target) / 6.f, 0.3f, 0.95f);
+            if (mRandom.Chance(chance)) DamageCar(*car, weapon.damage, &shooter);
+        }
         return;
     }
     Agent* victim = &target;
@@ -567,6 +579,9 @@ void World::Explode(const Vec3& at, const WeaponDef& weapon, Agent* thrower) {
                 SoundKind::Attack);
     ScareCivilians(at, kScareRadius * 1.5f);
     if (thrower && thrower->alive) AlertEnemies(*thrower, kHearingRadius);
+    for (Car& car : mCars)   // cars in the blast
+        if (const float d = DistanceXZ(at, car.vehicle.position); d < radius + 1.f)
+            DamageCar(car, (radius + 1.f - d) * damage / radius * 2.f, thrower);
     // who is hit: within the radius, not behind a wall (the original: in the same building or both outside)
     std::vector<std::pair<int, float>> hit;
     mGrid.ForEachNear(at.x, at.z, radius, [&](Agent& v) {
@@ -719,6 +734,21 @@ void World::Kill(Agent& victim, Agent* killer) {
         LogInfo("crate %d: %s leaves %d of stock %d", c.id, victim.name.c_str(), c.contents[(size_t)pool], pool);
     }
     if (onDeath) onDeath(victim, killer);
+}
+
+int World::AddPack(const Vec3& at, const std::array<int, 6>& contents, int money, const std::string& model,
+                   const std::string& script, const std::string& scriptArg) {
+    Crate c;
+    c.id = mNextCrateId++;
+    c.position = mNav.NearestWalkable(at, 3.f);
+    c.contents = contents;
+    c.money = money;
+    c.left = 1e9f;   // the scripts' packs lie until somebody takes them
+    c.model = model;
+    c.script = script;
+    c.scriptArg = scriptArg;
+    mCrates.push_back(c);
+    return c.id;
 }
 
 int World::DropMoney(Agent& agent) {

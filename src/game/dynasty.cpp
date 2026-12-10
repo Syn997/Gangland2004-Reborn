@@ -34,6 +34,12 @@ std::string GrownType(const std::string& child) {
     return t == "BOYENFORCER" ? "FAMILYHENCHMAN" : t == "BOYLAWYER" ? "LAWYER" : "SEDUCTRESS";
 }
 
+}  // namespace
+
+std::string Dynasty::GrownTypeOf(const std::string& childType) { return GrownType(childType); }
+
+namespace {
+
 /// The child type that takes after a mother of this kind (2 x 6000 XP more).
 const char* MothersChild(Dynasty::Kind kind) {
     switch (kind) {
