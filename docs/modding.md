@@ -89,7 +89,7 @@ The menu shows the mod's name as the scenario's source.
 
 | Section | Keys | Used by |
 |---|---|---|
-| `[Scenario]` | Name, Description, Order, Type, Level, Hour, TimeSpeed, Camera, Music, FogOfWar (0: the whole city is visible) | all |
+| `[Scenario]` | Name, Description, Name_de, Description_de (shown on a German copy), Order, Type, Level, Hour, TimeSpeed, Camera, Music, FogOfWar (0: the whole city is visible) | all |
 | `[Gallery]` | Characters, Vehicles, Position, Spacing, PerRow, CycleSeconds | gallery |
 | `[Units]` | Player (NONE: no gang), PlayerWeapons, PlayerStart, PlayerFacing, PlayerCar, Enemy1… (`type, x, z, facing, weapon, family` - family 1, 2 … : rival families fight each other too), Civilians, CivilianTypes, Traffic, TrafficTypes, Seed | movement, shootout |
 | `[City]` | OpenBuildings (ids from `--list-buildings`) | movement, shootout |
@@ -100,7 +100,7 @@ The menu shows the mod's name as the scenario's source.
 | `[Dynasty]` | WifeEngagement, ChildrenGrowUp (0/1; default: the map ini's `[Logic]`, on), Beauties (how many; default 7.4 % of Civilians, at least 1) | movement, mission, conquest |
 | `[Mission]` | Script (Lua file, relative to the scenario or a virtual path) | mission |
 | `[Conquest]` | MapSetup, BossGraph, World (the original chapter's scripts), AIFamilies, Boss, Portrait, StartJob | conquest |
-| `[Test]` | Script (autopilot for automated runs). Automated runs only: PlayerDamageTaken (scales the damage your men take), HurtLeader = seconds, damage (the gang's first man), HurtType = seconds, type, damage[, family] (e.g. the boss), Dynasty = 1 (the capo engages a beauty, marries and has a child by himself), StealCar = 1 (take the nearest traffic car), ReportFamilies = seconds (log who is left of each family) | mission, conquest, movement |
+| `[Test]` | Script (autopilot for automated runs). Automated runs only: PlayerDamageTaken (scales the damage your men take), HurtLeader = seconds, damage (the gang's first man), HurtType = seconds, type, damage[, family] (e.g. the boss), Dynasty = 1 (the capo engages a beauty, marries and has a child by himself), StealCar = 1 (take the nearest traffic car), ReportFamilies = seconds (log who is left of each family), AddXp = seconds, xp (each of your men gets it three times), ReportXp = seconds (log everybody's experience and level), Campaign = 1 (a `Chapter = N` test counts for the profile's campaign), BuyWeapon = seconds, WEAPON[, ...] (the shop's rules for every man), OpenShop = seconds (your arms dealer's shop), Crouch = seconds (the gang crouches), Secondary = seconds (the gang takes its secondary attack, F4), Bomb = seconds[, x, z] (the gang's first Bomber blows up the business there - without x, z the nearest one that is not yours), Bribe = seconds (the gang's businessman or lawyer bribes the nearest civilian), Office = seconds (they sit in the office of your safehouse; with none, the nearest free one becomes yours), Extort = seconds[, ...] (the gang's first man asks the nearest store manager to pay; refused, the gang fights his muscle), AttackCivilian = seconds, CrateChance = 0-1 (the chance that a dead man leaves a crate; normal difficulty 0.2) | mission, conquest, movement |
 
 The comments at the top of `src/modes/tactical_mode.h` and `src/modes/shootout_mode.cpp` describe every key, and `scenarios/09_restaurant_shootout.ini` is a complete example.
 
@@ -191,6 +191,7 @@ Saving is refused while a `setup`, a splash screen or a dialog runs. `state` may
 | `reborn.showhire(id)` | opens the "hire" dialog of a man for hire - tutorials and tests |
 | `win(text)`, `lose(text)` | ends the mission |
 | `missiontime()`, `testrun()`, `log(text)`, `localize(text)` | helpers |
+| `translate(english, german)` | the German of one of the script's texts (dialogs, objectives, messages, win/lose): shown on a German copy of the game. Write the file in Latin-1. |
 
 If the whole gang dies the mission is lost even when the script does not check for it.
 
@@ -258,3 +259,12 @@ The campaign chapters are the game's own Conquest maps (`data/maps/singleplayer.
 * `core/mod_manager` discovers and mounts mods, and `core/vfs` holds the layers.
 * Code never opens game files directly. It always goes through `GetVfs()` or `IniFile::Load`, so everything stays overridable.
 * New gameplay is a new game mode (`src/modes/`) configured from scenario ini sections, so mods can use it through scenarios.
+
+## Whole gangs in a scenario (milestone 9.6)
+
+    [Units]
+    ; GangN = family, men, x, z, radius, types (| between them), march to x, z (optional)
+    Gang1 = 1, 55, 64, 36, 12, HENCHMAN|GUNMAN|HOODLUM|BOUNCER, 140, 85
+
+The men stand around (x, z) within `radius` metres, the types in turn; with a target they walk there and fight
+whoever of another family they meet. See scenarios/14_crowded_city.ini.

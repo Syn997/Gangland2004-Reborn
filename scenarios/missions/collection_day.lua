@@ -6,6 +6,21 @@
 --  Reborn's own; only the city is the original game's (loaded from your installation).
 -- =====================================================================================================
 
+-- the mission's German (shown on a German copy of the game; English is the text itself)
+translate("Meet Sal on the corner", "Treffen Sie Sal an der Ecke")
+translate("There you are. Rosa is three weeks behind with what she owes us. Walk over and remind " ..
+          "her - nicely. She keeps the cash under the counter.",
+          "Da bist du ja. Rosa ist mit dem, was sie uns schuldet, drei Wochen im Rückstand. Geh rüber und " ..
+          "erinnere sie daran - freundlich. Sie hat das Geld unter dem Tresen.")
+translate("Collect the money at Rosa's restaurant", "Treiben Sie das Geld in Rosas Restaurant ein")
+translate("Rosa pays up: $3000", "Rosa zahlt: $3000")
+translate("Company! The Calabrese crew heard about the money. Don't let them take it.",
+          "Besuch! Die Calabrese-Bande hat von dem Geld gehört. Lass es dir nicht abnehmen.")
+translate("Deal with the Calabrese crew", "Erledigen Sie die Calabrese-Bande")
+translate("Collection day is over. The family keeps its money - and its name.",
+          "Der Zahltag ist vorbei. Die Familie behält ihr Geld - und ihren Namen.")
+translate("Your crew is dead.", "Ihre Leute sind tot.")
+
 local RESTAURANT = 37                 -- the restaurant on the square (GanglandReborn --list-buildings)
 local CREW = { { 64, 36 }, { 64, 39 }, { 65, 42 } }
 

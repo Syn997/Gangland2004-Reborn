@@ -1,0 +1,153 @@
+# Milestone Q - "a real 2026 Reborn": the quality plan (2026-12-10)
+
+Everything of the original is playable (milestones 1 - 12, G, P, R, M). Milestone Q is about quality, measured against
+footage of the original ([comparison](footage_compare_2026_12_10.md)).
+
+**Decisions (2026-12-10):** Classic = the original, *cleaned up*; Modern keeps the original's mood (the film look stays
+optional, not the default) and should simply look nice - at night like a modern 1920s top-down game (Q.3b); ultrawide 21:9 / 32:9 screens: yes; controller: no.
+
+## Ground rules
+
+* The player's original game files stay required; nothing from them goes into the repository or the release
+  (HD textures, colour tables made from the original's pictures, sounds - all built on the player's PC or read at run
+  time). Reference frames of the original are kept outside the repository.
+* Reborn's own new texts get German entries in `src/core/localization.cpp`.
+* **Classic** = the original's colours, light, fog, camera and layout, without its 2004 defects (smooth edges,
+  mipmaps and anisotropic filtering, no shimmer, sharp text, correct aspect at any screen size). No new effects.
+  **Modern** = a 2026 renderer that keeps the original's palette, warmth and contrast and adds detail. Classic is
+  fixed first; Modern is graded against it.
+* Every package ends with the regression (all scenarios, chapter 1 won by the autopilot, the 16 skirmish maps, the Lua
+  self-test) and the comparison harness (Q.0) showing the package's scenes moved towards the reference.
+
+## Q.0 Comparison harness (first - everything else is measured with it)
+
+* `tools/compare/` (Python, not shipped): `reference/` holds frame descriptions only (scene, chapter, time, camera
+  `x,z,yaw,pitch,dist`, hour); the pictures live outside the repository.
+* `capture.py` runs GanglandReborn for each scene with `--cam`, `--hour`, `--weather clear`, `--seconds`, both looks,
+  at 16:9 and 21:9.
+* `score.py` crops the HUD away and reports mean luminance, contrast (luminance std), saturation, warmth (R-B), green
+  cast, the 95th percentile and a Lab colour-histogram distance; writes `report.html` with side-by-sides.
+* Targets for day scenes: saturation 0.45 - 0.55, warmth +0.07, contrast >= 0.11 (Reborn today: 0.24 - 0.27 /
+  +0.04 / 0.09 - 0.11).
+* Scenes v1 (chapter 1): loading splash, arms dealer deal dialog, restaurant, safehouse, street by day, street at
+  night, T-Gun's den, end splash.
+
+## Q.1 Bugs found in the footage
+
+1. **End-of-chapter splash** shows the music path as headline, the headline as body, no story text, START instead of
+   GO ON!. Check every `fw.splashscreen` call in the chapter scripts (argument count and order) against the
+   original's binding in `gangland.exe` and map them the same way (`script/original_api.cpp`,
+   `modes/conquest_mode.cpp` HostSplash, `ui/hud/splash_screen.cpp`).
+2. **Stun effect** (HIT_PARALYZE, `game/world_combat.cpp`) draws as white triangle shards (Classic) / a blue blob
+   (Modern). Check its texture lookup, blend mode, size and that it is a camera-facing sprite above the head; keep it
+   out of the bloom.
+3. **Default camera** turned 34 deg (`render/camera.h`, yaw 0.6): use the original's start yaw (looking along the
+   streets); re-check the distance and which FOV is kept at wide aspects (keep the vertical FOV).
+4. **Splash layout** at 16:9 / 21:9: the picture fills the screen (letterboxed, not a 4:3 box), text sized to it.
+
+## Q.2 Classic: the original's colours, cleaned up
+
+1. The original's Direct3D setup of the world pass in `gangland.exe` / `gangland.dll` (texture stage COLOROP -
+   MODULATE vs MODULATE2X -, vertex lighting, ambient, material colours), mirrored in the Classic shader
+   (`render/shader_sources.cpp`, `render/lighting.cpp`).
+2. Fog: the original's fog mode, start / end and colour instead of Reborn's exponential haze with an invented tint.
+3. Daylight tables and texture sampling without an sRGB conversion in Classic.
+4. Rooms as bright as the original (interiors are unlit at full texture colour there): find what darkens them.
+5. Night: deep navy, crisp lamp pools (the lamp post's `drop_shadow` layer) and window light.
+6. Clean-up: 4x MSAA, trilinear + 8x anisotropic filtering, alpha-to-coverage for trees, fences and railings, HD
+   textures that keep the original's colours, a sun shadow map that does not swim. No bloom, AO, volumetrics or
+   colour grading in Classic.
+
+Acceptance: day scenes within +-10 % of the reference saturation, warmth and contrast, night scenes within +-15 %.
+
+## Q.3 Modern: nice graphics with the original's mood
+
+Already there: linear light, clustered lights, lamp shadow cubes, volumetric light, reflections on wet streets,
+FSR 1, HD textures, the film look.
+
+1. **Colour graded to the original**: a 3D colour table (33^3) after the tone curve, fitted on the player's PC by
+   matching Modern's colours of the Q.0 scenes to Classic's. Setting "Colour: Original / Neutral / Film", default
+   Original.
+2. No washed-out haze in clear weather (follows Q.2's fog finding).
+3. Ambient occlusion (GTAO, half resolution) and contact shadows; the characters' own shadow models (`*_shadow.mmo`)
+   in both looks.
+4. Temporal anti-aliasing with motion vectors, plus FSR 1 sharpening or a port of FSR 2 for 4K and ultrawide.
+5. Materials by texture: glass, metal, wet asphalt, wood, cloth (roughness / metal), tuned relief strength.
+6. Warmer afternoons and cooler nights in the colour table, lit windows at night.
+7. Characters and cars: a thin sky rim light on the men at night, reflections on car paint and glass.
+8. Night and weather polish: soft lamp pools in the original's shape with a little bounce light, lit shop windows and
+   neon in the bloom, rain lit by the lamps.
+
+Acceptance: within +-15 % of Classic's palette numbers, more depth, stable edges in motion, 60 fps at 1440p and
+3440x1440 on a current high-end card.
+
+## Q.3b The night look for Modern (the target picture, 2026-12-10)
+
+The target for Modern at night: a night street from *Empire of Sin* (2020) - the reference picture:
+https://thumb.pccomponentes.com/w-530-530/articles/33/336741/3403-empire-of-sin-day-one-pc-mejor-precio.jpg
+(link only; the picture is not stored in the repository). Same kind of view as Gangland: top-down, 1920s street.
+
+What makes that look (seen in the picture, measured on it):
+
+| | Reference | Reborn Modern night | Reborn Classic night | Original night |
+|---|---|---|---|---|
+| Contrast (luminance std) | 0.120 | 0.076 | 0.071 | 0.074 |
+| Brightest 1 % (p99) | 0.67 | 0.52 | 0.30 | 0.32 |
+| Hue of the darker half | 223 (cool blue) | 227 | 225 | 197 |
+| Hue of the brightest 3 % | **36 (warm amber)** | 219 (blue) | 214 (blue) | 102 |
+| Saturation | 0.24 | 0.41 | 0.33 | 0.37 |
+
+(The reference is a marketing shot, so its overall brightness is no target; its contrast, warm/cool split and
+highlight range are.) The darks already match; **Reborn's lights are blue instead of warm and far too weak.**
+
+1. **Warm practical lights against cool darkness** (split toning): lamp posts, shop fronts, marquees and windows
+   warm amber (~2700 K, the lamp colour (1, 0.8, 0.58) of M.2 is right, but the lights must win over the blue night
+   ambient), the night ambient a dark desaturated blue-grey (hue ~220, not purple). In the colour table (Q.3.1) the
+   night keeps cool shadows and pushes highlights warm; less saturation in the darks.
+2. **Much stronger, wider light pools**: lamp intensity x3-x5 in Modern at night, physically based falloff with a
+   longer reach, the pools overlapping along the street; door and shop-front lights as small area lights (a row of
+   points along the opening) so the pavement in front of every lit shop glows.
+3. **Damp streets every night**: Modern sets a base wetness of ~0.35 at night (dew) even without rain, so the cobbles
+   catch long specular streaks of every lamp and window (the GGX highlights + SSR of M.4 already exist; wet roughness
+   0.08 - 0.3). Vary roughness per pixel from the texture's brightness so the reflection breaks up on the cobbles
+   instead of a mirror.
+4. **Emissive signs and marquees**: bulbs, neon and lit signs (the BISTRO sign, marquee bulbs, lit windows) as
+   emissive parts that feed a soft, wide bloom (threshold ~1.0 in linear light, low intensity), with a faint halo in
+   the night haze (the volumetric light of M.4).
+5. **Dynamic range and exposure**: the tone curve lets the brightest 1 % reach ~0.65 - 0.7 (lamps, reflections), the
+   street between pools stays dark (~0.08 - 0.12); a slow automatic exposure with a fixed night key so the picture
+   neither flattens nor goes black, clamped so the game stays readable.
+6. **Grounding detail**: ambient occlusion in the gutters and at walls (Q.3.3), contact shadows, the lamp shadows of
+   M.5 on people and cars, stronger derived relief on cobbles (strength x1.5 on street materials).
+7. **Cars at night**: headlight cones in the haze and their pools and reflections on the wet street; tail lights
+   emissive.
+8. **Readability**: men keep the sky rim light (Q.3.7), health bars and selection rings unaffected by the grade.
+
+Acceptance (night scenes of the harness, Modern): contrast >= 0.11, p99 0.6 - 0.7, hue of the brightest 3 % in
+25 - 45 (warm), hue of the darker half 210 - 230, the street between lamps still readable; the user compares a
+night capture with the reference picture. Classic keeps the original's night (Q.2.5) - this is Modern only.
+
+## Q.4 Motion and feel
+
+Clips of walking, running, shooting, dying, driving and camera moves compared with the original; animation keys
+interpolated at display rate; rendering interpolated between fixed simulation steps (no jitter at 144 Hz); camera
+zoom / pan smooth within the original's limits.
+
+## Q.5 Interface for today's screens
+
+* "HUD size: Auto" follows the screen height (the original's art is fixed-pixel); dialogs scale with it.
+* **Ultrawide 21:9 and 32:9**: the desktop's ultrawide size in the resolution list; a wider view (vertical FOV kept,
+  never stretched); HUD in the corners; dialogs, deal cards and the shop centred; story pictures and the round minimap
+  correct; fog of war, cut-away, culling and edge scrolling over the full width. Tested at 2560x1080, 3440x1440 and
+  5120x1440.
+* Controller support: not planned.
+
+## Q.6 Sound
+
+Car engines, doors, explosions' own sounds, the remaining speech situations, 3D positional mixing with distance and
+occlusion by buildings.
+
+## Order
+
+Q.0 harness → Q.1 bugs → Q.2 Classic → Q.3 Modern → Q.5 interface (with ultrawide) → Q.4 motion → Q.6 sound.
+Milestone 15 (the setup program) goes on in parallel.

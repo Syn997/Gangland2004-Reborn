@@ -203,8 +203,9 @@ width*height x u8 alpha
 ## Playable area (red crosses)
 Ground object `ground_general.ini [200]` (`Red_cross.mmo`, `ShowOnEdge = 1`) marks the border of a level's playable
 district. The map is larger than the district: outside the crosses is scenery (and a separate, unconnected strip of
-pavement and road stubs). Reborn's navigation treats red-cross tiles as blocked, so units and cars stay inside.
-`--dump-nav` shows the result.
+pavement and road stubs). The cross has no `Cost`, so its tile is walkable as its ground says (business doors on the
+border open onto it, and chapter 2's thief lives in a house behind them; milestones 10.6 / 12, `NavGrid::OpenBorder`).
+Cars stay off the crosses. `--dump-nav` shows the result.
 
 ## Building interiors: cost maps (.cst) and walk maps (.wmap)
 
@@ -356,10 +357,20 @@ Income (gangland.exe):
   3 medikits, 4 explosives, 5 chemicals; pools 1 and 2 are not used by any weapon), `AmmoUsage` per shot,
   `Cycles` (magazine), `Category`, `[Display] Name / DescName / UsedBy`, a `_ui.mmo` preview. Characters list
   what they can carry in `[AvailableWeapons]`.
-- Weapon shop: an arms dealer the family owns ("TAKE OVER - lets you buy weapons"), window
-  `user_interface/buy_weapons/background.png` (portrait, info, three weapon cards). Weapons and ammunition are
-  delivered in the original (`SupplyAmmo pool=%d, amount=%d`, `spawnammopack`, Ammo_box.mmo); Reborn hands them
-  over directly and sells a 50-round box for $1000 (its own price).
+- Weapon shop (milestone 9.7): an arms dealer the family owns ("TAKE OVER - lets you buy weapons"), window
+  `user_interface/buy_weapons/background.png` (0x406310; drawn by 0x4078d0 / 0x407fe0, buying 0x408490):
+  - A man carries one weapon, an index into his type's `[AvailableWeapons]` (Character+0x100, FUN_004a9c90): the
+    list is the type's upgrade path. `charactercmd.setweapon` (0x5832c0) picks an entry of it.
+  - The window lists the character types of your men there with their number; for the chosen type up to three
+    weapons of its list, never those of `[Display] Category = 4` (fists, specials).
+  - Price: for every man of the type whose weapon costs less, the new Cost minus his weapon's Cost ("Price: $%d");
+    nobody left: "Bought". Red when the family cannot pay.
+  - Buying sends `buyweapon` (family command 0x1B) to each man whose list has the weapon after his present one -
+    nobody gets a worse weapon.
+  - An owned arms dealer also delivers ammunition by the minute ("Deliver: %d / minute"; pools "Normal Bullets /
+    Dum-Dum Bullets / Explosive Bullets / Chemicals / Explosives / Medkits - Delivered by the Arms Dealer") - goods,
+    milestone 9b: every 60000 ms (0x571cd0) the owner gets 115 / 38 / 8 / 9 / 2 / 25 of pools 0-5 (table 0x694834),
+    an extortioner half, ARMS_DEALER_2 double.
 
 ## Leaders (milestone 9.3)
 
@@ -394,6 +405,34 @@ The role is Character+0x210 (FUN_004ccc30 sets it).
   commands n men (at least 2). The hero's experience is kept in the profile (`hero_xp`, 0x509140).
 - Reborn: the HERO character (Reborn's stand-in for the player's hero) uses Mario's table; a capo of any other
   type leads like an heir.
+
+## Experience and levels (milestone 9.8)
+
+- **Experience** (Character+0xB8, AddXp = vfunc +0x60 = 0x4c9d60): damage dealt (0x4aa180), the recruit's hit
+  points for whoever hires him (0x4978f0), `charactercmd.addcombatxp(c, xp)` for leaders (0x584680). The capo is
+  first capped at his start + `[Logic] MaxCapoXP` (0x4f3f60).
+- **Level** (Character+0xA0, 0-based, `character.getlevel` 0x582870): only a family's men (Character+0x1AC set)
+  level up, at most one level per gain: when the experience reaches the threshold of the current level (vfunc
+  +0x5c) the level goes up; at the last level the experience stops at that threshold. Everybody has 3 levels with
+  the thresholds of 0x4b0070 (code immediates), the heroes 6 with their combat table (track 0 of the tables at
+  0x68a750 ...). Reborn reads both from the player's gangland.exe.
+- **Messages** (your family only): a man "gained a level" (0x68c024), the hero's combat / business / leadership
+  levels (0x68c038 / 0x68c000 / 0x68bfdc), each with `data/sound/fx/reward.wav`.
+- **Per level** (characterproperties `[Levels]`, N = level + 1, read by 0x4b4de0 into the type table 0x6aa030,
+  0x41 values per type: Accuracy at +0x24, Armor at +0x3C, Loyalty at +0x54 ...):
+  - ArmorN: percent of a hit's damage that hurts (0x4aa910, times the family's difficulty factor and the
+    sitting / standing / fortifying multipliers of `[Balancing]`).
+  - AccuracyN: the aim error - see "Bullets" below; lower is better. Melee keeps a hit chance scaled by
+    100 / AccuracyN.
+  - LoyaltyN: how hard a man is to turn (0x4c0480: chance = power / (LoyaltyN + power)) - used by the specialists'
+    abilities, not in Reborn yet. StealthN, RevealStealthN, StaminaIncreaseN / StaminaDecreaseN: not in Reborn yet.
+- **HUD** (0x4524c0, 0x409df0): a yellow bar (0xffd200) under the health bar shows the way from the level's start
+  to its threshold (full at the top); the level as stars (`leaderbar/staranim.dds`, 16 frames of 16 x 16): one from
+  level 2, a second from level 4, white (levels 2, 5, 7), gold (3, 6) or orange (4) - the level numbers here are
+  1-based.
+- **The campaign hero** (0x509140 / 0x5095c0): the profile keeps the experience the hero earned in each chapter
+  (`[level_N_D] hero_xp`); a chapter starts the hero with the sum of the chapters before it. Reborn: the profile's
+  `[Campaign] HeroXp`, given to the capo when the map setup makes him (`world.familysetup`).
 
 ## The original chapter scripts (milestone 7.4)
 
@@ -490,3 +529,312 @@ The role is Character+0x210 (FUN_004ccc30 sets it).
   text 0x699ca4) are in the same file (categories onscreenmessage / ingameui), so Reborn
   translates its copies of them with the same lookup (`Tr`).
 * `fonts.lfm` ansi set: the .mmf fonts have the Latin-1 glyphs (ä ö ü ß), so the texts are drawn byte by byte.
+
+## Time bombs (milestone 9D.9)
+
+- Bomber (class ctor 0x4a2140, vtable 0x670828, type 0x17): `[Specials] PlaceBombTime / DisarmBombTime` of its
+  characterproperties file, in ms (bomber.ini: 10000 each). The ctor reads the same key three times with the
+  defaults 5000 / 3000 / 1000 into Character+0x2A4..0x2AC / +0x2B0..0x2B8, one per level - every level gets the
+  file's value.
+- Orders (0x4a23c0, by what the cursor is over): a building whose owner is not his family -> place a time bomb
+  (+0x270: walk to the door, kneel - animation 0xD, place_bomb.vta - for PlaceBombTime, then 0x4f0480 / 0x4f03b0
+  take 10 of the family's ammo pool 4, explosives, and a TimeBomb is made with a 10.0 s timer); a bomb item ->
+  defuse it (+0x284: DisarmBombTime, then 0x488f00 takes it away). Help texts (table 0x66f144: text, ?, ?):
+  "Place timebomb" 0x688fc0, "Disarm bomb" 0x688f58, "Place carbomb" 0x688ea8; cursor icons
+  `user_interface/targeticons/placetimebomb.png`, `disarmbomb.png`.
+- The car bomb (+0x2BC on a man in a car: a TimeBomb with 1 s) is never switched on: only the ctor writes +0x2BC (0).
+- TimeBomb (0x4ecb50, vtable 0x67256c; a thrown object, 0x4e1130 updates it): damage and radius 0 (no blast of
+  its own), item TimeBombItem (0x488de0, model `models/general/items/weapons/nitro_bomb.mmo`), bomb_tik.wav.
+  Explode (0x4ece80): the item goes, the planter gets experience (Character vfunc +0x60), a BuildingExplosion
+  (0x4ecfd0, vtable 0x672518: the house's parts fly, `effect_textures/Shop_explosion` 32 frames and
+  `Shop_explosion_01` 15 frames, explosion.wav, building_collapse.wav), event 0x4C for 10 s (0x4946d0), the
+  kill tally 0x5aad90. 0x4ecc50, 3 s later: everybody on the building's tiles is taken out of the game.
+
+## Businessman and Lawyer (milestone 9D.10)
+
+- BUSINESSMAN (ctor 0x4a2e80, vtable 0x6708d0, type 0x22) and LAWYER (0x4a69f0, vtable 0x671074, type 0x0C):
+  `[Specials] BoostRange` (default 100) / `InOfficeBoost` (0.1) / `InShopBoost` (0.5) / `BribeCost` (0) at
+  +0x27C..+0x284 / +0x278 (lawyer +0x2B4..). Both files: 50 / 0.3 / 1.0 / 1000.
+- Boost (0x4a3470, every 20 ms; the old values are first taken off again): state 10 (in office) - every building of the
+  family's list (+0x1AC -> +0xA4) within BoostRange gets +InOfficeBoost; otherwise the building he stands in gets
+  +InShopBoost (speech event 0x35). A building's +0 float multiplies what each customer pays (0x48f808).
+- Bribe (0x4a3250 / 0x4a6dc0 orders, 0x4a3040 / 0x4a6bb0 finish): a CIVILIAN_FEMALE (0x2F) / CIVILIAN_MALE (0x30)
+  not bribed by the family; walk to 4 m (0x66e770); the civilian waits with chance 0.9 + Family+0x164 x 0.0001
+  (0x497ad0); within 5 m (25 squared, 0x670138) 0x4f3d60 takes BribeCost ("We're low on cash!" 0x68b52c) and 0x490810
+  sets Civilian+0x1D4 = the family (mBribeFamilyID): 0x490860 -> 0x4adc90 uncovers VisualRange / 5 tiles around him
+  for that family; 0x4b6830 draws `models/general/effects/bribe_civilian` 2.5 m over him. Text "Bribe civilian - Cost:
+  $1000" 0x688f20, cursor `targeticons/bribe.png`; in office `inoffice.png`.
+- FAMILYHENCHMAN (0x4a5c00, type 0x0B): MotivationDuration / MinMotivationInterval (+0x2A8 / +0x2AC); command 0x10
+  sets +0x2A2 for the duration (0x4a5d10, 0x4a5cd0) - nothing else reads it.
+- WorkerReplacement (characterproperties [Properties], type table 0x6aa04c): 0x5773b0 (from 0x494eb0, every 60 s in
+  an owned business short of workers) queues that type; 0x579200 brings him; 0x5776e0 turns him into the worker.
+
+## Bullets and combat animations (milestone 9D)
+
+- **Weapon table** (0x6ae420 + id x 0x84, from `text/weaponproperties`): Accuracy +0, Damage +4, Range +8,
+  AmmoPool +0xC, AmmoUsage +0x10, Cycles +0x14, WeaponType +0x1C, Cost +0x40, Category +0x80.
+- **Aiming** (0x4aaf60 -> 0x4ab520): error = distance x weapon Accuracy x character AccuracyN x 0.0001; the aim point
+  moves by a uniform random amount in [-error, +error] in x and in z. Weapon Accuracy is an error too (sniper scope 5,
+  tommy gun 80). The bullet flies from the muzzle towards that point; `Map::TestLineOfFire` returns the first
+  character on the line, who takes the hit - the target, somebody else or nobody.
+- **Cadence**: one shot per `attackframes` entry of the attack animation, as Reborn does.
+- **Effects**: `data/effect_textures/particles/bullet.dds` (tracer), `ricochet.dds` (impact), `blood.dds` (a man hit).
+- **Animations**: character.ini has no hit-reaction states; `<STATE>_SITTING` are the crouched variants (attack,
+  reload, idle, die) and `_DETERIORATED` the wounded ones. The original cuts from one animation to the next; Reborn
+  cross-fades over 0.15 s.
+- **Seek-cover map** (`[Maps] SeekCoverMap`, `.scm`, loaded by 0x51e380): uint32 0x0FEDEABE, uint32 the map's
+  checksum (Map+0x8c), then a uint16 per map cell - tiles row by row, in each tile its 8 x 8 cells of 0.625 m row by
+  row. Each value holds four 4-bit cover values (0-15) against shots from one side: bits 0-3 from -z, 4-7 from +x,
+  8-11 from +z, 12-15 from -x (checked against the walk grid: the blocked side lies where the bits say); between
+  two sides 0x51f450 interpolates by the angle. About 9 % of the cells give cover (Little Italy 01: 10984 of 118272).
+- **Taking cover** (AI states 0x59fdc0 / 0x5a0070, search 0x51eac0 -> 0x51f450): a wounded man (below
+  `DeterioationLimit`) collects the enemies within 3 tiles, scores every outdoor cell within 30 m by its average cover
+  against them (an enemy within 6 m of the cell counts three times with 0) and runs to the best one; then he heals
+  with the family's medikits (command 0x14, stop 0x15) while his health is at or below the limit. The gunmen's AI
+  (0x5a0070) also steps into cover within 6 m when a fight starts (cells scoring 15 left out), and below 30 % health
+  runs for cover within 8 m to heal; it takes cover too when it lost more than 10 % of its health in 20 ticks.
+
+## Animation timing (fixed 2026-10-31)
+
+- A `.vta` frame stores `uint32 number, float time, uint32 count` and the positions. `time` is in seconds at the
+  exporter's frame rate (24, 30, 36 ... - it differs between files), not 0..1. The game plays the frame numbers at
+  the character.ini `fps`: duration = last frame number / fps. Reborn's key times are frame number / last frame
+  number. (Before, Reborn compared seconds with 0..1, so every animation longer than a second only played its first
+  second, slowed down - the dying stopped before the man fell.)
+
+## The police (2026-10-31, gangland.exe class StreetCop, vtable 0x6703fc)
+
+- **Wanted level**: one number per family (Family+0x160), 0-999. AddWanted (0x4f6320) adds and caps at 999 (a quarter
+  when the family's flag +0x109 is set - not known yet); the getter (0x4f62a0) returns 0 while the family's police
+  station relation says so (the Chief of Police bribed). The scripts read it with `getwantedlevel`; Vincenzo's jobs
+  fail with "NEVER ever let the POLICE get involved!" when it is above 0.
+- **Raised by**: a civilian (vtable 0x670338) or a cop shot at: +20 for the shooter's family (0x49c380, 0x49fae0);
+  a civilian hurt: +1000, i.e. at once the highest level (0x49c250).
+- **The cop** (update 0x4a0d10): every 45 + rand(8) ticks he looks at the families' men within 4 tiles; one inside the
+  same police station is attacked at once, otherwise with the chance wanted level x 0.0005 ([0x6703f0]; in a car
+  x 0.0001, [0x670580]). Hit, he attacks the man who hit him (0x49fc00 -> 0x49f9f0); shot at, only when he is not
+  already after somebody (0x49fae0). Each cop keeps his police station (mPoliceStationID) and a partner he follows
+  (mFollowCopID). Character type STREETCOP (`streetcop.ini`: 400 hit points, handgun).
+- Reborn's choices until more is known: a pair of cops per police station, a tick of 0.1 s, cops who see a civilian
+  hurt step in at once, and the wanted level falls by 1 a second (no bribing yet).
+
+## Speech (data/text/speech/NN.ini, 2026-10-31)
+
+- One file per situation; the exe calls `Character::Say(NN, listener)` (0x4b94f0, wrapper 0x4b00e0). `[General]`:
+  Priority, Pool (0 battle, 1 ambience, 2 information, 3 answers, 4 dialog - played flat), PlayerOnly, Probability,
+  MinInterval (seconds, per man). One section per character type (characters.ini keys) with `SampleN` (a file
+  `data/sound/voice/SampleN.ogg`, moved to `data/locale/speech/` by the locale) and `SampleNLength` in ms.
+- Situations found at their calls: 1 / 3 the boss greets you when his dialog opens (0x57fd00), 5 a taunt when
+  attacking (0x4ab2f5), 6 hit (0x4aa910), 7 dying (0x4acf93), 11, 12, 77 the family's orders, 20 a civilian starts to
+  run (0x48f412), 21 - 28 store managers, 32 / 33 / 34 your men, 37 / 38 hiring and weapons, 45 healing, 57 / 59 the
+  priest, 60 / 87 / 88 the wife.
+- Sound effects named in the exe: `fx/Ricochet1-8.wav` (bullets off walls), `vehicle/car_leave_last.wav`,
+  `ui/health_foley.wav` (medikit), `ui/reload.wav`, `ui/police.wav`, the car engines (`vehicle/<car>.wav`).
+
+
+## Stamina and the characters' other properties (2026-11-01)
+
+* Type table 0x6aa030, 0x41 values per type (0x4b4de0): HitPoints, RecruitCost, RunSpeed, WalkSpeed,
+  WalkDeterioratedSpeed (default 100), VisualRange, Male, VisibleInMinimap (default 1), WorkerReplacement,
+  DeterioationLimit (default 50), Accuracy/Armor/Loyalty/RevealStealth/Stealth/StealPercentage 1-6,
+  StaminaDecrease 1-6 (defaults 8, 5, 3, 2, 1, 1), StaminaIncrease 1-6 (5, 7, 9, 11, 13, 15).
+* Stamina (Character+0xB4, 0..1; 0x4ac8e0 every frame): running (state 2) `-= ms x StaminaDecreaseN x 0.00001`;
+  at 0 he walks (state 1). Otherwise `+= ms x StaminaIncreaseN x 0.00001`, halved while walking, up to 1. Walking with
+  the run flag (+0x176) and more than 0.3: he runs again. The key "Show Stamina" is Q (DIK 0x10).
+* Deteriorated: health x 100 / max <= DeterioationLimit (0x4ac8e0, flag +0x185) - the *_DETERIORATED states.
+* VisibleInMinimap = 0 (ninja, superninja): other families do not see them on the minimap (0x463b8d).
+* StealthN / RevealStealthN (missing levels repeat the last): a man with stealth hides (Character+0x218, 0x4ca6c0)
+  when no hostile family sees his tile; ninjas only with the secondary attack on (Character+0x241, 0x4a3fd0). The
+  target search (0x4cc3d0, every 5-8 frames) finds a hidden man with chance reveal / (stealth + reveal); the type
+  number (Character+0x88: 0x17 Bomber, 0x19 Thief, 0x1a Infiltrator, 0x20 Ninja, 0x21 Super Ninja) picks the
+  finder's line (speech 43 / 44 / 41 / 42). Secondary weapons (vfunc +0x4c): Mario, Sonny, Bomber DYNAMITE; Angelo,
+  Romano GASGRENADE; ninjas NINJASAI. Saves: [UnitN] Secondary, PrimaryWeapon, PrimaryAmmo, Hidden.
+* Weapon types (0x4cfca0): BULLET 0, BAZOOKA 1, DYNAMITE 2, CLUSTERBOMB 3, GRENADE 4, HIT 8, HIT_PARALYZE 9,
+  HIT_POISON 10, ACIDSPRAY 11, PEPPERSPRAY 12, SEDUCE 13, GASGRENADE 15, anything else 0. Blasts (0x4e1c70, thrown
+  object +0x58 damage, +0x5c radius): Dynamite 800 / 4, rocket 200 / 7, Grenade 150 / 6, DoorBomb 100;
+  (radius - distance) x damage / radius, same building only; survivors pushed at 3 m/s (Character +0x1C / +0x20 =
+  direction x 3.0 at 0x66ea08, time stamp +0x24). Ammunition (0x4aaf60): a man with a family (0x4c0410) checks and
+  takes AmmoUsage of the weapon's pool per shot (0x4f0480 / 0x4f03b0) - none: he shoots without a stock.
+* `text/characterproperties/general.ini [Balancing]` (0x6ae228..0x6ae238): SittingAccuracy 50, SittingArmor 70,
+  StandingArmor 70, FortifyingAccuracy 50, FortifyingArmor 70. Damage to a family's man (0x4aa910): x ArmorN x the
+  sitting or standing armour, x the fortifying armour while he fortifies. Aim error (0x4ab370): x SittingAccuracy
+  when he sits (crouches), x FortifyingAccuracy when he fortifies. Reborn's "fortifying" is a guard post.
+
+## Muscle and respect (2026-11-01, NPCStoreManager / Hoodlum)
+
+* Business type: MaxHoodlums (+0x64 of the part), HoodlumType. Business: its main hoodlum's id (+0x78, a HOODLUM
+  0x26 or HOODLUM_LEADER 0x27; Lua `building.gethoodlum`), owner +0x20, extortioner +0x24, extortion share +0x2c.
+* Hiring (NPCStoreManager 0x494c40): while the business has no owner and no extortioner, every 60000 ms: count the
+  hoodlums and family members inside; fewer than the business's limit (+0x7c of the business; only ever set to 0 in
+  the code found - Reborn: one man, which is what the original shows in its first jobs) and no family member:
+  `World::ActivateCharacter` - the
+  HoodlumType if the business has one, else a HOODLUM_LEADER when there is no main hoodlum, else a HOODLUM.
+* The hoodlum (0x493100): every 10000 + rand & 0x7ff ms he looks at the business's tiles: a living family member of
+  another family than the extortioner: the first time the main hoodlum warns (speech), next look 30000 ms later;
+  still there: attack, next look 50000 ms later. Hit, he fights back; the main hoodlum joins (0x493700).
+  The store manager hit: the main hoodlum goes after the attacker (0x495250).
+* Dialog (0x4ba5b0): button 0 = never mind (speech 28), 1 = take over (0x495620), 2 = extort with 50 (0x4954f0) -
+  or the weapon shop when the family owns an arms dealer.
+  - extort: refused (speech 26) when there is a hoodlum and `50 x 0.01 - respect x 0.0005 >= rand x 0.4` (0x66e9f8,
+    0x66fba4, 0x66ee40); the hoodlum attacks. Else he pays (speech 23), `startextortion` with share 50 x 0.01.
+  - take over: refused (speech 27) with 0.8 when there is a hoodlum, else the family owns it (speech 24).
+  - a deal made: the hoodlum leaves (0x5748b0 / 0x574910 -> 0x492e50).
+* `character.gettype` returns the exe's type names (table 0x6904dc): GUNMAN ... HOODLUM, HOODLUMLEADER, STREETCOP,
+  FBIAGENT, CIVILIAN_FEMALE, CIVILIAN_MALE, MARIO_1, MARIO_2 ... - without the underscores of the folder names.
+* Respect (Family+0x164; mNextRespectAddTime): 200 at the start (0x4f2c31). A civilian near a building with an
+  owner gives the owner 2 every 5000 + rand & 0x3ff ms (0x48f440 -> 0x4f6370), up to
+  `min(999, 200 + (n1 + n2 + n3) x 800 / 50)` (three lists of the family, +0x184/+0x188/+0x18c - not identified;
+  Reborn: the businesses it owns or extorts). A civilian hurt there takes the damage off it (0x48f040 -> 0x4f6350).
+
+## Function bar and keys (2026-11-02)
+
+* Function bar (0x428b20), places 0-4: medikit (`med_kit`, "[F1] Use medic-kit" 0x6858d0), reload (`reload`, "[F2]
+  Reload"), crouch / stand (`stand` "[F3] Change to Crouch" 0x685880 / `sit` "[F3] Change to Stand up" 0x68589c /
+  `sit_slash_stand` "[F3] Change All to Crouch" 0x68585c, from Character+0x174), primary / secondary attack
+  (`primaryattack` "[F4] Change to secondary attack" 0x68582c / `secondaryattack` / `primary_slash_secondaryattack`,
+  from Character+0x241, shown when a man has a secondary attack: vfunc +0x94), auto attack / hold fire (`attack` /
+  `hold_fire` / `attack_hold`, Character+0x191). The target button is place 5.
+* Key bindings (0x44d170, DirectInput codes): V / B rotate 90 degrees, 1-0 teams, T telephone, Z force select, G boss
+  view, X bullet type, P pause, M last action, H main safehouse, W A S D turn the selected men (and drive), Q show
+  stamina, E medikit (in a car: free rotation), R reload, C crouch / stand, F secondary attack, Alt rotate camera,
+  Space move camera, Ctrl force attack, Shift toggle select.
+
+## Goods (milestone 9b, 2026-11-04)
+
+* Types (0x507340 / 0x507410): FOOD 1, LIQUOR 3, JEWELLERY 4, STOLEN_GOODS 5, VEHICLE_PARTS 6, ANTIQUES 7,
+  INFORMATION 8, CLOTHING 9; units (0x507480): PACKETS, GALLONS, PIECES. The stock is Family+0x3C (10 numbers):
+  add 0x507840, take 0x507810 (only if there is enough), has 0x507860, get 0x507880.
+* The map's goods (0x507890): the types its businesses' parts produce; the resource bar (0x476700) shows only those,
+  icons `user_interface/resourcebar/` (q_food, liquor, jewellery, stolen_goods, spare_parts, antiques, information,
+  exp_cloth), tooltips 0x688a2c ... 0x688878; `[Logic] NoStoreManagers = 1` hides it.
+* Production (0x572370 -> 0x5722d0 every 3000 ms; customers 0x48f440 -> vtable +0x34 = 0x5723e0): Base (+ Worker x
+  workers) to the owner, half to the extortioner of a business nobody owns; CivDependent = 1: Base per paid round.
+* Workers (0x5776e0, 0x579200, World::RecruitWorker 0x5bb4d0): an owned or extorted business turns prospects into its
+  worker type - vtable +0x30: distillery DISTILLER (0x3b), brothels PROSTITUTE (0x40), loan shark LOANSHARK (0x3e) -
+  up to its work places (+0x10, the size of the list the building loader fills).
+* Liquor (classes of 0x572860: speak-easies, gambling dens): message 0x70 toggles +0xC8 (off at the start; function
+  bar "[F4] Toggle whether liquor is used ...", 0x6856bc); on, a customer in the back pays double if the owner can
+  take 4 liquor (0x572970).
+* Thief (0x4a46f0): 15 s (0x3a98 ms) inside a business of another family, then StealPercentageN (type table
+  +0x9C) % of that family's liquor and of each ammunition pool; texts 0x68a684 / 0x68a640 / 0x68a698.
+* Spare parts repair vehicles (0x4d4280). FoodUpkeep, LiquorCost and LiquorUsage are not read by the exe.
+
+## AI families (milestone 9.4, 2026-11-04)
+
+* AIPlayer: constructor 0x56cf90, update 0x56d200 (every 4th frame per family once the start's SimulationSteps
+  are done), settings 0x56d310: `[AIPlayers] DefaultSettings` (default data/text/aisettings/normal.ini) and
+  `PlayerN_Modifiers` / `Modifiers`; a value is settings x modifier, each 1.0 when missing (0x58f720 ...).
+* Managers and clocks: UnitManager 0x59c080 (needs every 4567 ms, RecruitLimit from the map x the modifier),
+  MoneyManager 0x59b4f0 (2009 ms: below MinMoney +MinMoney), ammunition 0x58d650 (1678 ms: below 200 bullets +300,
+  below 30 medikits +30), BusinessManager 0x591280 (1678 ms), FamilyManager 0x5937e0 (1234 ms; leaders Idling /
+  TakingBiz / Recruiting / Mating / IdlingInSafehouse / InOffice, 0x697e28), ICM simulator 0x596470 / 0x5969d0,
+  Attack / Defence / Intelligence (tasks COMBAT_PERSON / BUILDING / VEHICLE / AREA, DefenceBusiness /
+  DefenceCharacter, "new exploration team created" / "retracted").
+* Family command 0x30 (0x4f4a80): resource type, cost, character type, money, ammo pool, ammo amount: needs a
+  safehouse and the goods; the character is recruited at the safehouse (at most 8 specialists).
+* BusinessManager: businesses with no owner, kinds restaurant / factory / arms dealer; the nearest to the safehouse
+  (restaurants x 0.7); priority (DistToSafehouseCoeff + 1) x BizScale x BaseBizNeed / (distance + coeff), arms dealers
+  AmmoScale x BaseArmsNeed; one the family extorts is a take-over when it is rich (money x 2.5, above 40000 x 1.4).
+* FamilyManager: the capo (Family+0x168) and the caposottos (+0x170); `[AIPlayers] CapoPassive` keeps the capo out;
+  the AI never fills the caposotto places.
+* Safehouses (0x4bc450 / 0x4cd420): a man inside another family's safehouse while none of its men are takes it
+  (0x574990 frees it, 0x574910 gives it to his family).
+* `charactercmd.setavailabletounitmanager(c, on)`: the map setups keep men out of the managers' hands.
+
+## Households of the AI families (milestone 9.5)
+
+* FamilyManager 0x5946a0, task Mating (state 3): the capo (role 2) when FUN_004f66b0 allows a child, the game time is
+  past MateMinSeconds x 1000 ms, the family has a spouse (Family+0x7C) and MatePriority is above his task's priority;
+  it sends family command 1 (0x56dcc0: start a child), the same as the player's. The grown child joins the family's
+  men; a free caposotto place takes him (0x4f6020).
+* `[Logic] ChildrenGrowUp = 0` in docks, poor and vegas (chapters 5-16): children do not grow up there.
+
+## Difficulty and crates of the dead (milestone 9D.12, 2026-11-09)
+
+* **Damage factor of a family** (family +0x1B0, 1.0 at the start 0x4f2900, saved 0x4f7f0d): the damage of a hit on a
+  family's man (0x4aa910) = damage x ArmorN x character +0xF0 x 0.01 x factor x [Balancing] SittingArmor /
+  StandingArmor (+0x174 crouched) x 0.01 [x FortifyingArmor x 0.01 while he fortifies, +0x16C]; a family with
+  +0x108 set takes nothing (factor 0, 0x4f7930). 0x4f3f74 gives every family a person plays the factor of the
+  profile's `SinglePlayerDifficulty` (1 / 2 / 3): `[Logic] ArmorEasy` 0.3, `ArmorNormal` 1.0, `ArmorHard` 1.5 (the
+  defaults in the exe; no shipped ini sets them). Every other family keeps 1.0.
+* **Crates** (Character death 0x4ccc40, in the vtables of every character class and of the bosses 0x4bc980): with
+  chance 0.4 / 0.2 / 0.1 by SinglePlayerDifficulty (0.3 without a profile; `[Logic] NoCratesOnDeath` = 1 turns them
+  off) the dead man leaves an item of type 2 (0x487630, lifetime 30000 ms, World::AddItem) with six stock counts at
+  +0x3C..+0x50: one of the stocks 0-4 (random % 5) gets int(random x {40, 35, 25, 20, 7} + 5) - bullets, dumdum
+  bullets, explosive bullets, medikits, explosives. Model data/Models/General/Items/Ammo_box/Ammo_box.mmo (0x689980).
+  Picking it up is order 4 of the command handler (0x4cad3b: walk to the item, cursor `pickupcrate`); the item
+  (0x4877b0) gives a man with a family its counts (0x4f0460) and tells that family's player "YOU GOT %d BULLETS!" /
+  DUMDUM BULLETS / EXPLOSIVE BULLETS / MEDKITS / EXPLOSIVES / POISON (0x689a48 ... 0x6899cc) or "YOU FOUND AN EMPTY
+  CRATE!" with data/sound/fx/reward.wav.
+
+## Sounds in the world (milestone 9D.13, 2026-11-09)
+
+gangland.exe's sound manager (0x50a620, global at 0x6b1870) takes a sample, a kind, a position, a loop flag and a
+cull flag. FMOD 3 plays it in 3D with the listener on the ground where the camera looks.
+
+| Kind | Used for | Same sample again after |
+|---|---|---|
+| 0 | doors | - |
+| 1 | shots, blows, cries, ricochets, explosions | 0.1 s |
+| 2 | speech | - |
+| 3 | UI (flat: Launcher::PlayUISound 0 click, 1 highlight, 2 health_foley, 3 reload, 4 drop_item, 5 logo_slam2) | 0.05 s |
+| 4 | car engines (looped), the engine going off | - |
+| 5 | car crashes, burning cars | 1 s |
+
+* Volume: FMOD's rolloff 1, full within the sample's minimum distance (1 m; explosion.wav and bomb_tik.wav 30 m),
+  then minimum / distance.
+* Cull: not started more than 20 m (0x66e788) from the camera's point on the ground. Without the flag (building
+  explosions) a sound is heard everywhere.
+* Engines: the vehicle type picks the loop (0x4df710); its frequency is 22050 Hz + |speed| / top speed x 22050 Hz.
+
+## Lights (milestone G.1, 2026-11-09)
+
+gangland.exe's scene renderer keeps a list of lights rebuilt every frame (AddLight 0x5fb6c0; 0x54 bytes each: type
+1 = directional, position / direction, colour, attenuation constant / linear / quadratic, range, casts shadows).
+
+| Light | Code | Colour | Attenuation 1 / (c + l d + q d^2) | Range |
+|---|---|---|---|---|
+| sun / moon | 0x5336d0 | daylight.ini | directional | - (casts the shadows) |
+| lamp post, lit | 0x524af0 | white, 3.8 m up | c 0.1, q 0.15 | 13 m |
+| headlights | 0x4ddf20 | white, vehicle ini [Visual] LightPosX/Y/Z | c 0.5, q 0.3 | 9 m |
+| muzzle flash, car gun | 0x4b3cc0, 0x4ddf20 | white | c 0.5, q 0.5 | 7 m |
+| explosion fire | 0x4e6ff0 | the fire's colour | c 0.5, q 0.5 | 7 m |
+| burning building | 0x4ea4f0 | the fire's colour, fading | c 0.1, q 0.004 | 79 m |
+
+* Darkness (TileEngine+0x60): 1.5, 1, 0.5, 0, 0, 0, 0, 0, 0, 1, 2, 2 at 0:00 ... 22:00. A lamp is lit when
+  (tile x * -0x5efef3 + tile y * -0x4a9eff & 0xffffff) / 2^24 * 0.05 + darkness > 0.4.
+* Lamp model layers: post, light (lit head), no_light (dark head), drop_shadow (pool of light, additive, lit only),
+  shadow (its shadow volume).
+* Character shadows: character.ini `shadowfile` (model) and per animation `shadowfile` (.vta), drawn as stencil
+  shadow volumes from the one light that casts shadows (the sun, or the moon with NightShadows = 1).
+
+
+## Animation playback and movement (milestone G.2, 2026-11-09)
+
+* Character anim state (0x4b1660, 0x4b0a60): +0x64 fps, +0x70 startframe, +0x18 fps / frames, +0x1c startframe / fps
+  (s), +0x10 duration (ms), +0x28 looping, +0x0c cycles (default -1).
+* Pose (0x4b0770, called from 0x4b35d0): normalised time = (ms since the state began x 0.001 + startframe / fps) x
+  +0x18; the previous state is blended in by a weight (0x612ac0). No speed scaling: every state plays at its ini fps.
+* Movement (0x4c3b70): velocity = (WalkSpeed / RunSpeed / WalkDeterioratedSpeed by state, Character +0xa4 / +0xac /
+  +0xa8, cm/s) x factor x 0.00001 per ms along the facing (+0x150); factor (0x4c4660) = 1 - |turn| x 0.382, at least 0.
+* Walk / run foot speeds measured from the .vta (Reborn): walks 0.5-2.1 m/s, runs 1.2-5.9 m/s; e.g. HERO 1.59 / 3.60
+  (WalkSpeed 1.65, RunSpeed 5.1), GUNMAN 1.62 / 4.08 (1.75 / 5.3), STREETCOP 0.92 / 2.82 (1.1 / 4.0).
+
+## Sun, moon and ambient light (milestone G.7, 2026-11-11)
+
+* 0x5336d0 (per frame, TileEngine): slot = hour / 2; colour = lerp of the DaylightValues table (bytes, 2-hour keys) of
+  table index (0x4efd10: int(StartHour / 24 + seconds / 720)) % tables; ambient = colour x 0.5; sun = colour x 0.5 x
+  strength[slot] (1, 1, 0.5, 0, 1, 1, 1, 1, 1, 0, 0.5, 1); returns darkness[slot] (1.5, 1, 0.5, 0, 0, 0, 0, 0, 0, 1, 2, 2).
+* Direction (travel): (-sin a, -|cos(slot x pi / 6)| - 0.3, cos a), a = (fmod(slot + 12 - 3, 6) + 3) x pi / 6;
+  AddLight(direction, directional, sun, ambient, 1, 0, 0, castShadow = Shadows && (day || NightShadows)).
+
+## Particles (milestone G.9, 2026-11-11)
+
+* Engine ParticleSystem (0x6147c0), update 0x615600 per particle (+0x08 position, +0x14 velocity, +0x20 size, +0x24
+  raise time left, +0x3c growth, +0x40 alpha): raise > 0: size += dt x growth; else size (mode +0x2c = 0) or alpha
+  -= dt x decay (+0x24 of the system); a = ((r - .5) x spread(+0x28) x gravity(+0x20), -gravity, (r - .5) x spread x
+  gravity); v += a dt; p += v dt. Emit 0x6154f0(position, velocity, size 0, raise, growth, RGBA, ...); the game's
+  wrapper 0x4e6350 passes the system's raise time (+0x50) and colour (+0x55).
+* SmokeParticleSystem (0x4e9190): gravity -3, decay 1, spread 6, texture data/effect_textures/particles/emission_0000.dds.
+* Vehicle [Visual] Exhaust* and SmokePos (0x4df710); exhaust puffs per frame = frame ms x 0.016 x rate (0x4ddf20).
+* Textures: all DDS files have one mip level; rendererd3d.dll creates textures with Levels = 1 (no mipmaps).
