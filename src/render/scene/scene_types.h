@@ -16,6 +16,7 @@
 #include "core/math_types.h"
 
 #include <cmath>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -92,11 +93,19 @@ struct DynamicDraw {
     Vec3 tint{1, 1, 1};
     bool noGlow = false;               // modern look: an additive flash kept below the bloom (melee hits, stun stars)
     bool headlight = false;            // a car's beams and their pool (milestone Q.3b: warm incandescent light in Modern)
+    uint32_t motion = 0;               // milestone S.2: the same thing from frame to frame (MotionKey); 0 = does not move
 };
 
 // ---------------------------------------------------------------- morph-animated characters
 
 /// Indices of one material of a character mesh.
+/// Milestone S.2: names a moving thing from frame to frame, so the temporal anti-aliasing knows where it was: what it is
+/// (MotionKind), the game's id of it and which of its parts (a car's wheel, a man's second gun).
+enum class MotionKind : uint32_t { Character = 1, Weapon = 2, Car = 3 };
+inline uint32_t MotionKey(MotionKind kind, int id, int part = 0) {
+    return ((uint32_t)kind << 28) | (((uint32_t)id & 0xffffffu) << 4) | ((uint32_t)part & 0xfu);
+}
+
 struct MorphBatch {
     uint32_t firstIndex = 0, indexCount = 0;
     int material = 0;
@@ -143,6 +152,7 @@ struct CharacterDraw {
     Vec3 tint{1, 1, 1};
     float highlight = 0;                                    // adds emissive glow (selection)
     bool indoors = false;                                   // stands in a room: Classic lights him as the room
+    uint32_t motion = 0;                                    // milestone S.2: the same man from frame to frame (MotionKey)
 };
 
 /// Milestone G.5: a model drawn alone into a small picture (the weapon shop's cards), framed by its bounds, seen

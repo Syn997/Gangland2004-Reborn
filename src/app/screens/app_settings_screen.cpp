@@ -129,9 +129,14 @@ void App::DrawSettings() {
         ApplyLook();
     }
     row();
-    if (modern) {   // the modern look's one option: a film grade
+    if (modern) {   // the modern look's options: a film grade, and how it smooths edges (milestone S.2)
         if (mUi->Selector("Film look", OnOff(mSettings.filmLook), x, y, w, rowH)) {
             mSettings.filmLook = !mSettings.filmLook;
+            ApplyLook();
+        }
+        row();
+        if (mUi->Selector("Smooth edges", mSettings.temporalAa ? "Temporal" : "Multisample", x, y, w, rowH)) {
+            mSettings.temporalAa = !mSettings.temporalAa;
             ApplyLook();
         }
         row();

@@ -57,6 +57,7 @@ bool Settings::Load(const std::string& diskPath) {
         const std::string look = ToLower(Trim(ini.Get("graphics", "look", "modern")));
         modernLook = look != "classic" && look != "original";
         filmLook = ini.GetInt("graphics", "filmlook", look == "cinematic" ? 1 : 0) != 0;
+        temporalAa = ToLower(Trim(ini.Get("graphics", "smoothedges", "temporal"))) != "multisample";
     }
     weather = std::clamp(ini.GetInt("graphics", "weather", weather), 0, 2);
     hdTextures = ini.GetInt("graphics", "hdtextures", hdTextures) != 0;
@@ -99,6 +100,7 @@ bool Settings::Save(const std::string& diskPath) const {
         << "[Graphics]\n"
         << "Look = " << (modernLook ? "modern" : "classic") << "\n"
         << "FilmLook = " << (filmLook ? 1 : 0) << "\n"
+        << "SmoothEdges = " << (temporalAa ? "temporal" : "multisample") << "\n"
         << "Weather = " << weather << "\n"
         << "HdTextures = " << (hdTextures ? 1 : 0) << "\n"
         << "CursorOpens = " << (cursorOpens ? 1 : 0) << "\n"

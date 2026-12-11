@@ -49,6 +49,7 @@ typedef void(APIENTRY* RebornPfnGetIntegerv)(GLenum name, GLint* data);
 typedef void(APIENTRY* RebornPfnTexParameterf)(GLenum target, GLenum name, GLfloat value);
 typedef GLenum(APIENTRY* RebornPfnGetError)(void);
 typedef void(APIENTRY* RebornPfnGetFloatv)(GLenum name, GLfloat* data);
+typedef void(APIENTRY* RebornPfnReadBuffer)(GLenum mode);
 
 //                  pointer type                         function name
 #define REBORN_GL_FUNCTIONS(X)                                              \
@@ -77,6 +78,7 @@ typedef void(APIENTRY* RebornPfnGetFloatv)(GLenum name, GLfloat* data);
     X(RebornPfnTexParameterf,                glTexParameterf)               \
     X(RebornPfnGetError,                     glGetError)                    \
     X(RebornPfnGetFloatv,                    glGetFloatv)                   \
+    X(RebornPfnReadBuffer,                   glReadBuffer)                  \
     /* shaders */                                                           \
     X(PFNGLCREATESHADERPROC,                 glCreateShader)                \
     X(PFNGLSHADERSOURCEPROC,                 glShaderSource)                \
@@ -127,7 +129,10 @@ typedef void(APIENTRY* RebornPfnGetFloatv)(GLenum name, GLfloat* data);
     X(PFNGLCHECKFRAMEBUFFERSTATUSPROC,       glCheckFramebufferStatus)      \
     X(PFNGLDRAWBUFFERSPROC,                  glDrawBuffers)                 \
     X(PFNGLBLITFRAMEBUFFERPROC,              glBlitFramebuffer)             \
-    X(PFNGLTEXIMAGE2DMULTISAMPLEPROC,        glTexImage2DMultisample)
+    X(PFNGLTEXIMAGE2DMULTISAMPLEPROC,        glTexImage2DMultisample)       \
+    /* milestone S.2: the velocity buffer next to the colour (a second draw buffer) */ \
+    X(PFNGLCOLORMASKIPROC,                   glColorMaski)                  \
+    X(PFNGLCLEARBUFFERFVPROC,                glClearBufferfv)
 
 // Milestone G.6: functions of OpenGL 4.x, loaded when present (null otherwise; check before calling).
 #define REBORN_GL_OPTIONAL(X)                                               \
@@ -165,6 +170,9 @@ REBORN_GL_OPTIONAL(REBORN_GL_DECLARE)
 #define glTexParameterf            reborn_glTexParameterf
 #define glGetError                 reborn_glGetError
 #define glGetFloatv                reborn_glGetFloatv
+#define glReadBuffer               reborn_glReadBuffer
+#define glColorMaski               reborn_glColorMaski
+#define glClearBufferfv            reborn_glClearBufferfv
 #define glBlitFramebuffer          reborn_glBlitFramebuffer
 #define glTexImage2DMultisample    reborn_glTexImage2DMultisample
 #define glProgramBinary            reborn_glProgramBinary

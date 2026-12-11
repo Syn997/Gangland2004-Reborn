@@ -24,6 +24,7 @@ void Renderer::DrawStaticItems(ShaderProgram& program, BlendMode blend, bool nig
         if (item.classicOnly && (mRemasterThisFrame || shadowPass)) continue;
         if (mCull && !InView(item.centre, item.radius)) continue;   // outside the view
         program.Set("uModel", item.world);
+        if (!shadowPass && mModernThisFrame) program.Set("uPrevModel", item.world);   // milestone S.2: the city stands still
         if (!shadowPass) {
             const bool litWindow = item.visibility == Visibility::NightOnly && blend == BlendMode::Opaque;
             // milestone Q.2: Classic draws a lit window at its full texture colour, as the original (171 / 175 / 160
@@ -67,6 +68,7 @@ void Renderer::DrawWater(ShaderProgram& program, bool night) {
         if (item.waterLayers.empty() || !ItemVisible(item, night) || !PartVisible(item)) continue;
         if (mCull && !InView(item.centre, item.radius)) continue;
         program.Set("uModel", item.world);
+        if (mModernThisFrame) program.Set("uPrevModel", item.world);
         glBindVertexArray(item.model->vao);
         for (const GpuLayer* layer : item.waterLayers) {
             // "water0".."water9": odd and even layers flow in opposite directions
@@ -83,12 +85,24 @@ void Renderer::DrawWater(ShaderProgram& program, bool night) {
 }
 
 
+Mat4 Renderer::PreviousWorld(const DynamicDraw& d) {
+    if (!d.motion) return d.world;
+    Mat4 before = d.world;
+    if (mMotionValid) {
+        auto it = mPrevMotion.find(d.motion);
+        if (it != mPrevMotion.end()) before = it->second;
+    }
+    if (mRecordMotion) mNextMotion[d.motion] = d.world;
+    return before;
+}
+
 void Renderer::DrawDynamics(ShaderProgram& program, BlendMode blend, bool shadowPass) {
     int material = -1;
     for (const DynamicDraw& d : dynamics) {
         if (!d.model || d.blend != blend) continue;
         if (mCull && !InView(d.world.TransformPoint(Vec3()), kDynamicRadius)) continue;
         program.Set("uModel", d.world);
+        if (!shadowPass && mModernThisFrame) program.Set("uPrevModel", PreviousWorld(d));   // milestone S.2
         if (!shadowPass) program.Set("uEmissive", d.emissive);
         // markers and lights stay bright; cars and props outside darken with the street
         float shade = d.emissive >= 0.5f ? 1.f : ShadeAt(d.world.TransformPoint(Vec3()));
@@ -136,6 +150,17 @@ void Renderer::DrawCharacterList(ShaderProgram& program, const std::vector<Chara
         const size_t frameB = blend ? (sample.lerp < 0.5f ? sample.frameA : sample.frameB) : sample.frameB;
 
         program.Set("uModel", Mat4::Translate(c.position) * Mat4::RotateY(c.yaw));
+        if (!shadowPass && mModernThisFrame) {   // milestone S.2: where he stood a frame ago (his pose as now)
+            Vec3 position = c.position;
+            float yaw = c.yaw;
+            if (c.motion) {
+                if (mMotionValid)
+                    if (auto it = mPrevCharacters.find(c.motion); it != mPrevCharacters.end())
+                        position = it->second.position, yaw = it->second.yaw;
+                if (mRecordMotion) mNextCharacters[c.motion] = {c.position, c.yaw, 0.f, 0.f, 0.f};
+            }
+            program.Set("uPrevModel", Mat4::Translate(position) * Mat4::RotateY(yaw));
+        }
         program.Set("uLerp", blend ? 1.f - c.blendWeight : sample.lerp);
         if (!shadowPass) program.Set("uEmissive", CharacterGlow(c));
 
@@ -199,7 +224,7 @@ void Renderer::DrawCharacters(ShaderProgram& single, ShaderProgram& crowd, bool 
 void Renderer::DrawCrowd(ShaderProgram& program, const std::vector<const CharacterDraw*>& list, bool shadowPass) {
     struct Entry {
         const CharacterDraw* draw;
-        float data[16];
+        float data[kInstanceFloats];
     };
     std::vector<Entry> entries;
     entries.reserve(list.size());
@@ -227,9 +252,19 @@ void Renderer::DrawCrowd(ShaderProgram& program, const std::vector<const Charact
             oldWeight = std::clamp(c.blendWeight, 0.f, 1.f);
         }
         const float shade = shadowPass ? 1.f : ShadeAt(c.position);
+        // milestone S.2: where he stood and how a frame ago (iPrevPlace / iPrevFrames; w 0: as now)
+        PrevCharacter before{c.position, c.yaw, frameA, frameB, sample.lerp};
+        float known = 0.f;
+        if (!shadowPass && c.motion) {
+            if (mMotionValid)
+                if (auto it = mPrevCharacters.find(c.motion); it != mPrevCharacters.end()) before = it->second, known = 1.f;
+            if (mRecordMotion) mNextCharacters[c.motion] = {c.position, c.yaw, frameA, frameB, sample.lerp};
+        }
         entries.push_back({cp, {c.position.x, c.position.y, c.position.z, c.yaw, frameA, frameB, sample.lerp,
                                 shadowPass ? 0.f : CharacterGlow(c), c.tint.x * shade, c.tint.y * shade, c.tint.z * shade, 1.f,
-                                oldA, oldB, oldLerp, oldWeight}});
+                                oldA, oldB, oldLerp, oldWeight,
+                                before.position.x, before.position.y, before.position.z, before.yaw,
+                                before.frameA, before.frameB, before.lerp, known}});
     }
     if (entries.empty()) return;
     std::stable_sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
@@ -237,7 +272,7 @@ void Renderer::DrawCrowd(ShaderProgram& program, const std::vector<const Charact
         return a.draw->textures < b.draw->textures;
     });
     mInstanceData.clear();
-    for (const Entry& e : entries) mInstanceData.insert(mInstanceData.end(), e.data, e.data + 16);
+    for (const Entry& e : entries) mInstanceData.insert(mInstanceData.end(), e.data, e.data + kInstanceFloats);
     const size_t bytes = mInstanceData.size() * sizeof(float);
     glBindBuffer(GL_ARRAY_BUFFER, mInstanceBuffer);
     if (bytes > mInstanceBufferBytes) mInstanceBufferBytes = std::max(bytes, mInstanceBufferBytes * 2);
@@ -245,7 +280,7 @@ void Renderer::DrawCrowd(ShaderProgram& program, const std::vector<const Charact
     glBufferSubData(GL_ARRAY_BUFFER, 0, bytes, mInstanceData.data());
 
     program.Set("uFrames", 3);
-    constexpr GLsizei kStride = 16 * sizeof(float);
+    constexpr GLsizei kStride = (GLsizei)(kInstanceFloats * sizeof(float));
     for (size_t first = 0; first < entries.size();) {
         const CharacterDraw& c = *entries[first].draw;
         size_t end = first + 1;
@@ -254,7 +289,7 @@ void Renderer::DrawCrowd(ShaderProgram& program, const std::vector<const Charact
         const GLsizei count = (GLsizei)(end - first);
         glBindVertexArray(c.mesh->vao);
         glBindBuffer(GL_ARRAY_BUFFER, mInstanceBuffer);
-        for (GLuint k = 0; k < 4; ++k) {
+        for (GLuint k = 0; k < kInstanceFloats / 4; ++k) {   // attributes 5 ... 10 (crowd_common.glsl)
             glEnableVertexAttribArray(5 + k);
             glVertexAttribPointer(5 + k, 4, GL_FLOAT, GL_FALSE, kStride,
                                   (const void*)(uintptr_t)(first * kStride + k * 4 * sizeof(float)));

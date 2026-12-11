@@ -52,6 +52,12 @@
 //  buffers; BuildModernLights), so hundreds of them cost only where they shine. The scene's alpha carries how much a
 //  wet surface mirrors; post_process.h adds the reflections, the light in the air and the tone curve. M.5: the 8
 //  nearest lamp posts and rooms' lamps cast shadows (a depth cube each, RenderPointShadows).
+//
+//  Milestone S.2, temporal anti-aliasing (modern looks): the camera is moved by a fraction of a pixel every frame (a
+//  Halton 2 / 3 sequence of 8), and the opaque passes also write how far each point moved on the screen since the
+//  last frame - the camera's own motion (this and the last frame's view x projection, both without the jitter) and the
+//  things that move: a car, its wheels, a man and his pose, his gun (DynamicDraw::motion / CharacterDraw::motion name
+//  them from frame to frame; where they were is kept here, a frame long). post_process.h blends the frames.
 // =====================================================================================================
 #pragma once
 
@@ -65,6 +71,7 @@
 
 #include <array>
 #include <map>
+#include <unordered_map>
 #include <memory>
 #include <vector>
 
@@ -79,6 +86,7 @@ struct RenderSettings {
     bool lightShadows = true;        // milestone M.5 (modern looks): the nearest lamps and rooms' lamps cast shadows
     // milestone G.7: its effects one by one (performance on weaker cards)
     bool smoothEdges = true;         // 4x multisampling
+    bool temporal = false;           // milestone S.2 (modern looks): temporal anti-aliasing instead of the multisampling
     bool occlusion = true;           // ambient occlusion
     bool glow = true;                // bloom
     // milestone G.8: the world drawn at this share of the window's size and upscaled with FSR 1 (remaster only);
@@ -380,6 +388,24 @@ private:
     Vec3 mSunDirection{0, -1, 0};
     bool InView(const Vec3& centre, float radius) const;
     bool mCountCharacters = false;   // the main pass counts drawn / culled
+    // ---- milestone S.2: temporal anti-aliasing
+    bool mTemporalThisFrame = false;
+    bool mRecordMotion = false;      // the main passes of a temporal frame: where things are now is kept for the next
+    bool mMotionValid = false;       // the last frame was temporal too: its positions are known
+    uint32_t mJitterIndex = 0;
+    Mat4 mPrevViewProj = Mat4::Identity();   // without the jitter
+    struct PrevCharacter {
+        Vec3 position;
+        float yaw = 0, frameA = 0, frameB = 0, lerp = 0;
+    };
+    std::unordered_map<uint32_t, Mat4> mPrevMotion, mNextMotion;               // DynamicDraw::motion -> world
+    std::unordered_map<uint32_t, PrevCharacter> mPrevCharacters, mNextCharacters;   // CharacterDraw::motion
+    /// Where a dynamic was a frame ago (its world now if not known), and keeps where it is now.
+    Mat4 PreviousWorld(const DynamicDraw& d);
+public:
+    /// The temporal anti-aliasing starts again (a new level or a jump of the camera: nothing of the last frame is used).
+    void ResetHistory();
+private:
 };
 
 }  // namespace reborn

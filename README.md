@@ -52,7 +52,8 @@ SHA-256 (PowerShell: `Get-FileHash GanglandReborn.exe`) with the one listed on t
   Chief of Police who comes for his "taxes".
 * **Saving.** Profiles, saves with a picture, quick save (**F6**) and quick load (**F9**), autosaves.
 * **Two looks.** *Classic* is the game as it looked in 2004. *Modern* adds real-time light, lit rooms, soft shadows,
-  reflections on wet streets and light in the fog. Both have weather: morning fog, rain and snow.
+  reflections on wet streets, light in the fog and temporal anti-aliasing. Both have weather: morning fog, rain and
+  snow.
 * **Today's screens.** Full HD, 1440p and 4K, sharp text, keys you can change.
 * **HD textures** made on your PC from your own copy (`UpscaleTextures.bat`).
 * **Mods.** A mod in `Reborn/mods/<Name>/` can replace or add any game file without touching your installation
@@ -97,7 +98,7 @@ With your car selected, W A S D drive it yourself (if *Car driving* is set to ke
 ## Status
 
 Everything of the original is playable. The current work is **quality**: matching the original's colours and light
-frame by frame, then a modern renderer (temporal anti-aliasing and upscaling, later Vulkan with ray tracing).
+frame by frame, then a modern renderer: temporal anti-aliasing is in; next are Vulkan, DLSS / FSR / XeSS and ray tracing.
 
 | Done | |
 |---|---|
@@ -110,6 +111,7 @@ frame by frame, then a modern renderer (temporal anti-aliasing and upscaling, la
 | Every chapter and challenge tested | ✔ |
 | Full HD / 4K, the Modern look, weather, HD textures | ✔ |
 | **Quality pass against the original** ([plan](docs/milestone_q_2026_reborn_plan.md)) | in progress |
+| **The next renderer**: temporal anti-aliasing ✔, then Vulkan, DLSS / FSR / XeSS, ray tracing ([plan](docs/milestone_s_renderer_plan.md)) | in progress |
 | Setup program | planned |
 
 Every step is documented in the milestone plans in [`docs/`](docs/): what the original does, what Reborn does, and

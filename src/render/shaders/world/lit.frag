@@ -127,7 +127,14 @@ vec3 TileLights(vec3 n, vec3 v, vec3 albedo, float rough, inout vec3 spec) {
 }
 #endif
 
-out vec4 oColor;
+layout(location = 0) out vec4 oColor;
+#ifdef MODERN
+// milestone S.2: how far this point moved on the screen since the last frame (texture coordinates, now - then); a
+// second draw buffer only while the temporal anti-aliasing is on, masked in the blended passes
+in vec4 vCurClip;
+in vec4 vPrevClip;
+layout(location = 1) out vec2 oVelocity;
+#endif
 
 vec3 PointLights(vec3 normal) {
     vec3 sum = vec3(0.0);
@@ -252,6 +259,9 @@ vec2 WaterUv() {
 
 void main() {
     bool water = uWater > 0.5;
+#ifdef MODERN
+    oVelocity = (vCurClip.xy / vCurClip.w - vPrevClip.xy / vPrevClip.w) * 0.5;
+#endif
 #ifdef MODERN
     vec3 bumped = BumpNormal(normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0), vUv);   // before any discard
 #endif

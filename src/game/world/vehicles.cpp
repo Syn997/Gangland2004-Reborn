@@ -185,7 +185,7 @@ void Vehicle::Integrate(float dt) {
     wheelSpin -= speed / std::max(0.1f, type->wheelRadius) * dt;
 }
 
-void Vehicle::AppendDraws(std::vector<DynamicDraw>& out, bool night) const {
+void Vehicle::AppendDraws(std::vector<DynamicDraw>& out, bool night, uint32_t motion) const {
     if (!type || !type->gpu) return;
     const GpuModel* model = type->gpu;
     const Mat4 body = World();
@@ -194,27 +194,31 @@ void Vehicle::AppendDraws(std::vector<DynamicDraw>& out, bool night) const {
     bodyDraw.model = model;
     bodyDraw.world = body;
     bodyDraw.tint = tint;
+    bodyDraw.motion = motion;
     if (const GpuLayer* layer = model->Layer(night ? "night" : "day")) bodyDraw.layers.push_back(layer);
     else if (const GpuLayer* day = model->Layer("day")) bodyDraw.layers.push_back(day);
     out.push_back(bodyDraw);
 
     // wheels: spin around the axle (Z) through the wheel centre, front wheels also steer (Y)
-    auto wheel = [&](const char* layerName, const Vec3& pivot, float steerDegrees) {
+    auto wheel = [&](const char* layerName, const Vec3& pivot, float steerDegrees, uint32_t part) {
         const GpuLayer* layer = model->Layer(layerName);
         if (!layer) return;
         DynamicDraw w;
         w.model = model;
         w.layers = {layer};
+        w.motion = motion ? motion + part : 0;
         w.world = body * Mat4::Translate(pivot) * Mat4::RotateY(steerDegrees * kPi / 180.f) *
                   Mat4::RotateZ(wheelSpin) * Mat4::Translate(pivot * -1.f);
         out.push_back(w);
     };
-    wheel("frontwheelleft", type->frontLeftPivot, steerAngle);
-    wheel("frontwheelright", type->frontRightPivot, steerAngle);
-    wheel("rearwheels", type->rearPivot, 0);
+    wheel("frontwheelleft", type->frontLeftPivot, steerAngle, 1);
+    wheel("frontwheelright", type->frontRightPivot, steerAngle, 2);
+    wheel("rearwheels", type->rearPivot, 0, 3);
 
     if (night || lightsOn) {
+        uint32_t part = 4;
         for (const char* lightLayer : {"light", "lightcar"}) {
+            ++part;
             const GpuLayer* layer = model->Layer(lightLayer);
             if (!layer) continue;
             DynamicDraw light;
@@ -224,6 +228,7 @@ void Vehicle::AppendDraws(std::vector<DynamicDraw>& out, bool night) const {
             light.blend = BlendMode::Additive;
             light.emissive = std::string(lightLayer) == "lightcar" ? 1.f : 0.f;
             light.headlight = true;
+            light.motion = motion ? motion + part : 0;
             out.push_back(light);
         }
     }

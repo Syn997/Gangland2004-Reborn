@@ -1436,6 +1436,7 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
         d.textures = &a.type->SkinTextures(a.skin, a.poor, renderer.Textures());
         if (a.hidden && a.alive) d.tint = Vec3(0.45f, 0.45f, 0.55f);
         d.indoors = BuildingTileAt(a.position.x, a.position.z) >= 0;
+        d.motion = MotionKey(MotionKind::Character, a.id);
         renderer.characters.push_back(d);
         AppendWeaponDraw(renderer, a);
 
@@ -1580,7 +1581,7 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
         }
     }
     for (Car& car : mCars) {
-        car.vehicle.AppendDraws(renderer.dynamics, night);
+        car.vehicle.AppendDraws(renderer.dynamics, night, MotionKey(MotionKind::Car, car.id));
         // its headlights light the street while they are on and somebody drives (0x4ddf20): white, 1 / (0.5 + 0.3 d^2)
         if ((night || car.vehicle.lightsOn) && car.HasDriver()) {
             PointLight headlights;

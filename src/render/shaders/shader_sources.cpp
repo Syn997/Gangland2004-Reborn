@@ -104,6 +104,7 @@ const char* const kCompositeModernFragment = kGlsl_post_composite_modern_frag;  
 const char* const kFsrEasuFragment = kGlsl_post_fsr_easu_frag;   // post/fsr_easu.frag
 
 const char* const kFsrRcasFragment = kGlsl_post_fsr_rcas_frag;   // post/fsr_rcas.frag
+const char* const kTaaFragment = kGlsl_post_taa_frag;            // post/taa.frag (milestone S.2)
 
 // Alpha-tested so fences, trees and railings cast shaped shadows.
 const char* const kShadowFragment = kGlsl_shadow_shadow_frag;   // shadow/shadow.frag

@@ -55,6 +55,8 @@ extern const char* const kCompositeFragment;
 // EASU (edge-adaptive upscale, OpenGL 4.0 textureGather) and RCAS (sharpening).
 extern const char* const kFsrEasuFragment;
 extern const char* const kFsrRcasFragment;
+/// Milestone S.2: temporal anti-aliasing (post/taa.frag).
+extern const char* const kTaaFragment;
 // Milestone G.10: rain streaks and splashes, made in the vertex shader from the drop's number (no vertex data).
 extern const char* const kRainVertex;
 extern const char* const kRainFragment;

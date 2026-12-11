@@ -164,6 +164,13 @@ bool Renderer::Init(int glVersion, const std::string& shaderDirectory, const std
     return true;
 }
 
+void Renderer::ResetHistory() {
+    mMotionValid = false;
+    mPrevMotion.clear();
+    mPrevCharacters.clear();
+    if (mPost) mPost->ResetHistory();
+}
+
 void Renderer::SetExploration(const std::vector<uint8_t>* cells, int width, int height, float cellSize,
                               unsigned version) {
     mExplorationOn = cells && !cells->empty() && width > 0 && height > 0;
@@ -261,8 +268,10 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
         width = std::max(1, (int)std::lround(width * scale));
         height = std::max(1, (int)std::lround(height * scale));
     }
-    if (mRemasterThisFrame &&
-        !mPost->Begin(width, height, settings.smoothEdges ? PostProcess::kSamples : 1, outWidth, outHeight)) {
+    // milestone S.2: the modern looks smooth their edges over time instead of with 4x multisampling (when it can)
+    mTemporalThisFrame = mModernThisFrame && settings.temporal && mPost->CanTemporal();
+    const int sceneSamples = mTemporalThisFrame ? 1 : settings.smoothEdges ? PostProcess::kSamples : 1;
+    if (mRemasterThisFrame && !mPost->Begin(width, height, sceneSamples, outWidth, outHeight, mTemporalThisFrame)) {
         mRemasterThisFrame = false;
         width = outWidth;
         height = outHeight;
@@ -271,7 +280,10 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, width, height);
         mModernThisFrame = gKeepAlpha = false;
+        mTemporalThisFrame = false;
     }
+    if (!mTemporalThisFrame) mMotionValid = false;   // a temporal frame after others starts without history
+    mRecordMotion = mTemporalThisFrame;
     mSceneWidth = width;
     mSceneHeight = height;
     // textures as sharp as at the window's size (AMD's advice for FSR 1: mip bias log2(render / display))
@@ -285,6 +297,10 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
         glClearColor(light.fogColor.x * 0.3f, light.fogColor.y * 0.3f, light.fogColor.z * 0.3f, 1);
     }
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (mTemporalThisFrame) {   // the velocity: nothing moved where nothing is drawn
+        const float still[4] = {0.f, 0.f, 0.f, 0.f};
+        glClearBufferfv(GL_COLOR, 1, still);
+    }
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);   // the original data mixes winding orders; draw both sides
     glActiveTexture(GL_TEXTURE1);
@@ -297,7 +313,29 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     glBindTexture(GL_TEXTURE_2D, mTrailsUploaded ? mTrailTexture : 0);
     glActiveTexture(GL_TEXTURE0);
 
-    const Mat4 viewProj = camera.Projection((float)width / (float)std::max(1, height)) * camera.View();
+    Mat4 projection = camera.Projection((float)width / (float)std::max(1, height));
+    const Mat4 steadyViewProj = projection * camera.View();   // without the jitter (the velocity, the next frame)
+    if (mTemporalThisFrame) {
+        // milestone S.2: this frame's sub-pixel offset, Halton 2 / 3 (8 positions spread evenly over the pixel), added
+        // to clip x / y in proportion to w - the whole picture moves by it, depth is unchanged
+        mJitterIndex = mJitterIndex % 8 + 1;
+        auto halton = [](uint32_t i, uint32_t base) {
+            float f = 1.f, r = 0.f;
+            for (; i > 0; i /= base) {
+                f /= (float)base;
+                r += f * (float)(i % base);
+            }
+            return r;
+        };
+        const float dx = (halton(mJitterIndex, 2) - 0.5f) * 2.f / (float)width;
+        const float dy = (halton(mJitterIndex, 3) - 0.5f) * 2.f / (float)height;
+        for (int column = 0; column < 4; ++column) {
+            projection.m[column * 4 + 0] += dx * projection.m[column * 4 + 3];
+            projection.m[column * 4 + 1] += dy * projection.m[column * 4 + 3];
+        }
+    }
+    const Mat4 viewProj = projection * camera.View();
+    const Mat4 prevViewProj = mMotionValid ? mPrevViewProj : steadyViewProj;
     // the haze is measured from where an orbiting camera of the same zoom would be, so the original's high eye
     // (RtsCamera::fixedHeight) does not fog the picture more
     const Vec3 eye = camera.target + (camera.Eye() - camera.target) * (camera.distance / camera.EyeDistance());
@@ -337,6 +375,8 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
         ApplyLights(*program, true);
         if (mModernThisFrame) {
             ApplyModernUniforms(*program, light, night);
+            program->Set("uCurViewProj", steadyViewProj);   // milestone S.2
+            program->Set("uPrevViewProj", prevViewProj);
             program->Set("uBump", 1.5f);
             program->Set("uRim", kNightRim * std::clamp(light.darkness, 0.f, 1.f));
         }
@@ -346,7 +386,11 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
 
     ApplyFrameUniforms(worldProgram, viewProj, shadowViewProj, eye, light, useShadows, settings.time, 1.f);
     ApplyLights(worldProgram, true);
-    if (mModernThisFrame) ApplyModernUniforms(worldProgram, light, night);
+    if (mModernThisFrame) {
+        ApplyModernUniforms(worldProgram, light, night);
+        worldProgram.Set("uCurViewProj", steadyViewProj);   // milestone S.2
+        worldProgram.Set("uPrevViewProj", prevViewProj);
+    }
     DrawStaticItems(worldProgram, BlendMode::Opaque, night, false);
     DrawDynamics(worldProgram, BlendMode::Opaque, false);
     glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
@@ -360,7 +404,9 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     }
     worldProgram.Use();
 
-    // 3. blended: no depth writes so overlapping transparent surfaces do not cut each other
+    // 3. blended: no depth writes so overlapping transparent surfaces do not cut each other (milestone S.2: and no
+    // velocity - a pane of glass keeps the motion of what is behind it)
+    if (mTemporalThisFrame) glColorMaski(1, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
     glEnable(GL_BLEND);
     glDepthMask(GL_FALSE);
     worldProgram.Set("uAlphaRef", kBlendedAlphaRef);
@@ -382,6 +428,20 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     glBindVertexArray(0);
+    if (mTemporalThisFrame) glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    // milestone S.2: where everything is now is where it was for the next frame
+    if (mRecordMotion) {
+        mPrevMotion.swap(mNextMotion);
+        mNextMotion.clear();
+        mPrevCharacters.swap(mNextCharacters);
+        mNextCharacters.clear();
+        mPrevViewProj = steadyViewProj;
+        mMotionValid = true;
+        mRecordMotion = false;
+    } else if (!mPrevMotion.empty() || !mPrevCharacters.empty()) {
+        mPrevMotion.clear();
+        mPrevCharacters.clear();
+    }
 
     // the remastered look: occlusion, bloom, onto the window
     if (mRemasterThisFrame) {
@@ -401,8 +461,7 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
             modernPost.medium[3] = 1.f;
             modernPost.exposure = kModernExposure;
         }
-        mPost->Finish(camera.Projection((float)width / (float)std::max(1, height)), settings.occlusion, settings.glow,
-                      mModernThisFrame ? &modernPost : nullptr);
+        mPost->Finish(projection, settings.occlusion, settings.glow, mModernThisFrame ? &modernPost : nullptr);
         gKeepAlpha = false;
         width = outWidth;
         height = outHeight;

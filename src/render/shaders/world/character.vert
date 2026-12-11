@@ -15,6 +15,15 @@ out vec3 vNormal;
 out vec2 vUv;
 out vec3 vWorld;
 out vec4 vShadowCoord;
+#ifdef MODERN
+// milestone S.2: where this point was on the screen a frame ago (the velocity buffer of the temporal anti-aliasing);
+// both without the frame's jitter
+uniform mat4 uCurViewProj;
+uniform mat4 uPrevViewProj;
+uniform mat4 uPrevModel;
+out vec4 vCurClip;
+out vec4 vPrevClip;
+#endif
 
 void main() {
     vec4 world = uModel * vec4(mix(aPositionA, aPositionB, uLerp), 1.0);
@@ -23,4 +32,8 @@ void main() {
     vUv = aUv;
     vShadowCoord = uShadowViewProj * world;
     gl_Position = uViewProj * world;
+#ifdef MODERN
+    vCurClip = uCurViewProj * world;   // the pose as now (a man drawn one by one has no earlier pose here)
+    vPrevClip = uPrevViewProj * (uPrevModel * vec4(mix(aPositionA, aPositionB, uLerp), 1.0));
+#endif
 }

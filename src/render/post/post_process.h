@@ -25,6 +25,12 @@
 //                  each view ray through the haze and the ground fog
 //      composite   occlusion, reflections in the wet (screen space), the light in the air, bloom, exposure and the
 //                  tone curve (Modern: the original's mood with a soft shoulder; Cinematic: ACES and a film grade)
+//
+//  Milestone S.2, temporal anti-aliasing (modern looks, instead of the 4x multisampling): the scene gets a second
+//  colour buffer, the velocity (how far each point moved on the screen since the last frame, written by the world's
+//  shaders). The camera is jittered by less than a pixel every frame (Renderer::Draw); after the composite
+//      taa         the new picture blended into the history of the earlier ones (shaders/post/taa.frag)
+//      rcas        sharpened onto the window (FSR 1's RCAS) - or EASU upscales the result first (Render scale)
 // =====================================================================================================
 #pragma once
 
@@ -59,7 +65,11 @@ public:
     bool Init();
     /// Binds the scene buffer of this size (made or resized as needed) as the target of the world. `outWidth` /
     /// `outHeight`: the window; larger than the scene = upscaled with FSR 1 (0 = the same size).
-    bool Begin(int width, int height, int samples = kSamples, int outWidth = 0, int outHeight = 0);
+    bool Begin(int width, int height, int samples = kSamples, int outWidth = 0, int outHeight = 0, bool temporal = false);
+    /// Temporal anti-aliasing could be built (milestone S.2).
+    bool CanTemporal() const { return mCanTemporal; }
+    /// The history is not used in the next frame (a new level, a jump of the camera).
+    void ResetHistory() { mHistoryValid = false; }
     /// FSR 1 could be built (OpenGL 4.0 textureGather).
     bool CanUpscale() const { return mCanUpscale; }
     /// Resolves, adds occlusion and bloom, and draws the result onto the window (framebuffer 0).
@@ -77,6 +87,13 @@ private:
     ShaderProgram mSsao, mBright, mBlur, mComposite, mEasu, mRcas;
     ShaderProgram mVolume, mCompositeModern;   // milestone M.2
     ShaderProgram mGtao;                       // Q.3: the modern look's occlusion
+    ShaderProgram mTaa;                        // milestone S.2
+    bool mCanTemporal = false, mTemporal = false, mHistoryValid = false;
+    GLuint mSceneVelocity = 0;                         // multisampled like the scene: attachment 1 while temporal
+    GLuint mVelocityFbo = 0, mVelocityTexture = 0;     // resolved
+    GLuint mTaaInputFbo = 0, mTaaInput = 0;            // the composite
+    GLuint mHistoryFbo[2] = {0, 0}, mHistory[2] = {0, 0};
+    int mHistoryIndex = 0;
     bool mCanModern = false;
     GLuint mVolumeFbo = 0, mVolumeTexture = 0;   // half size
 public:
@@ -88,7 +105,8 @@ private:
     int mOutWidth = 0, mOutHeight = 0;
     GLuint mLowFbo = 0, mLowColor = 0;    // the composite at the scene's size (upscaled from)
     GLuint mUpFbo = 0, mUpColor = 0;      // EASU's result at the window's size (sharpened from)
-    bool Upscaling() const { return mLowFbo && (mOutWidth != mWidth || mOutHeight != mHeight); }
+    bool mUpscaleReady = false;
+    bool Upscaling() const { return mUpscaleReady && (mOutWidth != mWidth || mOutHeight != mHeight); }
     void MakeUpscaleTargets();
     GLuint mEmptyVao = 0;
     int mWidth = 0, mHeight = 0, mSamples = kSamples;

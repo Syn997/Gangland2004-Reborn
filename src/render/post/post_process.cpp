@@ -18,6 +18,7 @@ constexpr float kGtaoRadius = 1.0f;      // Q.3: the modern look's (GTAO) reach 
 constexpr float kGtaoStrength = 0.75f;   // ... and how much of its darkening is used (as the SSAO: never black)
 constexpr float kBloomThreshold = 0.8f;  // brightness (0..1 scene whites) where the glow starts
 constexpr float kBloomStrength = 0.5f;
+constexpr float kTaaSharpenStops = 0.5f; // milestone S.2: RCAS after the temporal anti-aliasing (0 = strongest)
 
 GLuint MakeTexture(GLenum internalFormat, GLenum format, GLenum type, int width, int height, GLenum filter) {
     GLuint texture = 0;
@@ -64,17 +65,23 @@ bool PostProcess::Init() {
                  mCompositeModern.Build("post composite modern", shaders::kFullscreenVertex, shaders::kCompositeModernFragment) &&
                  mGtao.Build("post gtao", shaders::kFullscreenVertex, shaders::kGtaoFragment);
     if (!mCanModern) LogWarn("modern look: its post shaders did not build; the remaster's light");
+    // milestone S.2: without it the modern look keeps the 4x multisampling
+    mCanTemporal = mCanModern && mCanUpscale && mTaa.Build("post taa", shaders::kFullscreenVertex, shaders::kTaaFragment);
+    if (mCanModern && !mCanTemporal) LogWarn("temporal anti-aliasing did not build; 4x multisampling");
     glGenVertexArrays(1, &mEmptyVao);   // the full-screen triangle comes from gl_VertexID
     return true;
 }
 
 void PostProcess::Release() {
-    for (GLuint* fbo : {&mSceneFbo, &mResolveFbo, &mAoFbo, &mBloomFbo[0], &mBloomFbo[1], &mLowFbo, &mUpFbo, &mVolumeFbo})
+    for (GLuint* fbo : {&mSceneFbo, &mResolveFbo, &mAoFbo, &mBloomFbo[0], &mBloomFbo[1], &mLowFbo, &mUpFbo, &mVolumeFbo,
+                        &mVelocityFbo, &mTaaInputFbo, &mHistoryFbo[0], &mHistoryFbo[1]})
         if (*fbo) glDeleteFramebuffers(1, fbo), *fbo = 0;
     for (GLuint* t : {&mSceneColor, &mSceneDepth, &mResolveColor, &mResolveDepth, &mAoTexture, &mBloomTexture[0],
-                      &mBloomTexture[1], &mLowColor, &mUpColor, &mVolumeTexture})
+                      &mBloomTexture[1], &mLowColor, &mUpColor, &mVolumeTexture, &mSceneVelocity, &mVelocityTexture,
+                      &mTaaInput, &mHistory[0], &mHistory[1]})
         if (*t) glDeleteTextures(1, t), *t = 0;
     mWidth = mHeight = 0;
+    mHistoryValid = false;
 }
 
 bool PostProcess::MakeTargets(int width, int height) {
@@ -90,7 +97,30 @@ bool PostProcess::MakeTargets(int width, int height) {
     glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, mSamples, GL_DEPTH_COMPONENT24, width, height, GL_TRUE);
     glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, 0);
     mSceneFbo = MakeFramebuffer(mSceneColor, mSceneDepth, GL_TEXTURE_2D_MULTISAMPLE);
+    if (mTemporal) {   // milestone S.2: the velocity as the second draw buffer
+        glGenTextures(1, &mSceneVelocity);
+        glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, mSceneVelocity);
+        glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, mSamples, GL_RG16F, width, height, GL_TRUE);
+        glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, mSceneFbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D_MULTISAMPLE, mSceneVelocity, 0);
+        const GLenum buffers[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+        glDrawBuffers(2, buffers);
+    }
     bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    if (mTemporal) {
+        mVelocityTexture = MakeTexture(GL_RG16F, GL_RG, GL_FLOAT, width, height, GL_NEAREST);
+        mVelocityFbo = MakeFramebuffer(mVelocityTexture, 0, GL_TEXTURE_2D);
+        complete &= glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        mTaaInput = MakeTexture(GL_RGBA16F, GL_RGBA, GL_FLOAT, width, height, GL_LINEAR);
+        mTaaInputFbo = MakeFramebuffer(mTaaInput, 0, GL_TEXTURE_2D);
+        complete &= glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        for (int i = 0; i < 2; ++i) {
+            mHistory[i] = MakeTexture(GL_RGBA16F, GL_RGBA, GL_FLOAT, width, height, GL_LINEAR);
+            mHistoryFbo[i] = MakeFramebuffer(mHistory[i], 0, GL_TEXTURE_2D);
+            complete &= glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        }
+    }
     // resolved copies
     mResolveColor = MakeTexture(GL_RGBA16F, GL_RGBA, GL_FLOAT, width, height, GL_LINEAR);
     mResolveDepth = MakeTexture(GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_FLOAT, width, height, GL_NEAREST);
@@ -116,7 +146,8 @@ bool PostProcess::MakeTargets(int width, int height) {
         Release();
         return false;
     }
-    LogInfo("remastered look: scene buffers %d x %d, %dx multisampled", width, height, mSamples);
+    LogInfo("remastered look: scene buffers %d x %d, %s", width, height,
+            mTemporal ? "temporal anti-aliasing" : (mSamples > 1 ? "4x multisampled" : "no smoothing"));
     return true;
 }
 
@@ -125,10 +156,15 @@ void PostProcess::MakeUpscaleTargets() {
         if (*fbo) glDeleteFramebuffers(1, fbo), *fbo = 0;
     for (GLuint* t : {&mLowColor, &mUpColor})
         if (*t) glDeleteTextures(1, t), *t = 0;
+    mUpscaleReady = false;
     if (!mCanUpscale || (mOutWidth == mWidth && mOutHeight == mHeight)) return;
-    mLowColor = MakeTexture(GL_RGBA16F, GL_RGBA, GL_FLOAT, mWidth, mHeight, GL_LINEAR);
-    mLowFbo = MakeFramebuffer(mLowColor, 0, GL_TEXTURE_2D);
-    bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    // milestone S.2: with the temporal anti-aliasing EASU reads its history; the picture at the scene's size is not needed
+    if (!mTemporal) mLowColor = MakeTexture(GL_RGBA16F, GL_RGBA, GL_FLOAT, mWidth, mHeight, GL_LINEAR);
+    bool complete = true;
+    if (mLowColor) {
+        mLowFbo = MakeFramebuffer(mLowColor, 0, GL_TEXTURE_2D);
+        complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    }
     mUpColor = MakeTexture(GL_RGBA16F, GL_RGBA, GL_FLOAT, mOutWidth, mOutHeight, GL_NEAREST);
     mUpFbo = MakeFramebuffer(mUpColor, 0, GL_TEXTURE_2D);
     complete &= glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
@@ -138,14 +174,21 @@ void PostProcess::MakeUpscaleTargets() {
         LogWarn("FSR 1: the upscaling buffers could not be made; drawn at the window's size");
         for (GLuint* fbo : {&mLowFbo, &mUpFbo})
             if (*fbo) glDeleteFramebuffers(1, fbo), *fbo = 0;
+        mUpscaleReady = false;
         return;
     }
+    mUpscaleReady = true;
     LogInfo("FSR 1: the world at %d x %d, upscaled to %d x %d", mWidth, mHeight, mOutWidth, mOutHeight);
 }
 
-bool PostProcess::Begin(int width, int height, int samples, int outWidth, int outHeight) {
+bool PostProcess::Begin(int width, int height, int samples, int outWidth, int outHeight, bool temporal) {
     if (width <= 0 || height <= 0) return false;
     samples = std::max(1, samples);
+    temporal = temporal && mCanTemporal;
+    if (temporal != mTemporal) {
+        mTemporal = temporal;
+        mWidth = 0;   // remade below
+    }
     if (outWidth <= 0 || outHeight <= 0 || !mCanUpscale) outWidth = width, outHeight = height;
     if (samples != mSamples) {
         mSamples = samples;
@@ -178,6 +221,12 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow, cons
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, mResolveFbo);
     glBlitFramebuffer(0, 0, mWidth, mHeight, 0, 0, mWidth, mHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     glBlitFramebuffer(0, 0, mWidth, mHeight, 0, 0, mWidth, mHeight, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    if (mTemporal) {   // milestone S.2: and the velocity
+        glReadBuffer(GL_COLOR_ATTACHMENT1);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, mVelocityFbo);
+        glBlitFramebuffer(0, 0, mWidth, mHeight, 0, 0, mWidth, mHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+    }
 
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
@@ -285,13 +334,45 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow, cons
         composite.Set("uAoStrength", occlusion ? kGtaoStrength : 0.f);
     }
     const bool upscale = Upscaling();
-    Fullscreen(composite, upscale ? mLowFbo : 0, mWidth, mHeight);
+    Fullscreen(composite, mTemporal ? mTaaInputFbo : upscale ? mLowFbo : 0, mWidth, mHeight);
+    GLuint picture = mLowColor;   // what EASU upscales
+    if (mTemporal) {
+        // 4b. milestone S.2: the new frame into the history, then sharpened onto the window (or upscaled first)
+        const int next = 1 - mHistoryIndex;
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, mTaaInput);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, mHistory[mHistoryIndex]);
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, mVelocityTexture);
+        glActiveTexture(GL_TEXTURE3);
+        glBindTexture(GL_TEXTURE_2D, mResolveDepth);
+        mTaa.Use();
+        mTaa.Set("uCurrent", 0);
+        mTaa.Set("uHistory", 1);
+        mTaa.Set("uVelocity", 2);
+        mTaa.Set("uDepth", 3);
+        mTaa.Set("uTexel", 1.f / mWidth, 1.f / mHeight, (float)mWidth, (float)mHeight);
+        mTaa.Set("uReset", mHistoryValid ? 0.f : 1.f);
+        Fullscreen(mTaa, mHistoryFbo[next], mWidth, mHeight);
+        mHistoryIndex = next;
+        mHistoryValid = true;
+        picture = mHistory[next];
+        if (!upscale) {
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, picture);
+            mRcas.Use();
+            mRcas.Set("uInput", 0);
+            mRcas.Set("uSharpness", std::exp2(-kTaaSharpenStops));
+            Fullscreen(mRcas, 0, mWidth, mHeight);
+        }
+    }
     if (upscale) {
         // 5. FSR 1 (milestone G.8): EASU to the window's size, RCAS sharpens onto the window. Constants as
         // FsrEasuCon(viewport = input = scene size, output = window size) and FsrRcasCon(0.5 stops)
         const float inW = (float)mWidth, inH = (float)mHeight, outW = (float)mOutWidth, outH = (float)mOutHeight;
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, mLowColor);
+        glBindTexture(GL_TEXTURE_2D, picture);
         mEasu.Use();
         mEasu.Set("uInput", 0);
         mEasu.Set("uCon0", inW / outW, inH / outH, 0.5f * inW / outW - 0.5f, 0.5f * inH / outH - 0.5f);

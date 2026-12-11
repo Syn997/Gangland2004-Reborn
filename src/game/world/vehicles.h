@@ -67,8 +67,9 @@ struct Vehicle {
     Vec3 Forward() const { return {std::cos(yaw), 0, -std::sin(yaw)}; }
     Mat4 World() const { return Mat4::Translate(position) * Mat4::RotateY(yaw); }
     void Integrate(float dt);
-    /// Body, wheels and lights for this frame.
-    void AppendDraws(std::vector<DynamicDraw>& out, bool night) const;
+    /// Body, wheels and lights for this frame. `motion`: MotionKey of the car (its parts get their own part numbers), so
+    /// the temporal anti-aliasing knows where they were (milestone S.2); 0 = none.
+    void AppendDraws(std::vector<DynamicDraw>& out, bool night, uint32_t motion = 0) const;
 };
 
 class VehicleLibrary {

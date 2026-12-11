@@ -37,6 +37,7 @@ AppOptions ParseCommandLine(int argc, char** argv) {
         else if (arg == "--mouse") o.testMouse = value();
         else if (arg == "--dump-shaders") o.dumpShaders = true;
         else if (arg == "--look") o.look = value();
+        else if (arg == "--aa") o.antiAliasing = value();
         else if (arg == "--render-scale") o.renderScale = std::atoi(value().c_str());
         else if (arg == "--weather") o.weather = value();
         else if (arg == "--screen") o.shotScreen = value();
@@ -44,6 +45,7 @@ AppOptions ParseCommandLine(int argc, char** argv) {
         else if (arg == "--click") o.shotClicks.push_back(value());
         else if (arg == "--key") o.shotKeys.push_back(value());
         else if (arg == "--pan") o.shotPan = value();
+        else if (arg == "--pan-speed") o.shotPanSpeed = value();
         else if (arg == "--no-autopilot") o.noAutopilot = true;
         else if (arg == "--no-fog-of-war") o.noFogOfWar = true;
         else if (arg == "--msaa") o.msaa = std::atoi(value().c_str());

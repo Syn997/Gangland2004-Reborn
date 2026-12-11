@@ -58,7 +58,7 @@ CMake picks up every `.cpp` / `.h` below a module's folder.
 | | `camera` | the orbiting strategy camera |
 | `render/assets/` | `texture_cache`, `model_cache` | DDS → GL texture, MMO → vertex buffers, cached by path |
 | | `texture_pack`, `texture_tools` | the HD texture pack; mipmaps and compression |
-| `render/post/` | `post_process` | ambient occlusion, bloom, the modern looks' reflections, light in the air, tone curve, FSR 1 |
+| `render/post/` | `post_process` | ambient occlusion, bloom, the modern looks' reflections, light in the air, tone curve, temporal anti-aliasing, FSR 1 |
 | `ui/` | `ui`, `font_table` | 2D quads, MMF text, buttons and lists on the 1024×768 canvas |
 | `ui/hud/` | `hud`, `hud_layout`, `minimap`, `npc_dialog`, `splash_screen` | the in-game interface |
 | `audio/` | `audio` | OGG music stream, WAV/OGG effects, software mixer |

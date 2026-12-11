@@ -850,6 +850,7 @@ void World::AppendWeaponDraw(Renderer& renderer, const Agent& a) {
                 d.model = model;
                 d.layers = {bag};
                 d.world = Mat4::Translate(a.position) * Mat4::RotateY(a.yaw) * grip;
+                d.motion = MotionKey(MotionKind::Weapon, a.id, 4);
                 renderer.dynamics.push_back(d);
             }
         return;
@@ -887,6 +888,7 @@ void World::AppendWeaponDraw(Renderer& renderer, const Agent& a) {
             d.model = model;
             d.layers = {gun};
             d.world = body * grip;
+            d.motion = MotionKey(MotionKind::Weapon, a.id, hand);
             renderer.dynamics.push_back(d);
         }
         if (a.muzzleFlash > 0)
@@ -899,6 +901,7 @@ void World::AppendWeaponDraw(Renderer& renderer, const Agent& a) {
                 d.emissive = 1;
                 // a punch's blue hit flash (fist_01.mmo is only this layer): no bloom blob around the fighters
                 d.noGlow = a.weapon && a.weapon->IsMelee();
+                d.motion = MotionKey(MotionKind::Weapon, a.id, 2 + hand);
                 renderer.dynamics.push_back(d);
             }
     }

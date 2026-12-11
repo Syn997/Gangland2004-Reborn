@@ -110,6 +110,7 @@ void Renderer::SetStaticScene(const std::vector<StaticObject>& objects) {
     mScene = objects;
     mBuildingViews.clear();
     mRuins.clear();
+    ResetHistory();   // milestone S.2: a new level - nothing of the last frame's picture is used
     BuildItems(RenderSettings{});
 }
 

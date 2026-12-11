@@ -92,6 +92,7 @@ void App::LoadSettings() {
         mSettings.modernLook = look != "classic" && look != "original";
         if (look == "cinematic" || look == "film") mSettings.filmLook = true;
     }
+    if (!mOptions.antiAliasing.empty()) mSettings.temporalAa = ToLower(mOptions.antiAliasing) != "msaa";
     if (mOptions.renderScale >= 0) mSettings.renderScale = mOptions.renderScale;
     // the language of the copy (or English); --language wins for this run
     GetLocalization().Select(mOptions.language.empty() ? mSettings.language : mOptions.language);
@@ -111,6 +112,7 @@ void App::ApplyLook() {
     mRenderSettings.remaster = modern;
     mRenderSettings.modern = modern ? (mSettings.filmLook ? 2 : 1) : 0;
     mRenderSettings.smoothEdges = mRenderSettings.occlusion = mRenderSettings.glow = true;
+    mRenderSettings.temporal = mSettings.temporalAa;   // milestone S.2
     mRenderSettings.lightShadows = true;
 }
 
@@ -985,10 +987,14 @@ int App::RunAutomatedTest() {
     float panRight = 0, panForward = 0, panAt = 0.5f;
     const bool pan = std::sscanf(mOptions.shotPan.c_str(), "%f,%f@%f", &panRight, &panForward, &panAt) >= 2;
     const int panStep = (int)(panAt / kTestStep);
+    // --pan-speed right,forward: the camera glides from then on (metres per second; motion tests, milestone S.2)
+    float glideRight = 0, glideForward = 0;
+    const bool glide = std::sscanf(mOptions.shotPanSpeed.c_str(), "%f,%f", &glideRight, &glideForward) == 2;
 
     if (!mOptions.testMouse.empty()) std::sscanf(mOptions.testMouse.c_str(), "%d,%d", &mMouseX, &mMouseY);
     for (int step = 0; step < steps + 2; ++step) {
         if (pan && step == panStep) mCamera.Pan(panRight, panForward);
+        if (glide && step >= panStep) mCamera.Pan(glideRight * kTestStep, glideForward * kTestStep);
         for (const TimedKey& k : keys)
             if (k.step == step) {
                 SDL_Event e{};

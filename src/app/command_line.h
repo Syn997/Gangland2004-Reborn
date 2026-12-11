@@ -30,6 +30,7 @@
 //      --dump-shaders           write the built-in shaders to shaders/*.vert / *.frag (edit them there)
 //      --render-scale <percent> the world drawn at this share of the window, FSR 1 upscales (0 = auto)
 //      --look classic|modern|film   the graphics look for this run (film = modern with the film look)
+//      --aa temporal|msaa       the modern look's smooth edges for this run (milestone S.2)
 //      --weather clear|fog|rain this weather all the time (milestone G.10; otherwise as the day brings it)
 //      --mouse x,y              the mouse cursor rests at window pixel x,y (no click; milestone G.4)
 //      --click x,y[@s]          inject a left click on the 1024x768 canvas (repeatable; at s seconds,
@@ -37,6 +38,7 @@
 //      --shot-every <s>         also save numbered frames (out_000.bmp ...) every s simulated seconds
 //      --shot-from <s>          ... starting at s simulated seconds
 //      --key <s>:<key>          press a key at s simulated seconds (SDL key names: F5, Escape, Ctrl+1 ...)
+//      --pan-speed r,f          the camera glides right / forward, metres per second (motion tests)
 // =====================================================================================================
 #pragma once
 
@@ -83,6 +85,7 @@ struct AppOptions {
     std::vector<std::string> shotClicks;
     bool dumpShaders = false;   // --dump-shaders: write the built-in GLSL into shaders/ (to edit; milestone G.6)
     std::string look;           // --look classic|modern|film: this run only
+    std::string antiAliasing;   // --aa temporal|msaa: this run only (milestone S.2)
     int renderScale = -1;       // --render-scale percent (0 = auto): this run only (milestone G.8)
     std::string weather;        // --weather clear|fog|rain (milestone G.10)
     std::string testMouse;   // --mouse x,y: the cursor rests there (window pixels) during the test, no click
@@ -91,6 +94,7 @@ struct AppOptions {
     bool noFogOfWar = false;    // --no-fog-of-war: the city is not black where your men have not been (captures)
     bool noAutopilot = false;   // --no-autopilot: nobody plays the chapter in the test run (Q.0 captures)
     std::string shotPan;   // --pan right,forward[@seconds]: moves the camera in metres (comparison scenes, Q.0)
+    std::string shotPanSpeed;   // --pan-speed right,forward: the camera glides, metres per second (milestone S.2 tests)
 
     bool AutomatedTest() const { return !shotPath.empty(); }
 };
