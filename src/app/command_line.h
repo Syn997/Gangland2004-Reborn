@@ -39,7 +39,7 @@
 // =====================================================================================================
 #pragma once
 
-#include "game/scenario.h"
+#include "game/campaign/scenario.h"
 
 #include <string>
 #include <vector>

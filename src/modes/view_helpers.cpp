@@ -1,8 +1,8 @@
 // modes/view_helpers.cpp - see view_helpers.h
 #include "modes/view_helpers.h"
 
-#include "game/building_visibility.h"
-#include "render/camera.h"
+#include "game/city/building_visibility.h"
+#include "render/scene/camera.h"
 #include "ui/ui.h"
 
 #include <algorithm>

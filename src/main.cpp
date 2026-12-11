@@ -13,12 +13,12 @@
 // =====================================================================================================
 #include "app/app.h"
 #include "app/command_line.h"
-#include "app/dev_tools.h"
-#include "app/texture_upscale.h"
+#include "app/tools/dev_tools.h"
+#include "app/tools/texture_upscale.h"
 #include "core/log.h"
 #include "core/mod_manager.h"
 #include "core/vfs.h"
-#include "game/level.h"
+#include "game/city/level.h"
 #include "script/lua_vm.h"
 
 #include <SDL.h>

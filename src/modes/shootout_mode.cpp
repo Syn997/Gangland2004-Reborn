@@ -21,14 +21,14 @@
 //  Actions: moveto x,z[,run]   attack EnemyN|PlayerN   face degrees
 //  Space skips the cinematic.
 // =====================================================================================================
-#include "modes/tactical_mode.h"
+#include "modes/tactical/tactical_mode.h"
 
 #include "core/localization.h"
 #include "core/ini_file.h"
 #include "core/log.h"
 #include "core/strings.h"
-#include "game/scenario.h"
-#include "render/camera.h"
+#include "game/campaign/scenario.h"
+#include "render/scene/camera.h"
 #include "ui/ui.h"
 
 #include <algorithm>

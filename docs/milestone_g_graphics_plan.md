@@ -125,7 +125,7 @@ The user chose "Remaster" (the original's colours and mood, cleaner) and OpenGL 
   draw calls (shadow pass 1108 -> 31); the crowd test 2482 -> under 600. The stepping also stops shadow edges crawling
   while the camera pans. Both looks use it. The log gives "city shadow map drawn N times".
 * **Remastered look** (settings "Look": Remaster / Original, settings.ini [Graphics] Look; `--look` for one run;
-  needs OpenGL 4.5 - older cards show Original only), render/post_process.h:
+  needs OpenGL 4.5 - older cards show Original only), render/post/post_process.h:
   * the world into a 16-bit float buffer with 4x multisampling (smooth edges), resolved;
   * ambient occlusion at half size from the depth (12 samples, 0.7 m, strength 0.75, softened 3 x 3): corners,
     the foot of walls, kerbs, under cars;
@@ -173,7 +173,7 @@ The user chose "Remaster" (the original's colours and mood, cleaner) and OpenGL 
 * Textures get a mip bias of log2(scale) while upscaling (AMD's advice), so they are sampled as sharp as at the full
   size; without it the walls turned crunchy at 50 %.
 * Port of the 32-bit paths of ffx_fsr1.h (FsrEasuF, FsrRcasF; constants as FsrEasuCon / FsrRcasCon) to GLSL in
-  render/shader_sources.cpp. MIT licence: docs/third_party_fsr1.txt.
+  render/shaders/shader_sources.cpp. MIT licence: docs/third_party_fsr1.txt.
 * Checked at 2560 x 1440: 67 % (1715 x 965) is hard to tell from native. At 1280 x 720, 50 % (640 x 360) is soft and
   outlined - the scale is meant for 4K.
 
@@ -181,7 +181,7 @@ The user chose "Remaster" (the original's colours and mood, cleaner) and OpenGL 
 
 Reborn's own like G.10 (the original has no weather). Setting "Weather" now has three states: Off, On (fog and rain),
 Winter (fog and snow); `--weather snow` for tests (snowing on a white city).
-* **When** (game/weather.h): in winter the day's showers fall as snow (no wet streets, no rain sound). The city lies
+* **When** (game/world/weather.h): in winter the day's showers fall as snow (no wet streets, no rain sound). The city lies
   under snow: a cover of 55 % that grows to full while it snows (about two game hours) and settles back over six.
   Falling snow hides the distance a little more than rain.
 * **Snow lying** (lit shader): everything that faces the open sky (the rain map) gets the snow - streets, pavements,
@@ -203,12 +203,12 @@ Winter (fog and snow); `--weather snow` for tests (snowing on a white city).
 The original has no weather: no fog or rain in its code, data or sounds (its sky is the daylight tables of G.7; the
 only rain is a loading-screen headline in con15). Everything here is Reborn's own and works in both looks; setting
 "Weather" (Wetter), `--weather clear|fog|rain` for tests.
-* **When** (game/weather.h): a pure function of the game day and hour with dice of its own seeded by the level, so it
+* **When** (game/world/weather.h): a pure function of the game day and hour with dice of its own seeded by the level, so it
   needs no saving and never touches the game's dice (fights play out the same). Morning fog on ~45 % of the days
   (3:30 - about 10:30, thickest 5 - 8); 0 - 2 showers a day of 1.5 - 4 game hours (on average 1.8 rainy hours a day),
   clouds 45 min before and an hour after; the streets get wet while it rains and dry over two hours. A game hour is
   30 s at normal speed. The save now keeps the game day (the original's daylight table per day used it too).
-* **Light** (render/lighting.cpp ApplyWeather): clouds take up to 75 % of the sun (and so the shadows), grey the
+* **Light** (render/scene/lighting.cpp ApplyWeather): clouds take up to 75 % of the sun (and so the shadows), grey the
   ambient light and switch the lamp posts on a little earlier on a dark evening; the fog is a pale veil lit by the day.
 * **Fog**: the even haze plus a ground layer that thins by e every 5 m - its integral along each view ray in the lit
   shader - drifting slowly; streets disappear in it, the roofs stand out.
@@ -238,7 +238,7 @@ only rain is a loading-screen headline in con15). Everything here is Reborn's ow
   puffs (16 a second), 3 m/s backwards (heading + pi), or 3.2 m/s straight up for vertical exhausts. SmokePos and the
   fire frames (data/effect_textures/fire/fire_NN, 15 loaded, 10 exist; 0x4dc7c0) are a damaged / burning car's -
   Reborn has no car damage yet.
-* **Reborn** (game/particles.h): the same physics and the original's data; puffs drawn blended (farthest first, in the
+* **Reborn** (game/world/particles.h): the same physics and the original's data; puffs drawn blended (farthest first, in the
   day's light), sparks and flames additive. Emitters: car exhaust (cars within 70 m of the camera, while the engine
   runs), 3 puffs at the muzzle per shot, explosion smoke and sparks (12 / 24, a building 28 / 40), a blown-up building
   burns 30 s (the car fire frames, a flickering light) and smokes 60 s (Reborn). Their own dice: fights unchanged.

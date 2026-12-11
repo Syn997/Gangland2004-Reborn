@@ -12,7 +12,7 @@
 //      3. blended       water -> alpha objects -> alpha dynamics      (depth test on, depth write off)
 //      4. additive      light cones, glows, selection rings           (night-only objects included)
 //      5. remaster      (Look = Remaster, OpenGL 4.5+) the passes above go into an HDR, 4x multisampled buffer; then
-//                       ambient occlusion and bloom (render/post_process.h), soft shadow edges, 8x anisotropic
+//                       ambient occlusion and bloom (render/post/post_process.h), soft shadow edges, 8x anisotropic
 //                       texture filtering
 //      6. weather       (milestone G.10, both looks) rain streaks and splashes after the sprites; wet streets, puddles
 //                       and ground fog are part of the lit shader. What is under a roof stays dry: the "rain map" is
@@ -54,13 +54,13 @@
 // =====================================================================================================
 #pragma once
 
-#include "render/camera.h"
-#include "render/lighting.h"
-#include "render/model_cache.h"
-#include "render/post_process.h"
-#include "render/scene_types.h"
-#include "render/shader.h"
-#include "render/texture_cache.h"
+#include "render/scene/camera.h"
+#include "render/scene/lighting.h"
+#include "render/assets/model_cache.h"
+#include "render/post/post_process.h"
+#include "render/scene/scene_types.h"
+#include "render/backend/gl/shader.h"
+#include "render/assets/texture_cache.h"
 
 #include <array>
 #include <map>
@@ -103,7 +103,7 @@ public:
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
 
-    /// `glVersion` major * 10 + minor; shader files / program cache directories (render/shader.h).
+    /// `glVersion` major * 10 + minor; shader files / program cache directories (render/backend/gl/shader.h).
     bool Init(int glVersion = 33, const std::string& shaderDirectory = {}, const std::string& cacheDirectory = {},
               bool dumpShaders = false);
     /// The remastered look can be drawn (OpenGL 4.5+ and its shaders built).

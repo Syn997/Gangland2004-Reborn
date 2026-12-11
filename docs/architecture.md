@@ -12,9 +12,9 @@
 
 ```
            app/            window, main loop, menus, game-mode registry, command line
-           modes/          viewer, gallery, movement   (one file per game mode)
+           modes/          game modes (tactical/, conquest/, mission, shootout, viewer, gallery)
              │
-           game/           level, city builder, top generator, characters, vehicles, nav grid, world
+           game/           the city, its people, families, economy and campaign
              │
    ┌─────────┼──────────┬──────────┬──────────┐
  render/    ui/       audio/    script/      (independent of each other, except ui uses render's GL loader)
@@ -22,10 +22,13 @@
    └─────────┴────┬─────┴──────────┘
                formats/        pure decoders: bytes in, structs out
                   │
-               core/           log, strings, maths, ini, LFM archives, VFS, mods
+               core/           log, strings, maths, ini, LFM archives, VFS, mods, keys, texts
                   │
                third_party/    SDL2, Lua 5.0, stb
 ```
+
+Every module has subfolders by topic; includes always name the full path from `src/` (`#include "game/world/world.h"`).
+CMake picks up every `.cpp` / `.h` below a module's folder.
 
 | Folder | Files | Responsibility |
 |---|---|---|
@@ -33,47 +36,60 @@
 | | `lfm_archive` | Gangland's `.lfm` archives and their XOR cipher |
 | | `ini_file` | the game's ini dialect |
 | | `mod_manager` | finds `Reborn/mods/*`, reads `mod.ini`, mounts the mods in priority order |
-| | `math_types`, `strings`, `random`, `log` | basics |
+| | `localization`, `original_text` | the game's texts and Reborn's own (English / German) |
+| | `keys` | key bindings |
+| | `math_types`, `strings`, `random`, `log`, `frame_probe` | basics |
 | `formats/` | `mmo_model`, `dds_image`, `fmp_map`, `vta_animation`, `mmf_font` | one decoder per file format, no GL, no engine state |
-| `render/` | `gl_api` | OpenGL 3.3 functions loaded at run time through SDL |
-| | `shader`, `shader_sources` | GLSL programs |
-| | `texture_cache`, `model_cache` | DDS → GL texture, MMO → vertex buffers, cached by path |
-| | `scene_types` | what the game hands to the renderer: `StaticObject`, `DynamicDraw`, `CharacterDraw`; key-frame sampling |
-| | `lighting` | sun / moon / haze for an hour of the day |
-| | `renderer` | shadow map + opaque, water, alpha and additive passes |
+| `render/` | `renderer` | shadow map + opaque, water, alpha and additive passes, the modern looks' lights |
+| `render/backend/gl/` | `gl_api`, `shader` | OpenGL functions loaded at run time through SDL; GLSL programs |
+| `render/shaders/` | `world/`, `shadow/`, `post/`, `effects/` | the GLSL files (`.vert`, `.frag`, shared `.glsl` with `#include`), built into the exe by `embed_shaders.cmake` |
+| | `shader_sources` | the C++ names of the shaders, the modern and instanced variants |
+| `render/scene/` | `scene_types` | what the game hands to the renderer: `StaticObject`, `DynamicDraw`, `CharacterDraw`; key-frame sampling |
+| | `lighting` | sun / moon / haze for an hour of the day, the weather's light |
 | | `camera` | the orbiting strategy camera |
-| `ui/` | `ui` | 2D quads, MMF text, buttons and lists on the 1024×768 canvas |
+| `render/assets/` | `texture_cache`, `model_cache` | DDS → GL texture, MMO → vertex buffers, cached by path |
+| | `texture_pack`, `texture_tools` | the HD texture pack; mipmaps and compression |
+| `render/post/` | `post_process` | ambient occlusion, bloom, the modern looks' reflections, light in the air, tone curve, FSR 1 |
+| `ui/` | `ui`, `font_table` | 2D quads, MMF text, buttons and lists on the 1024×768 canvas |
+| `ui/hud/` | `hud`, `hud_layout`, `minimap`, `npc_dialog`, `splash_screen` | the in-game interface |
 | `audio/` | `audio` | OGG music stream, WAV/OGG effects, software mixer |
 | `script/` | `lua_vm` | Lua 5.0 host for the original `.luac` scripts |
 | | `mission_script` | missions as Lua coroutines; talks to the game only through the `MissionHost` interface |
-| `game/` | `level` | a level ini + its tile map |
+| | `original_api`, `original_runtime` | the original's script functions (charactercmd, game, ...) |
+| `game/city/` | `level` | a level ini + its tile map |
 | | `tile_catalog` | object ids → model, type, ground cost; buildings and TopGenerator parts |
 | | `city_builder` | tile map → placed objects |
-| | `top_generator` | upper floors, window drapes and roofs (rules from `gangland.exe`) |
 | | `daylight_curve` | daylight colour per hour |
+| | `building_visibility`, `building_cost_map` | buildings open / cut away / closed; each room's cost map (walls, doors, defend spots) |
+| `game/navigation/` | `nav_grid` | walkable cells and road tiles from the map, A* and road routing |
+| | `cover_map`, `spatial_grid` | cover cells; neighbour lookup |
+| `game/world/` | `world` | agents and cars that move: orders, wandering, traffic, getting in and out of cars |
+| | `world_combat`, `world_police` | attacks, hits, reloading, cover, wounds, death, civilians fleeing; the police |
+| | `vehicles`, `particles`, `weather`, `speech` | vehicle types and driving; effects; rain and snow; voices |
+| `game/characters/` | `character_library` | character types, morph animations, clothing variants, stats, hand sockets |
+| | `character_levels`, `ai_settings` | experience levels; AI tuning |
+| | `weapons`, `weapon_upgrades` | weapon types from `weaponproperties/*.ini`; upgrades |
+| `game/economy/` | `economy`, `goods`, `business_catalog`, `top_generator` | businesses, rackets and goods; upper floors, window drapes and roofs (rules from `gangland.exe`) |
+| `game/families/` | `family`, `family_relations`, `dynasty`, `leaders`, `boss_graph` | the families, their bosses and heirs |
+| `game/campaign/` | `campaign` | the original Conquest chapters from `maps/singleplayer.ini`, each run from its level ini (`scenario.h` MakeChapterScenario) |
 | | `scenario` | scenario files for the menu |
-| | `profiles` | player profiles (name, portrait, difficulty, campaign progress) in `Reborn/savefiles/` |
-| | `campaign` | the original Conquest chapters from `maps/singleplayer.ini`, each run from its level ini (`scenario.h` MakeChapterScenario) |
+| | `profiles`, `hall_of_fame` | player profiles (name, portrait, difficulty, campaign progress) in `Reborn/savefiles/`; best results |
 | | `save_game` | save file writer / reader, value encoding, the list for the load screen |
-| | `character_library` | character types, morph animations, clothing variants, stats, hand sockets |
-| | `weapons` | weapon types from `weaponproperties/*.ini` |
-| | `vehicles` | vehicle types, wheels, lights, bicycle-model driving |
-| | `nav_grid` | walkable cells and road tiles from the map, A* and road routing |
-| | `world` | agents and cars that move: orders, wandering, traffic, getting in and out of cars |
-| | `world_combat` | attacks, hits, reloading, cover, wounds, death, civilians fleeing |
 | `app/` | `app` | window, frame loop, loading (also from a save), input, screen navigation |
-| | `app_screens` | main menu, scenario lists, loading screen, HUD, pause menu, confirmation box, toasts |
-| | `app_player_screens` | player selection, new profile, campaign |
-| | `app_settings_screen`, `settings` | settings screen; `Settings` (settings.ini), display modes, VSync, frame limiter |
-| | `app_save_screens` | saving (thumbnail, [Save] header), loading, SAVE GAME / LOAD GAME screens |
+| | `settings` | `Settings` (settings.ini), display modes, VSync, frame limiter |
 | | `game_mode` | the `GameMode` interface, `GameContext`, and the self-registering registry |
 | | `command_line` | options |
-| | `dev_tools` | `--dump-nav` and other window-less helpers |
+| `app/screens/` | `app_screens` | main menu, scenario lists, loading screen, HUD, pause menu, confirmation box, toasts |
+| | `app_player_screens`, `app_skirmish_screen` | player selection, new profile, campaign; free mode set-up |
+| | `app_settings_screen` | settings and KEYS AND MOUSE screens |
+| | `app_save_screens` | saving (thumbnail, [Save] header), loading, SAVE GAME / LOAD GAME screens |
+| `app/tools/` | `dev_tools`, `texture_upscale` | `--dump-nav` and other window-less helpers; the HD texture tool |
 | `modes/` | `viewer_mode`, `gallery_mode` | free camera; every character and car on display |
-| | `tactical_mode` | movement scenarios: select, move, drive, fight (base for scripted modes) |
 | | `shootout_mode` | tactical mode + a cinematic script (camera keys, captions, orders, slow motion) |
 | | `mission_mode` | tactical mode + a mission script: splash screens, boss dialogs, objectives, timer, marker, win / lose |
 | | `view_helpers` | world ⇄ window ⇄ UI canvas conversions |
+| `modes/tactical/` | `tactical_mode` (+ `_hud`, `_economy`, `_police`, `_bombs`, `_dynasty`, `_specials`, `_test`) | select, move, drive, fight; the base for scripted modes |
+| `modes/conquest/` | `conquest_mode` (+ `_ai`, `_boss`, `_hud`, `_rules`, `_test`) | the campaign and free mode: families, jobs, rival AI |
 
 ## A frame
 

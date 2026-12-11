@@ -5,7 +5,7 @@
 #include "core/log.h"
 #include "core/strings.h"
 #include "core/vfs.h"
-#include "game/economy.h"
+#include "game/economy/economy.h"
 
 #include <algorithm>
 #include <cmath>

@@ -108,7 +108,7 @@ public:
     /// True while the mode plays its own music (the App then leaves the level's music alone).
     virtual bool OwnsMusic() const { return false; }
     /// Where the player's units are: a building one of them stands in is shown open
-    /// (game/building_visibility.h).
+    /// (game/city/building_visibility.h).
     virtual void AppendViewers(std::vector<Vec3>& out) const { (void)out; }
     /// Milestone Q.2: buildings whose rooms the original shows without a man of yours inside (BuildingVisibility).
     virtual void AppendShownRooms(std::vector<int>& out) const { (void)out; }
@@ -121,7 +121,7 @@ public:
     /// The street door of building `building` (at `door`) has just opened (Q.6: who came through may speak).
     virtual void DoorOpened(int building, const Vec3& door) { (void)building; (void)door; }
 
-    // --- saving (see game/save_game.h). A mode that can be saved restores itself in Start() from
+    // --- saving (see game/campaign/save_game.h). A mode that can be saved restores itself in Start() from
     //     ctx.restore, which holds everything it wrote in WriteSave().
     /// Whether the game can be saved right now; `reason` is shown to the player if not.
     virtual bool CanSave(std::string& reason) const {
@@ -142,7 +142,7 @@ public:
     virtual bool CarriedFamily(std::string& spouseType, std::vector<std::pair<std::string, int>>& children) const {
         (void)spouseType; (void)children; return false;
     }
-    /// Milestone 10.5: the game's statistics for the Hall of Fame (game/hall_of_fame.h), asked when the game stops
+    /// Milestone 10.5: the game's statistics for the Hall of Fame (game/campaign/hall_of_fame.h), asked when the game stops
     /// (like gangland.exe's Game::StopGame); false if the mode keeps none (only skirmishes do).
     virtual bool GameStatistics(hof::GameRecord& out) const { (void)out; return false; }
 };

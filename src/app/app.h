@@ -30,16 +30,16 @@
 #include "app/game_mode.h"
 #include "app/settings.h"
 #include "core/mod_manager.h"
-#include "game/building_visibility.h"
-#include "game/weather.h"
-#include "game/campaign.h"
-#include "game/level.h"
-#include "game/profiles.h"
-#include "game/save_game.h"
-#include "game/scenario.h"
-#include "render/camera.h"
+#include "game/city/building_visibility.h"
+#include "game/world/weather.h"
+#include "game/campaign/campaign.h"
+#include "game/city/level.h"
+#include "game/campaign/profiles.h"
+#include "game/campaign/save_game.h"
+#include "game/campaign/scenario.h"
+#include "render/scene/camera.h"
 #include "render/renderer.h"
-#include "render/texture_pack.h"
+#include "render/assets/texture_pack.h"
 #include "ui/ui.h"
 
 #include <SDL.h>
@@ -232,7 +232,7 @@ private:
     std::function<void()> mConfirmYes, mConfirmNo;
     // display changes wait for "keep" (and are reverted automatically otherwise)
     bool mDisplayPending = false;
-    std::unique_ptr<TexturePack> mTexturePack;   // milestone M.1 (render/texture_pack.h); null without one
+    std::unique_ptr<TexturePack> mTexturePack;   // milestone M.1 (render/assets/texture_pack.h); null without one
     float mAutoRenderScale = 1.f;   // render scale "Auto": 1, lowered when a 4K game runs slow (UpdateAutoRenderScale)
     float mAutoScaleTime = 0;
     int mAutoScaleFrames = 0;

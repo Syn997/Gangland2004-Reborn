@@ -20,8 +20,8 @@
 // =====================================================================================================
 #pragma once
 
-#include "render/gl_api.h"
-#include "render/shader.h"
+#include "render/backend/gl/gl_api.h"
+#include "render/backend/gl/shader.h"
 #include "ui/font_table.h"
 
 #include <cstdint>

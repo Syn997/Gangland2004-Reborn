@@ -2,13 +2,13 @@
 #include "ui/hud/hud.h"
 
 #include "core/original_text.h"
-#include "game/character_levels.h"
+#include "game/characters/character_levels.h"
 #include "core/localization.h"
 #include "core/strings.h"
 #include "core/vfs.h"
-#include "game/character_library.h"
-#include "game/weapons.h"
-#include "game/world.h"
+#include "game/characters/character_library.h"
+#include "game/characters/weapons.h"
+#include "game/world/world.h"
 
 #include <algorithm>
 #include <cmath>

@@ -59,11 +59,11 @@ optional, not the default) and should simply look nice - at night like a modern 
 1. **End-of-chapter splash** shows the music path as headline, the headline as body, no story text, START instead of
    GO ON!. Check every `fw.splashscreen` call in the chapter scripts (argument count and order) against the
    original's binding in `gangland.exe` and map them the same way (`script/original_api.cpp`,
-   `modes/conquest_mode.cpp` HostSplash, `ui/hud/splash_screen.cpp`).
-2. **Stun effect** (HIT_PARALYZE, `game/world_combat.cpp`) draws as white triangle shards (Classic) / a blue blob
+   `modes/conquest/conquest_mode.cpp` HostSplash, `ui/hud/splash_screen.cpp`).
+2. **Stun effect** (HIT_PARALYZE, `game/world/world_combat.cpp`) draws as white triangle shards (Classic) / a blue blob
    (Modern). Check its texture lookup, blend mode, size and that it is a camera-facing sprite above the head; keep it
    out of the bloom.
-3. **Default camera** turned 34 deg (`render/camera.h`, yaw 0.6): use the original's start yaw (looking along the
+3. **Default camera** turned 34 deg (`render/scene/camera.h`, yaw 0.6): use the original's start yaw (looking along the
    streets); re-check the distance and which FOV is kept at wide aspects (keep the vertical FOV).
 4. **Splash layout** at 16:9 / 21:9: the picture fills the screen (letterboxed, not a 4:3 box), text sized to it.
 
@@ -102,7 +102,7 @@ Found on the way (for Q.2 / later):
 
 1. The original's Direct3D setup of the world pass in `gangland.exe` / `gangland.dll` (texture stage COLOROP -
    MODULATE vs MODULATE2X -, vertex lighting, ambient, material colours), mirrored in the Classic shader
-   (`render/shader_sources.cpp`, `render/lighting.cpp`).
+   (`render/shaders/shader_sources.cpp`, `render/scene/lighting.cpp`).
 2. Fog: the original's fog mode, start / end and colour instead of Reborn's exponential haze with an invented tint.
 3. Daylight tables and texture sampling without an sRGB conversion in Classic.
 4. Rooms as bright as the original (interiors are unlit at full texture colour there): find what darkens them.
@@ -579,7 +579,7 @@ Chapter 1, the original against Reborn at the same moments (tools/compare, 2026-
 3. **Long building shadows at noon.** The original's safehouse throws a big hard shadow over the street at 12:00;
    Reborn's Classic has almost none there. *Checked, not copied:* the original's 10:00 frame shows the same picture -
    nearly everything dark, one lit wedge whose edge runs the same way - which is its z-pass stencil fault (the
-   shadow volumes reach the camera, lit and shaded swap; see render/lighting.cpp), not a building's shadow. At
+   shadow volumes reach the camera, lit and shaded swap; see render/scene/lighting.cpp), not a building's shadow. At
    12:00 the sun travels towards -Z at about 52 degrees, and the safehouse's shadow falls away from the street.
 4. **Health bar over the head** grows with the zoom in the original, stays small in Reborn. *Done:* the man's size
    (36 x 6 pixels of 640 at 7.2 m, 11 x 1 at 22.9 m - width 415 / camera distance on the canvas), pure green in a

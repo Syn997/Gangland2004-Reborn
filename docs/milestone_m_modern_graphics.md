@@ -10,14 +10,14 @@ Everything here is Reborn's own (the original has one lighting model, see G.1 / 
 
 * **The tool**: `UpscaleTextures.bat` (next to the exe) downloads Real-ESRGAN (realesrgan-ncnn-vulkan 20220424,
   BSD, from its GitHub release) into `tools\realesrgan` once, then runs `GanglandReborn.exe --upscale-textures`
-  (app/texture_upscale.h). It reads every DDS texture of the copy's archives (2874 with the German copy), skips those
+  (app/tools/texture_upscale.h). It reads every DDS texture of the copy's archives (2874 with the German copy), skips those
   under 16 pixels and over 1024, wraps each picture around by an eighth of its size (so tiling textures stay
   seamless), has Real-ESRGAN (`realesrgan-x4plus`, the general model) upscale it 4x on the graphics card in batches of
   120, cuts the wrap off, scales the alpha up smoothly itself (Real-ESRGAN sees colour only), caps at 2048 pixels and
   writes DXT1 (opaque) or DXT5 (alpha) with the full mip chain (cut-outs keep their coverage, as G.9) into
   `Reborn/textures/hd/<game path>`, plus `index.txt` (path, size of the game's file). Stopped and started again it
   goes on where it was. About 1.4 GB. Options: `--upscaler <path>`, `--upscale-model <name>`, `--upscale-limit N`.
-* **In the game** (render/texture_pack.h): a texture comes from the pack when the game's file has the recorded size
+* **In the game** (render/assets/texture_pack.h): a texture comes from the pack when the game's file has the recorded size
   (another language's or version's file keeps the original) and comes from the archives (a mod's texture wins).
   Setting GRAPHICS / "HD textures" (settings.ini [Graphics] HdTextures), "Not made yet" until the pack exists;
   switching reloads the loaded textures in place.

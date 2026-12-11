@@ -64,7 +64,7 @@ public:
     void PlaySound(const std::string& vfsPath, float volume = 1.f, float pan = 0.f);
 
     /// Where the sounds are heard from: the point the camera looks at, and the camera's yaw (radians around Y, as
-    /// render/camera.h) for left and right.
+    /// render/scene/camera.h) for left and right.
     void SetListener(float x, float y, float z, float yaw);
     /// A sound at a point of the world (the original's 0x50a620). `minDistance`: full volume up to here. `cull`: not
     /// started further than kCullDistance from the listener. False if it was not started.

@@ -222,7 +222,7 @@ buildings outside the business files by their model's name, e.g. `gambling_den_2
   The front and back part of a business are loaded into one map (FUN_00574080).
 * The street door is the gap in the outline (a 1-cell door in a safehouse front, a cut corner, the side door of a
   speak-easy); the gap between a front and a back part joins the two rooms. Reborn's walk grid uses the same
-  0.625 m cells and copies the cost map in when a building is opened (game/building_cost_map.h, NavGrid::OpenBuilding).
+  0.625 m cells and copies the cost map in when a building is opened (game/city/building_cost_map.h, NavGrid::OpenBuilding).
   All 86 interior models of the shipped levels have one (`--check-doors`).
 * **Spots in the cost word** (milestone 8f, checked against the models): bit 2 or 3 (value 4 / 8, e.g. 0x9, 0x5) is the
   one **work spot** of a part - the arms dealer's place behind his counter, the boss's office chair behind his desk
@@ -266,7 +266,7 @@ Many building models' `inside` layer reaches far beyond their own walls: `reside
 `residential_nice_2x4_front` to 9.3, the 2x2 arms dealer / garage / pawnshop / restaurants to 11.2 (model
 coordinates, the building is ±5). Placed in the map those faces land on the street in front of the building - the
 original never shows them, and the partner part has its own interior. Reborn's model loader drops every face of
-`inside` whose centre lies outside the `ground` floor plate (+0.6 m), see `render/model_cache.cpp`.
+`inside` whose centre lies outside the `ground` floor plate (+0.6 m), see `render/assets/model_cache.cpp`.
 
 ## Building rotation
 The anchor tile's `rotation` counts quarter turns **clockwise** seen from above. With Y up and a right-handed rotation
@@ -397,7 +397,7 @@ The role is Character+0x210 (FUN_004ccc30 sets it).
   +0xC8, 0x4a6460). The thresholds are built into the exe (pairs at 0x68a750 ANGELO, 0x68a80c MARIO, 0x68a8ec
   ROMANO, 0x68a97c SONNY; three tables each - combat, leadership, business).
 
-  The thresholds are not copied into Reborn: `game/leaders.cpp` reads each hero's table from the player's
+  The thresholds are not copied into Reborn: `game/families/leaders.cpp` reads each hero's table from the player's
   gangland.exe (`OriginalInts`, core/original_text.h).
 
 - **The limit:** a family may add a member while it has fewer than its leaders command (FUN_004f7610 sums the

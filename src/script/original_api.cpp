@@ -8,14 +8,14 @@
 #include "core/localization.h"
 #include "core/random.h"
 #include "core/strings.h"
-#include "game/building_cost_map.h"
-#include "game/character_library.h"
-#include "game/economy.h"
-#include "game/family.h"
-#include "game/goods.h"
-#include "game/speech.h"
-#include "game/level.h"
-#include "game/world.h"
+#include "game/city/building_cost_map.h"
+#include "game/characters/character_library.h"
+#include "game/economy/economy.h"
+#include "game/families/family.h"
+#include "game/economy/goods.h"
+#include "game/world/speech.h"
+#include "game/city/level.h"
+#include "game/world/world.h"
 #include "script/original_runtime.h"
 
 #include <algorithm>
@@ -536,7 +536,7 @@ int FamilyBusinesses(lua_State* L, bool owned) {
     PushList(L, ids);
     return 1;
 }
-// --- goods (game/goods.h): family.getresourceamount / useresource / getliquor / addliquor / useliquor /
+// --- goods (game/economy/goods.h): family.getresourceamount / useresource / getliquor / addliquor / useliquor /
 // getavailableresourcetypes / getworkers, world.getresourceunitdescription
 int FamilyGetResourceAmount(lua_State* L) {
     // family.getresourceamount(family, "LIQUOR") (0x5870d0)
@@ -625,7 +625,7 @@ int FamilySetBossMode(lua_State* L) {
 }
 
 // family.makealliance(a, b) / family.breakalliance(a, b) (gangland.exe's family table, used from chapter 5 on):
-// allied families do not fight each other (game/family_relations.h)
+// allied families do not fight each other (game/families/family_relations.h)
 int FamilyMakeAlliance(lua_State* L) {
     int a, b;
     if (ToInt(L, 1, a) && ToInt(L, 2, b)) W(L).Relations().SetAllied(a, b, true);

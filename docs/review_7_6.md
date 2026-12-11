@@ -24,7 +24,7 @@ Today a "family" lives in four places that only partly agree:
 
 | Where | What it holds | Used by |
 |---|---|---|
-| `game/family.h` `Family` | the player's money, ammunition, boss mode, boss id | every mode with `[Features] Family` |
+| `game/families/family.h` `Family` | the player's money, ammunition, boss mode, boss id | every mode with `[Features] Family` |
 | `script/original_api.h` `ScriptFamily` | capo, boss, members, spouse, kills, AI money/ammo, lost/won | conquest mode only |
 | `Agent::team` (Player / Enemy / Ally / Civilian) | who fights whom | combat, selection, economy |
 | `Economy::FamilyOf` | family id from `Agent::family`, else from the team (every enemy = family 1) | businesses |
@@ -42,7 +42,7 @@ caposottos, FUN_004f7610), boss and boss mode, money and the six ammunition pool
 
 ### 2. Split the two big game modes (before milestone 8)
 
-`modes/tactical_mode.cpp` (1,600 lines) and `modes/conquest_mode.cpp` (1,160 lines) hold the HUD, every panel,
+`modes/tactical/tactical_mode.cpp` (1,600 lines) and `modes/conquest/conquest_mode.cpp` (1,160 lines) hold the HUD, every panel,
 the orders, saving and the test autopilots together. Milestone 8 rebuilds the HUD (selected units, leader bar,
 function bar in the original's layout), which is very hard in one file. Proposed split:
 
@@ -63,7 +63,7 @@ function bar in the original's layout), which is very hard in one file. Proposed
 ### 4. Renderer for OpenGL 4.6 (milestone 14)
 
 The renderer is already separated (`render/`: gl_api, shader, model and texture caches, renderer); shaders are
-GLSL 330 strings in `render/shader_sources.cpp` and `ui/ui.cpp`. Milestone 14 needs: a context request for 4.6 with
+GLSL 330 strings in `render/shaders/shader_sources.cpp` and `ui/ui.cpp`. Milestone 14 needs: a context request for 4.6 with
 a 4.5 fallback (`app/app.cpp`), the shaders moved to files (so FSR and post-processing passes can be added), an
 off-screen HDR target, and the UI drawn after the upscaler at full resolution. The UI already scales its
 1024 x 768 canvas, so 4K works for the HUD; texts should use bigger font sizes when scaled.
@@ -71,7 +71,7 @@ off-screen HDR target, and the UI drawn after the upscaler at full resolution. T
 ### 5. Buildings and doors (user report)
 
 Some buildings have no visible entrance and people walk behind walls to get in. The door position comes from the
-building's model/walk map and the walk grid opens a corridor from it (`game/nav_grid.cpp` `OpenBuilding`). This
+building's model/walk map and the walk grid opens a corridor from it (`game/navigation/nav_grid.cpp` `OpenBuilding`). This
 needs a check of every building type in the four cities: draw the door point and the opened cells
 (`--dump-nav`) over the model, and compare with the original's door layer. Best done before milestone 8, which
 plays mission 1 side by side.

@@ -58,13 +58,13 @@ struct HudState {
     // top left
     HudMan capo;                 // agent null: no leader bar
     unsigned capoPortrait = 0;   // GL texture of his live portrait (Renderer::PortraitTexture), 0 = his icon
-    std::vector<HudMan> caposottos;              // the leaders under the capo (game/leaders.h), at most 3 shown
+    std::vector<HudMan> caposottos;              // the leaders under the capo (game/families/leaders.h), at most 3 shown
     std::vector<unsigned> caposottoPortraits;    // their live portraits, as capoPortrait
     std::vector<HudMan> crew;
     // left column (family stock): shown when `showStock`
     bool showStock = false;
     int money = 0;
-    std::array<int, 6> ammo{};   // the family's pools (game/family.h): 0-2 bullets, 3 medikits, 4 explosives, 5 chemicals
+    std::array<int, 6> ammo{};   // the family's pools (game/families/family.h): 0-2 bullets, 3 medikits, 4 explosives, 5 chemicals
     int activePool = 0;          // the bullets the family fires (marked; 0 normal, 1 dum-dum, 2 explosive)
     // top right
     unsigned minimapTexture = 0;          // ui/hud/minimap.h (0 = no minimap: ui.showminimap(false))
@@ -119,7 +119,7 @@ private:
     void DrawFunctionBar(const HudState& state, HudActions& actions);
     void DrawBossCorner(const HudState& state, HudActions& actions);
     void DrawMessages(const HudState& state);
-    /// The level stars and the yellow experience bar of a leader / the selected man (game/character_levels.h).
+    /// The level stars and the yellow experience bar of a leader / the selected man (game/characters/character_levels.h).
     void LevelMarks(const Agent& agent, const HudBox& bar, const HudBox& star);
     void Portrait(const Agent& agent, unsigned picture, const std::string& frame, const HudBox& box, const HudBox& face,
                   const HudBox& health, bool selected);

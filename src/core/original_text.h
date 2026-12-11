@@ -114,7 +114,7 @@ inline constexpr uint32_t kHelpStandDown = 0x685660;    // [F2] Stand down
 inline constexpr uint32_t kHelpContract = 0x685620;     // [F3] Put out contract       (icon "contract" / "contract_disabled")
 inline constexpr uint32_t kHelpFamilyAttack = 0x6855fc; // [F4] Toggle auto-attack     (icon "attack" / "hold_fire")
 inline constexpr uint32_t kBountyPaid = 0x68e008;       // Bounty paid: $%d!
-// goods (game/goods.h)
+// goods (game/economy/goods.h)
 inline constexpr uint32_t kHelpLiquor = 0x6856bc;       // [F4] Toggle whether liquor is used or not in the speak-easy
 inline constexpr uint32_t kDeliverPerMinute = 0x684744; // Deliver: %d / minute (the weapon shop)
 inline constexpr uint32_t kStoleLiquor = 0x68a684;      // You stole %d liquer (sic)

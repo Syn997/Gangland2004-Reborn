@@ -78,7 +78,7 @@ public:
     std::string SaveFog() const;
     void LoadFog(const std::string& text);
 
-    /// Draws the picture for this frame (camera target and yaw, see render/camera.h). `view`: the corners of what
+    /// Draws the picture for this frame (camera target and yaw, see render/scene/camera.h). `view`: the corners of what
     /// the screen shows on the ground (may be null).
     void Compose(const Vec3& centre, float yaw, const std::vector<Dot>& dots, const std::vector<Marker>& markers,
                  const std::array<Vec3, 4>* view, float time);

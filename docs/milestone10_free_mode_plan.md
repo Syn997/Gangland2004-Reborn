@@ -66,7 +66,7 @@ families, the boss jobs fail: `getnearestmafioso`).
 ## 10.2 - done 2026-11-17
 
 * **Where:** the player screen offers CAMPAIGN and SKIRMISH like the original's single player menu (0x458d20).
-* **The screen** (`src/app/app_skirmish_screen.cpp`): left the 16 conquest maps by area (Little Italy split into
+* **The screen** (`src/app/screens/app_skirmish_screen.cpp`): left the 16 conquest maps by area (Little Italy split into
   "Vincenzo's Safehouse" / "Own Safehouse"), with the number of families; middle the map's lobby picture with the
   original's arrows, headline, setup and story; right your boss and the computer slots.
 * **Your boss** - the four brothers with the profile view's texts from gangland.exe (0x46da40): Best Weapon,

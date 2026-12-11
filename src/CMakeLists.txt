@@ -25,22 +25,38 @@ endif()
 add_subdirectory(third_party)
 
 # ---------------------------------------------------------------------------------------------- engine
-# One folder per module; see docs/architecture.md for what each one does.
-set(REBORN_MODULES app audio core formats game modes render script ui ui/hud)
+# One folder per module, with subfolders; see docs/architecture.md for what each one does.
+set(REBORN_MODULES app audio core formats game modes render script ui)
 set(REBORN_SOURCES main.cpp)
 foreach(module IN LISTS REBORN_MODULES)
-    file(GLOB module_sources CONFIGURE_DEPENDS
+    file(GLOB_RECURSE module_sources CONFIGURE_DEPENDS
          ${CMAKE_CURRENT_SOURCE_DIR}/${module}/*.cpp
          ${CMAKE_CURRENT_SOURCE_DIR}/${module}/*.h)
     list(APPEND REBORN_SOURCES ${module_sources})
 endforeach()
 
+# The GLSL files (render/shaders/**/*.vert|frag|glsl) built into the exe as char arrays
+set(REBORN_SHADER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/render/shaders)
+set(REBORN_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated)
+file(GLOB_RECURSE REBORN_SHADER_FILES CONFIGURE_DEPENDS
+     ${REBORN_SHADER_DIR}/*.vert ${REBORN_SHADER_DIR}/*.frag ${REBORN_SHADER_DIR}/*.glsl)
+add_custom_command(
+    OUTPUT ${REBORN_GENERATED}/render/shaders/embedded_shaders.cpp ${REBORN_GENERATED}/render/shaders/embedded_shaders.h
+    COMMAND ${CMAKE_COMMAND} -DSHADER_DIR=${REBORN_SHADER_DIR} -DOUT_DIR=${REBORN_GENERATED}
+            -P ${REBORN_SHADER_DIR}/embed_shaders.cmake
+    DEPENDS ${REBORN_SHADER_FILES} ${REBORN_SHADER_DIR}/embed_shaders.cmake
+    COMMENT "Embedding the shaders")
+set(REBORN_EMBEDDED ${REBORN_GENERATED}/render/shaders/embedded_shaders.cpp
+                    ${REBORN_GENERATED}/render/shaders/embedded_shaders.h)
+
 # Game modes register themselves from static initialisers, so the sources are compiled straight
 # into the executable (a static library would let the linker drop them).
-add_executable(GanglandReborn ${REBORN_SOURCES})
-target_include_directories(GanglandReborn PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_executable(GanglandReborn ${REBORN_SOURCES} ${REBORN_SHADER_FILES} ${REBORN_EMBEDDED})
+set_source_files_properties(${REBORN_SHADER_FILES} PROPERTIES HEADER_FILE_ONLY ON)
+target_include_directories(GanglandReborn PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${REBORN_GENERATED})
 target_link_libraries(GanglandReborn PRIVATE reborn::sdl2main reborn::sdl2 reborn::lua50 reborn::stb)
-source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${REBORN_SOURCES})
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${REBORN_SOURCES} ${REBORN_SHADER_FILES})
+source_group(generated FILES ${REBORN_EMBEDDED})
 
 if(MSVC)
     target_compile_options(GanglandReborn PRIVATE /W4 /permissive- /utf-8)

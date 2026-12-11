@@ -126,10 +126,26 @@ Reborn/
 └── src/                    the engine - everything needed to compile is in here
     ├── CMakeLists.txt
     ├── main.cpp
-    ├── app/                window, main loop, menus, settings, game-mode registry, command line
-    ├── modes/              game modes: viewer, gallery, tactical (family, economy, police, dynasty), conquest, mission, shoot-out
-    ├── game/               levels, city builder, characters, weapons, vehicles, navigation, world, economy, families, weather
-    ├── render/             OpenGL loader, shaders, texture/model caches, lighting, post-processing (FSR), renderer
+    ├── app/                window, main loop, settings, game-mode registry, command line
+    │   ├── screens/        the menus
+    │   └── tools/          window-less helpers, the HD texture tool
+    ├── modes/              game modes: viewer, gallery, mission, shoot-out
+    │   ├── tactical/       select, move, drive, fight (family, economy, police, dynasty)
+    │   └── conquest/       the campaign and free mode
+    ├── game/
+    │   ├── city/           levels, tiles, city builder, buildings (open / closed, cost maps)
+    │   ├── navigation/     walk grid, cover
+    │   ├── world/          people and cars that move, combat, police, vehicles, effects, weather
+    │   ├── characters/     character types, weapons, levels
+    │   ├── economy/        businesses, goods, upper floors
+    │   ├── families/       families, bosses, dynasties
+    │   └── campaign/       chapters, scenarios, profiles, saves
+    ├── render/             the renderer
+    │   ├── backend/gl/     OpenGL loader, shader programs
+    │   ├── shaders/        the GLSL files (world, shadow, post, effects), built into the exe
+    │   ├── scene/          what the game hands over, camera, lighting
+    │   ├── assets/         texture / model caches, HD texture pack
+    │   └── post/           occlusion, bloom, reflections, FSR
     ├── ui/                 2D drawing, fonts and widgets on a 1024x768 canvas; the original's HUD, minimap and dialogs
     ├── audio/              music streaming, sound effects, the rain sound
     ├── script/             Lua 5.0 host and the original's script API

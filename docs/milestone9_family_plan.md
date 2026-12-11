@@ -11,7 +11,7 @@ regression (all scenarios, chapter 1, Dynasty, Lua self test, save / load, Windo
 
 | Where | What it holds |
 |---|---|
-| `game/family.h` `Family` | the player's money, ammunition, boss mode, boss id (every mode with `[Features] Family`) |
+| `game/families/family.h` `Family` | the player's money, ammunition, boss mode, boss id (every mode with `[Features] Family`) |
 | `script/original_api.h` `ScriptFamily` | capo, boss, members, spouse, kills, AI money / ammo, lost / won (conquest only) |
 | `Agent::team` | Player / Ally / Enemy / Civilian - until 9.1 the only thing deciding who fights whom |
 | `Economy::FamilyOf` | the family that owns / extorts businesses |
@@ -84,13 +84,13 @@ Milestone 9C (original content only, docs/milestone9c_original_content.md) comes
 
 ## 9.5 notes (2026-11-04): households of the AI families
 
-* Code: `modes/conquest_ai.cpp` (AiHousehold), `game/dynasty.*` (one Dynasty per AI family: SetTeams, saved as
+* Code: `modes/conquest/conquest_ai.cpp` (AiHousehold), `game/dynasty.*` (one Dynasty per AI family: SetTeams, saved as
   [AiDynastyN]).
 * From the original (FamilyManager 0x5946a0, task Mating): only the capo; the family has a wife (Family+0x7C, the
   map setup's family.setspouse); MateMinSeconds into the game (x 1000 ms against the game clock); MatePriority above
   what he does; the rule FUN_004f66b0 (the family's own boss, a safehouse, no child now, fewer than 3 leaders); then
   family command 1 (0x56dcc0) - the same child sequence as yours (home, 50 s "do not disturb", the child, 100 s,
-  the grown child). The grown child is a man of the family and takes a caposotto place (game/leaders.h), so the
+  the grown child). The grown child is a man of the family and takes a caposotto place (game/families/leaders.h), so the
   FamilyManager sends him to take businesses.
 * What the data makes of it: MatePriority is 0 in weakpassive and hunting, 1 in passive (x 2 in normal.ini).
   `[Logic] ChildrenGrowUp = 0` in every chapter from 5 on. In single player only chapter 4's third family can have
@@ -102,7 +102,7 @@ Milestone 9C (original content only, docs/milestone9c_original_content.md) comes
 
 ## 9.4 notes (2026-11-04): AI families
 
-* Code: `modes/conquest_ai.cpp` (the managers), `game/ai_settings.*` (settings x modifier). The header of
+* Code: `modes/conquest/conquest_ai.cpp` (the managers), `game/ai_settings.*` (settings x modifier). The header of
   conquest_ai.cpp lists every rule with its gangland.exe address; docs/formats.md "AI families" has the tables.
 * From the original: the settings files and how they combine; the clocks of the managers; money and ammunition
   top-ups (family command 0x30); the ICM simulator; the BusinessManager's formula and choice; the FamilyManager's
@@ -121,8 +121,8 @@ Milestone 9C (original content only, docs/milestone9c_original_content.md) comes
 
 ## 9b notes (2026-11-04): goods
 
-* Code: `game/goods.*` (types, icons, tooltips, the numbers), `game/economy.cpp` (production, workers, liquor,
-  deliveries), `modes/tactical_economy.cpp` (stocks, business panel, thieves, the weapon shop's "Deliver: %d /
+* Code: `game/goods.*` (types, icons, tooltips, the numbers), `game/economy/economy.cpp` (production, workers, liquor,
+  deliveries), `modes/tactical/tactical_economy.cpp` (stocks, business panel, thieves, the weapon shop's "Deliver: %d /
   minute"), `script/original_api.cpp` (family.getresourceamount / useresource / getliquor / addliquor /
   useliquor / getavailableresourcetypes / getworkers, world.getresourceunitdescription).
 * Not in the original (checked): FoodUpkeep / LiquorCost of the characters and LiquorUsage of the business files
@@ -205,7 +205,7 @@ Milestone 9C (original content only, docs/milestone9c_original_content.md) comes
 
 ## 9.2 notes (2026-10-29)
 
-* `Family` (game/family.h) gained `id`, `ai`, `capo`, `members`, `spouse`, `kills`; `FamilySystem` holds them in a
+* `Family` (game/families/family.h) gained `id`, `ai`, `capo`, `members`, `spouse`, `kills`; `FamilySystem` holds them in a
   deque (stable addresses), family 0 always exists. `TacticalMode::mFamilySystem`, `mFamily` is a reference to its
   family 0, so every mode keeps its code.
 * `ScriptFamily` = `id` + `Family* core` + the scripts' own state (events, description, lost / won, job replay

@@ -66,7 +66,7 @@ Still open from §1: the 3D portraits (8d), the minimap (8e), red selection circ
   towards the face; Reborn's models face -Z, so z is negated. The camera looks straight ahead (target 2 cm lower),
   field of view 0.56 rad: head and shoulders like the original's frame. The current animation is drawn, so the
   portrait moves with the man (the original does the same).
-* `Renderer::portraits` (render/scene_types.h `PortraitDraw`) are drawn after the world into 256² textures with a
+* `Renderer::portraits` (render/scene/scene_types.h `PortraitDraw`) are drawn after the world into 256² textures with a
   fixed light from the front; `World::AppendPortrait`; the HUD draws them into the frames' blue windows. Only the
   capo and the first selected man get one; the men next to the capo keep their 32 × 32 icons (as in the original).
 * Phone and boss corner were already done in 8a.

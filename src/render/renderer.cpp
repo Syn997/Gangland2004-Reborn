@@ -4,8 +4,8 @@
 #include "core/log.h"
 #include "core/strings.h"
 #include "formats/mmo_model.h"
-#include "render/post_process.h"
-#include "render/shader_sources.h"
+#include "render/post/post_process.h"
+#include "render/shaders/shader_sources.h"
 
 #include <algorithm>
 #include <cctype>

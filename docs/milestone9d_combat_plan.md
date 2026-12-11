@@ -6,7 +6,7 @@ everywhere; how it looks may go beyond the original (smooth blending), like the 
 
 ## Where things are today
 
-* `game/world_combat.cpp`: one attack = one play of the weapon's attack animation (character.ini `[SHOOTHANDGUN]`,
+* `game/world/world_combat.cpp`: one attack = one play of the weapon's attack animation (character.ini `[SHOOTHANDGUN]`,
   `[ATTACK]` ...); a shot at each of its `attackframes`; after `Cycles` shots the `<state>_RELOAD` animation.
 * Animations switch from one frame to the next (no blending): walk -> aim -> shoot -> walk pops.
 * Hits are instant; no muzzle flash, tracers or impacts worth the name; no hit reactions but death.
@@ -54,7 +54,7 @@ AI families (9.4), who fight with all of it. 9D.1 can start any time - it needs 
   At full damage the chapter-1 autopilot wins again: 669 s, 4 men lost (test: `PlayerDamageTaken = 1`, 1000 s);
   with `PlayerDamageTaken = 0.15` it wins in 423 s without losses. 9D.7's goal is met; the fights are long.
   The original has no such order for the player's men; whether Reborn offers one (a "take cover" key) is open.
-* **Cover (9D.6)** - `game/cover_map.h` loads the level's seek-cover map (`.scm`, formats.md). A wounded enemy runs
+* **Cover (9D.6)** - `game/navigation/cover_map.h` loads the level's seek-cover map (`.scm`, formats.md). A wounded enemy runs
   once to the best cover within 30 m against the enemies around him, as the original's AI does, and holds it
   There he heals with a medikit until he is no longer wounded (0x59fdc0 states 2-4), then fights on as before
   (state 0). When a fight starts, an enemy first steps into cover within 6 m, leaving out
@@ -232,7 +232,7 @@ After 9D the order is G (graphics and animations), P (polish), then milestone 10
 * **Seen and heard**: the weapon's model flies on its arc, the original's grenade explosion frames
   (data/effect_textures/grenade, 20 frames) flash, grenade.wav (dynamite, 0x4e5820) or bazooka_explo.wav.
   Civilians run, enemies near the thrower come looking.
-* **The Bomber's time bomb** (part 2, modes/tactical_bombs.cpp; docs/formats.md "Time bombs"): right click a rival's
+* **The Bomber's time bomb** (part 2, modes/tactical/tactical_bombs.cpp; docs/formats.md "Time bombs"): right click a rival's
   business with a Bomber selected (Ctrl + right click: also one nobody owns; the cursor shows the original's
   placetimebomb icon) - he walks to the door, kneels (place_bomb) for PlaceBombTime (10 s), takes 10 explosives and
   leaves the nitro_bomb, which ticks for 10 s. Then the shop_explosion fire ball, explosion.wav and

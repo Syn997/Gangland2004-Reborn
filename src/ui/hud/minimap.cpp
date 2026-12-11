@@ -1,7 +1,7 @@
 // ui/hud/minimap.cpp - see minimap.h
 #include "ui/hud/minimap.h"
 
-#include "render/gl_api.h"
+#include "render/backend/gl/gl_api.h"
 #include "ui/ui.h"
 
 #include <algorithm>

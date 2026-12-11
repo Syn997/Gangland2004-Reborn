@@ -8,9 +8,9 @@
 #include "core/localization.h"
 #include "core/strings.h"
 #include "core/vfs.h"
-#include "game/character_library.h"
-#include "render/gl_api.h"
-#include "render/lighting.h"
+#include "game/characters/character_library.h"
+#include "render/backend/gl/gl_api.h"
+#include "render/scene/lighting.h"
 
 #include <algorithm>
 #include <cctype>

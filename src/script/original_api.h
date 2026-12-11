@@ -13,8 +13,8 @@
 #pragma once
 
 #include "core/random.h"
-#include "game/family.h"
-#include "game/leaders.h"
+#include "game/families/family.h"
+#include "game/families/leaders.h"
 
 #include <array>
 #include <deque>
@@ -32,7 +32,7 @@ class Level;
 class OriginalRuntime;
 class World;
 
-/// A family as the original scripts see it: the family itself (game/family.h, milestone 9.2) plus the state only
+/// A family as the original scripts see it: the family itself (game/families/family.h, milestone 9.2) plus the state only
 /// the original's scripts and rules need.
 struct ScriptFamily {
     int id = 0;
@@ -91,12 +91,12 @@ public:
     virtual void HostTimer(bool on, float milliseconds, bool countUp) = 0;
     /// The job script ended (mission.endscript): the boss can give the next job.
     virtual void HostJobEnded(int family) = 0;
-    /// family.setspouse / getspouse / getcapochildren: the Dynasty (game/dynasty.h). The defaults keep
+    /// family.setspouse / getspouse / getcapochildren: the Dynasty (game/families/dynasty.h). The defaults keep
     /// the spouse in ScriptFamily::spouse (married) and know no children.
     virtual void HostSetSpouse(int family, int unit) { (void)family; (void)unit; }
     virtual int HostGetSpouse(int family, bool& married) { (void)family; married = false; return 0; }
     virtual std::vector<int> HostCapoChildren(int family) { (void)family; return {}; }
-    /// The family's leaders against the men they command (game/leaders.h).
+    /// The family's leaders against the men they command (game/families/leaders.h).
     virtual leaders::Count HostLeaders(int family) { (void)family; return {}; }
     /// The experience the family's capo starts with (the campaign hero's, kept in the profile).
     virtual int HostCapoStartXp(int family) { (void)family; return 0; }

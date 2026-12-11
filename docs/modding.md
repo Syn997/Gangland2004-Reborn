@@ -102,7 +102,7 @@ The menu shows the mod's name as the scenario's source.
 | `[Conquest]` | MapSetup, BossGraph, World (the original chapter's scripts), AIFamilies, Boss, Portrait, StartJob | conquest |
 | `[Test]` | Script (autopilot for automated runs). Automated runs only: PlayerDamageTaken (scales the damage your men take), HurtLeader = seconds, damage (the gang's first man), HurtType = seconds, type, damage[, family] (e.g. the boss), Dynasty = 1 (the capo engages a beauty, marries and has a child by himself), StealCar = 1 (take the nearest traffic car), ReportFamilies = seconds (log who is left of each family), AddXp = seconds, xp (each of your men gets it three times), ReportXp = seconds (log everybody's experience and level), Campaign = 1 (a `Chapter = N` test counts for the profile's campaign), BuyWeapon = seconds, WEAPON[, ...] (the shop's rules for every man), OpenShop = seconds (your arms dealer's shop), Crouch = seconds (the gang crouches), Secondary = seconds (the gang takes its secondary attack, F4), Bomb = seconds[, x, z] (the gang's first Bomber blows up the business there - without x, z the nearest one that is not yours), Bribe = seconds (the gang's businessman or lawyer bribes the nearest civilian), Office = seconds (they sit in the office of your safehouse; with none, the nearest free one becomes yours), Extort = seconds[, ...] (the gang's first man asks the nearest store manager to pay; refused, the gang fights his muscle), AttackCivilian = seconds, CrateChance = 0-1 (the chance that a dead man leaves a crate; normal difficulty 0.2) | mission, conquest, movement |
 
-The comments at the top of `src/modes/tactical_mode.h` and `src/modes/shootout_mode.cpp` describe every key, and `scenarios/09_restaurant_shootout.ini` is a complete example.
+The comments at the top of `src/modes/tactical/tactical_mode.h` and `src/modes/shootout_mode.cpp` describe every key, and `scenarios/09_restaurant_shootout.ini` is a complete example.
 
 ## Mission scripts
 
@@ -247,7 +247,7 @@ Beauties walk the streets (the original's text 0x689e50 in three looks). With yo
 * **right click your wife** - only once you are the boss (boss mode NOBOSS) and own a safehouse: they go home, and after
   50 s of "do not disturb" a child is born. 100 s later, in the safehouse, it grows up into a leader of your gang.
 
-The rules and numbers are the original's; `src/game/dynasty.h` lists them with their places in gangland.exe.
+The rules and numbers are the original's; `src/game/families/dynasty.h` lists them with their places in gangland.exe.
 Saved games keep the wife, the children and a running "do not disturb".
 
 ## Campaign

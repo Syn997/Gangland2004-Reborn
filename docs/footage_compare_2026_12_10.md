@@ -37,7 +37,7 @@ Reborn's automated chapter-1 run in both looks.
 4. **Splash layout at 16:9:** the original fills the screen width with the picture (bars top and bottom only) and the
    story text is about twice as large; Reborn draws a 4:3 picture with bars on all sides and small text.
 5. **Camera:** the original's default view looks straight along the streets (north up, buildings axis-aligned);
-   Reborn's chapter camera is turned ~35 deg (`render/camera.h`, yaw 0.6), so every street is diagonal. People are
+   Reborn's chapter camera is turned ~35 deg (`render/scene/camera.h`, yaw 0.6), so every street is diagonal. People are
    also ~20 % smaller on screen (original ~10 % of the screen height, Reborn ~8 %).
 6. **Interiors:** the original's rooms are brighter and warmer than the street; Reborn's rooms are as dark as or darker
    than the street, checker floors read grey.

@@ -23,19 +23,19 @@
 //  the script's stage and `state` table. Saving is refused while a splash screen, dialog or a stage's
 //  setup is running.
 // =====================================================================================================
-#include "modes/tactical_mode.h"
+#include "modes/tactical/tactical_mode.h"
 
 #include "audio/audio.h"
 #include "core/ini_file.h"
 #include "core/localization.h"
 #include "core/log.h"
 #include "core/strings.h"
-#include "game/character_library.h"
-#include "game/level.h"
-#include "game/save_game.h"
-#include "game/scenario.h"
+#include "game/characters/character_library.h"
+#include "game/city/level.h"
+#include "game/campaign/save_game.h"
+#include "game/campaign/scenario.h"
 #include "modes/view_helpers.h"
-#include "render/camera.h"
+#include "render/scene/camera.h"
 #include "render/renderer.h"
 #include "script/mission_script.h"
 #include "ui/hud/npc_dialog.h"

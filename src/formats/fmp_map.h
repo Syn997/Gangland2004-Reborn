@@ -8,7 +8,7 @@
 //                          attachments (signs, fire stairs ...)
 //
 //  Tile-object ids are catalogue * 1000 + section number in that catalogue's ini file; see
-//  game/tile_catalog.h. The full byte layout is in docs/formats.md ("FMP tile map").
+//  game/city/tile_catalog.h. The full byte layout is in docs/formats.md ("FMP tile map").
 // =====================================================================================================
 #pragma once
 
@@ -35,7 +35,7 @@ struct FmpAttachment {
     float matrix[16] = {};        // world transform, column-major (translation in [12..14])
 };
 
-/// TopGenerator settings stored on a building's anchor tile (see game/top_generator.h).
+/// TopGenerator settings stored on a building's anchor tile (see game/economy/top_generator.h).
 struct FmpTopSettings {
     int32_t wall = 0;       // top[0]: wall style
     int32_t floors = 0;     // top[1]: number of generated floors

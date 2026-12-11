@@ -125,7 +125,7 @@ the behaviour, and marked Reborn's own where it does not.
   preplay/profileview/profileclosewindow2.png): Health:, XP:, XP To Next Level:, then COMBAT LEVEL, LEADERSHIP LEVEL
   and BUSINESS LEVEL, each with a 60 x 7 bar per level (0x457fb0).
   **Reborn** (TacticalMode::DrawCharacterInfo): the same window and texts, read from the player's gangland.exe (a
-  German copy shows EP-FORTSCHRITT, KAMPF-STUFE ...). Heroes show the three tables of game/leaders.h (6 levels
+  German copy shows EP-FORTSCHRITT, KAMPF-STUFE ...). Heroes show the three tables of game/families/leaders.h (6 levels
   each), everybody else his combat levels. A second click on the bars or the close button shuts it. Reborn's own:
   his name in the title bar and "Level n" at the end of a row.
 * **Recruitment on / off** - the original's function bar for a business (0x428b20): an icon per recruit type of its
@@ -166,7 +166,7 @@ the behaviour, and marked Reborn's own where it does not.
     +1000 (999) and the raid: 40 s in each building, then the family's extortion of it ends (0x574860) or he goes
     for its man in the office (+0x70); then the nearest next business of the family (0x49e8d0); home at the end;
   * under a boss (Vincenzo: ALL) he only comes, waits and goes - the screenshot of the cops at Vincenzo's.
-* **Reborn** (modes/tactical_police.cpp): all of that with the original's texts and the NPC dialog (the chief's
+* **Reborn** (modes/tactical/tactical_police.cpp): all of that with the original's texts and the NPC dialog (the chief's
   live portrait). The cops are street cops who follow him (they fight when attacked, and at wanted 999 go after
   your men). Reborn's own: one chief at a time per safehouse; his walk to an unreachable spot ends where he is.
   Not yet: the minimap alert, the FBI agents of bigger stations, a visit in a saved game, families of the
