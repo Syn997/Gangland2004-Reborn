@@ -222,6 +222,7 @@ void Vehicle::AppendDraws(std::vector<DynamicDraw>& out, bool night) const {
             light.world = body;
             light.blend = BlendMode::Additive;
             light.emissive = std::string(lightLayer) == "lightcar" ? 1.f : 0.f;
+            light.headlight = true;
             out.push_back(light);
         }
     }

@@ -245,6 +245,25 @@ Acceptance: within +-15 % of Classic's palette numbers, more depth, stable edges
 * Regression: Lua self-test 167 / 0, the 13 scenarios in both looks, the 16 skirmish maps, chapter 1 by the autopilot
   (to the main mission) - all without errors.
 
+**Q.3 second part (2026-12-11):**
+
+* **Edges in motion (item 4):** geometry was already 4x multisampled; now the cut-outs too - Modern writes the
+  alpha-to-coverage value straight into the sample mask (gl_SampleMask, dithered), since its alpha carries the
+  reflections. And **specular anti-aliasing** (Kaplanyan & Hoffman): a normal that turns within a pixel (the cobbles'
+  relief, ripples) widens the highlight instead of single-pixel sparkles that flicker while the camera moves. A
+  temporal AA was not needed for that and is left out (no ghosting on the men); FSR 1 stays the upscaler.
+* **Materials by texture (item 5):** from the texture's folder (`SurfaceMaterial`): streets (asphalt, cobblestones,
+  pavement) relief x 1.5 (Q.3b.6); car paint glossy (roughness 0.3) with a little screen-space reflection on bonnet and
+  roof; car and shop-window glass smooth; painted metal (lamp posts, containers, cranes, hydrants, signs ...) satin;
+  wood (pallets, piers, planks, benches) matte. The buildings' textures are atlases and stay as they were.
+* **Cars at night (Q.3b.7):** the beams and their pools on the street warm like the lamps instead of a grey veil.
+* **Performance (acceptance):** Modern draws in 7 - 10 ms at 2560 x 1440 and 8 - 11 ms at 3440 x 1440 (95 % within
+  11.3 ms; chapter 1 by day and at night, Little Italy at night, the car scenario; GPU time incl. glFinish) - well
+  above 60 fps.
+* Scores and regression as before (Modern 2.0 / 0.22, all runs without errors).
+
+Not done in Q.3: GTAO (the half-size SSAO stays), a port of FSR 2, a light per headlight colour.
+
 ## Q.3b The night look for Modern (the target picture, 2026-12-10)
 
 The target for Modern at night: a night street from *Empire of Sin* (2020) - the reference picture:

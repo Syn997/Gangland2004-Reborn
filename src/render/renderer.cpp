@@ -162,6 +162,24 @@ const Vec3 kNightSkyTint(0.38f, 0.45f, 0.78f);
 constexpr float kNightOutdoorLight = 0.45f;
 const Vec3 kNightWindowTint(1.f, 0.82f, 0.6f);
 constexpr float kNightDew = 0.35f;
+// milestone Q.3.5, the surfaces by their texture's folder: roughness, F0, relief strength, screen-space reflection
+// (upward faces). Street relief x 1.5 (Q.3b); car paint glossy with a little of the street in its bonnet and roof;
+// glass smooth; painted metal satin; wood matte.
+void SetMaterial(ShaderProgram& program, const Texture* texture, int& last) {
+    const int m = texture ? (int)texture->material : 0;
+    if (m == last) return;
+    last = m;
+    static const float kMaterials[][4] = {
+        {0.82f, 0.04f, 1.f, 0.f},     // plain
+        {0.82f, 0.04f, 1.5f, 0.f},    // street
+        {0.3f, 0.05f, 0.4f, 0.35f},   // car paint
+        {0.06f, 0.06f, 0.f, 0.5f},    // glass
+        {0.45f, 0.06f, 1.f, 0.f},     // painted metal
+        {0.9f, 0.03f, 1.f, 0.f},      // wood
+    };
+    const float* v = kMaterials[m];
+    program.Set("uMaterial", v[0], v[1], v[2], v[3]);
+}
 const Vec3 kNightRim(0.4f, 0.5f, 0.8f);     // milestone Q.3.7: the men's rim light at night (the cool sky)
 constexpr int kMaxModernLights = 1024;
 constexpr int kMaxLightsPerTile = 48;
@@ -542,6 +560,7 @@ bool Renderer::PartVisible(const Item& item) const {
 
 void Renderer::DrawStaticItems(ShaderProgram& program, BlendMode blend, bool night, bool shadowPass) {
     bool receivingShadows = true;
+    int material = -1;
     // see-through batches (glass) of opaque objects are drawn with the blended objects
     const bool glassPass = blend == BlendMode::Alpha && !shadowPass;
     for (const Item& item : mItems) {
@@ -574,6 +593,7 @@ void Renderer::DrawStaticItems(ShaderProgram& program, BlendMode blend, bool nig
                 const bool glass = batch.opacity < 1.f;
                 if (item.blend == BlendMode::Opaque && glass != glassOnly) continue;
                 glBindTexture(GL_TEXTURE_2D, batch.texture->id);
+                if (!shadowPass && mModernThisFrame) SetMaterial(program, batch.texture, material);
                 if (!shadowPass) {
                     const float shade = item.shade * ShadeOf(item.building);
                     program.Set("uColor", batch.color[0] * shade, batch.color[1] * shade, batch.color[2] * shade,
@@ -584,6 +604,7 @@ void Renderer::DrawStaticItems(ShaderProgram& program, BlendMode blend, bool nig
             }
     }
     if (!shadowPass && !receivingShadows) program.Set("uUseShadows", mShadowsThisFrame ? 1.f : 0.f);
+    if (!shadowPass && mModernThisFrame && material > 0) SetMaterial(program, nullptr, material);
 }
 
 void Renderer::DrawWater(ShaderProgram& program, bool night) {
@@ -609,6 +630,7 @@ void Renderer::DrawWater(ShaderProgram& program, bool night) {
 
 
 void Renderer::DrawDynamics(ShaderProgram& program, BlendMode blend, bool shadowPass) {
+    int material = -1;
     for (const DynamicDraw& d : dynamics) {
         if (!d.model || d.blend != blend) continue;
         if (mCull && !InView(d.world.TransformPoint(Vec3()), kDynamicRadius)) continue;
@@ -619,18 +641,23 @@ void Renderer::DrawDynamics(ShaderProgram& program, BlendMode blend, bool shadow
         // the modern look adds flashes in linear light x 1.6: a white texel reaches ~1.6, over the bloom threshold
         // (1.4); at 0.85 it stays ~1.1 - bright, but without the glowing blob around the fighters
         if (d.noGlow && mModernThisFrame && d.blend == BlendMode::Additive) shade *= 0.85f;
+        // milestone Q.3b: the cars' beams and pools warm, like the lamps (1920s bulbs), instead of a grey veil
+        const Vec3 tint = d.headlight && mModernThisFrame ? Vec3(d.tint.x * kLampColor.x, d.tint.y * kLampColor.y,
+                                                                 d.tint.z * kLampColor.z) : d.tint;
         glBindVertexArray(d.model->vao);
         for (const GpuLayer* layer : d.layers)
             for (const DrawBatch& batch : layer->batches) {
                 glBindTexture(GL_TEXTURE_2D, batch.texture->id);
+                if (!shadowPass && mModernThisFrame) SetMaterial(program, batch.texture, material);
                 if (!shadowPass)
-                    program.Set("uColor", batch.color[0] * d.tint.x * shade, batch.color[1] * d.tint.y * shade,
-                                batch.color[2] * d.tint.z * shade, 1.f);
+                    program.Set("uColor", batch.color[0] * tint.x * shade, batch.color[1] * tint.y * shade,
+                                batch.color[2] * tint.z * shade, 1.f);
                 DrawBatchElements(batch);
                 ++mDrawCalls;
             }
     }
     glBindVertexArray(0);
+    if (!shadowPass && mModernThisFrame && material > 0) SetMaterial(program, nullptr, material);
 }
 
 
@@ -1116,6 +1143,7 @@ void Renderer::ApplyModernUniforms(ShaderProgram& p, const Lighting& light, bool
     p.Set("uSkyTint", kSkyTint * (1.f - dark) + kNightSkyTint * dark);
     p.Set("uWindowTint", kNightWindowTint);
     p.Set("uRim", Vec3(0, 0, 0));
+    p.Set("uMaterial", 0.82f, 0.04f, 1.f, 0.f);
     p.Set("uOutdoorLight", 1.f + (kNightOutdoorLight - 1.f) * dark);
     p.Set("uLightScale", kLightScale);
     p.Set("uBump", 3.f);
@@ -1361,8 +1389,9 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     // alpha carries the reflections)
     GLint samples = 0;
     glGetIntegerv(GL_SAMPLES, &samples);
-    mCoverageThisFrame = samples > 1 && !mModernThisFrame;
-    if (mCoverageThisFrame) glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    // Classic: alpha-to-coverage; Modern writes the same coverage as a sample mask (its alpha carries the reflections)
+    mCoverageThisFrame = samples > 1;
+    if (mCoverageThisFrame && !mModernThisFrame) glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
     for (ShaderProgram* program : {&characterProgram, &crowdProgram}) {
         if (program == &crowdProgram && !mInstancing) continue;
         ApplyFrameUniforms(*program, viewProj, shadowViewProj, eye, light, useShadows, settings.time,

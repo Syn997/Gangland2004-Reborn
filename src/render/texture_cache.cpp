@@ -8,6 +8,7 @@
 #include "render/texture_tools.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -118,11 +119,33 @@ const Texture* TextureCache::White() {
     return &mWhite;
 }
 
+SurfaceMaterial MaterialOfTexture(const std::string& pathIn) {
+    std::string path = pathIn;
+    for (char& c : path) c = c == '\\' ? '/' : (char)std::tolower((unsigned char)c);
+    auto has = [&](const char* part) { return path.find(part) != std::string::npos; };
+    if (has("ground_tiles/") && (has("asphalt") || has("cobblestone") || has("pavement") || has("freeway") ||
+                                  has("parkinglot")))
+        return SurfaceMaterial::Street;
+    if (has("vehicles/windows") || has("buildings/windows/")) return SurfaceMaterial::Glass;
+    if (has("vehicles/") && !has("vehicles/headlights") && !has("vehicles/selection") && !has("vehicles/damage"))
+        return SurfaceMaterial::CarPaint;
+    for (const char* metal : {"light_post", "container", "/crane", "girders", "trafficlight", "mailbox", "parkometer",
+                              "firehydrant", "phonebooth", "powerpoles", "search_light", "train_waggon", "barrels",
+                              "garbage_bin", "small_round_container", "trafficsigns"})
+        if (has(metal)) return SurfaceMaterial::Metal;
+    for (const char* wood : {"pallet", "planks", "pier", "bench", "walkbridge"})
+        if (has(wood)) return SurfaceMaterial::Wood;
+    return SurfaceMaterial::Plain;
+}
+
 const Texture* TextureCache::Get(const std::string& path) {
     if (path.empty()) return White();
     const std::string key = TexturePathToDds(path);
     auto it = mTextures.find(key);
-    if (it == mTextures.end()) it = mTextures.emplace(key, LoadDds(key)).first;
+    if (it == mTextures.end()) {
+        it = mTextures.emplace(key, LoadDds(key)).first;
+        if (it->second) it->second->material = MaterialOfTexture(key);
+    }
     return it->second ? it->second.get() : White();
 }
 

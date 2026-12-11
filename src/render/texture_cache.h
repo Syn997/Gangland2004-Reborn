@@ -15,8 +15,14 @@
 
 namespace reborn {
 
+/// Milestone Q.3: what a texture is made of, from its folder (the modern light's roughness, reflection, relief).
+/// The buildings' textures are atlases (wall, windows and door in one picture) and stay Plain.
+enum class SurfaceMaterial { Plain, Street, CarPaint, Glass, Metal, Wood };
+SurfaceMaterial MaterialOfTexture(const std::string& path);
+
 struct Texture {
     GLuint id = 0;
+    SurfaceMaterial material = SurfaceMaterial::Plain;
     int width = 0, height = 0;
     bool hasAlpha = false;
     bool mipmapped = false;

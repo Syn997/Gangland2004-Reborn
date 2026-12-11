@@ -118,6 +118,7 @@ uniform vec3 uRoomAmbient;          // linear
 uniform vec3 uSkyTint;             // the sky's share of the ambient light (milestone Q.3: neutral)
 uniform vec3 uWindowTint;          // milestone Q.3b: lit windows at night (warm amber), faded in with uNight
 uniform vec3 uRim;                  // milestone Q.3.7: the night sky's rim on the men (linear; 0 for the world)
+uniform vec4 uMaterial;             // milestone Q.3.5: roughness, F0, relief x, screen-space reflection (Renderer)
 uniform float uOutdoorLight;        // milestone Q.3b: the sky and the moon dimmed at night, so the lamps win
 uniform float uLightScale;          // the original's light values -> linear light
 uniform float uBump;                // relief from the texture's brightness (0 = flat)
@@ -143,12 +144,13 @@ vec3 BumpNormal(vec3 n, vec2 uv) {
     vec3 t = dp2perp * duv1.x + dp1perp * duv2.x;
     vec3 b = dp2perp * duv1.y + dp1perp * duv2.y;
     float m = max(dot(t, t), dot(b, b));
-    if (m < 1e-12 || uBump <= 0.0) return n;
+    float bump = uBump * uMaterial.z;
+    if (m < 1e-12 || bump <= 0.0) return n;
     mat3 tbn = mat3(t * inversesqrt(m), b * inversesqrt(m), n);
     vec2 texel = 1.0 / vec2(textureSize(uTexture, 0));
     float gx = Luma(uv + vec2(texel.x, 0.0)) - Luma(uv - vec2(texel.x, 0.0));
     float gy = Luma(uv + vec2(0.0, texel.y)) - Luma(uv - vec2(0.0, texel.y));
-    return normalize(tbn * normalize(vec3(-gx * uBump, -gy * uBump, 1.0)));
+    return normalize(tbn * normalize(vec3(-gx * bump, -gy * bump, 1.0)));
 }
 float Outdoors();
 vec3 TileLights(vec3 n, vec3 v, vec3 albedo, float rough, inout vec3 spec) {
@@ -186,7 +188,7 @@ vec3 TileLights(vec3 n, vec3 v, vec3 albedo, float rough, inout vec3 spec) {
         // (a d^-4.4 fall-off: tight pools, a bright core), not a grey veil over the whole street
         vec3 radiance = c.rgb * edge * min(pow(1.0 / (lo.w + hi.w * d * d), 2.2), 4.0);
         sum += radiance * max(dot(n, l), 0.0);
-        spec += radiance * Specular(n, v, l, rough, vec3(0.04));
+        spec += radiance * Specular(n, v, l, rough, vec3(uMaterial.y));
     }
     return sum;
 }
@@ -326,9 +328,20 @@ void main() {
     // is the alpha sharpened around the threshold - instead of a hard step
     float coverage = 1.0;
     float alphaWidth = max(fwidth(tex.a), 1e-4);
+#ifdef MODERN
+    gl_SampleMask[0] = -1;
+#endif
     if (uCoverage > 0.5 && uBlendMode < 0.5) {
         coverage = clamp((tex.a - uAlphaRef) / alphaWidth + 0.5, 0.0, 1.0);
         if (coverage <= 0.0) discard;
+#ifdef MODERN
+        // milestone Q.3: the modern look's alpha carries the reflections, so the coverage goes straight into the
+        // sample mask (dithered per pixel) instead of alpha-to-coverage
+        int samples = gl_NumSamples;
+        int covered = clamp(int(coverage * float(samples) + fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))), 0, samples);
+        if (covered == 0) discard;
+        gl_SampleMask[0] = (1 << covered) - 1;
+#endif
     } else if (tex.a < uAlphaRef) discard;
 
     vec3 normal = normalize(vNormal);
@@ -374,7 +387,14 @@ void main() {
         if (shineNormal != normal) n = normalize(n + shineNormal - normal);
         vec3 view = normalize(uEye - vWorld);
         vec3 albedo = ToLinear(tex.rgb * uColor.rgb);
-        float rough = water ? 0.12 : mix(0.82, 0.08, clamp(max(puddle, wet * 0.75), 0.0, 1.0));
+        float rough = water ? 0.12 : mix(uMaterial.x, 0.08, clamp(max(puddle, wet * 0.75), 0.0, 1.0));
+        {   // milestone Q.3: specular anti-aliasing - a normal that turns within the pixel (the relief of the cobbles, the
+            // ripples) widens the highlight instead of sparkling in motion (Kaplanyan & Hoffman's filter)
+            vec3 dx = dFdx(n), dy = dFdy(n);
+            float variance = 0.25 * (dot(dx, dx) + dot(dy, dy));
+            float a = rough * rough;
+            rough = sqrt(sqrt(clamp(a * a + min(2.0 * variance, 0.18), 0.0, 1.0)));
+        }
         vec3 spec = vec3(0.0), light;
         if (uInterior > 0.5) {   // a room: its ambient and its lamps
             light = uRoomAmbient;
@@ -387,7 +407,7 @@ void main() {
             float sunShadow = uUseShadows > 0.5 && nl > 0.0 ? ShadowFactor(max(dot(normal, -uSunDirection), 0.0)) : 1.0;
             vec3 sun = ToLinear(uSunColor) * uLightScale * 1.6 * sunShadow * uOutdoorLight;
             light += sun * nl;
-            spec += sun * Specular(n, view, -uSunDirection, rough, vec3(0.04));
+            spec += sun * Specular(n, view, -uSunDirection, rough, vec3(uMaterial.y));
         }
         light += TileLights(n, view, albedo, rough, spec);
         vec3 color = albedo * light + spec * (uBlendMode > 1.5 ? 0.0 : 1.0);
@@ -410,6 +430,10 @@ void main() {
             color += ToLinear(uSunColor) * uLightScale * sunShine * gloss;
             // (the lamps' own mirror images are the GGX highlights of TileLights, sharp where the puddles are smooth -
             // milestone Q.3: the original look's broad PointShine on top of them burnt the puddles under a lamp white)
+        }
+        if (uMaterial.w > 0.0 && !water) {   // glossy car paint and glass mirror the street (upward faces: the SSR plane)
+            float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(normal, view), 0.0), 5.0);
+            reflectivity = max(reflectivity, uMaterial.w * (0.25 + fresnel) * smoothstep(0.6, 0.9, normal.y));
         }
         float fog = Haze();
         float seen = Explored();
