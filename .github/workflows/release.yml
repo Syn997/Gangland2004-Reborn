@@ -1,0 +1,69 @@
+# Builds the Windows release and publishes it on GitHub when a version tag is pushed:
+#     git tag v0.4.0 && git push origin v0.4.0
+# The zip holds a "Reborn" folder (exe, scenarios, mods, licenses, UpscaleTextures.bat, README.txt); its SHA-256 is
+# listed on the release. "Run workflow" by hand builds the same zip as a download of the run, without a release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          cmake --preset vs2022
+          cmake --build --preset vs2022-release
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "dev-$($env:GITHUB_SHA.Substring(0,7))" }
+          cmake --install build/vs2022 --config Release --prefix stage/Reborn
+          Copy-Item dist/UpscaleTextures.bat, dist/README.txt stage/Reborn/
+          $zip = "GanglandReborn-$version-win64.zip"
+          Compress-Archive -Path stage/Reborn -DestinationPath $zip
+          $exeHash = (Get-FileHash stage/Reborn/GanglandReborn.exe -Algorithm SHA256).Hash
+          $zipHash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          "$zipHash  $zip`n$exeHash  Reborn/GanglandReborn.exe" | Set-Content SHA256SUMS.txt
+          "ZIP=$zip" >> $env:GITHUB_ENV
+          "EXE_HASH=$exeHash" >> $env:GITHUB_ENV
+          "ZIP_HASH=$zipHash" >> $env:GITHUB_ENV
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GanglandReborn-win64
+          path: |
+            ${{ env.ZIP }}
+            SHA256SUMS.txt
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ env.ZIP }}
+            SHA256SUMS.txt
+          body: |
+            **Needs your own copy of Gangland** (CD or digital). No game files are included.
+
+            1. Unzip: put the `Reborn` folder inside your Gangland folder, next to `Data`.
+            2. Start `Reborn\GanglandReborn.exe`.
+
+            Windows may warn about an unknown publisher the first time (a free fan project has no paid signing
+            certificate): *More info* → *Run anyway*. Check the files against these SHA-256 hashes:
+
+            | File | SHA-256 |
+            |---|---|
+            | `${{ env.ZIP }}` | `${{ env.ZIP_HASH }}` |
+            | `GanglandReborn.exe` | `${{ env.EXE_HASH }}` |
+
+            Built by GitHub Actions from commit ${{ github.sha }}.

@@ -50,7 +50,7 @@ extern const char* const kGtaoFragment;
 extern const char* const kBrightFragment;
 extern const char* const kBlurFragment;
 extern const char* const kCompositeFragment;
-// Milestone G.8: AMD FidelityFX Super Resolution 1 (MIT licence, see docs/third_party_fsr1.txt), its 32-bit paths:
+// Milestone G.8: AMD FidelityFX Super Resolution 1 (MIT licence, see src/licenses/fsr1.txt), its 32-bit paths:
 // EASU (edge-adaptive upscale, OpenGL 4.0 textureGather) and RCAS (sharpening).
 extern const char* const kFsrEasuFragment;
 extern const char* const kFsrRcasFragment;

@@ -173,7 +173,7 @@ The user chose "Remaster" (the original's colours and mood, cleaner) and OpenGL 
 * Textures get a mip bias of log2(scale) while upscaling (AMD's advice), so they are sampled as sharp as at the full
   size; without it the walls turned crunchy at 50 %.
 * Port of the 32-bit paths of ffx_fsr1.h (FsrEasuF, FsrRcasF; constants as FsrEasuCon / FsrRcasCon) to GLSL in
-  render/shaders/shader_sources.cpp. MIT licence: docs/third_party_fsr1.txt.
+  render/shaders/shader_sources.cpp. MIT licence: src/licenses/fsr1.txt.
 * Checked at 2560 x 1440: 67 % (1715 x 965) is hard to tell from native. At 1280 x 720, 50 % (640 x 360) is soft and
   outlined - the scale is meant for 4K.
 

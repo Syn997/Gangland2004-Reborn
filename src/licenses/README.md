@@ -1,16 +1,30 @@
 # Third-party licenses
 
-Gangland Reborn ships the source of these libraries in `src/third_party/` (see `src/third_party/README.md`).
-Their licenses are collected here; every copy of Reborn, as source or as a built program, carries them.
+Gangland Reborn includes the source of these libraries in `src/third_party/` (see `src/third_party/README.md`).
+Their licenses are collected here. Every copy of Reborn carries them, both the source and the built program (the
+release puts this folder next to `GanglandReborn.exe`).
 
-| Library | Version | Used for | License | File |
+| What | Version | Used for | License | File |
 |---|---|---|---|---|
 | SDL2 | 2.30.9 | window, input, audio device, OpenGL context | zlib | `SDL2.txt` |
-| SDL2: hidapi (inside SDL2) | as shipped with SDL 2.30.9 | game controllers | BSD (chosen of its three options) | `SDL2-hidapi.txt`, `SDL2-hidapi-bsd.txt` |
+| SDL2: hidapi (inside SDL2) | as shipped with SDL 2.30.9 | game controllers | BSD (one of its three options) | `SDL2-hidapi.txt`, `SDL2-hidapi-bsd.txt` |
 | SDL2: yuv2rgb (inside SDL2) | as shipped with SDL 2.30.9 | video colour conversion | BSD-style | `SDL2-yuv2rgb.txt` |
+| SDL2: libm (inside SDL2) | FreeBSD msun / Sun fdlibm | maths functions | Sun's permissive notice | `SDL2-libm.txt` |
+| SDL2: Khronos headers (inside SDL2) | as shipped with SDL 2.30.9 | OpenGL, EGL and Vulkan declarations | MIT (OpenGL, GLES2) and Apache-2.0 (EGL, Vulkan) | `SDL2-khronos-mit.txt`, `SDL2-khronos-apache-2.0.txt` |
 | Lua | 5.0 | running the original game's `.luac` scripts | MIT (Tecgraf, PUC-Rio) | `lua-5.0.txt` |
-| stb_image, stb_vorbis | 2.x / 1.x | PNG/TGA pictures, OGG music and sounds | MIT or public domain (Unlicense), either | `stb.txt` |
+| stb_image, stb_vorbis, stb_truetype, stb_dxt, stb_image_write | 2.x / 1.x / 1.28 / 1.13 / 1.19 | pictures, OGG music and sounds, sharp text from the system's fonts, the HD texture tool | MIT or public domain (Unlicense), either | `stb.txt` |
+| AMD FidelityFX Super Resolution 1.0 | 1.0 | upscaling in the Modern look (a GLSL port in `src/render/shaders/post/fsr_*.frag`) | MIT | `fsr1.txt` |
 
-Reborn's changes to Lua 5.0 are listed in `src/third_party/lua-5.0/REBORN_PATCHES.md`.
-Gangland's own files (archives, executable, scripts, models, textures, maps, sounds, texts) are not part of
-Reborn and not covered here: Reborn loads them from the player's own installation.
+Reborn's changes to Lua 5.0 are listed in `src/third_party/lua-5.0/REBORN_PATCHES.md`. SDL2 was trimmed (no tests,
+docs or IDE projects) and is otherwise unchanged.
+
+**Not part of Reborn, not shipped:**
+
+* **Real-ESRGAN** (`realesrgan-ncnn-vulkan`, BSD-3-Clause, by Xintao Wang). `UpscaleTextures.bat` downloads it from
+  its official GitHub release onto the player's PC when the player asks for HD textures. Reborn only starts it.
+* **System fonts.** Sharp text reads the TrueType fonts that Windows already has (`C:\Windows\Fonts\impact.ttf` ...)
+  at run time. No font file is copied or shipped.
+* **Gangland's own files** (archives, executable, scripts, models, textures, maps, sounds, texts). Reborn loads them
+  from the player's own installation. They are not part of Reborn and are not covered here.
+
+Ideas taken from papers, without their code: ground-truth ambient occlusion (Jimenez et al. 2016), GGX lighting.

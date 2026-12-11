@@ -1,0 +1,11 @@
+The maths functions inside SDL2 (src/third_party/SDL2/src/libm: e_atan2.c, e_exp.c, e_pow.c, s_cos.c ...) come from
+FreeBSD's msun, originally Sun Microsystems' fdlibm. Each file carries this notice:
+
+ * ====================================================
+ * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+ *
+ * Developed at SunPro, a Sun Microsystems, Inc. business.
+ * Permission to use, copy, modify, and distribute this
+ * software is freely granted, provided that this notice
+ * is preserved.
+ * ====================================================

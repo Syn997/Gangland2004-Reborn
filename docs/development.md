@@ -1,0 +1,189 @@
+# Developing Gangland Reborn
+
+Everything a contributor needs beyond the [README](../README.md): the layout of the repository, the command line
+for tests, Reborn's own scenarios and the code conventions. How the engine works inside is in
+[architecture.md](architecture.md); the original's file formats in [formats.md](formats.md); mods in
+[modding.md](modding.md).
+
+## Building (details)
+
+Requirements: **CMake 3.20+** and a C++17 compiler. SDL2, Lua and stb are included in `src/third_party`, so nothing
+has to be downloaded. OpenGL is loaded at run time, so no GL SDK is needed either.
+
+The result is a single executable, `GanglandReborn(.exe)`, with no DLLs beside it. A post-build step copies
+`scenarios/` next to it.
+
+### Windows - Visual Studio 2026 / 2022
+
+```powershell
+cmake --preset vs2026            # or vs2022
+cmake --build --preset vs2026-release
+```
+
+Or open the folder in Visual Studio ("Open a local folder") and pick the `vs2022` preset. Without presets:
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release
+```
+
+The exe is in `build\vs2026\src\Release\` (with a preset) or `build\src\Release\` (without).
+
+### Windows - MinGW / llvm-mingw
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+### Linux
+
+You need the OpenGL/X11/Wayland development headers that SDL2 builds against, e.g. on Debian/Ubuntu:
+
+```sh
+sudo apt install build-essential cmake ninja-build libgl-dev libx11-dev libxext-dev libxrandr-dev \
+                 libxcursor-dev libxi-dev libxss-dev libwayland-dev libxkbcommon-dev libasound2-dev libpulse-dev
+cmake --preset linux-release
+cmake --build --preset linux-release
+```
+
+To use the SDL2 installed on the system instead of the bundled copy, add `-DREBORN_USE_SYSTEM_SDL2=ON`.
+`src/` is self-contained and can also be configured on its own: `cmake -S src -B build`.
+
+## Repository layout
+
+```
+Reborn/
+├── CMakeLists.txt          root build file (just adds src/)
+├── CMakePresets.json       ready-made configurations (Visual Studio, MinGW, Linux)
+├── README.md
+├── docs/
+│   ├── architecture.md     modules and how a frame is made
+│   ├── formats.md          the original file formats (reverse-engineering notes)
+│   ├── modding.md          how mods work
+│   └── milestone*.md       one plan per milestone: research, decisions, tests
+├── scenarios/              Reborn's own scenarios and missions shown in the menu (*.ini)
+├── mods/                   empty; mods go here
+├── dist/                   files the release puts next to the exe (player README, UpscaleTextures.bat)
+├── site/                   the project page (GitHub Pages)
+├── tools/                  comparison captures, the icon and the page picture, the archive tool
+├── .github/workflows/      the release build and the page
+└── src/                    the engine - everything needed to compile is in here
+    ├── CMakeLists.txt
+    ├── main.cpp
+    ├── app/                window, main loop, settings, game-mode registry, command line
+    │   ├── screens/        the menus
+    │   └── tools/          window-less helpers, the HD texture tool
+    ├── modes/              game modes: viewer, gallery, mission, shoot-out
+    │   ├── tactical/       select, move, drive, fight (family, economy, police, dynasty)
+    │   └── conquest/       the campaign and free mode
+    ├── game/
+    │   ├── city/           levels, tiles, city builder, buildings (open / closed, cost maps)
+    │   ├── navigation/     walk grid, cover
+    │   ├── world/          people and cars that move, combat, police, vehicles, effects, weather
+    │   ├── characters/     character types, weapons, levels
+    │   ├── economy/        businesses, goods, upper floors
+    │   ├── families/       families, bosses, dynasties
+    │   └── campaign/       chapters, scenarios, profiles, saves
+    ├── render/             the renderer
+    │   ├── backend/gl/     OpenGL loader, shader programs
+    │   ├── shaders/        the GLSL files (world, shadow, post, effects), built into the exe
+    │   ├── scene/          what the game hands over, camera, lighting
+    │   ├── assets/         texture / model caches, HD texture pack
+    │   └── post/           occlusion, bloom, reflections, FSR
+    ├── ui/                 2D drawing, fonts and widgets on a 1024x768 canvas; the original's HUD, minimap and dialogs
+    ├── audio/              music streaming, sound effects, the rain sound
+    ├── script/             Lua 5.0 host and the original's script API
+    ├── formats/            binary decoders (MMO, DDS, FMP, VTA, MMF) - no engine dependencies
+    ├── core/               logging, strings, maths, ini reader, LFM archives, virtual file system, mods, texts
+    ├── licenses/           third-party license texts
+    └── third_party/        SDL2 2.30, Lua 5.0 (patched), stb_image, stb_vorbis
+```
+
+## Command line
+
+```
+--game <folder>            Gangland installation
+--scenario <file.ini>      start a scenario directly
+--chapter <n>              start campaign chapter n
+--level <n | path>         free roam on level n (see --list)
+--hour <0-24>              start time
+--cam x,z,yaw,pitch,dist   start camera
+--load <file.sav>          continue a saved game
+--profile <name>           play as this profile (created if missing)
+--difficulty easy|normal|hard   override the profile's difficulty (tests)
+--size WxH, --fullscreen   window size / borderless fullscreen for this run (settings.ini is the default)
+--look classic|modern|film   the look for this run (film = modern with the film look)
+--render-scale <percent>   draw the world smaller and upscale with FSR 1
+--weather clear|fog|rain|snow   force the weather for this run
+--language auto|english    this run in the copy's language or in English
+--list                     list all levels
+--lua-test                 load every original Lua script and report
+--locale-test              the game copy's language file: texts, file moves, a few examples in both languages
+--report-untranslated      list Reborn's own texts that have no translation yet
+--model-info <model.mmo>   layers and materials of a model
+--dump-shaders             write the built-in shaders to shaders/ (edited copies there replace them)
+--dump-nav out.bmp         with --level/--scenario: save the walkable grid as an image (1 px = 0.625 m)
+--test-path ax,az,bx,bz    with --dump-nav: can somebody walk from a to b?
+--check-doors              every building model with an interior: its door layers, cost map and street door
+--list-buildings           with --level/--scenario: list every building (id, name, position, rotation)
+--shot out.bmp [--screen main|player|newprofile|campaign|skirmish|load|settings|scenarios|freeroam|loading]
+               [--seconds S] [--click x,y[@S]] [--key S:F5] [--mouse x,y]
+                           automated test: render off-screen, save a screenshot, exit
+--screen skirmish:M:B:L,L   with --shot: start skirmish map M (0 = first of the list) as boss B (0 Mario, 1 Sonny,
+                           2 Romano, 3 Angelo) with these computer levels (0 none, 1 weak ... 4 hard)
+--shot-every S             with --shot: also save numbered frames every S seconds
+--pan R,F[@S]              with --shot: move the camera R m right and F m forward at S s (default 0.5)
+--no-autopilot             with --shot: an automated chapter run keeps its camera and men (no autopilot)
+--no-fog-of-war            the city is not black where your men have not been (comparison captures)
+--msaa N                   multisampling in an automated run (normal play always asks for 4x)
+```
+
+## Scenarios
+
+Besides the campaign, the menu lists Reborn's own scenarios: views of the city by day and night, a day cycle, the
+character and car gallery, movement, a restaurant shoot-out, the mission "Collection Day", taking a car, families at
+war and the crowded city (four families among 200 civilians). A scenario is a small ini file in `scenarios/` (or in a
+mod's `scenarios/`):
+
+```ini
+[Scenario]
+Name        = Little Italy by night
+Description = Free camera over the first conquest map at 22:00.
+Type        = viewer          ; viewer | gallery | movement | shootout | mission
+Level       = data/maps/conquest/little_italy/con1/little_italy.ini
+Hour        = 22
+Camera      = 222,150,0.0,0.85,40
+```
+
+The campaign needs no Reborn file: its chapters come from the game's `data/maps/singleplayer.ini`, and each chapter
+runs the scripts its level ini names (`[Logic] Setup / WorldScript / BossGraph`). A scenario can start from a chapter
+and change parts of it (tests, mods):
+
+```ini
+[Scenario]
+Chapter = 1            ; the first Conquest map (or a level ini path)
+
+[Test]
+PlayerDamageTaken = 0.15
+```
+
+New game modes are a single `.cpp` file in `src/modes/` that registers itself; see
+[docs/architecture.md](architecture.md).
+
+## Code conventions
+
+* C++17, namespace `reborn`, one class or topic per file, file names in `snake_case`.
+* Types and functions `PascalCase`, members `mCamelCase`, constants `kCamelCase`.
+* Every file starts with a header comment that says what it is for. Headers document the public API.
+* Reborn's own texts get a German entry in `src/core/localization.cpp`; the original's texts are named by their
+  address in `gangland.exe` (`src/core/original_text.h`).
+* No warnings with `-Wall -Wextra` or MSVC `/W4`.
+
+## Releases
+
+Push a version tag (`git tag v0.4.0 && git push origin v0.4.0`): `.github/workflows/release.yml` builds the Windows
+zip (the `Reborn` folder with the exe, `scenarios/`, `mods/`, `licenses/` and the files in `dist/`) and publishes it
+with its SHA-256 hashes. The project page in `site/` goes to GitHub Pages on every push that changes it
+(`.github/workflows/pages.yml`); the icon and the page's desk picture are drawn by `tools/icon/make_icon.py` and
+`tools/site/make_hero.py`.

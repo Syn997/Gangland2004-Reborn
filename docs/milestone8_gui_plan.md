@@ -207,7 +207,7 @@ New rule (`ui/hud/hud_layout.h`):
 ### 1.2 Measured positions (reference pixels, client area 1600 × 1196)
 
 Measured from `4_groupIcons_notSelected_orginal.png`, `5_selected…`, `7_enemyIsHighlighted…`. The numbers are ±2 px.
-Before coding, confirm them with Ghidra (§1.5).
+Before coding, confirm them in Ghidra (§1.5).
 
 **Top left – leader bar** (`user_interface/leaderbar/`)
 

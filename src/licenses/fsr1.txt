@@ -1,5 +1,5 @@
-AMD FidelityFX Super Resolution 1.0 (FSR 1) - used by Gangland Reborn's upscaler (src/render/shaders/shader_sources.cpp,
-kFsrEasuFragment / kFsrRcasFragment: a GLSL port of the 32-bit paths of ffx_fsr1.h).
+AMD FidelityFX Super Resolution 1.0 (FSR 1) - used by Gangland Reborn's upscaler (src/render/shaders/post/fsr_easu.frag and fsr_rcas.frag,
+a GLSL port of the 32-bit paths of ffx_fsr1.h).
 Source: https://github.com/GPUOpen-Effects/FidelityFX-FSR
 
 Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved.

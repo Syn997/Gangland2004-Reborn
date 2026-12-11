@@ -1,7 +1,7 @@
 # Gangland file formats
 
 These are clean-room notes. They come from analysing an installed copy (v1.4.0, exe built Sep 27 2005) with the
-Ghidra decompiler (12.1.4) and from checking the results against the game's data.
+[Ghidra](https://github.com/NationalSecurityAgency/ghidra) 12.1.4 and from checking the results against the game's data.
 They describe file layouts only, no original code. Every structure marked *validated* parses all of the shipped files byte-exact.
 
 ## Install layout

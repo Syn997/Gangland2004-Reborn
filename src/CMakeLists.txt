@@ -22,6 +22,10 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
+# MSVC: the C/C++ runtime linked into the exe, so it starts on any Windows 10/11 PC without the Visual C++
+# Redistributable
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 add_subdirectory(third_party)
 
 # ---------------------------------------------------------------------------------------------- engine
@@ -67,6 +71,10 @@ endif()
 
 if(WIN32)
     set_target_properties(GanglandReborn PROPERTIES WIN32_EXECUTABLE ON)
+    # the icon (tools/icon/make_icon.py draws it) and the version information
+    set(REBORN_ICON ${CMAKE_CURRENT_SOURCE_DIR}/app/resources/reborn.ico)
+    configure_file(app/resources/reborn.rc.in ${REBORN_GENERATED}/reborn.rc @ONLY)
+    target_sources(GanglandReborn PRIVATE ${REBORN_GENERATED}/reborn.rc)
     if(MINGW)   # no libstdc++/libgcc DLLs needed next to the exe
         target_link_options(GanglandReborn PRIVATE -static)
     endif()

@@ -98,7 +98,7 @@ const char* const kVolumeFragment = kGlsl_post_volume_frag;   // post/volume.fra
 const char* const kCompositeModernFragment = kGlsl_post_composite_modern_frag;   // post/composite_modern.frag
 
 // ---- milestone G.8: FSR 1 (AMD FidelityFX Super Resolution 1.0, ffx_fsr1.h, MIT licence - Copyright (c) 2021
-// Advanced Micro Devices, Inc.; docs/third_party_fsr1.txt). A GLSL port of FsrEasuF / FsrRcasF (32-bit). The
+// Advanced Micro Devices, Inc.; src/licenses/fsr1.txt). A GLSL port of FsrEasuF / FsrRcasF (32-bit). The
 // constants come from FsrEasuCon / FsrRcasCon (computed in post_process.cpp), as floats.
 const char* const kFsrEasuFragment = kGlsl_post_fsr_easu_frag;   // post/fsr_easu.frag
 

@@ -1,6 +1,6 @@
 # Milestone P - polish (the open items of the bugs list, before free mode)
 
-Started 2026-11-12. Each package is checked against the original (gangland.exe through Ghidra) where the original has
+Started 2026-11-12. Each package is checked against the original (gangland.exe in Ghidra) where the original has
 the behaviour, and marked Reborn's own where it does not.
 
 | Package | What | State |

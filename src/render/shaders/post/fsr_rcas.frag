@@ -1,4 +1,6 @@
 #version 400 core
+// AMD FidelityFX Super Resolution 1.0 - a GLSL port of ffx_fsr1.h (32-bit paths).
+// Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved. MIT licence: src/licenses/fsr1.txt
 uniform sampler2D uInput;   // the upscaled picture, same size as the target
 uniform float uSharpness;   // FsrRcasCon: exp2(-stops)
 out vec4 oColor;
