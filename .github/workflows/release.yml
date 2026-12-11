@@ -18,16 +18,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Ninja with the runner's MSVC (whichever Visual Studio the image has): no generator tied to a VS version.
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
       - name: Build
         run: |
-          cmake --preset vs2022
-          cmake --build --preset vs2022-release
+          cmake --preset ninja-release
+          cmake --build --preset ninja-release
 
       - name: Package
         shell: pwsh
         run: |
           $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "dev-$($env:GITHUB_SHA.Substring(0,7))" }
-          cmake --install build/vs2022 --config Release --prefix stage/Reborn
+          cmake --install build/ninja-release --prefix stage/Reborn
           Copy-Item dist/UpscaleTextures.bat, dist/README.txt stage/Reborn/
           $zip = "GanglandReborn-$version-win64.zip"
           Compress-Archive -Path stage/Reborn -DestinationPath $zip
