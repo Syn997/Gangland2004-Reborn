@@ -131,6 +131,21 @@ bool ConquestMode::UnderBoss() const {
 }
 
 bool ConquestMode::TalkOrder(Agent& clicked, const std::vector<Agent*>& units, bool run) {
+    if (clicked.team == Team::Player && clicked.alive && UnderBoss() && !units.empty() &&
+        std::find(units.begin(), units.end(), &clicked) == units.end()) {
+        // Q.7 (0x4a5ff0 / 0x4a5f70): one of your men sent to another - the boss has a job you have not taken: "I
+        // better go see the old man!" (9) / "The boss wants to see ya!" (35); a job taken: "I better do as Uncle
+        // Vinnie says!" (10) / "Go do ya thing!" (36). The order itself goes on as ever.
+        const int capoId = mFamilies.front().F().capo;
+        Agent* speaker = units.front();
+        for (Agent* a : units) speaker = a->id == capoId ? a : speaker;
+        const bool taken = mJobHandle != 0 && !BossWaiting();
+        if (BossWaiting() || taken) {
+            mWorld.Say(*speaker, taken ? speech::kDoAsHeSays : speech::kSeeTheOldMan, true);
+            mWorld.SayAfter(clicked, taken ? speech::kDoYourThing : speech::kBossWantsYou, *speaker, true);
+        }
+        return false;
+    }
     if (!TalksTo(clicked)) return false;
     mTalkUnits.clear();
     for (size_t i = 0; i < units.size(); ++i) {
@@ -270,6 +285,9 @@ void ConquestMode::CloseCall(bool accept) {
     if (!mOpenCall.active) return;
     ScriptFamily& you = mFamilies.front();
     LogInfo("conquest: you answer %s", !mOpenCall.withOk ? "OK" : accept ? "I'M ON IT!" : "LATER");
+    if (mOpenCall.withOk)   // Q.7: your capo answers the boss: "I'm on it" (65) / "Forget it. I won't do this!" (66)
+        if (const Agent* capo = mWorld.FindAgent(you.F().capo); capo && capo->alive)
+            mWorld.Say(*capo, accept ? speech::kOnIt : speech::kForgetIt, true);
     if (mOpenCall.withOk && !accept) {
         // LATER: the job stays on offer - the telephone gives it again, and he calls back in a minute
         mDeclined = mOpenCall;

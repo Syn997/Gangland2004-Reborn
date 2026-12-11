@@ -399,8 +399,7 @@ occlusion by buildings.
   bomber in a burning car, 91 / 92 a bouncer picks out your capo / a grown-up leader.
 * **A dialog of two:** your man's demand (13 pay up / 14 half the business) and the store manager's answer after
   it (`World::SayAfter` waits until the first line is over).
-* **Still not raised:** 9 / 10 and 35 / 36 (the boss hierarchy's errands, 0x4a5f90 / 0x4a5ff0), 40 / 86 (favours:
-  no favour system in Reborn), 65 / 66 - unless a script asks for them. The F5 hold-fire toggle of the function bar (per man, Character+0x191) is not in Reborn either;
+* **Still not raised:** none since Q.7 (below). The F5 hold-fire toggle of the function bar (per man, Character+0x191) is not in Reborn either;
   its slot has Reborn's target button.
 
 ### Q.7 The newspaper boys (done)
@@ -415,6 +414,22 @@ occlusion by buildings.
   who is not talking shouts the most urgent item; one boy per item.
 * **Filler** (0x494490): after 30 s with nothing new a boy shouts the wanted level of the family that owns the
   business nearest to him: < 50 his "My arm is hurting!" (101), < 100 / < 600 / more 80 / 81 / 82.
+
+### Q.7 Favours and the boss's errands (done)
+
+* **Favours** (the Prospect's FavorCycle, 0x4985e0; family message 0x2C answers it): a prospect on a family's block
+  walks to its safehouse (state 1), asks the boss for a favour there (40, 30 s for an answer), and once it is taken
+  (160 s) one or two men are marked (0x4987a5: (rand & 1) + 1, the nearest); with them dead he owes you and joins.
+  Reborn: every minute from 90 s a 35 % chance that a man for hire in one of your businesses - else a man on the
+  street within 40 m of one, who becomes a GUNMAN - walks to your safehouse; a dialog (ACCEPT / NOT NOW) asks; the
+  targets are the rival men nearest your safehouse, blue on the minimap; done, he says 86 and joins for nothing.
+  Automated tests leave favours out unless `[Test] Favor = seconds` (and `AcceptFavor = 1`) asks for one.
+* **Errands** (0x4a5ff0 / 0x4a5f70, picked by MissionManager::AcceptedMission 0x580670): with a job on offer that
+  you have not taken, sending one of your men to another makes him say 9 ("I better go see the old man!") and the
+  other answer 35 ("The boss wants to see ya!"); with the job taken 10 / 36. Your capo answers the boss's offer with
+  65 ("I'm on it") or, on LATER, 66.
+* **Fixed on the way:** the mattresses line (11) looked for your safehouse in a list only a saved game fills; it
+  now asks the economy, like the favours.
 
 ## Order
 

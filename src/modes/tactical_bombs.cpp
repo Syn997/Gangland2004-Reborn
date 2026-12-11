@@ -222,7 +222,12 @@ void TacticalMode::DoorsInUse(const std::vector<Vec3>& doors, const std::vector<
 void TacticalMode::DoorOpened(int building, const Vec3& door) {
     // 0x5788e0: one of your family coming through the door of your safehouse calls everybody to the mattresses
     // (event 11; only the family's own types have lines for it)
-    if (std::find(mFamily.safehouses.begin(), mFamily.safehouses.end(), building) == mFamily.safehouses.end()) return;
+    const Economy* economy = ActiveEconomy();
+    if (!economy) return;
+    const bool own = std::any_of(economy->Businesses().begin(), economy->Businesses().end(), [&](const Business& b) {
+        return b.kind == BusinessKind::Safehouse && b.owner == kPlayerFamily && (b.front == building || b.back == building);
+    });
+    if (!own) return;
     constexpr float kReach = 1.4f;   // as DoorsInUse
     for (const Agent& a : mWorld.Agents())
         if (a.alive && !a.removed && !a.InVehicle() && a.team == Team::Player &&

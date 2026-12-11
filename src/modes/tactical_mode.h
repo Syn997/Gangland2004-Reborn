@@ -106,7 +106,8 @@ protected:
     /// The store manager's dialog, the weapon shop or the hire dialog is open: the game waits for it as in
     /// the original (P.4). The world, the economy and the derived modes' clocks stand still.
     bool DialogOpen() const {
-        return mDealBusiness >= 0 || mShopBusiness >= 0 || mHireAgent != 0 || mChiefDialog >= 0 || mProposalBeauty != 0;
+        return mDealBusiness >= 0 || mShopBusiness >= 0 || mHireAgent != 0 || mChiefDialog >= 0 || mProposalBeauty != 0 ||
+               mFavor.dialog;
     }
 
     void Say(const std::string& message);
@@ -126,10 +127,7 @@ protected:
     /// ui.showminimap: the original's scripts can hide the minimap.
     void ShowMinimap(bool on) { mMinimapVisible = on; }
     /// What the minimap marks besides people (the boss, alerts, the job's targets): conquest adds its own.
-    virtual void AppendMinimapMarkers(GameContext& ctx, std::vector<Minimap::Marker>& markers) {
-        (void)ctx;
-        (void)markers;
-    }
+    virtual void AppendMinimapMarkers(GameContext& ctx, std::vector<Minimap::Marker>& markers);
     /// The boss's portrait / the ringing phone on the HUD was clicked.
     virtual void HudBossClicked() {}
     virtual void HudPhoneClicked() {}
@@ -440,6 +438,24 @@ private:
     Rect mCharInfoRect;
     int mCharInfoAgent = 0;                  // whose info window is open (P.6), 0: none
     int mHireAgent = 0;                      // recruit whose "hire" dialog is open
+    /// Q.7: a favour (the original's Prospect FavorCycle, gangland.exe 0x4985e0): a man for hire walks to your
+    /// safehouse, asks the boss for a favour (40) - kill one or two men of a rival family within 160 s - and joins
+    /// you for nothing when it is done (86).
+    struct Favor {
+        enum class State { None, Walking, Asking, Waiting } state = State::None;
+        int prospectId = 0;
+        Vec3 door;                           // the safehouse he walks to
+        float until = 0;                     // world time the step ends
+        float nextTry = 90;                  // world time of the next look for a man to ask
+        std::vector<int> targets;            // the men to kill
+        bool dialog = false;                 // the request is on the screen
+    } mFavor;
+    bool mFavorTested = false;
+    Random mFavorRandom{0x6a4f};            // its own dice: the fights' stay as they were
+    void UpdateFavor(GameContext& ctx);
+    void EndFavor(const char* why);
+    void AcceptFavor();
+    void DrawFavorDialog(GameContext& ctx);
     float mDialogSince = -1;                 // real time the open dialog came up (automated tests close it)
     int mShopBusiness = -1;                  // weapon shop open at this business ...
     std::vector<int> mShopUnits;             // ... for these men (game/weapon_upgrades.h)

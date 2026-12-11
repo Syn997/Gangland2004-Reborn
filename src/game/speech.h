@@ -68,6 +68,10 @@ inline constexpr int kStealing = 47, kSlipsBy = 48, kBombPlanted = 51, kBuilding
 inline constexpr int kNewsFbi = 71, kNewsChiefMurdered = 72, kNewsBossKilled = 73, kNewsCiviliansKilled = 74;
 inline constexpr int kNewsExtortion = 75, kNewsBombing = 76, kNewsWanted1 = 80, kNewsWanted2 = 81, kNewsWanted3 = 82;
 inline constexpr int kArmHurts = 101;
+// Q.7: the favours (TacticalMode::UpdateFavor)
+inline constexpr int kAskFavor = 40, kFavorReturned = 86;
+// Q.7: the boss's errands (ConquestMode: 0x4a5ff0 / 0x4a5f70 - MissionManager::AcceptedMission 0x580670 picks)
+inline constexpr int kSeeTheOldMan = 9, kDoAsHeSays = 10, kBossWantsYou = 35, kDoYourThing = 36, kOnIt = 65, kForgetIt = 66;
 inline constexpr int kBazookaFired = 54, kStolen = 93, kCallsPolice = 55, kEngagedLine = 62, kTurnedDown = 63;
 inline constexpr int kNoAirBags = 64, kDemandPay = 13, kDemandHalf = 14, kTheirBoss = 91, kTheirLeader = 92;
 }  // namespace speech

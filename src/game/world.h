@@ -263,6 +263,7 @@ public:
     /// The boss speaks for the family (events only hero types have lines for, 89 / 90): the first of your men
     /// with a line for it.
     bool BossSays(int event);
+    bool CanSay(const Agent& speaker, int event) { return mSpeech.HasLine(speaker, event); }
     /// Q.7: the news the newspaper boys shout (gangland.exe 0x4946d0 AddNews: a priority heap of {priority, expiry,
     /// event}, every item 10 s). The boys (World::AddNewsBoy, spawned by the mode at the map's NewspaperboyPositions)
     /// shout the most urgent item; with nothing new for 30 s a boy fills in the wanted level of the family owning the

@@ -83,6 +83,7 @@ void ConquestMode::QueueMarkers(GameContext& ctx) {
 
 void ConquestMode::AppendMinimapMarkers(GameContext& ctx, std::vector<Minimap::Marker>& markers) {
     using Kind = Minimap::MarkerKind;
+    TacticalMode::AppendMinimapMarkers(ctx, markers);   // the favour's targets
     if (const Agent* boss = UnderBoss() ? BossAgent() : nullptr) {
         markers.push_back({boss->position, Kind::Boss});
         if (BossWaiting()) markers.push_back({boss->position, Kind::Favor});

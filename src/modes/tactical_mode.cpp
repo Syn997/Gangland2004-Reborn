@@ -506,6 +506,10 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
             LogInfo("test: closes the store manager / shop / hire dialog (world %.1f s, real %.1f s)", mWorldTime, mTime);
             mDealBusiness = mShopBusiness = mChiefDialog = -1;
             mHireAgent = mProposalBeauty = 0;
+            if (mFavor.dialog) {
+                if (ctx.scenario.ini.GetInt("test", "acceptfavor", 0) != 0) AcceptFavor();
+                else EndFavor("turned down");
+            }
         }
     }
     if (!DialogOpen()) mDialogSince = -1;
@@ -519,6 +523,7 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
     probe::Mark("leaders");
     if (ActiveEconomy()) UpdateEconomy(ctx, dt * scale);
     if (ActiveEconomy()) UpdatePolice(ctx);
+    if (ActiveEconomy() && mFeatures.recruiting) UpdateFavor(ctx);
     probe::Mark("economy");
     UpdateBombs();
     UpdateSpecials();

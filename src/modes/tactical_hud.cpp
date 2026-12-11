@@ -111,6 +111,7 @@ void TacticalMode::DrawHud(GameContext& ctx) {
         DrawMoneyPops(ctx);
         if (PlayerInputEnabled()) {
             DrawHireDialog(ctx);
+            DrawFavorDialog(ctx);
             DrawWeaponShop(ctx);
         }
         // the dialogs show it all

@@ -658,6 +658,185 @@ void TacticalMode::DrawHireDialog(GameContext& ctx) {
     if (ui.Button("NOT NOW", x + w - 210, y + h - 58, 180, 40)) mHireAgent = 0;
 }
 
+// ================================================================================================ favours
+
+void TacticalMode::AppendMinimapMarkers(GameContext& ctx, std::vector<Minimap::Marker>& markers) {
+    (void)ctx;
+    if (mFavor.state != Favor::State::Waiting) return;
+    for (int id : mFavor.targets)   // 0x4989c3: the men to kill are marked for the family that took the favour
+        if (const Agent* a = mWorld.FindAgent(id); a && a->alive) markers.push_back({a->position, Minimap::MarkerKind::Favor});
+}
+
+void TacticalMode::EndFavor(const char* why) {
+    if (Agent* p = mWorld.FindAgent(mFavor.prospectId); p && p->alive && p->team == Team::Civilian) {
+        p->stationary = false;   // he goes his way (0x497d70)
+        p->path.clear();
+    }
+    LogInfo("favour: %s", why);
+    const float next = mWorldTime + 120.f + mFavorRandom.Range(0, 120);
+    mFavor = Favor{};
+    mFavor.nextTry = next;
+}
+
+void TacticalMode::AcceptFavor() {
+    mFavor.dialog = false;
+    // 0x4987a5: one or two men (rand & 1) + 1, the nearest of a rival family - Reborn: to your safehouse
+    const int count = mFavorRandom.Index(2) + 1;
+    std::vector<std::pair<float, int>> rivals;
+    for (const Agent& a : mWorld.Agents())
+        if (a.alive && !a.removed && a.team == Team::Enemy && !a.police && !a.InVehicle())
+            rivals.push_back({DistanceXZ(a.position, mFavor.door), a.id});
+    std::sort(rivals.begin(), rivals.end());
+    for (size_t i = 0; i < rivals.size() && (int)i < count; ++i) mFavor.targets.push_back(rivals[i].second);
+    if (mFavor.targets.empty()) {
+        EndFavor("nobody for the favour");
+        return;
+    }
+    mFavor.state = Favor::State::Waiting;
+    mFavor.until = mWorldTime + 160.f;   // 0x4f4de3: 160000 ms
+    Say(TrF(mFavor.targets.size() == 1 ? "Kill the marked man within %1 seconds" : "Kill the %2 marked men within %1 seconds",
+            {"160", std::to_string(mFavor.targets.size())}));
+    LogInfo("favour: accepted, %d to kill", (int)mFavor.targets.size());
+}
+
+void TacticalMode::UpdateFavor(GameContext& ctx) {
+    Economy* economy = ActiveEconomy();
+    Agent* prospect = mFavor.prospectId ? mWorld.FindAgent(mFavor.prospectId) : nullptr;
+    if (mFavor.state != Favor::State::None && (!prospect || !prospect->alive)) {
+        EndFavor("the man who asked is dead");
+        return;
+    }
+    switch (mFavor.state) {
+    case Favor::State::None: {
+        // [Test] Favor = seconds: the first request comes then for sure
+        const float testAt = ctx.automatedTest ? ctx.scenario.ini.GetFloat("test", "favor", 0.f) : 0.f;
+        if (ctx.automatedTest && testAt <= 0) return;   // the other tests run as before
+        const bool forced = testAt > 0 && mWorldTime >= testAt && !mFavorTested;
+        if (!forced && mWorldTime < mFavor.nextTry) return;
+        mFavorTested = mFavorTested || forced;
+        mFavor.nextTry = mWorldTime + 60.f;
+        if (!forced && !mFavorRandom.Chance(0.35f)) return;
+        const Business* home = nullptr;   // your safehouse
+        for (const Business& b : economy->Businesses())
+            if (!home && b.kind == BusinessKind::Safehouse && b.owner == kPlayerFamily && !b.destroyed) home = &b;
+        if (!home) return;
+        const Vec3 door = home->entrance;
+        // the original's prospect (0x4970b0): a man on a block of your family. Reborn: a man for hire in one of your
+        // businesses who has the words for it, else a passer-by near one of them, who is a GUNMAN from now on
+        Agent* man = nullptr;
+        for (const Business& b : economy->Businesses()) {
+            if (!Economy::CanHireIn(b, kPlayerFamily) || b.destroyed) continue;
+            for (const Business::Recruit& r : b.recruits)
+                if (Agent* a = mWorld.FindAgent(r.agentId); !man && a && a->alive && mWorld.CanSay(*a, speech::kAskFavor)) {
+                    man = a;
+                    economy->TakeRecruit(a->id);
+                }
+        }
+        if (!man) {
+            std::vector<Agent*> passers;
+            for (Agent& a : mWorld.Agents()) {
+                if (!a.alive || a.removed || a.team != Team::Civilian || a.stationary || a.fleeing || a.police || a.busy ||
+                    a.InVehicle() || a.muscleOf >= 0 || a.workerOf >= 0 || a.collectorOf >= 0 || !a.type ||
+                    ToUpper(a.type->Id()) != "CIVILIAN_MALE" || economy->At(a.position) ||
+                    mWorld.Nav().FindPath(a.position, door, 40000).empty())   // out on the street, a way to your door
+                    continue;
+                for (const Business& b : economy->Businesses())
+                    if (Economy::CanHireIn(b, kPlayerFamily) && !b.destroyed && DistanceXZ(a.position, b.entrance) < 40.f) {
+                        passers.push_back(&a);
+                        break;
+                    }
+            }
+            if (passers.empty()) return;
+            Agent* passer = passers[(size_t)mFavorRandom.Index((int)passers.size())];
+            const Vec3 at = passer->position;
+            const float yaw = passer->yaw;
+            mWorld.Remove(*passer);
+            man = mWorld.Spawn("GUNMAN", Team::Civilian, at, yaw);
+            if (!man) return;
+        }
+        man->stationary = true;
+        mWorld.MoveTo(*man, door, false);
+        if (man->path.empty() && DistanceXZ(man->position, door) > 3.f) {   // no way to your door: he stays
+            man->stationary = false;
+            return;
+        }
+        mFavor.state = Favor::State::Walking;
+        mFavor.prospectId = man->id;
+        mFavor.door = door;
+        mFavor.until = mWorldTime + 120.f;
+        LogInfo("favour: a %s walks to your safehouse to ask for a favour", man->type->Id().c_str());
+        return;
+    }
+    case Favor::State::Walking:
+        if (DistanceXZ(prospect->position, mFavor.door) < 3.f) {
+            // 0x498686 / 0x49876e: at the safehouse he asks the boss (40); 30 s for an answer
+            mFavor.state = Favor::State::Asking;
+            mFavor.until = mWorldTime + 30.f;
+            mFavor.dialog = PlayerInputEnabled();
+            prospect->path.clear();
+            mWorld.Say(*prospect, speech::kAskFavor, true);
+            LogInfo("favour: asked at the safehouse");
+        } else if (mWorldTime > mFavor.until) {
+            EndFavor("he did not get there");
+        } else if (prospect->path.empty() && prospect->speed <= 0.01f) {
+            mWorld.MoveTo(*prospect, mFavor.door, false);
+        }
+        return;
+    case Favor::State::Asking:
+        if (mWorldTime > mFavor.until) EndFavor("no answer");
+        return;
+    case Favor::State::Waiting: {
+        int left = 0;
+        for (int id : mFavor.targets)
+            if (const Agent* a = mWorld.FindAgent(id); a && a->alive && !a->removed) ++left;
+        if (left == 0) {
+            // done: he owes you (86) and joins your gang without pay
+            const CharacterStats& stats = prospect->type->Stats();
+            prospect->team = Team::Player;
+            prospect->stationary = false;
+            if (!stats.uiName.empty()) prospect->name = stats.uiName;
+            HiredBy(*prospect);
+            mPlayerIds.push_back(prospect->id);
+            mWorld.Say(*prospect, speech::kFavorReturned, true);
+            GetAudio().PlaySound(kCollectSound, 0.6f);
+            Say(TrF("%1 returns the favour and joins your gang", {Tr(prospect->name)}));
+            LogInfo("favour: done, %s joins", prospect->type->Id().c_str());
+            const float next = mWorldTime + 180.f;
+            mFavor = Favor{};
+            mFavor.nextTry = next;
+        } else if (mWorldTime > mFavor.until) {
+            Say("The favour was not done in time");
+            EndFavor("time is up");
+        }
+        return;
+    }
+    }
+}
+
+void TacticalMode::DrawFavorDialog(GameContext& ctx) {
+    if (!mFavor.dialog) return;
+    const Agent* prospect = mWorld.FindAgent(mFavor.prospectId);
+    if (!prospect || !prospect->alive) {
+        mFavor.dialog = false;
+        return;
+    }
+    Ui& ui = ctx.ui;
+    const CharacterStats& stats = prospect->type->Stats();
+    const std::string name = stats.uiName.empty() ? prospect->name : stats.uiName;
+    const float w = 460, h = 176, x = (Ui::kCanvasWidth - w) * 0.5f, y = Ui::kCanvasHeight - h - 60;
+    mHireRect = {x, y, w, h};
+    ui.Panel(x, y, w, h, TrF("%1 asks for a favour", {Tr(name)}));
+    const UiFont* font = ui.Font(GetFontTable().Get("NPCDialog", "Texts"));
+    ui.Text(font, Tr("Kill one or two men of a rival family for him within 160 s"), x + 18, y + 48,
+            {0.92f, 0.92f, 0.9f, 1}, 0.9f);
+    ui.Text(font, Tr("and he joins your gang for nothing."), x + 18, y + 74, {0.92f, 0.92f, 0.9f, 1}, 0.9f);
+    if (ui.Button("ACCEPT", x + 30, y + h - 58, 180, 40)) {
+        AcceptFavor();
+        return;
+    }
+    if (ui.Button("NOT NOW", x + w - 210, y + h - 58, 180, 40)) EndFavor("turned down");
+}
+
 void TacticalMode::DrawWeaponShop(GameContext& ctx) {
     std::vector<Business>& businesses = mEconomy.Businesses();
     if (mShopBusiness < 0 || mShopBusiness >= (int)businesses.size()) return;
