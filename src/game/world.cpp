@@ -1046,6 +1046,15 @@ void World::UpdateCar(Car& car, float dt) {
         v.speed = 0;
         return;
     }
+    if (car.keyDriven) {
+        car.keyDriven = false;
+        if (car.HasDriver() && (car.throttle != 0 || car.steer != 0 || car.routeIndex >= car.route.size())) {
+            car.route.clear();   // the keys take over from a clicked destination
+            car.routeIndex = 0;
+            DriveByKeys(car, dt);
+            return;
+        }
+    }
     if (car.routeIndex >= car.route.size() || !car.HasDriver()) {
         if (car.traffic && car.routeIndex >= car.route.size()) PlanTrafficRoute(car);
         if (car.routeIndex >= car.route.size() || !car.HasDriver()) {   // nowhere to go: roll to a stop
@@ -1133,6 +1142,68 @@ void World::UpdateCar(Car& car, float dt) {
     } else {
         car.stuckTime = 0;
     }
+}
+
+void World::DriveByKeys(Car& car, float dt) {
+    // the original's Vehicle_Up / Down / Left / Right (W S A D): Reborn's own feel on the car's [Engine] values
+    Vehicle& v = car.vehicle;
+    const VehicleType& t = *v.type;
+    if (car.throttle > 0)
+        v.speed = v.speed < 0 ? std::min(0.f, v.speed + t.slowDown * 4.f * dt) : std::min(t.maxSpeed, v.speed + t.acceleration * dt);
+    else if (car.throttle < 0)   // brake, then back up
+        v.speed = v.speed > 0 ? std::max(0.f, v.speed - t.slowDown * 4.f * dt) : std::max(t.minSpeed, v.speed - t.acceleration * 0.6f * dt);
+    else
+        v.speed = v.speed > 0 ? std::max(0.f, v.speed - t.slowDown * dt) : std::min(0.f, v.speed + t.slowDown * dt);
+    const float lock = t.maxSteerAngle * (std::fabs(v.speed) < 4.f ? 0.8f : 0.45f);
+    v.steerAngle += (car.steer * lock - v.steerAngle) * std::min(1.f, dt * 8.f);
+    if (std::fabs(v.speed) < 0.01f) {
+        v.Integrate(dt);   // the wheels still turn on the spot
+        return;
+    }
+    if (car.obstacleOn) {   // it was parked: its own footprint on the walk grid goes before it moves
+        mNav.AddObstacleBox(car.obstaclePosition, car.obstacleForward, t.halfLength, t.halfWidth, -1);
+        car.obstacleOn = false;
+    }
+    Vehicle next = v;
+    next.Integrate(dt);
+    if (CarBlockedAt(car, next)) {
+        v.speed = 0;   // a crash: UpdateCarDamage hears and charges it by the speed lost
+        return;
+    }
+    v = next;
+}
+
+bool World::CarBlockedAt(const Car& car, const Vehicle& pose) {
+    const VehicleType& t = *pose.type;
+    const float direction = pose.speed >= 0 ? 1.f : -1.f;
+    const Vec3 forward = pose.Forward(), side(-forward.z, 0, forward.x);
+    // the bumper in front (or behind): three points must stay on ground people can walk
+    for (const float s : {-0.85f, 0.f, 0.85f}) {
+        const Vec3 p = pose.position + forward * (direction * t.halfLength) + side * (s * t.halfWidth);
+        if (!mNav.WalkableAt(p)) return true;
+        for (const Car& other : mCars) {
+            if (&other == &car || !other.vehicle.type) continue;
+            const Vehicle& o = other.vehicle;
+            const Vec3 of = o.Forward();
+            const float dx = p.x - o.position.x, dz = p.z - o.position.z;
+            if (std::fabs(dx) > 8.f || std::fabs(dz) > 8.f) continue;
+            if (std::fabs(dx * of.x + dz * of.z) < o.type->halfLength && std::fabs(dx * -of.z + dz * of.x) < o.type->halfWidth)
+                return true;
+        }
+    }
+    // people: they jump aside; nobody is run over - one in front of the bumper stops the car
+    bool blocked = false;
+    for (Agent& a : mAgents) {
+        if (!a.alive || a.InVehicle() || a.removed) continue;
+        Vec3 d = a.position - pose.position;
+        d.y = 0;
+        if (std::fabs(d.x) > 9.f || std::fabs(d.z) > 9.f) continue;
+        const float along = Dot(d, forward) * direction, across = std::fabs(Dot(d, side));
+        if (along < 0 || across > t.halfWidth + 0.6f) continue;
+        if (along < t.halfLength + 0.4f) blocked = true;
+        else if (along < t.halfLength + 4.f && a.team == Team::Civilian && !a.IsMoving()) StepAside(a, car);
+    }
+    return blocked;
 }
 
 // ------------------------------------------------------------------------------------------ queries

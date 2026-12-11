@@ -297,6 +297,7 @@ GameContext App::Context() {
     if (mOptions.difficulty >= 0) ctx.difficulty = mOptions.difficulty;
     ctx.hudScale = mSettings.hudScale;
     ctx.debugOverlay = mDebugOverlay;
+    ctx.keyDriving = mSettings.keyDriving;
     ctx.autopilot = !mOptions.noAutopilot;
     ctx.fogOfWar = !mOptions.noFogOfWar;
     ctx.buildings = &mBuildingViews;
@@ -613,10 +614,12 @@ void App::UpdateCameraFromInput(float dt) {
     const bool fast = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
     const float pan = mCamera.distance * 1.2f * dt * (fast ? 3.f : 1.f);
 
-    if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP]) mCamera.Pan(0, pan);
-    if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN]) mCamera.Pan(0, -pan);
-    if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT]) mCamera.Pan(-pan, 0);
-    if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) mCamera.Pan(pan, 0);
+    if (!mMode->KeysDriveCar()) {   // Q.10: while you drive a car yourself the keys steer it
+        if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP]) mCamera.Pan(0, pan);
+        if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN]) mCamera.Pan(0, -pan);
+        if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT]) mCamera.Pan(-pan, 0);
+        if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) mCamera.Pan(pan, 0);
+    }
     if (!mMode->OwnsHud()) {   // the viewers; in the game Q / E / R / F are the original's stamina, medikit, reload, secondary
         if (keys[SDL_SCANCODE_Q]) mCamera.Rotate(1.5f * dt, 0);
         if (keys[SDL_SCANCODE_E]) mCamera.Rotate(-1.5f * dt, 0);

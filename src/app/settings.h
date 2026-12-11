@@ -68,7 +68,8 @@ struct Settings {
     float effectsVolume = 1.f;
     float hudScale = 1.f;  // size of the in-game HUD (1 = the original's at 1600 x 1200; ui/hud/hud_layout.h)
     std::string language = "auto";   // auto (the game copy's language) | english (core/localization.h)
-    bool sharpText = true;  // milestone R: text from the system's TrueType fonts at the screen's pixel size (ui/ui.h)
+    bool sharpText = true;
+    bool keyDriving = false;   // milestone Q.10: a selected car of yours is driven with W A S D (the original's way)  // milestone R: text from the system's TrueType fonts at the screen's pixel size (ui/ui.h)
 
     bool Load(const std::string& diskPath);
     bool Save(const std::string& diskPath) const;

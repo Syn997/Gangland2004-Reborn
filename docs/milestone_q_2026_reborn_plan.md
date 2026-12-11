@@ -489,8 +489,8 @@ vehicle (a car of yours selected), fixed. "Reborn today" is the state on 2026-12
 | F | Toggle Secondary Attack | yes (leaving the car: X, or F1 with the car selected) |
 | Q | Show Stamina (held: the men's stamina bars) | yes |
 | W A S D (men selected) | Turn selected men forward / left / back / right | **missing** (WASD scrolls) |
-| W A S D (car selected) | Drive the car yourself: accelerate, brake / reverse, steer | **missing** (cars only drive to a clicked point) |
-| E (car selected) | Toggle Rotation (Vehicle_ToggleFree) | **missing** |
+| W A S D (car selected) | Drive the car yourself: accelerate, brake / reverse, steer | yes, as a setting (below) |
+| E (car selected) | Toggle Rotation (Vehicle_ToggleFree) | yes: the view turns with the car you drive, or stays |
 | H | Camera to the main safehouse | yes (since today; pressed again: the next safehouse) |
 | M | Camera to the last action (the last event / message) | yes: the latest minimap alert |
 | V / B | Turn the camera 90 degrees clockwise / counter-clockwise | yes, eased (the clock test keys are Ctrl + T / N / B now) |
@@ -533,6 +533,18 @@ x 2). X (0x57090d) goes to the next of the three stocks that is not empty. The A
 Reborn: a click on a bullet row of the stock column picks it too; the men change magazines at once (Reborn loads a
 magazine at a time, the original takes each shot from the stock); used up, the family goes back to normal bullets
 with a message (the original leaves the men without ammunition). Saved with the family and the man.
+
+### Q.10 Driving yourself (done)
+
+The original drives a selected car with W A S D (its vehicle key group); players found it clumsy, so Reborn keeps the
+right click as the default and offers both: Settings > Interface > **Car driving: Click / W A S D keys**
+(settings.ini [Controls] CarDriving = click | keys). With the keys, the one selected car of yours with a driver
+(no men selected) goes by W / S (gas; brake, then reverse) and A / D (steering), the arrows too; the camera keeps it
+in the middle and E turns the view with it. The car uses its [Engine] values; the front (or rear) bumper must stay
+on ground people can walk - walls, trees and other cars stop it, and the crash costs health by the speed lost
+(the existing crash rules). People step aside; nobody is run over (a man right in front stops the car). A pressed
+key takes over from a clicked destination; a right click drives on as before.
+Test: `[Test] KeyDrive = throttle,steer,seconds; ...` after `Board = 1`.
 
 ## Q.11 Differences found frame by frame (planned)
 

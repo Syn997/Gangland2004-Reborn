@@ -219,6 +219,9 @@ struct Car {
     float exhaustDue = 0;           // milestone G.9: exhaust puffs owed (16 a second)
 
     bool HasDriver() const { return !wrecked && (traffic || npcDriver || !passengers.empty()); }
+    // milestone Q.10: driven with the keys this frame (TacticalMode sets it before World::Update, which clears it)
+    bool keyDriven = false;
+    float throttle = 0, steer = 0;   // -1..1: W / S, A / D
     // damage (gangland.exe reads [GameLogic] Armor / CollisionArmor 0x4d3540; smoke at [Visual] SmokePos, the fire
     // frames data/effect_textures/fire, fire.wav, the explosion 0x4d6aa0 with vehicle/explosion.wav; the crash and
     // skid sounds car_crash1-3 / car_wheels 0x4dfcd0). Reborn: 1000 hit points, burns 6 s, then explodes.
@@ -561,6 +564,9 @@ private:
         Agent* pedestrian = nullptr;
     };
     Obstacle FindObstacle(const Car& car, bool reverse);
+    /// Q.10: the car driven with the keys - gas, brake / reverse, steering; it stops at walls, cars and people.
+    void DriveByKeys(Car& car, float dt);
+    bool CarBlockedAt(const Car& car, const Vehicle& pose);
     /// True if `point` lies in the strip the car is about to drive through.
     bool CarPathHits(const Car& car, bool reverse, const Vec3& point, float clearance) const;
     bool CarPathHitsCar(const Car& car, bool reverse, const Car& other) const;

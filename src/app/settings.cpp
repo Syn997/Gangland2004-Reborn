@@ -67,6 +67,7 @@ bool Settings::Load(const std::string& diskPath) {
     hudScale = std::clamp(ini.GetFloat("interface", "hudscale", hudScale), 0.75f, 2.f);
     language = ToLower(Trim(ini.Get("interface", "language", language))) == "english" ? "english" : "auto";
     sharpText = ini.GetInt("interface", "sharptext", sharpText) != 0;
+    keyDriving = ToLower(Trim(ini.Get("controls", "cardriving", "click"))) == "keys";
     return true;
 }
 
@@ -97,6 +98,8 @@ bool Settings::Save(const std::string& diskPath) const {
         << "HudScale = " << hudScale << "\n"
         << "Language = " << language << "\n"
         << "SharpText = " << (sharpText ? 1 : 0) << "\n\n"
+        << "[Controls]\n"
+        << "CarDriving = " << (keyDriving ? "keys" : "click") << "\n\n"
         << "[Audio]\n"
         << "Music = " << musicVolume << "\n"
         << "Effects = " << effectsVolume << "\n";

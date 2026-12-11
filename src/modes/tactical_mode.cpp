@@ -531,6 +531,7 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
     mWorld.SetListener(ctx.camera.target, ctx.camera.yaw);   // the sounds are heard from where the camera looks
     probe::Mark("start");
     UpdateMarches();
+    UpdateKeyDriving(ctx, dt * scale);
     mWorld.Update(dt * scale);
     UpdateLeaders(ctx);
     probe::Mark("leaders");
@@ -901,6 +902,11 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
         if (ctrl && (key == SDLK_t || key == SDLK_n || key == SDLK_b)) return false;
         if (key == SDLK_x) {   // General_BulletType: normal / dum-dum / explosive bullets
             SetBulletPool(0, true);
+            return true;
+        }
+        if (key == SDLK_e && mKeyDrivenCar) {   // Vehicle_ToggleFree: the view turns with the car you drive, or stays
+            mCameraTurnsWithCar = !mCameraTurnsWithCar;
+            Say(mCameraTurnsWithCar ? Tr("The view turns with the car") : Tr("The view stays"));
             return true;
         }
         if (key == SDLK_F1 || key == SDLK_e) {   // Character_MedKit; F1 with a car selected: "All leave vehicle"

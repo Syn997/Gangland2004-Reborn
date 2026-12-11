@@ -188,6 +188,11 @@ void App::DrawSettings() {
         row();
     }
 
+    // milestone Q.10: cars driven by a right click (Reborn) or with W A S D (the original; the click works too)
+    if (mUi->Selector("Car driving", mSettings.keyDriving ? "W A S D keys" : "Click", x, y, w, rowH))
+        mSettings.keyDriving = !mSettings.keyDriving;
+    row();
+
     // --- audio
     heading("AUDIO");
     if (mUi->Slider("Music volume", mSettings.musicVolume, x, y, w, rowH)) GetAudio().SetMusicVolume(mSettings.musicVolume);

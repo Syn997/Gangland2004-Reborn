@@ -69,6 +69,7 @@ struct GameContext {
     bool fogOfWar = true;    // --no-fog-of-war (comparison captures: the original's camera saw more than Reborn's run)
     bool autopilot = true;   // automated tests: the chapter autopilot plays (--no-autopilot: comparison captures)
     bool debugOverlay = false;   // F11: Reborn's information bars on top of the original HUD
+    bool keyDriving = false;     // Settings "Car driving": W A S D drive the selected car (Q.10)
     /// Milestone P.2: how the buildings are shown this frame (for picking a building under the cursor).
     const BuildingVisibility* buildings = nullptr;
 };
@@ -97,6 +98,8 @@ public:
     virtual bool OwnsHud() const { return false; }
     /// False hands the keyboard camera controls to the mode.
     virtual bool CameraControlsEnabled() const { return true; }
+    /// True while W A S D / the arrows drive a car instead of scrolling (Q.10).
+    virtual bool KeysDriveCar() const { return false; }
     /// True while the mode plays its own music (the App then leaves the level's music alone).
     virtual bool OwnsMusic() const { return false; }
     /// Where the player's units are: a building one of them stands in is shown open

@@ -228,6 +228,12 @@ private:
     void SelectionGroupKey(GameContext& ctx, int group, RtsCamera& camera, bool define);
     /// Key X / a click on a bullet row (Q.10): the family's bullets; toggle = the next stock that is not empty.
     void SetBulletPool(int pool, bool toggle);
+    /// Q.10, Settings "Car driving: W A S D keys": the one selected car of yours with a driver goes by the keys
+    /// (the original's Vehicle_Up / Down / Left / Right) and the camera follows it; E turns the view with it.
+    void UpdateKeyDriving(GameContext& ctx, float dt);
+    bool KeysDriveCar() const override { return mKeyDrivenCar != 0; }
+    int mKeyDrivenCar = 0;
+    bool mCameraTurnsWithCar = false;
     /// The family stock a man's magazine came from (his bullet type for guns).
     int AmmoPoolOf(const Agent& a) const;
     std::array<std::vector<int>, 10> mGroups;
@@ -499,6 +505,10 @@ private:
         bool active = false, hasMove = false, run = false, board = false, hasDrive = false, unload = false;
         bool follow = false;
         bool steal = false;    // [Test] StealCar = 1: board the nearest car of the traffic instead of your own
+        // [Test] KeyDrive = throttle,steer,seconds; ... : after boarding, the keys as if held (Q.10 key driving)
+        std::vector<std::array<float, 3>> keyDrive;
+        float keyDriveFrom = -1;
+        size_t keyDrivePhase = 0;
         float widestGap = 0;  // the gang at most this far apart on the way (P.7)
         int carId = 0;         // the car the gang boards
         Vec3 moveTo, driveTo;

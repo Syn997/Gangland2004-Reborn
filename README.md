@@ -236,6 +236,8 @@ it first when something goes wrong.
 | Q (held) | the selected men's stamina |
 | X, or a click on a bullet row | bullets: normal / dum-dum (x 1.5 damage) / explosive (x 2), from the family's stock |
 | F1 with the car selected | everybody out of the car |
+| W A S D / arrows with your car selected | drive it yourself, the camera follows (Settings: Car driving "W A S D keys"; the right click still drives too) |
+| E while you drive | the view turns with the car / stays |
 | 0 - 9 / Ctrl + 0 - 9 | select a group (twice: look at it) / make the selected men that group |
 | M | camera to the last alert |
 | T | the telephone (your boss's jobs) |

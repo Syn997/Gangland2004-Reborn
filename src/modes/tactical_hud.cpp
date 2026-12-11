@@ -516,6 +516,59 @@ void TacticalMode::SetBulletPool(int pool, bool toggle) {
     Say(Tr(kNames[next]));
 }
 
+void TacticalMode::UpdateKeyDriving(GameContext& ctx, float dt) {
+    mKeyDrivenCar = 0;
+    // [Test] KeyDrive: the phases' keys as if held, the boarded car selected alone
+    const std::array<float, 3>* phase = nullptr;
+    if (ctx.automatedTest && mTest.active && mTest.step == TestStep::Drive && mTest.keyDrivePhase < mTest.keyDrive.size()) {
+        if (Car* car = mTest.carId ? mWorld.FindCar(mTest.carId) : nullptr) {
+            if (mTest.keyDriveFrom < 0) mTest.keyDriveFrom = mWorldTime;
+            while (mTest.keyDrivePhase < mTest.keyDrive.size() && mWorldTime - mTest.keyDriveFrom > mTest.keyDrive[mTest.keyDrivePhase][2]) {
+                mTest.keyDriveFrom += mTest.keyDrive[mTest.keyDrivePhase][2];
+                ++mTest.keyDrivePhase;
+                LogInfo("autotest: key driving phase %zu done: car at %.1f, %.1f, speed %.1f m/s, health %.0f", mTest.keyDrivePhase,
+                        car->vehicle.position.x, car->vehicle.position.z, car->vehicle.speed, car->health);
+            }
+            if (mTest.keyDrivePhase < mTest.keyDrive.size()) {
+                phase = &mTest.keyDrive[mTest.keyDrivePhase];
+                ClearSelection();
+                car->selected = true;
+            }
+        }
+    }
+    if ((!ctx.keyDriving && !phase) || DialogOpen()) return;
+    Car* driven = nullptr;
+    for (Car& c : mWorld.Cars()) {
+        if (!c.selected || c.wrecked || c.passengers.empty()) continue;
+        const Agent* driver = mWorld.FindAgent(c.passengers.front());
+        if (!driver || driver->team != Team::Player) continue;
+        if (driven) return;   // two cars: the keys scroll (a click drives them)
+        driven = &c;
+    }
+    if (!driven) return;
+    for (const Agent& a : mWorld.Agents())
+        if (a.selected && a.alive && !a.InVehicle() && a.team == Team::Player) return;   // men selected too: they come first
+    mKeyDrivenCar = driven->id;
+    const Uint8* keys = SDL_GetKeyboardState(nullptr);
+    const bool typing = (SDL_GetModState() & (KMOD_CTRL | KMOD_ALT)) != 0;
+    auto held = [&](SDL_Scancode a, SDL_Scancode b) { return !typing && (keys[a] || keys[b]); };
+    driven->keyDriven = true;
+    driven->throttle = (held(SDL_SCANCODE_W, SDL_SCANCODE_UP) ? 1.f : 0.f) - (held(SDL_SCANCODE_S, SDL_SCANCODE_DOWN) ? 1.f : 0.f);
+    driven->steer = (held(SDL_SCANCODE_A, SDL_SCANCODE_LEFT) ? 1.f : 0.f) - (held(SDL_SCANCODE_D, SDL_SCANCODE_RIGHT) ? 1.f : 0.f);
+    if (phase) {
+        driven->throttle = (*phase)[0];
+        driven->steer = (*phase)[1];
+    }
+    // the camera keeps the car in the middle (and, with E, looks the way it drives)
+    const Vehicle& v = driven->vehicle;
+    if (std::fabs(v.speed) > 0.3f || driven->throttle != 0) ctx.camera.LookAtMan(v.position);
+    if (mCameraTurnsWithCar && !ctx.camera.turning) {
+        const float wanted = v.yaw - kPi * 0.5f;   // the camera looks along -sin / -cos of its yaw; the car along +X of its own
+        float diff = std::remainder(wanted - ctx.camera.yaw, 2.f * kPi);
+        ctx.camera.yaw += diff * std::min(1.f, dt * 3.f);
+    }
+}
+
 void TacticalMode::SelectionGroupKey(GameContext& ctx, int group, RtsCamera& camera, bool define) {
     (void)ctx;
     std::vector<int>& ids = mGroups[(size_t)group];
