@@ -278,6 +278,7 @@ private:
     static bool Attackable(const Agent& target, bool attack);
     Agent* AgentUnderCursor(GameContext& ctx, int windowX, int windowY);
     void UnloadSelectedCars();
+    bool CarWithPassengersSelected();
     void DrawSelectionBox(GameContext& ctx);
     /// Reborn's information about a selected car (who is inside); the original HUD has no car panel.
     void DrawCarPanel(GameContext& ctx);
@@ -508,7 +509,8 @@ private:
 
     enum class TestStep { Walk, Board, Drive, Done };
     struct TestSequence {
-        bool active = false, hasMove = false, run = false, board = false, hasDrive = false, unload = false;
+        bool active = false, hasMove = false, run = false, board = false, hasDrive = false, unload = false,
+             selectCar = false;   // [Test] SelectCar = 1: the boarded car stays selected (for --key tests)
         bool follow = false;
         bool steal = false;    // [Test] StealCar = 1: board the nearest car of the traffic instead of your own
         // [Test] KeyDrive = throttle,steer,seconds; ... : after boarding, the keys as if held (Q.10 key driving)

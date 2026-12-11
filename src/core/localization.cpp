@@ -98,7 +98,7 @@ const std::vector<std::pair<const char*, const char*>>& RebornGerman() {
         {"parked - nobody inside", "geparkt - niemand drin"},
         {"driving", "f\xE4hrt"},
         {"waiting", "wartet"},
-        {"[F] Get out", "[F] Aussteigen"},
+        {"[%1] Get out", "[%1] Aussteigen"},
         {"Safehouse", "Unterschlupf"},
         {"Restaurant", "Restaurant"},
         {"Factory", "Fabrik"},

@@ -36,6 +36,7 @@ void TacticalMode::StartTestSequence(const IniFile& ini) {
     mTest.board = ini.GetInt("test", "board", 0) != 0;
     mTest.hasDrive = ParseXZ(ini.Get("test", "driveto"), mTest.driveTo);
     mTest.unload = ini.GetInt("test", "unload", 0) != 0;
+    mTest.selectCar = ini.GetInt("test", "selectcar", 0) != 0;
     mTest.follow = ini.GetInt("test", "followcamera", 0) != 0;
     mTest.steal = ini.GetInt("test", "stealcar", 0) != 0;
     for (const std::string& phase : SplitList(ini.Get("test", "keydrive"), ';')) {
@@ -93,6 +94,7 @@ void TacticalMode::UpdateTestSequence(GameContext& ctx) {
             LogInfo("autotest: %zu of %zu men in the %s (%s)", car->passengers.size(), gang.size(), car->vehicle.type->id.c_str(),
                     car->npcDriver ? "a stranger still at the wheel" : "no stranger at the wheel");
         if (mTest.hasDrive && car) mWorld.DriveTo(*car, mTest.driveTo);
+        if (mTest.selectCar && car) car->selected = true;
     } else if (mTest.step == TestStep::Drive && mTest.keyDrivePhase < mTest.keyDrive.size()) {
         // driving by the keys: UpdateKeyDriving reads the phases
     } else if (mTest.step == TestStep::Drive && car && car->routeIndex >= car->route.size() &&

@@ -730,7 +730,7 @@ void TacticalMode::DrawCarPanel(GameContext& ctx) {
                 ui.Text(small, "  " + a->name, x, row, {0.85f, 0.85f, 0.85f, 1});
                 row += 22;
             }
-        if (!car.passengers.empty()) ui.Text(small, Tr("[F] Get out"), x + 200, y + 2, {1, 0.85f, 0.4f, 1});
+        if (!car.passengers.empty()) ui.Text(small, TrF("[%1] Get out", {KeyName(BoundKey(KeyAction::Secondary))}), x + 200, y + 2, {1, 0.85f, 0.4f, 1});
         break;
     }
 }

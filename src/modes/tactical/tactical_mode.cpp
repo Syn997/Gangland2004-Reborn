@@ -918,8 +918,7 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
             return true;
         }
         if (key == SDLK_F1 || KeyIs(KeyAction::MedKit, key)) {   // Character_MedKit; F1 with a car selected: everybody out of the car
-            if (key == SDLK_F1 && std::any_of(mWorld.Cars().begin(), mWorld.Cars().end(),
-                                              [](const Car& c) { return c.selected && !c.passengers.empty(); }))
+            if (key == SDLK_F1 && CarWithPassengersSelected())
                 UnloadSelectedCars();
             else
                 HealSelected();
@@ -934,7 +933,12 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
             return true;
         }
         if ((key == SDLK_F4 && !(e.key.keysym.mod & KMOD_SHIFT)) || KeyIs(KeyAction::Secondary, key)) {   // Shift+F4: the helper layers
-            SecondarySelected();                                                       // F: Character_ToggleSecondaryAttack
+            // F: Character_ToggleSecondaryAttack; with a car selected that has people in it, they get out (the car's
+            // panel shows that key)
+            if (KeyIs(KeyAction::Secondary, key) && CarWithPassengersSelected())
+                UnloadSelectedCars();
+            else
+                SecondarySelected();
             return true;
         }
         if (KeyIs(KeyAction::Telephone, key)) {   // General_Telephone
@@ -971,7 +975,7 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
 
 std::string TacticalMode::HelpLine() const {
     return "Left click / drag: select  -  right click: move, attack, get in  -  double right click: run  -  "
-           "X: bullet type  -  F1 / E: medikit (with a car: get out)  -  F2 / R: reload  -  F3 / C: crouch  -  F4 / F: secondary attack  -  "
+           "X: bullet type  -  F1 / E: medikit (F1 with a car: get out)  -  F2 / R: reload  -  F3 / C: crouch  -  F4 / F: secondary attack (F with a car: get out)  -  "
            "Space: centre (held: drag the world)  -  Ctrl + right click: attack";
 }
 
@@ -1239,11 +1243,17 @@ void TacticalMode::UpdateMarches() {
     }
 }
 
+bool TacticalMode::CarWithPassengersSelected() {
+    return std::any_of(mWorld.Cars().begin(), mWorld.Cars().end(),
+                       [](const Car& c) { return c.selected && !c.passengers.empty(); });
+}
+
 void TacticalMode::UnloadSelectedCars() {
     for (Car& car : mWorld.Cars()) {
         if (!car.selected || car.passengers.empty()) continue;
         const std::vector<int> passengers = car.passengers;
         mWorld.Unload(car);
+        LogInfo("%zu out of the %s", passengers.size(), car.vehicle.type->id.c_str());
         car.selected = false;
         car.vehicle.speed = 0;   // they stop to get out
         for (int id : passengers)
