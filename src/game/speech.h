@@ -23,6 +23,21 @@
 //      33      ... an order to attack ("Anything for you boss...")      34  he gets a new weapon
 //      89 / 90 your boss: low on cash / no bullets left (hero types only)
 //      94      thrown out of a burning car (0x4dbc1a)                    95  out of breath (0x4acdad, 0x4ac8e0)
+//      11      one of your family comes through the door of your safehouse: "Hit the mattresses!" (0x578966)
+//      12 / 77 family.setautoattack on / off: the boss's "Shoot to kill!" / "Lay low." (message 0x2B, 0x4f4a80)
+//      15      a grown child near his father (0x499dbe, 10 m)           16 - 19 the Chief of Police: impatient,
+//              greets you (0x4bb20c), you refuse (0x49eae6), you pay (0x49eb51)
+//      21 / 29 a store manager when your men come to talk: a stranger's / your own (Reborn's moment)
+//      37 / 38 a man for hire offers himself / is hired (0x4bc117)       41 - 44 a hidden man is found (0x4cc82d)
+//      57 / 59 the priest starts the blessing / pronounces you man and wife (0x4966be / 0x4967ef)
+//      60      the wife goes home for a child (0x49b3f7)                 87  a beauty: no safehouse (0x4baafd)
+//      88      the fiancee asked for a child before the wedding (0x4badf9)
+//      47 / 93 a thief starts to steal / got something (0x4a4d95)      48  an infiltrator hides (0x48c95b)
+//      51 / 52 a bomber plants a bomb / his bomb brought the building down; 53 a businessman sits down in
+//              the office (0x4a368f); 54 a bazooka shot
+//      55      a hurt civilian when cops come to help                  62 / 63 a beauty: engaged / turned down
+//      64      a bomber in a burning car
+//      any     a script's charactercmd.talk / character.talk(family, character, event) (0x5838a0)
 // =====================================================================================================
 #pragma once
 
@@ -43,6 +58,12 @@ inline constexpr int kPayUp = 23, kTakeHalf = 24, kWontPay = 26, kWontSell = 27,
 inline constexpr int kWedding = 59;
 inline constexpr int kDontShoot = 25, kOrderTaken = 32, kAttackOrder = 33, kNewWeapon = 34, kLowOnCash = 89;
 inline constexpr int kNoAmmo = 90, kBurning = 94, kOutOfBreath = 95;
+inline constexpr int kMattresses = 11, kShootToKill = 12, kHiDad = 15, kChiefImpatient = 16, kChiefGreets = 17;
+inline constexpr int kChiefRefused = 18, kChiefPaid = 19, kStranger = 21, kHiBoss = 29, kWantsToJoin = 37, kHired = 38;
+inline constexpr int kBlessing = 57, kCandles = 60, kLayLow = 77, kNoSafehouse = 87, kMarryFirst = 88;
+inline constexpr int kStealing = 47, kSlipsBy = 48, kBombPlanted = 51, kBuildingDown = 52, kInOffice = 53;
+inline constexpr int kBazookaFired = 54, kStolen = 93, kCallsPolice = 55, kEngagedLine = 62, kTurnedDown = 63;
+inline constexpr int kNoAirBags = 64;
 }  // namespace speech
 
 class Speech {

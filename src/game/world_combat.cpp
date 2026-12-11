@@ -240,6 +240,7 @@ void World::UpdateStealth(Agent& a) {
     });
     if (!seen) {
         a.hidden = true;
+        Say(a, speech::kSlipsBy);   // the infiltrator: "They'll never notice the difference..." (48, 0x48c95b)
         LogInfo("%s hides", a.name.c_str());
     }
 }
@@ -486,6 +487,7 @@ void World::ThrowExplosive(Agent& shooter, Agent& target) {
     p.throwerId = shooter.id;
     p.weapon = &weapon;
     mProjectiles.push_back(p);
+    if (weapon.type == "BAZOOKA") Say(shooter, speech::kBazookaFired);   // "Badaboom!!" (54)
 }
 
 void World::UpdateProjectiles(float dt) {

@@ -150,6 +150,7 @@ void TacticalMode::UpdateBombs() {
                         if (stock) *stock -= kBombExplosives;
                         const Vec3 at = a->position + a->Facing() * 0.6f;
                         mWorld.PlaceTimeBomb(at, kBombSeconds, a, family, job.business);
+                        mWorld.Say(*a, speech::kBombPlanted);   // "He he he, it's gonna go boom!" (51)
                         LogInfo("bomb: %s planted a bomb at %s", a->name.c_str(), mEconomy.Businesses()[(size_t)job.business].Name().c_str());
                         if (a->team == Team::Player) Say(Tr("The bomb is ticking - 10 seconds!"));
                     }
@@ -197,7 +198,10 @@ void TacticalMode::BombExploded(const World::TimeBomb& bomb) {
     mEconomy.Destroy(b);
     mRuins.push_back({b.index, mWorldTime});
     LogInfo("bomb: %s is destroyed, %d killed inside", name.c_str(), killed);
-    if (planter && planter->alive && bomb.family != kNoFamily) mWorld.AddXp(*planter, 100.f);
+    if (planter && planter->alive && bomb.family != kNoFamily) {
+        mWorld.AddXp(*planter, 100.f);
+        mWorld.Say(*planter, speech::kBuildingDown);   // "Building go boom!" (52)
+    }
     if (owner == kPlayerFamily) Say(TrF("Your %1 was blown up!", {Tr(name)}));
     else if (bomb.family == kPlayerFamily) Say(TrF("%1 is destroyed", {Tr(name)}));
 }
@@ -213,6 +217,18 @@ void TacticalMode::DoorsInUse(const std::vector<Vec3>& doors, const std::vector<
             if (has[i] && !open[i] && std::fabs(a.position.x - doors[i].x) < kReach && std::fabs(a.position.z - doors[i].z) < kReach)
                 open[i] = 1;
     }
+}
+
+void TacticalMode::DoorOpened(int building, const Vec3& door) {
+    // 0x5788e0: one of your family coming through the door of your safehouse calls everybody to the mattresses
+    // (event 11; only the family's own types have lines for it)
+    if (std::find(mFamily.safehouses.begin(), mFamily.safehouses.end(), building) == mFamily.safehouses.end()) return;
+    constexpr float kReach = 1.4f;   // as DoorsInUse
+    for (const Agent& a : mWorld.Agents())
+        if (a.alive && !a.removed && !a.InVehicle() && a.team == Team::Player &&
+            std::fabs(a.position.x - door.x) < kReach && std::fabs(a.position.z - door.z) < kReach &&
+            mWorld.Say(a, speech::kMattresses, true))
+            return;
 }
 
 void TacticalMode::AppendRuins(std::vector<int>& out) const {

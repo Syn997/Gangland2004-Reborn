@@ -178,6 +178,7 @@ void TacticalMode::UpdateSpecials() {
             done = true;
             if (DistanceXZ(a->position, mOfficeJobs[i].chair) < 1.2f && !a->targetId) {
                 mWorld.SitDown(*a);
+                mWorld.Say(*a, speech::kInOffice, true);   // the businessman: "Keep the dough coming!" (53)
                 LogInfo("office: %s works in the office", a->name.c_str());
             }
         }

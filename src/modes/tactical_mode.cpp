@@ -975,6 +975,7 @@ void TacticalMode::GiveOrder(GameContext& ctx, int windowX, int windowY, bool ru
     if (Economy* economy = ActiveEconomy();
         !attack && economy && mFeatures.recruiting && clicked && economy->HiringAt(clicked->id)) {
         mHireAgent = clicked->id;
+        mWorld.Say(*clicked, speech::kWantsToJoin, true);   // he offers himself (37)
         return;
     }
     if (clicked && Attackable(*clicked, attack) && !units.empty()) {

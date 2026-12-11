@@ -230,12 +230,14 @@ void TacticalMode::ChiefAnswered(int visit, bool paid) {
     if (v.state != ChiefVisit::State::Waiting) return;
     if (paid && mFamily.money >= kTaxes) {   // 0x49ea90: paid - he goes home
         mFamily.money -= kTaxes;
+        if (const Agent* chief = mWorld.FindAgent(v.chiefId)) mWorld.Say(*chief, speech::kChiefPaid, true);   // 0x49eb51
         GetAudio().PlaySound(kCollectSound, 0.6f);
         LogInfo("police: family %d pays the Chief of Police $%d", v.family, kTaxes);
         ChiefGoHome(v);
         return;
     }
     // refused (or not enough money): wanted +1000 and the raid, 40 s here first
+    if (const Agent* chief = mWorld.FindAgent(v.chiefId)) mWorld.Say(*chief, speech::kChiefRefused, true);   // 0x49eae6
     mWorld.SetWanted(v.family, std::min(999.f, mWorld.Wanted(v.family) + kWantedRefused));
     LogInfo("police: family %d does not pay - wanted %.0f, the raid begins", v.family, mWorld.Wanted(v.family));
     v.target = v.safehouse;
@@ -283,6 +285,7 @@ void TacticalMode::UpdatePolice(GameContext& ctx) {
         } else if (DistanceXZ(a->position, chief->position) <= kTalkDistance) {
             mChiefDialog = mChiefTalkVisit;
             mChiefTalker = 0;
+            mWorld.Say(*chief, speech::kChiefGreets, true);   // "... a little gold for your old friend O'Hara?" (0x4bb20c)
             LogInfo("police: you talk to the Chief of Police");
         }
     }
@@ -341,12 +344,14 @@ void TacticalMode::UpdatePolice(GameContext& ctx) {
                 if (v.family == kPlayerFamily && mFamily.bossMode == BossMode::NoBoss) {
                     GetAudio().PlaySound(kPoliceSound, 0.8f);
                     Say(OriginalText(text::kChiefImpatient));
+                    mWorld.Say(*chief, speech::kChiefImpatient, true);   // "I want my damn money! Now!!!" (16)
                 }
             }
             if (mWorldTime > v.deadline) {
                 // nobody paid: a player's family without a boss above it is raided, everybody else let off
                 const bool raid = v.family == kPlayerFamily && mFamily.bossMode == BossMode::NoBoss;
                 if (raid) {
+                    mWorld.Say(*chief, speech::kChiefRefused, true);
                     mWorld.SetWanted(v.family, std::min(999.f, mWorld.Wanted(v.family) + kWantedRefused));
                     LogInfo("police: nobody talked to the Chief of Police - wanted %.0f, the raid begins", mWorld.Wanted(v.family));
                     v.target = v.safehouse;

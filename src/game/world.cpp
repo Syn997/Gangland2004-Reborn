@@ -378,6 +378,16 @@ bool World::Say(const Agent& speaker, int event, bool forPlayer) {
     return mSpeech.Say(speaker, event, forPlayer || speaker.team == Team::Player, mListener, mClock);
 }
 
+void World::SetAutoAttack(int family, bool on) {
+    if (on) mNoAutoAttack.erase(family);
+    else mNoAutoAttack.insert(family);
+    for (const Agent& a : mAgents)
+        if (a.alive && a.team == Team::Player && FamilyRelations::CombatFamily(a) == family) {
+            BossSays(on ? speech::kShootToKill : speech::kLayLow);
+            break;
+        }
+}
+
 bool World::BossSays(int event) {
     for (const Agent& a : mAgents)
         if (a.alive && a.team == Team::Player && !a.InVehicle() && mSpeech.HasLine(a, event)) return Say(a, event, true);
@@ -443,7 +453,7 @@ void World::DamageCar(Car& car, float amount, Agent* by) {
     Unload(car);
     for (int id : riders)
         if (Agent* a = FindAgent(id); a && a->alive) {   // they get out singed, screaming (0x4dbb00: 94)
-            Say(*a, speech::kBurning);
+            if (!Say(*a, speech::kNoAirBags)) Say(*a, speech::kBurning);   // a bomber: "There go my wheels!" (64)
             Damage(*a, 30.f, by);
         }
     PlaySoundAt("data/sound/vehicle/fire.wav", car.vehicle.position, SoundKind::Attack, 1.f, false);

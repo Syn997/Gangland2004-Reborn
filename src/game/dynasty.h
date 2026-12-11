@@ -160,6 +160,12 @@ public:
     /// A child was born / grew up (the game mode adds the grown one to the gang).
     std::function<void(Agent& grown)> onGrownUp;
 
+    /// The family has a safehouse to live in (a beauty listens only then, 0x4baaa5).
+    bool HasHome(const FamilyView& family) {
+        Vec3 spot;
+        return HomeSpot(family, spot);
+    }
+
     void Write(SaveWriter& out, const std::string& section = "Dynasty") const;
     void Read(const IniFile& save, const std::string& section = "Dynasty");
 

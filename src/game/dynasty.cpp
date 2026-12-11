@@ -186,6 +186,7 @@ std::string Dynasty::StartChild(const FamilyView& family) {
     if (!mChildren.empty() || leaders >= kMaxLeaders) return "You already have a child to look after.";
     if (!HomeSpot(family, mHome)) return "You need a safehouse for your family.";
     // FUN_0049b3c0: she walks to the safehouse, the sequence starts at state 0
+    mWorld->Say(*wife, speech::kCandles, true);   // "Light up the candles, honey..." (0x49b3f7)
     mChildPhase = 0;
     wife->invulnerable = true;   // spouse +0x200 >= 0: she takes no damage (FUN_0049b540)
     mWorld->MoveTo(*wife, mHome, false);
@@ -251,6 +252,13 @@ void Dynasty::Update(float time, const FamilyView& family) {
     UpdateWedding(time, family);
     UpdateChild(time, family);
     UpdateHousehold(time, family);
+    // grown children greet their father when they stand within 10 m of him (0x499db8, [0x66e8bc]; the line's
+    // MinInterval of 10 s keeps it rare)
+    if (const Agent* capo = mWorld->FindAgent(family.capoId); Alive(capo))
+        for (int id : mGrown)
+            if (Agent* c = mWorld->FindAgent(id); Alive(c) && !c->IsMoving() && c->targetId == 0 &&
+                                                   DistanceXZ(c->position, capo->position) < 10.f)
+                mWorld->Say(*c, speech::kHiDad, true);
 }
 
 void Dynasty::UpdateWedding(float time, const FamilyView& family) {
@@ -271,7 +279,7 @@ void Dynasty::UpdateWedding(float time, const FamilyView& family) {
             Face(*bride, priest->position);
             Face(*priest, (capo->position + bride->position) * 0.5f);
             mWorld->PlayOnce(*priest, "bless");
-            mWorld->Say(*priest, speech::kWedding, true);
+            mWorld->Say(*priest, speech::kBlessing, true);   // FUN_004964b0: 57 as he starts (0x4966be)
             mCeremonyStarted = time;
             mWeddingPhase = 2;
             LogInfo("dynasty: the priest blesses the couple");
@@ -288,6 +296,7 @@ void Dynasty::UpdateWedding(float time, const FamilyView& family) {
                     DistanceXZ(capo->position, priest->position) < kCeremonyDistance &&
                     DistanceXZ(bride->position, priest->position) < kCeremonyDistance;
     if (ok) {
+        mWorld->Say(*priest, speech::kWedding, true);   // 59 when they are married (0x4967ef)
         mMarried = true;
         bride->name = "Wife";
         LogInfo("dynasty: married");

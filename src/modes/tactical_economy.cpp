@@ -141,6 +141,8 @@ void TacticalMode::UpdateEconomy(GameContext& ctx, float dt) {
         } else if (unitsNear(*m, kDealDistance)) {
             mDealBusiness = mPendingDeal;
             mPendingDeal = -1;
+            // he greets the men: your own manager his boss (29), anybody else's the strangers (21)
+            mWorld.Say(*m, businesses[mDealBusiness].owner == kPlayerFamily ? speech::kHiBoss : speech::kStranger, true);
             for (int id : mDealUnits)
                 if (Agent* a = mWorld.FindAgent(id); a && DistanceXZ(a->position, m->position) < kDealDistance + 2.f) {
                     a->path.clear();
@@ -429,7 +431,10 @@ void TacticalMode::UpdateThieves() {
             continue;
         }
         if (a.stealSince == -2 || a.IsMoving()) continue;   // done here / still walking
-        if (a.stealSince < 0) a.stealSince = mWorldTime;
+        if (a.stealSince < 0) {
+            a.stealSince = mWorldTime;
+            mWorld.Say(a, speech::kStealing);   // "It's all mine..." (47)
+        }
         if (mWorldTime - a.stealSince < goods::kStealSeconds) continue;
         a.stealSince = -2;
         Family* victim = mFamilySystem.Find(b->owner);
@@ -452,6 +457,7 @@ void TacticalMode::UpdateThieves() {
         if (liquor > 0) Say(OriginalFormat(text::kStoleLiquor, {std::to_string(liquor)}));
         if (ammo > 0) Say(OriginalFormat(text::kStoleAmmo, {std::to_string(ammo)}));
         if (liquor == 0 && ammo == 0) Say(OriginalText(text::kNothingToSteal));
+        else mWorld.Say(a, speech::kStolen, true);   // "There you go!" (93, 0x4a4d95)
     }
 }
 
@@ -635,6 +641,7 @@ void TacticalMode::DrawHireDialog(GameContext& ctx) {
         recruit->selected = true;
         recruit->name = name;
         mPlayerIds.push_back(recruit->id);
+        mWorld.Say(*recruit, speech::kHired, true);   // 0x4bc117: the hire dialog's Accept
         GetAudio().PlaySound(kCollectSound, 0.6f);
         Say(TrF("%1 joins your gang", {Tr(name)}));
         mHireAgent = 0;

@@ -94,6 +94,7 @@ public:
     /// Your goods or ammunition were stolen (a rival's THIEF): the skirmish counts it for the Hall of Shame.
     virtual void ResourcesLost(int amount) { (void)amount; }
     void DoorsInUse(const std::vector<Vec3>& doors, const std::vector<uint8_t>& has, std::vector<uint8_t>& open) const override;
+    void DoorOpened(int building, const Vec3& door) override;
 
 protected:
     /// The HUD's layout (valid while drawing the HUD): dialogs of derived modes draw with it.

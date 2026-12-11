@@ -463,7 +463,8 @@ public:
     int AddPack(const Vec3& at, const std::array<int, 6>& contents, int money, const std::string& model = "",
                 const std::string& script = "", const std::string& scriptArg = "");
     /// family.setautoattack (0x5862a0): false - the family's men do not pick fights by themselves.
-    void SetAutoAttack(int family, bool on) { if (on) mNoAutoAttack.erase(family); else mNoAutoAttack.insert(family); }
+    /// Message 0x2B (0x4f4a80): the family's boss says "Shoot to kill!" (12) or "Lay low." (77).
+    void SetAutoAttack(int family, bool on);
     bool AutoAttack(int family) const { return mNoAutoAttack.count(family) == 0; }
     /// How fast he walks or runs now (walk / run / limp speed of his type), without a group's pace (P.7).
     float BaseMoveSpeed(const Agent& agent) const;

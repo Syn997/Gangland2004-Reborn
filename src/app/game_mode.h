@@ -110,6 +110,8 @@ public:
     virtual void DoorsInUse(const std::vector<Vec3>& doors, const std::vector<uint8_t>& has, std::vector<uint8_t>& open) const {
         (void)doors; (void)has; (void)open;
     }
+    /// The street door of building `building` (at `door`) has just opened (Q.6: who came through may speak).
+    virtual void DoorOpened(int building, const Vec3& door) { (void)building; (void)door; }
 
     // --- saving (see game/save_game.h). A mode that can be saved restores itself in Start() from
     //     ctx.restore, which holds everything it wrote in WriteSave().

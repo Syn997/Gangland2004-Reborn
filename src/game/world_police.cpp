@@ -94,7 +94,8 @@ void World::ReportCrime(Agent& offender, Agent& victim, float wanted, bool hurt)
         return;
     }
     if (!hurt) return;
-    // a civilian hurt: cops who see it step in
+    // a civilian hurt: cops who see it step in (and he calls for them, event 55)
+    bool helped = false;
     mGrid.ForEachNear(offender.position.x, offender.position.z, kWitnessRadius, [&](Agent& cop) {
         if (!cop.police || !cop.alive || cop.targetId) return;
         const float range = cop.type->Stats().visualRange;
@@ -102,8 +103,12 @@ void World::ReportCrime(Agent& offender, Agent& victim, float wanted, bool hurt)
                                   mNav.LineOfSight(cop.position, offender.position);
         const bool seesVictim = DistanceXZ(cop.position, victim.position) <= range &&
                                 mNav.LineOfSight(cop.position, victim.position);
-        if (seesOffender || seesVictim) PoliceEngage(cop, offender);
+        if (seesOffender || seesVictim) {
+            PoliceEngage(cop, offender);
+            helped = true;
+        }
     });
+    if (helped && victim.alive && victim.health > 0) Say(victim, speech::kCallsPolice);
 }
 
 void World::UpdatePolice(Agent& cop, float dt) {

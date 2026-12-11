@@ -450,6 +450,8 @@ void App::UpdateBuildingViews() {
         mMode->DoorsInUse(mDoorPoints, mDoorHas, open);
         if (open.size() == mDoorsOpen.size()) {
             for (size_t i = 0; i < open.size(); ++i)
+                if (open[i] && !mDoorsOpen[i]) mMode->DoorOpened((int)i, mDoorPoints[i]);
+            for (size_t i = 0; i < open.size(); ++i)
                 if (open[i] != mDoorsOpen[i] && DistanceXZ(mDoorPoints[i], mCamera.target) < 25.f)
                     GetAudio().PlaySoundAt(open[i] ? "data/sound/fx/dooropening.wav" : "data/sound/fx/doorclosing.wav",
                                            mDoorPoints[i].x, mDoorPoints[i].y, mDoorPoints[i].z, SoundKind::Door);   // 0x578b28: kind 0

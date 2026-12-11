@@ -1315,8 +1315,13 @@ int FamilySetAlliedBossScript(lua_State* L) {
 }
 
 int CmdTalk(lua_State* L) {
-    // charactercmd.talk(family, character, ?): he speaks to you (Reborn: his greeting)
-    if (Agent* a = UnitArg(L, 2)) W(L).Say(*a, speech::kBossGreets);
+    // charactercmd.talk / character.talk(family, character, event[, listener]) (0x583890 / 0x583990 -> 0x5838a0):
+    // he says speech event `event` (data/text/speech/NN.ini; (int) of the number); without one his greeting
+    if (Agent* a = UnitArg(L, 2)) {
+        const int event = lua_isnumber(L, 3) ? (int)lua_tonumber(L, 3) : speech::kBossGreets;
+        LogInfo("script: %s says speech event %d", a->name.c_str(), event);
+        W(L).Say(*a, event, true);
+    }
     return 0;
 }
 
@@ -1703,7 +1708,7 @@ void OriginalApi::Register(lua_State* L, OriginalRuntime& runtime) {
         {"buildingcmd", "hirecop", CmdHireCop}, {"building", "addbuildingmarker", BldAddBuildingMarker},
         {"building", "removebuildingmarker", BldRemoveBuildingMarker}, {"building", "worldtobuilding", BldWorldToBuilding},
         {"character", "ismafioso", CharIsMafioso}, {"family", "setalliedbossscript", FamilySetAlliedBossScript},
-        {"charactercmd", "talk", CmdTalk}, {"fw", "addspkey", FwAddSpKey}, {"fw", "getspkey", FwGetSpKey},
+        {"charactercmd", "talk", CmdTalk}, {"character", "talk", CmdTalk}, {"fw", "addspkey", FwAddSpKey}, {"fw", "getspkey", FwGetSpKey},
         {"fw", "deletespkey", FwDeleteSpKey},
         {"character", "getstate", CharGetState}, {"character", "gethitpoints", CharGetHitPoints},
         {"character", "isinstealthmode", CharIsInStealthMode}, {"charactercmd", "heal", CmdHeal},

@@ -379,6 +379,30 @@ occlusion by buildings.
   The minute's sound log counts them ("behind buildings": about one in six in chapter 1's town).
 * Regression as before, without errors.
 
+**Q.6 second part, the remaining speech (2026-12-11):**
+
+* **Scripts:** `charactercmd.talk` / `character.talk(family, character, event[, listener])` (0x583890 / 0x583990
+  -> 0x5838a0) pass the speech event as the third argument - Reborn always played the greeting. All events the
+  scripts ask for (favours, contracts, the family's lines) now play, logged as "says speech event N".
+* **From the exe:** 11 a man of yours comes through the door of your safehouse (0x5788e0, the door's message; new
+  `GameMode::DoorOpened`); 12 / 77 `family.setautoattack` on / off is message 0x2B (0x56eab0 -> 0x4f4a80), the
+  boss says "Shoot to kill!" / "Lay low."; 15 grown children near their father (10 m); 16-19 the Chief of
+  Police (impatient, greets, refused or ignored, paid); 37 / 38 a man for hire offers himself / is hired; 57
+  the priest begins the blessing and 59 now when you are married (Reborn had 59 at the start; 0x4966be /
+  0x4967ef); 60 the wife goes home for a child; 87 a beauty does not listen without a safehouse (0x4baaa5 asks
+  for the family's safehouse, 0x4f6520 - now also in Reborn); 88 the fiancee asked for a child before the
+  wedding. 41-44 (a hidden man found) were already there.
+* **Reborn's moments** (the exe raises them where Reborn has no such state, or through tables not read yet): 21 /
+  29 a store manager greets your men (a stranger's / your own), 47 / 93 a thief steals / got something, 48 an
+  infiltrator hides, 51 / 52 a bomber plants a bomb / it brought the building down, 53 a businessman sits down in
+  the office, 54 a bazooka shot, 55 a hurt civilian when cops come, 62 / 63 a beauty engaged / turned down, 64 a
+  bomber in a burning car.
+* **Still not raised:** 9 / 10 and 35 / 36 (the boss hierarchy's errands, 0x4a5f90 / 0x4a5ff0), 13 / 14 (your man's
+  demand before the manager answers - needs a queue so the two do not talk at once), 40 / 86 (favours: no favour
+  system in Reborn), 91 / 92 (a bouncer spots a boss / leader), 65 / 66, the news vendors 71-82 - unless a script
+  asks for them. The F5 hold-fire toggle of the function bar (per man, Character+0x191) is not in Reborn either;
+  its slot has Reborn's target button.
+
 ## Order
 
 Q.0 harness → Q.1 bugs → Q.2 Classic → Q.3 Modern → Q.5 interface (with ultrawide) → Q.4 motion → Q.6 sound.

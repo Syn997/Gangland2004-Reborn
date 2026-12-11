@@ -80,6 +80,11 @@ bool TacticalMode::DynastyOrder(Agent* clicked, const std::vector<Agent*>& units
     const bool beauty = mDynasty.BeautyOf(clicked->id) != nullptr;
     const bool priest = ToUpper(clicked->type->Id()) == "PRIEST" && !mDynasty.Married() && mDynasty.SpouseId() != 0;
     const bool wife = mDynasty.IsSpouse(clicked->id) && mDynasty.Married();
+    if (!beauty && !priest && !wife && mDynasty.IsSpouse(clicked->id) && clicked->alive) {
+        mWorld.Say(*clicked, speech::kMarryFirst, true);   // the fiancee: "Marry me first, baby" (0x4badf9)
+        Say("Marry her in the church first");
+        return true;
+    }
     if (!beauty && !priest && !wife) return false;
     if (!capo) {
         Say("Only your capo can do that - select him");
@@ -149,8 +154,14 @@ void TacticalMode::UpdateDynasty(GameContext& ctx) {
             capo->path.clear();
             capo->pathIndex = 0;
             capo->yaw = std::atan2(-(her->position.x - capo->position.x), -(her->position.z - capo->position.z));
-            mProposalBeauty = mPendingBeauty;
-            mProposalOpenedAt = mTime;
+            if (!mDynasty.HasHome(DynastyView())) {
+                // 0x4baaa5: without a safehouse she will not listen ("Get a safehouse first Valentino!", 87)
+                mWorld.Say(*her, speech::kNoSafehouse, true);
+                Say("She wants a man with a safehouse");
+            } else {
+                mProposalBeauty = mPendingBeauty;
+                mProposalOpenedAt = mTime;
+            }
             mPendingBeauty = 0;
         } else if (!capo->IsMoving()) {
             mWorld.MoveTo(*capo, her->position, false);
@@ -195,12 +206,14 @@ void TacticalMode::UpdateDynasty(GameContext& ctx) {
 }
 
 void TacticalMode::AcceptProposal() {
+    const int beautyId = mProposalBeauty;
     const std::string why = mDynasty.Engage(mProposalBeauty, DynastyView());
     if (!why.empty()) {
         Say(why);
         if (why != "Not enough money.") mProposalBeauty = 0;
         return;
     }
+    if (const Agent* her = mWorld.FindAgent(beautyId)) mWorld.Say(*her, speech::kEngagedLine, true);   // 62
     mProposalBeauty = 0;
 }
 
@@ -225,7 +238,10 @@ void TacticalMode::DrawProposal(GameContext& ctx) {
         }
         AcceptProposal();
     } else if (clicked == 1) {
-        if (Agent* h = mWorld.FindAgent(mProposalBeauty)) h->stationary = false;
+        if (Agent* h = mWorld.FindAgent(mProposalBeauty)) {
+            h->stationary = false;
+            mWorld.Say(*h, speech::kTurnedDown, true);   // "Are YOU rejecting ME!!" (63)
+        }
         mProposalBeauty = 0;
     }
 }
