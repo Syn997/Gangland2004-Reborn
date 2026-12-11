@@ -63,6 +63,15 @@ struct RtsCamera {
         target += rightDir * right + forwardDir * forward;
         ClampToBounds();
     }
+    /// Centres the view on what stands at `ground`: the original's own camera moves (a man focused, a minimap click;
+    /// gangland.exe 0x570452 / 0x570a50 / 0x570aae) aim at the point 1 m above it while the eye keeps its height, so
+    /// the ground in the middle of the screen lies a little beyond him (milestone Q.2, measured: ~75 px at 1200).
+    /// The scripts' ui.lookat aims at the ground itself (target = the point).
+    void LookAtMan(const Vec3& ground) {
+        const Vec3 forwardDir(-std::sin(yaw), 0, -std::cos(yaw));
+        target = Vec3(ground.x, 0, ground.z) + forwardDir * (1.f / std::tan(std::max(pitch, 0.1f)));
+        ClampToBounds();
+    }
     /// factor < 1 zooms in.
     void Zoom(float factor) { distance = std::clamp(distance * factor, minDistance, maxDistance); }
     void Rotate(float deltaYaw, float deltaPitch) {

@@ -302,7 +302,7 @@ void TacticalMode::HandleHudActions(GameContext& ctx, const HudActions& actions)
         if (Agent* a = mWorld.FindAgent(actions.select->id); a && !a->busy) {
             ClearSelection();
             a->selected = true;
-            if (actions.focus) ctx.camera.target = a->position;   // double click: look at him
+            if (actions.focus) ctx.camera.LookAtMan(a->position);   // double click: look at him
         }
     }
     switch (actions.function) {
@@ -319,8 +319,7 @@ void TacticalMode::HandleHudActions(GameContext& ctx, const HudActions& actions)
     if (actions.minimapClicked) {   // the camera looks there
         Vec3 there;
         if (mMinimap.ToWorld(actions.minimapU, actions.minimapV, there)) {
-            ctx.camera.target = there;
-            ctx.camera.ClampToBounds();
+            ctx.camera.LookAtMan(there);
         }
     }
     if (actions.bossClicked) HudBossClicked();

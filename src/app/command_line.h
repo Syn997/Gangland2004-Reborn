@@ -86,6 +86,7 @@ struct AppOptions {
     std::string weather;        // --weather clear|fog|rain (milestone G.10)
     std::string testMouse;   // --mouse x,y: the cursor rests there (window pixels) during the test, no click
     std::vector<std::string> shotKeys;   // "seconds:KeyName"
+    bool noAutopilot = false;   // --no-autopilot: nobody plays the chapter in the test run (Q.0 captures)
     std::string shotPan;   // --pan right,forward[@seconds]: moves the camera in metres (comparison scenes, Q.0)
 
     bool AutomatedTest() const { return !shotPath.empty(); }

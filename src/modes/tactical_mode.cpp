@@ -805,7 +805,7 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
     case SDL_KEYDOWN:
         if (e.key.keysym.sym == SDLK_SPACE) {
             Vec3 centre;
-            if (SelectionCentre(centre)) ctx.camera.target = centre;
+            if (SelectionCentre(centre)) ctx.camera.LookAtMan(centre);
             return true;
         }
         if (e.key.keysym.sym == SDLK_f || e.key.keysym.sym == SDLK_x) {   // get out of the selected car

@@ -84,6 +84,20 @@ switch ($cmd) {
         $folder = if ($a) { $a } else { 'G:\gangland\GangLand' }
         $p = Start-Process -FilePath (Join-Path $folder 'gangland.exe') -WorkingDirectory $folder -PassThru
         Set-Content $pidFile $p.Id
+        # after a 'stop' (a forced close) the game first asks whether to pick another renderer: answer Nein
+        for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 250
+            $p.Refresh()
+            if ($p.MainWindowHandle -eq [IntPtr]::Zero) { continue }
+            $r = Get-ClientSize $p.MainWindowHandle
+            if ($r.R -ge 1000) { break }   # the game's own window
+            [GlDrive]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+            Start-Sleep -Milliseconds 200
+            [GlDrive]::keybd_event(0x4E, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80
+            [GlDrive]::keybd_event(0x4E, 0, 2, [IntPtr]::Zero)
+            "answered the renderer question with Nein"
+            break
+        }
         "started gangland.exe ($($p.Id))"
     }
     'shot' {

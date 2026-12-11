@@ -39,7 +39,7 @@ bool ConquestMode::Start(GameContext& ctx) {
     mContext = &ctx;
     if (!TacticalMode::Start(ctx)) return false;
     if (!ActiveEconomy()) SetFeature(ctx, "economy", true);   // the scripts deal with businesses
-    mTestRun = ctx.automatedTest;
+    mTestRun = ctx.automatedTest && ctx.autopilot;
     if (mTestRun) mTestKillBossesAt = ctx.scenario.ini.GetFloat("test", "killbosses", -1);
     const IniFile& ini = ctx.scenario.ini;
 
@@ -578,7 +578,7 @@ void ConquestMode::AdoptPlayerUnits(GameContext& ctx) {
             std::find(mPlayerIds.begin(), mPlayerIds.end(), a.id) == mPlayerIds.end()) {
             mPlayerIds.push_back(a.id);
             if (first) {
-                ctx.camera.target = a.position;
+                ctx.camera.LookAtMan(a.position);
                 first = false;
             }
         }

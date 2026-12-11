@@ -8,6 +8,7 @@
 #include "core/vfs.h"
 #include "formats/mmo_model.h"
 #include "game/city_builder.h"
+#include "render/lighting.h"
 
 #include <algorithm>
 #include <cmath>
@@ -57,7 +58,11 @@ bool Level::Load(const std::string& levelIniPath) {
     LogInfo("Level '%s': %s, %dx%d tiles", mName.c_str(), tileMap.c_str(), mMap.width, mMap.height);
 
     mCatalog.Load(mIni.Get("tileobjects", "groundarea"), mIni.Get("tileobjects", "streetaccessoriesarea"));
-    mStartHour = mIni.GetFloat("environment", "starthour", 12.f);
+    // the hour the player takes over: the original simulates [Startup] SimulationSteps (default 300) steps of 100 ms
+    // before (gangland.exe 0x5b1662 / 0x56d238), and its clock runs a game hour in 30 s (0x4efce0: steps x ms x
+    // 0.024 / 720) - chapter 1 (StartHour 9) opens at 10:00 (milestone Q.2, measured on its colours)
+    mStartHour = mIni.GetFloat("environment", "starthour", 12.f) +
+                 (float)std::max(16, mIni.GetInt("startup", "simulationsteps", 300)) * 0.1f * kOriginalClockSpeed;
     mDayMusic = mIni.Get("sound", "daymusic");
     mNightMusic = mIni.Get("sound", "nightmusic");
     if (!mDaylight.Load(mIni.Get("environment", "daylightvalues", kDefaultDaylight)))

@@ -67,6 +67,9 @@ bool IsNight(float hour);
 /// Wraps any hour into 0..24.
 float WrapHour(float hour);
 
+/// The original's clock in a level: a game hour every 30 s (gangland.exe 0x4efce0), in game hours per real second.
+inline constexpr float kOriginalClockSpeed = 1.f / 30.f;
+
 /// `skyColor` is the level's daylight colour at `hour` (0..1 per channel).
 Lighting ComputeLighting(const Vec3& skyColor, float hour);
 

@@ -195,6 +195,7 @@ private:
         float opacity = 1.f;                        // alpha multiplier (the shop light)
         bool lampLit = false;                       // a lamp post's lit parts (true) or its dark head
         float lampSwitch = -1;                      // >= 0: a lamp post's part, shown as LampLit says
+        bool classicOnly = false;                   // drawn in Classic only (a lamp's dark drop_shadow blob)
         Vec3 centre;                                // bounding sphere in the world (frustum culling, milestone 9.6)
         float radius = 1e6f;
     };

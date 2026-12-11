@@ -4,6 +4,7 @@
 #include "core/localization.h"
 #include "core/log.h"
 #include "core/strings.h"
+#include "render/lighting.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -145,6 +146,8 @@ Scenario MakeChapterScenario(const std::string& levelIniPath, const std::string&
     if (setup.empty() && skirmish) setup = kDefaultMapSetup;   // gangland.exe's default (0x694... stdsetup.lua)
     // everything comes from the player's files; Reborn only says which of its modes runs them
     std::string text = "[Scenario]\nType = conquest\nLevel = " + levelIniPath + "\n";
+    // the original's clock runs in its levels: day and night come and go (a game hour in 30 s)
+    text += "TimeSpeed = " + std::to_string(kOriginalClockSpeed) + "\n";
     text += "Name = " + info.Get("lobby", "name", levelIniPath) + "\n";
     text += "[Units]\nPlayer = NONE\nCivilians = " + std::to_string(info.GetInt("logic", "numcivilians", 45)) +
             "\nTraffic = " + std::to_string(info.GetInt("logic", "numvehicles", 6)) + "\n";

@@ -296,6 +296,7 @@ GameContext App::Context() {
     if (mOptions.difficulty >= 0) ctx.difficulty = mOptions.difficulty;
     ctx.hudScale = mSettings.hudScale;
     ctx.debugOverlay = mDebugOverlay;
+    ctx.autopilot = !mOptions.noAutopilot;
     ctx.buildings = &mBuildingViews;
     return ctx;
 }
@@ -389,7 +390,8 @@ bool App::FinishLoading() {
     if (mRestorePending) {   // time of day and camera as they were saved
         mRestorePending = false;
         mClock.hour = mRestoreData.GetFloat("save", "hour", mClock.hour);
-        mClock.speed = mRestoreData.GetFloat("save", "clockspeed", mClock.speed);
+        // the original's levels always run their clock (saves before milestone Q.2 kept it stopped)
+        if (mScenario.chapter.empty()) mClock.speed = mRestoreData.GetFloat("save", "clockspeed", mClock.speed);
         mClock.day = mRestoreData.GetInt("save", "day", mClock.day);
         CameraStart camera;
         if (ParseCameraStart(mRestoreData.Get("save", "camera"), camera)) applyCamera(camera);
@@ -556,6 +558,9 @@ namespace {
 // 1600 x 1200, tools/compare, 2026-12-11): the start picture, and the wheel's farthest (1.72 x more) and nearest
 // (1.9 x less) views all match. Reborn keeps that vertical view at every aspect, so wide screens see more to the
 // sides and nothing is cut off at the top and bottom.
+// (The same call puts the eye 22 m up - 30 m is the camera's constructor default, 0x60d4e0. How the original's
+// projection turns zoom into the picture is not traced yet; with 30 m the measured scales above match, and renders
+// at 22 and 30 m could not be told apart against the original's frame, so Reborn keeps 30 m.)
 constexpr float kOriginalEyeHeight = 30.f;
 constexpr float kOriginalStartZoom = 0.3f, kOriginalStartPitch = 0.8f;
 // The original's start view looks along the streets with north up; in Reborn's axes that is a quarter turn.

@@ -113,6 +113,35 @@ Found on the way (for Q.2 / later):
 
 Acceptance: day scenes within +-10 % of the reference saturation, warmth and contrast, night scenes within +-15 %.
 
+**Q.2 progress (2026-12-11)** - measured against the running original (tools/compare):
+
+* **Light level:** the global ambient of Direct3D is only ever set to black (rendererd3d.dll 0x10008af2); the sun is
+  one light with diffuse = colour x 0.5 x strength and its own ambient = colour x 0.5. The original still comes out
+  **1.25 x** Reborn's plain sum: shade, facades turned from the sun, sunlit pavement and trees alike (frame without
+  sun: light / texture ratios). Classic multiplies sun and ambient by 1.25. Classic's mean luminance error is now
+  1.7 levels (was 8.4); at 11:45, with normal shadows, shaded pavement matches (66 / 67) and sunlit pavement is
+  within 5 % (126 / 118).
+* **Clock:** the original's levels always run: 1 game hour per 30 s (object 0x6aff88: steps x ms x 0.024 / 720).
+  Before the first frame it simulates `[Startup] SimulationSteps` (300, at least 16) steps of 100 ms, i.e. +1 h, so
+  chapter 1 (StartHour 9) opens at 10:00. Reborn now does both (`kOriginalClockSpeed`; chapters ignore a save's
+  stopped clock) and the chapters reach dusk and night as in the original.
+* **Sun direction:** the G.7 formula (0x5336d0) was checked constant by constant and against a time series of the
+  original (10:15 - 16:15, every 1.5 h): lamp and tree shadows point the same way at the same hour. Before about
+  11:00 the original's frames look different - nearly all pavement dark, a few patches lit - because its z-pass
+  stencil shadow volumes (the untextured "outside shadow" / "misc dropshadow" boxes, 0x5fc850) then reach the camera
+  30 m up and the test turns over: lit and shaded swap (a Reborn render with the shadow term inverted looks like it).
+  Reborn does not copy that fault. **The chapter 1 reference frames are recorded at 10:00, inside that window**, so
+  their shadow layout is not comparable; the next scenes should be recorded after 11:00.
+* **Camera:** the game's own focus moves (double click, minimap, selection key, the first man of a chapter) aim
+  1 m above the ground (0x570452 / 0x570a50 / 0x570aae), which puts the view centre ~1 m north of the man; Reborn's
+  `Camera::LookAtMan` does the same. The script's `ui.lookat` keeps the ground point. The start call sets the eye at
+  22 m (30 m is the constructor's value); renders at 22 and 30 m cannot be told apart, Reborn keeps 30 m.
+* **Lamp blob:** the lamp post's `drop_shadow` layer (the dark blob under a lit lamp) is drawn in Classic again.
+* `--no-autopilot` keeps an automated run's camera where the scene puts it (capture.py uses it); the driver answers
+  the original's "did not exit properly" question after a forced stop.
+
+Still open in Q.2: fog (2), night (5), rooms (4), clean-up (6); the opened safehouse and the GIRLS sign (content).
+
 ## Q.3 Modern: nice graphics with the original's mood
 
 Already there: linear light, clustered lights, lamp shadow cubes, volumetric light, reflections on wet streets,

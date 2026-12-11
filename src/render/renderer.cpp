@@ -63,9 +63,9 @@ bool IsInteriorLayer(const std::string& name) {
            name == "animated object" || name == "door open";
 }
 
-/// Layers the original never draws: "ground" is the building's floor plate for the ground map, the
-/// shadow layers are projected shadows that Reborn replaces with real ones. Some models spell the
-/// shadow box "outside shadows".
+/// Layers the original never draws: "ground" is the building's floor plate for the ground map. "outside shadow" (some
+/// models spell it "outside shadows") and "misc dropshadow" are untextured boxes of the building: the original's
+/// stencil shadow volumes (gangland.exe 0x5fc850, cast by the sun), which Reborn's shadow map replaces.
 bool IsNeverDrawn(const std::string& name) {
     return name == "ground" || StartsWith(name, "outside shadow") || name == "misc dropshadow";
 }
@@ -345,11 +345,18 @@ void Renderer::BuildItems(const RenderSettings& settings) {
         lampLit.lampLit = lampPool.lampLit = true;
         lampPool.blend = BlendMode::Additive;
         lampPool.receivesShadows = false;
+        Item lampBlob = lampLit;
+        lampBlob.blend = BlendMode::Alpha;
+        lampBlob.classicOnly = true;
+        lampBlob.receivesShadows = false;
         for (const SelectedLayer& selected : SelectLayers(*model, object, settings.showHelperLayers)) {
             const std::string name = ToLower(selected.layer->name);
             // "drop_shadow" is the small dark blob under the post (fire_hydrat_shadow_16.tga), the projected shadow the
-            // original draws while the lamp is lit; Reborn's real shadows replace it like the other projected shadows
-            if (object.lamp && name == "drop_shadow") continue;
+            // original draws while the lamp is lit: Classic draws it, Modern's real shadows replace it
+            if (object.lamp && name == "drop_shadow") {
+                lampBlob.layers.push_back(selected.layer);
+                continue;
+            }
             if (object.lamp && (name == "light" || name == "no_light")) {
                 (name == "light" ? lampLit : name == "no_light" ? lampDark : lampPool).layers.push_back(selected.layer);
                 continue;
@@ -400,7 +407,7 @@ void Renderer::BuildItems(const RenderSettings& settings) {
             item.radius = radius + 2.f;   // the underlay and the floor plate sit a little lower
             if (!item.layers.empty() || !item.waterLayers.empty()) mItems.push_back(std::move(item));
         }
-        for (Item* lampPart : {&lampLit, &lampDark, &lampPool}) {
+        for (Item* lampPart : {&lampLit, &lampDark, &lampPool, &lampBlob}) {
             lampPart->centre = centre;
             lampPart->radius = radius + 4.f;   // the pool of light reaches further than the post
             if (!lampPart->layers.empty()) mItems.push_back(std::move(*lampPart));
@@ -524,6 +531,7 @@ void Renderer::DrawStaticItems(ShaderProgram& program, BlendMode blend, bool nig
         const bool glassOnly = glassPass && item.blend == BlendMode::Opaque;
         if ((item.blend != blend && !glassOnly) || !ItemVisible(item, night) || !PartVisible(item)) continue;
         if (mPointShadowPass && item.lampSwitch >= 0) continue;   // a lamp's own post and head do not hide its light
+        if (item.classicOnly && (mRemasterThisFrame || shadowPass)) continue;
         if (mCull && !InView(item.centre, item.radius)) continue;   // outside the view
         program.Set("uModel", item.world);
         if (!shadowPass) {

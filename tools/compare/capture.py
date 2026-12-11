@@ -66,7 +66,7 @@ def main():
                 failed += 1
                 continue
             bmp = run / f"{name}_{look}.bmp"
-            cmd = [str(exe), "--game", args.game, "--size", args.size, "--look", look, "--weather", "clear",
+            cmd = [str(exe), "--game", args.game, "--size", args.size, "--look", look, "--weather", "clear", "--no-autopilot",
                    "--shot", str(bmp)] + shlex.split(scenes[name]["reborn"])
             try:
                 result = subprocess.run(cmd, cwd=run, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
