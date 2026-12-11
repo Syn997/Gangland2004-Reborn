@@ -315,7 +315,11 @@ void Hud::DrawFunctionBar(const HudState& state, HudActions& actions) {
                                crouch,
                                state.secondary == HudMix::All    ? Button{HudFunction::PrimaryAttack, "secondaryattack", text::kHelpPrimaryAttack}
                                : state.secondary == HudMix::Some ? Button{HudFunction::PrimaryAttack, "primary_slash_secondaryattack", text::kHelpPrimaryAll}
-                                                                 : Button{HudFunction::PrimaryAttack, "primaryattack", text::kHelpSecondaryAttack}};
+                                                                 : Button{HudFunction::PrimaryAttack, "primaryattack", text::kHelpSecondaryAttack},
+                               // place 4: hold fire / auto attack (the icon shows what they do now)
+                               state.holdFire == HudMix::All    ? Button{HudFunction::HoldFire, "hold_fire", text::kHelpAutoAttack}
+                               : state.holdFire == HudMix::Some ? Button{HudFunction::HoldFire, "attack_hold", text::kHelpHoldFireAll}
+                                                                : Button{HudFunction::HoldFire, "attack", text::kHelpHoldFire}};
     const std::string folder = std::string(kUi) + "functionbar/";
     const float step = mLayout.Box("FunctionStep").x;
     auto button = [&](const HudBox& box, const std::string& icon, const std::string& tooltip, bool pressed) {
@@ -330,9 +334,12 @@ void Hud::DrawFunctionBar(const HudState& state, HudActions& actions) {
         if (hover) mTooltip = tooltip;
         return hover && mUi->Clicked();
     };
-    for (size_t i = 0; i < std::size(kButtons); ++i)
-        if (button(mLayout.Box("FunctionBar").Moved(step * (float)i, 0), kButtons[i].icon, OriginalTextRaw(kButtons[i].tooltip), false))
+    for (size_t i = 0; i < std::size(kButtons); ++i) {
+        std::string tip = OriginalTextRaw(kButtons[i].tooltip);
+        if (const size_t f5 = tip.find("[F5]"); f5 != std::string::npos) tip.replace(f5, 4, "[H]");   // F5 saves in Reborn
+        if (button(mLayout.Box("FunctionBar").Moved(step * (float)i, 0), kButtons[i].icon, tip, false))
             actions.function = kButtons[i].function;
+    }
     if (button(mLayout.Box("TargetButton"), "attack", "Attack", state.targetMode)) actions.function = HudFunction::Target;
 }
 

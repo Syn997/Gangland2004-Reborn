@@ -264,6 +264,7 @@ void TacticalMode::WriteSave(SaveWriter& out) {
         if (a->kills) out.Set("Kills", a->kills);
         if (a->stamina < 1.f) out.Set("Stamina", a->stamina);
         if (a->sitting) out.Set("Sitting", 1);
+        if (a->holdFire) out.Set("HoldFire", 1);
         if (a->secondary) {
             out.Set("Secondary", 1);
             out.Set("PrimaryWeapon", a->primaryWeapon);
@@ -315,6 +316,7 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
             a->stationary = section.GetInt("stationary", 0) != 0;
             a->stamina = std::clamp(section.GetFloat("stamina", 1.f), 0.f, 1.f);
             a->sitting = section.GetInt("sitting", 0) != 0;
+            a->holdFire = section.GetInt("holdfire", 0) != 0;
             if (section.GetInt("secondary", 0)) {   // the weapon saved is the secondary one
                 a->secondary = true;
                 a->primaryWeapon = SaveValue(section, "primaryweapon");
@@ -873,6 +875,10 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
         }
         if (e.key.keysym.sym == SDLK_F4 && !(e.key.keysym.mod & KMOD_SHIFT)) {   // Shift+F4: the helper layers
             SecondarySelected();
+            return true;
+        }
+        if (e.key.keysym.sym == SDLK_h) {   // the original's F5 (F5 quick saves in Reborn)
+            HoldFireSelected();
             return true;
         }
         return false;

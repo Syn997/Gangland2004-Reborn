@@ -1387,6 +1387,15 @@ int CmdUsePrimaryWeapon(lua_State* L) {
     return 0;
 }
 
+int CmdToggleAutoAttack(lua_State* L) {
+    // charactercmd.toggleautoattack(family, character) (command 0x1E): he holds his fire / attacks by himself again
+    if (Agent* a = UnitArg(L, 2)) {
+        a->holdFire = !a->holdFire;
+        if (a->holdFire && !a->orderedAttack) a->targetId = 0;
+    }
+    return 0;
+}
+
 int MapIsVisible(lua_State* L) {
     // map.isvisible(character, x, y) (0x589b00): the point is within his sight range and in his line of sight
     const Agent* a = UnitArg(L, 1);
@@ -1674,6 +1683,7 @@ void OriginalApi::Register(lua_State* L, OriginalRuntime& runtime) {
         {"charactercmd", "positionclick", CmdPositionClick}, {"charactercmd", "fortify", CmdFortify},
         {"charactercmd", "patrolclick", CmdPatrolClick}, {"charactercmd", "sitdown", CmdNothing},
         {"charactercmd", "usesecondaryweapon", CmdUseSecondaryWeapon},
+        {"charactercmd", "toggleautoattack", CmdToggleAutoAttack},
         {"building", "buildingtoworld", BldBuildingToWorld}, {"building", "getbusinesskind", BldGetBusinessKind},
         {"building", "gettype", BldGetType}, {"building", "getuiname", BldGetUiName},
         {"building", "getowner", BldGetOwner}, {"building", "getextortioner", BldGetExtortioner},

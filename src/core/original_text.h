@@ -103,6 +103,9 @@ inline constexpr uint32_t kHelpCrouchAll = 0x68585c;    // [F3] Change All to Cr
 inline constexpr uint32_t kHelpSecondaryAttack = 0x68582c;   // [F4] Change to secondary attack (icon "primaryattack")
 inline constexpr uint32_t kHelpPrimaryAttack = 0x6857fc;     // [F4] Change to primary attack   (icon "secondaryattack")
 inline constexpr uint32_t kHelpPrimaryAll = 0x6857c8;        // [F4] Change all to primary attack (icon "primary_slash_secondaryattack")
+inline constexpr uint32_t kHelpHoldFire = 0x68578c;     // [F5] Change to hold-fire       (icon "attack")
+inline constexpr uint32_t kHelpAutoAttack = 0x685768;   // [F5] Change to auto-attack     (icon "hold_fire")
+inline constexpr uint32_t kHelpHoldFireAll = 0x68573c;  // [F5] Change all to hold-fire   (icon "attack_hold")
 // goods (game/goods.h)
 inline constexpr uint32_t kHelpLiquor = 0x6856bc;       // [F4] Toggle whether liquor is used or not in the speak-easy
 inline constexpr uint32_t kDeliverPerMinute = 0x684744; // Deliver: %d / minute (the weapon shop)

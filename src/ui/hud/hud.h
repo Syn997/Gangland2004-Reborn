@@ -49,7 +49,7 @@ struct HudMessage {
     float alpha = 1;
 };
 
-enum class HudFunction { None, Medikit, Reload, Crouch, PrimaryAttack, Target };
+enum class HudFunction { None, Medikit, Reload, Crouch, PrimaryAttack, HoldFire, Target };
 
 /// How many of the selected men crouch (the function bar's crouch button): none, all, or some of them.
 enum class HudMix { None, All, Some };
@@ -76,6 +76,7 @@ struct HudState {
     bool targetMode = false;              // the target button is pressed
     HudMix crouching = HudMix::None;      // the selected men crouch (F3)
     HudMix secondary = HudMix::None;      // ... use their secondary attack (F4)
+    HudMix holdFire = HudMix::None;       // ... hold their fire (the original's F5, Reborn's H)
     // bottom right
     std::string bossPortrait;             // data/user_interface/telephoneview/vincenzo.png; empty = none
     std::string infoLine;                 // TelephoneView InfoLine (gold)

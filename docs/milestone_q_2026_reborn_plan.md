@@ -399,8 +399,7 @@ occlusion by buildings.
   bomber in a burning car, 91 / 92 a bouncer picks out your capo / a grown-up leader.
 * **A dialog of two:** your man's demand (13 pay up / 14 half the business) and the store manager's answer after
   it (`World::SayAfter` waits until the first line is over).
-* **Still not raised:** none since Q.7 (below). The F5 hold-fire toggle of the function bar (per man, Character+0x191) is not in Reborn either;
-  its slot has Reborn's target button.
+* **Still not raised:** none since Q.7 (below). The F5 hold-fire toggle is in since Q.8 (below).
 
 ### Q.7 The newspaper boys (done)
 
@@ -430,6 +429,16 @@ occlusion by buildings.
   65 ("I'm on it") or, on LATER, 66.
 * **Fixed on the way:** the mattresses line (11) looked for your safehouse in a list only a saved game fills; it
   now asks the economy, like the favours.
+
+## Q.8 Hold fire (done)
+
+* The original's function bar place 4 (0x428b20, command 0x1E, Character+0x191): a man on hold fire picks no fight by
+  himself (the idle searches 0x4cc3d0 / 0x4d0b30) and does not shoot back when hit (0x4bfd87); he shoots whom he
+  is sent at. The button shows what the selected men do (attack / hold_fire / attack_hold for a mix) with the
+  original's help lines; a click or **H** sets all to hold fire, or all back. Reborn's key is H because F5 quick
+  saves; the help line says [H]. Saved with the man; `charactercmd.toggleautoattack(family, character)` for the
+  scripts.
+* German texts added for Q.7's favour dialog and messages, which had none.
 
 ## Order
 

@@ -332,7 +332,7 @@ void World::UpdateCombat(Agent& a, float dt) {
     }
     // look for somebody to fight (player units only when they are not walking somewhere)
     // (every 4th frame per man, staggered by his id: hundreds of idle men do not all search each frame)
-    if (!target && (a.team == Team::Enemy || !a.IsMoving()) && ((mFrame ^ (uint32_t)a.id) & 3u) == 0 &&
+    if (!target && !a.holdFire && (a.team == Team::Enemy || !a.IsMoving()) && ((mFrame ^ (uint32_t)a.id) & 3u) == 0 &&
         (mNoAutoAttack.empty() || AutoAttack(FamilyRelations::CombatFamily(a)))) {
         target = FindVisibleEnemy(a);
         if (target) {
@@ -698,7 +698,7 @@ void World::Damage(Agent& victim, float amount, Agent* attacker) {
     if (attacker && attacker != &victim) AddXp(*attacker, std::min(before, before - victim.health));
     if (attacker && onHit) onHit(victim, *attacker);
     // fight back when hit out of the blue (a store manager's muscle goes after him, 0x493700)
-    if (attacker && victim.Armed() && !victim.targetId && attacker != &victim) {
+    if (attacker && victim.Armed() && !victim.targetId && attacker != &victim && !victim.holdFire) {   // 0x4bfd87
         if (victim.team != Team::Civilian) victim.targetId = attacker->id;
         else if (victim.Muscle()) Attack(victim, *attacker, true);
     }

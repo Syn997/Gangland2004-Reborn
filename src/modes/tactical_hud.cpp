@@ -205,11 +205,12 @@ void TacticalMode::FillHud(GameContext& ctx, HudState& state) {
         if (first.weapon && first.weapon->ammoPool >= 0 && first.weapon->ammoPool < 3) state.activePool = first.weapon->ammoPool;
     }
     state.targetMode = mTargetMode;
-    int selected = 0, sitting = 0, armed = 0, secondary = 0;
+    int selected = 0, sitting = 0, armed = 0, secondary = 0, holding = 0;
     for (const Agent& a : mWorld.Agents())
         if (a.selected && a.alive && a.team == Team::Player) {
             ++selected;
             sitting += a.sitting;
+            holding += a.holdFire;
             if (World::SecondaryWeapon(a.type)) {
                 ++armed;
                 secondary += a.secondary;
@@ -217,6 +218,7 @@ void TacticalMode::FillHud(GameContext& ctx, HudState& state) {
         }
     state.crouching = sitting == 0 ? HudMix::None : sitting == selected ? HudMix::All : HudMix::Some;
     state.secondary = secondary == 0 ? HudMix::None : secondary == armed ? HudMix::All : HudMix::Some;
+    state.holdFire = holding == 0 ? HudMix::None : holding == selected ? HudMix::All : HudMix::Some;
 
     // the middle: the message line
     const float age = mTime - mMessageTime;
@@ -311,6 +313,7 @@ void TacticalMode::HandleHudActions(GameContext& ctx, const HudActions& actions)
     case HudFunction::Reload: ReloadSelected(); break;
     case HudFunction::Crouch: CrouchSelected(); break;
     case HudFunction::PrimaryAttack: SecondarySelected(); break;
+    case HudFunction::HoldFire: HoldFireSelected(); break;
     case HudFunction::Target:
         mTargetMode = !mTargetMode;
         if (mTargetMode) Say("Click the target");
@@ -481,6 +484,21 @@ void TacticalMode::CrouchSelected() {
         }
         a->sitting = down;
     }
+}
+
+// The original's F5 (command 0x1E per man, 0x428b20): all hold their fire when one of them does not, else all
+// go back to auto attack. Reborn's key is H (F5 quick saves). A man who holds his fire drops the target he picked.
+void TacticalMode::HoldFireSelected() {
+    std::vector<Agent*> men;
+    for (Agent& a : mWorld.Agents())
+        if (a.selected && a.alive && a.team == Team::Player && !a.busy) men.push_back(&a);
+    if (men.empty()) return;
+    const bool hold = std::any_of(men.begin(), men.end(), [](const Agent* a) { return !a->holdFire; });
+    for (Agent* a : men) {
+        a->holdFire = hold;
+        if (hold && !a->orderedAttack) a->targetId = 0;
+    }
+    Say(hold ? "Hold fire" : "Auto attack");
 }
 
 // F4 (family commands 0x1D / 0x1C): all of them take the secondary attack when none uses it, else all go back
