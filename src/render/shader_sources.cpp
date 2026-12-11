@@ -514,6 +514,7 @@ layout(location = 2) in vec2 aUv;
 layout(location = 5) in vec4 iPlace;    // xyz position, w yaw (radians, Mat4::RotateY)
 layout(location = 6) in vec4 iFrames;   // key frame A and B in the type's buffer, lerp A -> B, glow
 layout(location = 7) in vec4 iColor;
+layout(location = 8) in vec4 iBlend;    // milestone Q.4: the old animation in a crossfade - key frame C, D, lerp, its weight
 uniform mat4 uViewProj;
 uniform samplerBuffer uFrames;
 uniform int uVertexCount;
@@ -521,6 +522,14 @@ uniform int uVertexCount;
 vec3 Fetch(int frame, int offset) {
     int i = (frame * uVertexCount + gl_VertexID) * 6 + offset;
     return vec3(texelFetch(uFrames, i).r, texelFetch(uFrames, i + 1).r, texelFetch(uFrames, i + 2).r);
+}
+
+// the pose: the animation's two key frames, and while it fades in, the old one's two (all at display rate)
+vec3 Pose(int offset) {
+    vec3 p = mix(Fetch(int(iFrames.x + 0.5), offset), Fetch(int(iFrames.y + 0.5), offset), iFrames.z);
+    if (iBlend.w > 0.0)
+        p = mix(p, mix(Fetch(int(iBlend.x + 0.5), offset), Fetch(int(iBlend.y + 0.5), offset), iBlend.z), iBlend.w);
+    return p;
 }
 
 mat3 Turn() {   // = Mat4::RotateY(yaw): columns (c, 0, -s), (0, 1, 0), (s, 0, c)
@@ -539,11 +548,10 @@ out vec4 vColor;
 out float vEmissive;
 
 void main() {
-    int a = int(iFrames.x + 0.5), b = int(iFrames.y + 0.5);
     mat3 turn = Turn();
-    vec4 world = vec4(turn * mix(Fetch(a, 0), Fetch(b, 0), iFrames.z) + iPlace.xyz, 1.0);
+    vec4 world = vec4(turn * Pose(0) + iPlace.xyz, 1.0);
     vWorld = world.xyz;
-    vNormal = turn * normalize(mix(Fetch(a, 3), Fetch(b, 3), iFrames.z) + vec3(1e-6));
+    vNormal = turn * normalize(Pose(3) + vec3(1e-6));
     vUv = aUv;
     vShadowCoord = uShadowViewProj * world;
     vColor = iColor;
@@ -555,18 +563,16 @@ void main() {
 const char* const kCrowdShadowVertex = REBORN_CROWD_COMMON R"GLSL(
 out vec2 vUv;
 void main() {
-    int a = int(iFrames.x + 0.5), b = int(iFrames.y + 0.5);
     vUv = aUv;
-    gl_Position = uViewProj * vec4(Turn() * mix(Fetch(a, 0), Fetch(b, 0), iFrames.z) + iPlace.xyz, 1.0);
+    gl_Position = uViewProj * vec4(Turn() * Pose(0) + iPlace.xyz, 1.0);
 }
 )GLSL";
 const char* const kCrowdPointShadowVertex = REBORN_CROWD_COMMON R"GLSL(
 out vec2 vUv;
 out vec3 vPointWorld;
 void main() {
-    int a = int(iFrames.x + 0.5), b = int(iFrames.y + 0.5);
     vUv = aUv;
-    vPointWorld = Turn() * mix(Fetch(a, 0), Fetch(b, 0), iFrames.z) + iPlace.xyz;
+    vPointWorld = Turn() * Pose(0) + iPlace.xyz;
     gl_Position = uViewProj * vec4(vPointWorld, 1.0);
 }
 )GLSL";

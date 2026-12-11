@@ -74,6 +74,26 @@ struct RtsCamera {
     }
     /// factor < 1 zooms in.
     void Zoom(float factor) { distance = std::clamp(distance * factor, minDistance, maxDistance); }
+    /// Milestone Q.4: the mouse wheel's zoom, eased over ~0.2 s instead of a jump per notch (notches add up; the
+    /// limits are the same). A distance set directly meanwhile (scripts, a focus move) cancels it.
+    void ZoomSmooth(float factor) {
+        zoomGoal = std::clamp((zoomGoal > 0 ? zoomGoal : distance) * factor, minDistance, maxDistance);
+        zoomLast = distance;
+    }
+    void Update(float dt) {
+        if (zoomGoal <= 0) return;
+        if (std::fabs(distance - zoomLast) > 1e-4f) {   // somebody else moved the zoom
+            zoomGoal = 0;
+            return;
+        }
+        distance += (zoomGoal - distance) * (1.f - std::exp(-dt * 14.f));
+        if (std::fabs(zoomGoal - distance) < 1e-3f * zoomGoal) {
+            distance = zoomGoal;
+            zoomGoal = 0;
+        }
+        zoomLast = distance;
+    }
+    float zoomGoal = 0, zoomLast = 0;
     void Rotate(float deltaYaw, float deltaPitch) {
         yaw += deltaYaw;
         pitch = std::clamp(pitch + deltaPitch, minPitch, maxPitch);

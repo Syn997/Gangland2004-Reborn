@@ -745,7 +745,7 @@ void Renderer::DrawCharacters(ShaderProgram& single, ShaderProgram& crowd, bool 
 void Renderer::DrawCrowd(ShaderProgram& program, const std::vector<const CharacterDraw*>& list, bool shadowPass) {
     struct Entry {
         const CharacterDraw* draw;
-        float data[12];
+        float data[16];
     };
     std::vector<Entry> entries;
     entries.reserve(list.size());
@@ -761,20 +761,21 @@ void Renderer::DrawCrowd(ShaderProgram& program, const std::vector<const Charact
         const MorphSample sample = SampleMorph(anim, c.animTime);
         const bool blend = c.blendFrom && c.blendWeight > 0 && c.blendFrom->frameBuffer &&
                            !c.blendFrom->keyTimes.empty();
-        float frameA, frameB, lerp;
+        // milestone Q.4: a crossfade blends both animations' poses between their key frames (before: each the nearest
+        // key frame, which stepped through the fade)
+        const float frameA = (float)(anim.firstFrame + sample.frameA), frameB = (float)(anim.firstFrame + sample.frameB);
+        float oldA = 0, oldB = 0, oldLerp = 0, oldWeight = 0;
         if (blend) {
             const MorphSample old = SampleMorph(*c.blendFrom, c.blendFromTime);
-            frameA = (float)(c.blendFrom->firstFrame + (old.lerp < 0.5f ? old.frameA : old.frameB));
-            frameB = (float)(anim.firstFrame + (sample.lerp < 0.5f ? sample.frameA : sample.frameB));
-            lerp = 1.f - c.blendWeight;
-        } else {
-            frameA = (float)(anim.firstFrame + sample.frameA);
-            frameB = (float)(anim.firstFrame + sample.frameB);
-            lerp = sample.lerp;
+            oldA = (float)(c.blendFrom->firstFrame + old.frameA);
+            oldB = (float)(c.blendFrom->firstFrame + old.frameB);
+            oldLerp = old.lerp;
+            oldWeight = std::clamp(c.blendWeight, 0.f, 1.f);
         }
         const float shade = shadowPass ? 1.f : ShadeAt(c.position);
-        entries.push_back({cp, {c.position.x, c.position.y, c.position.z, c.yaw, frameA, frameB, lerp,
-                                shadowPass ? 0.f : c.highlight, c.tint.x * shade, c.tint.y * shade, c.tint.z * shade, 1.f}});
+        entries.push_back({cp, {c.position.x, c.position.y, c.position.z, c.yaw, frameA, frameB, sample.lerp,
+                                shadowPass ? 0.f : c.highlight, c.tint.x * shade, c.tint.y * shade, c.tint.z * shade, 1.f,
+                                oldA, oldB, oldLerp, oldWeight}});
     }
     if (entries.empty()) return;
     std::stable_sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
@@ -782,7 +783,7 @@ void Renderer::DrawCrowd(ShaderProgram& program, const std::vector<const Charact
         return a.draw->textures < b.draw->textures;
     });
     mInstanceData.clear();
-    for (const Entry& e : entries) mInstanceData.insert(mInstanceData.end(), e.data, e.data + 12);
+    for (const Entry& e : entries) mInstanceData.insert(mInstanceData.end(), e.data, e.data + 16);
     const size_t bytes = mInstanceData.size() * sizeof(float);
     glBindBuffer(GL_ARRAY_BUFFER, mInstanceBuffer);
     if (bytes > mInstanceBufferBytes) mInstanceBufferBytes = std::max(bytes, mInstanceBufferBytes * 2);
@@ -790,7 +791,7 @@ void Renderer::DrawCrowd(ShaderProgram& program, const std::vector<const Charact
     glBufferSubData(GL_ARRAY_BUFFER, 0, bytes, mInstanceData.data());
 
     program.Set("uFrames", 3);
-    constexpr GLsizei kStride = 12 * sizeof(float);
+    constexpr GLsizei kStride = 16 * sizeof(float);
     for (size_t first = 0; first < entries.size();) {
         const CharacterDraw& c = *entries[first].draw;
         size_t end = first + 1;
@@ -799,7 +800,7 @@ void Renderer::DrawCrowd(ShaderProgram& program, const std::vector<const Charact
         const GLsizei count = (GLsizei)(end - first);
         glBindVertexArray(c.mesh->vao);
         glBindBuffer(GL_ARRAY_BUFFER, mInstanceBuffer);
-        for (GLuint k = 0; k < 3; ++k) {
+        for (GLuint k = 0; k < 4; ++k) {
             glEnableVertexAttribArray(5 + k);
             glVertexAttribPointer(5 + k, 4, GL_FLOAT, GL_FALSE, kStride,
                                   (const void*)(uintptr_t)(first * kStride + k * 4 * sizeof(float)));

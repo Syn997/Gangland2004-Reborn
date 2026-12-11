@@ -316,6 +316,20 @@ Clips of walking, running, shooting, dying, driving and camera moves compared wi
 interpolated at display rate; rendering interpolated between fixed simulation steps (no jitter at 144 Hz); camera
 zoom / pan smooth within the original's limits.
 
+**Q.4 done (2026-12-11):**
+
+* **No fixed simulation step to interpolate:** Reborn simulates every drawn frame with that frame's own time (at most
+  0.1 s), so a 144 Hz screen gets 144 world updates a second - nothing steps at a lower rate. Movement speeds and
+  animation timing were matched to the exe in G.2.
+* **Animation at display rate:** the key frames were already blended between every frame, except during a crossfade
+  (walk -> run, stop, turn to shoot): both animations then jumped to their nearest key frame, which stepped through
+  the fade. The crowd shader now blends all four key frames (old animation A/B, new A/B, then the fade).
+* **Smooth zoom:** a wheel notch eases the zoom over ~0.2 s instead of jumping (notches add up; the original's 15
+  notches and its limits unchanged; a script's or a focus move's zoom cancels it). Panning (keys, screen edge) and
+  turning were already continuous.
+* Regression as before, without errors. Not done: a side-by-side clip comparison with the original (its frames are
+  recorded as stills; G.2's measured speeds stand).
+
 ## Q.5 Interface for today's screens
 
 * "HUD size: Auto" follows the screen height (the original's art is fixed-pixel); dialogs scale with it.

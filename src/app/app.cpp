@@ -617,7 +617,8 @@ void App::UpdateCameraFromInput(float dt) {
     if (keys[SDL_SCANCODE_E]) mCamera.Rotate(-1.5f * dt, 0);
     if (keys[SDL_SCANCODE_R]) mCamera.Rotate(0, 0.8f * dt);
     if (keys[SDL_SCANCODE_F] && !mMode->OwnsHud()) mCamera.Rotate(0, -0.8f * dt);   // F: "get out" in the game modes
-    if (mWheel != 0) mCamera.Zoom(mWheel > 0 ? 0.9f : 1.1f);
+    if (mWheel != 0) mCamera.ZoomSmooth(mWheel > 0 ? 0.9f : 1.1f);
+    mCamera.Update(dt);   // milestone Q.4: the eased zoom
 
     // scroll when the mouse touches the window edge (like the original)
     const bool focused = (SDL_GetWindowFlags(mWindow) & SDL_WINDOW_INPUT_FOCUS) != 0;
