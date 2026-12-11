@@ -42,6 +42,7 @@ extern const char* const kCompositeModernFragment;   // reflections, the light i
 // Milestone G.6, the remastered look (render/post_process.h): a full-screen triangle and its passes.
 extern const char* const kFullscreenVertex;
 extern const char* const kSsaoFragment;
+extern const char* const kGtaoFragment;
 extern const char* const kBrightFragment;
 extern const char* const kBlurFragment;
 extern const char* const kCompositeFragment;

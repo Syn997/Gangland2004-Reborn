@@ -75,6 +75,7 @@ private:
 
     ShaderProgram mSsao, mBright, mBlur, mComposite, mEasu, mRcas;
     ShaderProgram mVolume, mCompositeModern;   // milestone M.2
+    ShaderProgram mGtao;                       // Q.3: the modern look's occlusion
     bool mCanModern = false;
     GLuint mVolumeFbo = 0, mVolumeTexture = 0;   // half size
 public:

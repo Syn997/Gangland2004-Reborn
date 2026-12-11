@@ -13,6 +13,8 @@ namespace {
 
 constexpr float kAoRadius = 0.7f;        // metres around a point that can close it in
 constexpr float kAoStrength = 0.75f;     // how dark a fully closed-in corner gets (1 = black)
+constexpr float kGtaoRadius = 1.0f;      // Q.3: the modern look's (GTAO) reach in metres ...
+constexpr float kGtaoStrength = 0.75f;   // ... and how much of its darkening is used (as the SSAO: never black)
 constexpr float kBloomThreshold = 0.8f;  // brightness (0..1 scene whites) where the glow starts
 constexpr float kBloomStrength = 0.5f;
 
@@ -58,7 +60,8 @@ bool PostProcess::Init() {
     if (!mCanUpscale) LogWarn("FSR 1 did not build: the world is drawn at the window's size");
     // milestone M.2: the modern looks (without them: the remaster's light)
     mCanModern = mVolume.Build("post volume", shaders::kFullscreenVertex, shaders::kVolumeFragment) &&
-                 mCompositeModern.Build("post composite modern", shaders::kFullscreenVertex, shaders::kCompositeModernFragment);
+                 mCompositeModern.Build("post composite modern", shaders::kFullscreenVertex, shaders::kCompositeModernFragment) &&
+                 mGtao.Build("post gtao", shaders::kFullscreenVertex, shaders::kGtaoFragment);
     if (!mCanModern) LogWarn("modern look: its post shaders did not build; the remaster's light");
     glGenVertexArrays(1, &mEmptyVao);   // the full-screen triangle comes from gl_VertexID
     return true;
@@ -184,7 +187,15 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow, cons
 
     // 2. ambient occlusion from the depth (switched off: none, a white picture)
     glActiveTexture(GL_TEXTURE0);
-    if (occlusion) {
+    if (occlusion && modern) {   // Q.3: GTAO
+        glBindTexture(GL_TEXTURE_2D, mResolveDepth);
+        mGtao.Use();
+        mGtao.Set("uDepth", 0);
+        mGtao.Set("uProjection", projection.m[0], projection.m[5], projection.m[10], projection.m[14]);
+        mGtao.Set("uRadius", kGtaoRadius);
+        mGtao.Set("uSize", (float)halfW, (float)halfH, (float)mWidth, (float)mHeight);
+        Fullscreen(mGtao, mAoFbo, halfW, halfH);
+    } else if (occlusion) {
         glBindTexture(GL_TEXTURE_2D, mResolveDepth);
         mSsao.Use();
         mSsao.Set("uDepth", 0);
@@ -269,6 +280,8 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow, cons
         composite.Set("uEye", modern->eye);
         composite.Set("uExposure", modern->exposure);
         composite.Set("uGrade", modern->grade);
+        composite.Set("uProjection", projection.m[0], projection.m[5], projection.m[10], projection.m[14]);
+        composite.Set("uAoStrength", occlusion ? kGtaoStrength : 0.f);
     }
     const bool upscale = Upscaling();
     Fullscreen(composite, upscale ? mLowFbo : 0, mWidth, mHeight);

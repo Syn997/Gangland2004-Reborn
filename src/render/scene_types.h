@@ -61,6 +61,7 @@ struct PointLight {
     Vec3 position;
     Vec3 color{1, 1, 1};
     float constant = 1, linear = 0, quadratic = 0;
+    bool headlight = false;   // Q.3: a car's - in Modern the warm colour of its beams, not white
     /// Where it has fallen to 1/25 (the original's range, 0x5fb6c0: (sqrt(l^2 - 4q(c - 25)) - l) / 2q).
     float Range() const {
         if (quadratic > 0) return (std::sqrt(linear * linear - 4 * quadratic * (constant - 25.f)) - linear) / (2 * quadratic);

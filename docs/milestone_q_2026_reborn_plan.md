@@ -264,6 +264,21 @@ Acceptance: within +-15 % of Classic's palette numbers, more depth, stable edges
 
 Not done in Q.3: GTAO (the half-size SSAO stays), a port of FSR 2, a light per headlight colour.
 
+**Q.3 third part (2026-12-11):**
+
+* **GTAO** (Jimenez et al. 2016) replaces the SSAO in Modern: half size, two slices per pixel turned by a 4 x 4
+  noise, 6 steps a side within 1 m, horizons clamped to the half sphere around the normal, the visible part
+  integrated cosine-weighted. The depth is read texel by texel and the normal from the nearer neighbour on each
+  axis (filtered depths and normals across an edge drew black rims round thin things). The composite filters it 4 x 4
+  along the depth (no dark halos across edges) and adds the light a bright surface bounces back (Jimenez's
+  multi-bounce fit); used at 0.75 like the SSAO, so no corner goes black. Classic and the remaster keep the SSAO.
+  Same cost (17.4 ms at 2560 x 1440, Little Italy at night); scores 2.2 / 0.22 (were 2.0 / 0.22).
+* **Headlights:** the light a car throws on the street has the warm colour of its beams in Modern (it was white
+  under warm beams).
+* **FSR 2: not done.** It needs a jittered camera, motion vectors for everything that moves (the men's animated
+  meshes and the cars included), a reactive mask for the additive effects and history buffers - Reborn has none of
+  them, and Q.3 left a temporal AA out on purpose (ghosting on the men). FSR 1 stays the upscaler.
+
 ## Q.3b The night look for Modern (the target picture, 2026-12-10)
 
 The target for Modern at night: a night street from *Empire of Sin* (2020) - the reference picture:

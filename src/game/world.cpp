@@ -1472,6 +1472,7 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
             headlights.position = car.vehicle.World().TransformPoint(car.vehicle.type->lightPosition);
             headlights.constant = 0.5f;
             headlights.quadratic = 0.3f;
+            headlights.headlight = true;
             renderer.lights.push_back(headlights);
         }
         if (!car.selected) continue;

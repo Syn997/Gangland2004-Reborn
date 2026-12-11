@@ -941,7 +941,8 @@ void Renderer::BuildModernLights(const Mat4& viewProj, int width, int height, co
             m.castsShadow = true;
             add(m);
         }
-    for (const PointLight& l : lights) add(fromOriginal(l, Vec3(1, 1, 1)));
+    // a car's headlights light the street in the colour of their beams (Q.3b tints the beams like the lamps)
+    for (const PointLight& l : lights) add(fromOriginal(l, l.headlight ? kLampColor : Vec3(1, 1, 1)));
     // the rooms' lamps are on by day too (the light inside a shop); at night they glow at the door
     for (const ModernLight& l : mRoomLights) add(l);
     if (night)
