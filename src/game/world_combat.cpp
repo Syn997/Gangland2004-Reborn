@@ -735,6 +735,17 @@ void World::Kill(Agent& victim, Agent* killer) {
     const int cry = mRandom.Index(3);   // drawn either way: the fight's dice do not depend on what is heard
     if (!Say(victim, speech::kDie)) PlaySoundAt(kDieSounds[cry], victim.position, SoundKind::Attack);
     if (killer && killer != &victim) ++killer->kills;
+    if (killer && killer != &victim && killer->team != Team::Civilian && !killer->police && !mNewsBoys.empty()) {
+        // Q.7: what the newspaper boys shout about (the AddNews calls of gangland.exe)
+        std::string type = victim.type ? ToUpper(victim.type->Id()) : std::string();
+        type.erase(std::remove(type.begin(), type.end(), '_'), type.end());   // "fbi_agent" -> FBIAGENT
+        if (type == "CHIEFOFPOLICE") AddNews(speech::kNewsChiefMurdered, 1);                    // 0x49c371
+        else if (victim.police || type == "STREETCOP" || type == "FBIAGENT") {
+            if (++mCopsKilled == 6) AddNews(speech::kNewsFbi, 1);                               // 0x57d004
+        } else if (type == "NPCBOSS" || (victim.team == Team::Player && victim.maxXp > 0))
+            AddNews(speech::kNewsBossKilled, 10);                                                // 0x4bcbe0
+        else if (victim.team == Team::Civilian && victim.muscleOf < 0) AddNews(speech::kNewsCiviliansKilled, 1);   // 0x48f207
+    }
     // sometimes he leaves a crate (0x4ccc40): one stock of 0-4, random * the most of it + 5
     if (mTuning.crateChance > 0 && mCrateRandom.Next01() <= mTuning.crateChance) {
         static constexpr int kMost[5] = {40, 35, 25, 20, 7};   // bullets, dumdum, explosive bullets, medikits, explosives

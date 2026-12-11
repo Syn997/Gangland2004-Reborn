@@ -400,8 +400,21 @@ occlusion by buildings.
 * **A dialog of two:** your man's demand (13 pay up / 14 half the business) and the store manager's answer after
   it (`World::SayAfter` waits until the first line is over).
 * **Still not raised:** 9 / 10 and 35 / 36 (the boss hierarchy's errands, 0x4a5f90 / 0x4a5ff0), 40 / 86 (favours:
-  no favour system in Reborn), 65 / 66, the news vendors 71-82 - unless a script asks for them. The F5 hold-fire toggle of the function bar (per man, Character+0x191) is not in Reborn either;
+  no favour system in Reborn), 65 / 66 - unless a script asks for them. The F5 hold-fire toggle of the function bar (per man, Character+0x191) is not in Reborn either;
   its slot has Reborn's target button.
+
+### Q.7 The newspaper boys (done)
+
+* **Who:** `World::UpdateNewspaperBoys` (gangland.exe 0x5bdd90) puts a NEWSPAPERBOY (type 0x33) on every point of
+  the map's helper layer `NewspaperboyPositions` when the map starts between 8 and 20 o'clock: 5-44 on the story
+  maps, none on the challenges. Reborn spawns them before the traffic (its reseed keeps the fights' dice as they
+  were); `[Units] NewsBoys = 0` leaves them out.
+* **What:** a priority list of news, each item 10 s (`AddNews` 0x4946d0): 71 the sixth cop killed brings the FBI
+  (0x57d004, per station in the original, all stations together in Reborn), 72 the chief of police murdered, 73 a
+  boss killed (priority 10), 74 a civilian killed by a gang, 75 a business extorted, 76 a business blown up. A boy
+  who is not talking shouts the most urgent item; one boy per item.
+* **Filler** (0x494490): after 30 s with nothing new a boy shouts the wanted level of the family that owns the
+  business nearest to him: < 50 his "My arm is hurting!" (101), < 100 / < 600 / more 80 / 81 / 82.
 
 ## Order
 

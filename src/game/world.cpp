@@ -118,6 +118,9 @@ void World::Clear() {
     mAgents.clear();
     mCars.clear();
     mLaterLines.clear();
+    mNews.clear();
+    mNewsBoys.clear();
+    mCopsKilled = 0;
     mAgentById.clear();
     mCarById.clear();
     mBlood.clear();
@@ -395,6 +398,37 @@ void World::SayAfter(const Agent& answerer, int event, const Agent& first, bool 
     else mLaterLines.push_back({answerer.id, event, at, forPlayer});
 }
 
+void World::AddNews(int event, int priority) {
+    if (mNewsBoys.empty()) return;
+    mNews.push_back({priority, event, mClock + 10.f});
+    LogInfo("news: event %d (priority %d)", event, priority);
+}
+
+void World::UpdateNews() {
+    if (mNewsBoys.empty()) return;
+    mNews.erase(std::remove_if(mNews.begin(), mNews.end(), [&](const NewsItem& n) { return n.expires <= mClock; }),
+                mNews.end());
+    for (NewsBoy& boy : mNewsBoys) {
+        const Agent* a = FindAgent(boy.agentId);
+        if (!a || !a->alive || a->removed || mSpeech.BusyUntil(a->id) > mClock) continue;
+        if (mNews.empty()) {
+            if (mClock - boy.lastShout < 30.f) continue;   // 0x494490: the filler after 30 s of quiet
+            const int family = newsFamily ? newsFamily(a->position) : -1;
+            const float wanted = family >= 0 ? Wanted(family) : 0.f;
+            const int event = wanted < 50 ? speech::kArmHurts : wanted < 100 ? speech::kNewsWanted1
+                            : wanted < 600 ? speech::kNewsWanted2 : speech::kNewsWanted3;
+            mNews.push_back({0, event, mClock + 10.f});
+        }
+        auto top = std::max_element(mNews.begin(), mNews.end(),
+                                    [](const NewsItem& x, const NewsItem& y) { return x.priority < y.priority; });
+        const int event = top->event;
+        mNews.erase(top);
+        Say(*a, event);
+        boy.lastShout = mClock;
+        if (mNews.empty()) break;
+    }
+}
+
 bool World::BossSays(int event) {
     for (const Agent& a : mAgents)
         if (a.alive && a.team == Team::Player && !a.InVehicle() && mSpeech.HasLine(a, event)) return Say(a, event, true);
@@ -422,6 +456,7 @@ void World::Update(float dt) {
                 st.loopsStarted, mListener.x, mListener.z, nearCars, (int)mCars.size());
     }
     DecayWanted(dt);
+    UpdateNews();
     for (size_t i = 0; i < mLaterLines.size();) {   // SayAfter: the answers whose turn it is
         if (mLaterLines[i].at > mClock) {
             ++i;

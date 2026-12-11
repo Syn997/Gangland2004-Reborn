@@ -263,6 +263,14 @@ public:
     /// The boss speaks for the family (events only hero types have lines for, 89 / 90): the first of your men
     /// with a line for it.
     bool BossSays(int event);
+    /// Q.7: the news the newspaper boys shout (gangland.exe 0x4946d0 AddNews: a priority heap of {priority, expiry,
+    /// event}, every item 10 s). The boys (World::AddNewsBoy, spawned by the mode at the map's NewspaperboyPositions)
+    /// shout the most urgent item; with nothing new for 30 s a boy fills in the wanted level of the family owning the
+    /// business nearest to him (0x494490: < 50 -> 101, < 100 -> 80, < 600 -> 81, else 82).
+    void AddNews(int event, int priority);
+    void AddNewsBoy(int agentId) { mNewsBoys.push_back({agentId, mClock - 25.f}); }
+    size_t NewsBoyCount() const { return mNewsBoys.size(); }
+    std::function<int(const Vec3&)> newsFamily;   // the family whose wanted level the boy at this place reads (-1: none)
     /// `answerer` says `event` once `first` has finished his line (at once if he says nothing): a dialog of two.
     void SayAfter(const Agent& answerer, int event, const Agent& first, bool forPlayer = false);
     /// Where the camera looks (and its yaw): the sounds are heard from here (audio/audio.h, the original's FMOD
@@ -590,6 +598,18 @@ private:
         bool forPlayer;
     };
     std::vector<LaterLine> mLaterLines;   // SayAfter
+    struct NewsItem {
+        int priority, event;
+        float expires;
+    };
+    struct NewsBoy {
+        int agentId;
+        float lastShout;
+    };
+    std::vector<NewsItem> mNews;
+    std::vector<NewsBoy> mNewsBoys;
+    int mCopsKilled = 0;                  // the sixth brings the FBI into the papers (0x57cfe0, per station there)
+    void UpdateNews();
     std::vector<int16_t> mBuildingTiles;   // Q.6: per 5 m tile, the building on it (-1: none)
     int mTilesX = 0, mTilesZ = 0;
     float mClock = 0;                         // seconds since Init (speech intervals)

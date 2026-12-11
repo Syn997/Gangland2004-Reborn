@@ -407,6 +407,7 @@ void Economy::StartExtortion(Business& b, int family, int sharePercent) {
     b.extortioner = family;
     b.extortShare = std::clamp(sharePercent, 0, 100);
     if (family != kNoFamily) DismissMuscle(b);   // 0x5748b0
+    if (family != kNoFamily && mWorld) mWorld->AddNews(speech::kNewsExtortion, 1);   // Q.7: 0x49560d
 }
 
 int Economy::MuscleReady(const Business& b) const {
@@ -587,6 +588,7 @@ void Economy::StopExtortion(Business& b) {
 
 void Economy::Destroy(Business& b) {
     b.destroyed = true;
+    if (mWorld) mWorld->AddNews(speech::kNewsBombing, 1);   // Q.7: 0x4ecf77
     b.owner = b.extortioner = kNoFamily;
     b.ownerTill = b.extortTill = 0;
     DismissMuscle(b);

@@ -113,6 +113,7 @@ bool TacticalMode::Start(GameContext& ctx) {
     mWorld.SpawnCivilians(ini.GetInt("units", "civilians", 40), seed, poorPercentage,
                           ListOrDefault(ini.Get("units", "civiliantypes"), World::DefaultCivilianTypes()));
     if (mFeatures.dynasty) SpawnBeauties(ctx);   // before the traffic: it reseeds the world's dice again
+    if (ini.GetInt("units", "newsboys", 1) != 0) SpawnNewsBoys(ctx);   // the same
     mWorld.SpawnTraffic(ini.GetInt("units", "traffic", 6), seed + 1, ctx.renderer.Models(),
                         ListOrDefault(ini.Get("units", "traffictypes"), World::DefaultTrafficTypes()));
     if (ini.GetInt("units", "police", 1) != 0) SpawnPolice(ctx);
@@ -363,6 +364,39 @@ void TacticalMode::SpawnPolice(GameContext& ctx) {
         if (ctx.level.BuildingEntrance(b.id, door)) cops += mWorld.SpawnPolicePatrol(door);
     }
     if (cops) LogInfo("police: %d street cops", cops);
+}
+
+// Q.7: World::UpdateNewspaperBoys (gangland.exe 0x5bdd90) puts a NEWSPAPERBOY on every point of the map's helper
+// layer "NewspaperboyPositions" when the map starts between 8 and 20 o'clock; he stands there and shouts the news
+// (World::AddNews). The wanted level he fills in with is that of the family owning the business nearest to him.
+void TacticalMode::SpawnNewsBoys(GameContext& ctx) {
+    if (ctx.clock.hour < 8.f || ctx.clock.hour > 20.f) return;
+    int boys = 0;
+    for (const FmpMapPoint& p : ctx.level.Map().MapPoints("NewspaperboyPositions")) {
+        const Vec3 at = mWorld.Nav().NearestWalkable(Vec3(p.x, p.y, p.z), 3.f);
+        Agent* boy = mWorld.Spawn("newspaper_boy", Team::Civilian, at, p.angle);
+        if (!boy) break;   // no such character in this install
+        boy->stationary = true;
+        mWorld.AddNewsBoy(boy->id);
+        ++boys;
+    }
+    if (!boys) return;
+    LogInfo("news: %d newspaper boys", boys);
+    mWorld.newsFamily = [this](const Vec3& at) {
+        const Economy* economy = ActiveEconomy();
+        if (!economy) return -1;
+        int family = -1;
+        float best = 1e9f;
+        for (const Business& b : economy->Businesses()) {
+            const int f = b.owner != kNoFamily ? b.owner : b.extortioner;
+            if (b.destroyed || f == kNoFamily) continue;
+            if (const float d = DistanceXZ(at, b.entrance); d < best) {
+                best = d;
+                family = f;
+            }
+        }
+        return family;
+    };
 }
 
 void TacticalMode::OpenBuildings(GameContext& ctx, const IniFile& ini) {

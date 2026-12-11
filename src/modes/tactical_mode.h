@@ -221,6 +221,7 @@ private:
     void SpawnPlayerCar(GameContext& ctx, const IniFile& ini);
     void OpenBuildings(GameContext& ctx, const IniFile& ini);
     void SpawnPolice(GameContext& ctx);
+    void SpawnNewsBoys(GameContext& ctx);
     void RestoreUnits(GameContext& ctx, const IniFile& save);
 
     // automated test sequence: walk -> board -> drive -> unload

@@ -64,6 +64,10 @@ inline constexpr int kMattresses = 11, kShootToKill = 12, kHiDad = 15, kChiefImp
 inline constexpr int kChiefRefused = 18, kChiefPaid = 19, kStranger = 21, kHiBoss = 29, kWantsToJoin = 37, kHired = 38;
 inline constexpr int kBlessing = 57, kCandles = 60, kLayLow = 77, kNoSafehouse = 87, kMarryFirst = 88;
 inline constexpr int kStealing = 47, kSlipsBy = 48, kBombPlanted = 51, kBuildingDown = 52, kInOffice = 53;
+// Q.7: the newspaper boys (World::AddNews)
+inline constexpr int kNewsFbi = 71, kNewsChiefMurdered = 72, kNewsBossKilled = 73, kNewsCiviliansKilled = 74;
+inline constexpr int kNewsExtortion = 75, kNewsBombing = 76, kNewsWanted1 = 80, kNewsWanted2 = 81, kNewsWanted3 = 82;
+inline constexpr int kArmHurts = 101;
 inline constexpr int kBazookaFired = 54, kStolen = 93, kCallsPolice = 55, kEngagedLine = 62, kTurnedDown = 63;
 inline constexpr int kNoAirBags = 64, kDemandPay = 13, kDemandHalf = 14, kTheirBoss = 91, kTheirLeader = 92;
 }  // namespace speech
