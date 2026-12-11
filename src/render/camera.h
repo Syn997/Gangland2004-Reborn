@@ -80,7 +80,21 @@ struct RtsCamera {
         zoomGoal = std::clamp((zoomGoal > 0 ? zoomGoal : distance) * factor, minDistance, maxDistance);
         zoomLast = distance;
     }
+    /// Milestone Q.10: the original's V / B, a quarter turn of the view, eased like the zoom.
+    void TurnQuarter(int direction) {
+        yawGoal = (turning ? yawGoal : yaw) + direction * kPi * 0.5f;
+        turning = true;
+    }
+    float yawGoal = 0;
+    bool turning = false;
     void Update(float dt) {
+        if (turning) {
+            yaw += (yawGoal - yaw) * (1.f - std::exp(-dt * 10.f));
+            if (std::fabs(yawGoal - yaw) < 1e-3f) {
+                yaw = yawGoal;
+                turning = false;
+            }
+        }
         if (zoomGoal <= 0) return;
         if (std::fabs(distance - zoomLast) > 1e-4f) {   // somebody else moved the zoom
             zoomGoal = 0;

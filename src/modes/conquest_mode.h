@@ -103,6 +103,11 @@ public:
     void HostStartScript(const std::string& path, int family, const std::vector<std::string>& args) override;
     void HostAlert(float x, float y) override { mAlerts.push_back({Vec3(x, 0, y), mRealTime}); }
     void MinimapAlert(const Vec3& where) override { mAlerts.push_back({where, mRealTime}); }
+    bool LastActionPosition(Vec3& where) const override {
+        if (mAlerts.empty()) return false;
+        where = mAlerts.back().position;
+        return true;
+    }
     void PackScript(const std::string& script, const std::string& argument) override { HostStartScript(script, 0, {argument}); }
     void HostLookAt(float x, float y) override;
     void HostShowMinimap(bool on) override { ShowMinimap(on); }

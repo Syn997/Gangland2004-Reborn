@@ -483,23 +483,23 @@ vehicle (a car of yours selected), fixed. "Reborn today" is the state on 2026-12
 | Original key | Action (original name) | Reborn today |
 | --- | --- | --- |
 | F1 / F2 / F3 / F4 / F5 | medikit, reload, crouch, secondary attack, hold fire (function bar) | yes (F5 since today; quick save moved to F6) |
-| E | Use MedKit (Character_MedKit) | **missing** (E turns the camera) |
-| R | Reload (Character_Reload) | **missing** (R tilts the camera) |
+| E | Use MedKit (Character_MedKit) | yes (Q.10 first part) |
+| R | Reload (Character_Reload) | yes |
 | C | Crouch / Stand | yes |
-| F | Toggle Secondary Attack | **missing** (F leaves the car; tilts the camera outside the game) |
-| Q | Show Stamina (held: the men's stamina bars) | **missing** (Q turns the camera) |
+| F | Toggle Secondary Attack | yes (leaving the car: X, or F1 with the car selected) |
+| Q | Show Stamina (held: the men's stamina bars) | yes |
 | W A S D (men selected) | Turn selected men forward / left / back / right | **missing** (WASD scrolls) |
 | W A S D (car selected) | Drive the car yourself: accelerate, brake / reverse, steer | **missing** (cars only drive to a clicked point) |
 | E (car selected) | Toggle Rotation (Vehicle_ToggleFree) | **missing** |
 | H | Camera to the main safehouse | yes (since today; pressed again: the next safehouse) |
-| M | Camera to the last action (the last event / message) | **missing** |
-| V / B | Turn the camera 90 degrees clockwise / counter-clockwise | **missing** (V unused; B sets the clock back, a test key) |
-| T | Telephone (the boss's phone view) | **missing as a key** (T is the clock speed, a test key) |
+| M | Camera to the last action (the last event / message) | yes: the latest minimap alert |
+| V / B | Turn the camera 90 degrees clockwise / counter-clockwise | yes, eased (the clock test keys are Ctrl + T / N / B now) |
+| T | Telephone (the boss's phone view) | yes |
 | G | Toggle Boss Detail View (Mario's detail view) | **missing** |
 | X | Toggle Bullet Type: normal / dum-dum / explosive bullets | **missing** - the family keeps dum-dum and explosive bullet stocks, nobody can fire them (X leaves the car) |
 | Z | Force Select | **missing** |
-| P | Pause | **missing as a key** (Esc opens the pause menu) |
-| 0 - 9 / Ctrl + 0 - 9 | Select / define selection group (Team0-9) | **missing** |
+| P | Pause | yes: the world stands still, the camera moves, "PAUSED" blinks |
+| 0 - 9 / Ctrl + 0 - 9 | Select / define selection group (Team0-9) | yes (twice: the camera goes there; not saved yet) |
 | Space (held) | Move Camera (drag the world) | **different**: Space centres on the selection |
 | Left Alt (held) | Rotate Camera (with the mouse) | **different**: right / middle mouse drag turns |
 | Left Ctrl | Force Attack | **different**: Alt + right click (Ctrl + right click runs) |

@@ -230,11 +230,17 @@ it first when something goes wrong.
 | Alt + right click, or the target button | attack anybody who is not of your family (the police will come) |
 | W A S D / arrows / screen edge | scroll |
 | mouse wheel | zoom |
-| right or middle drag, Q / E, R / F | rotate, tilt |
-| F1 / F2 / F3 or C / F4 | medikit / reload / crouch or stand up / secondary attack |
-| F / X | everybody out of the car |
+| right or middle drag | rotate, tilt |
+| V / B | turn the view a quarter clockwise / counter-clockwise |
+| F1 or E / F2 or R / F3 or C / F4 or F | medikit / reload / crouch or stand up / secondary attack |
+| Q (held) | the selected men's stamina |
+| X, or F1 with the car selected | everybody out of the car |
+| 0 - 9 / Ctrl + 0 - 9 | select a group (twice: look at it) / make the selected men that group |
+| M | camera to the last alert |
+| T | the telephone (your boss's jobs) |
+| P | pause / go on (no menu) |
 | click the bars under the portrait | the selected man's XP PROGRESS window |
-| T, N / B | time speed (off, 1, 2, 4, 8 hours per second); one hour later / earlier |
+| Ctrl + T, Ctrl + N / B | time speed (off, 1, 2, 4, 8 hours per second); one hour later / earlier (test keys) |
 | F6 / F9 | quick save / quick load |
 | F5 | hold fire / auto attack (as in the original) |
 | H | camera to your safehouse (again: the next one) |

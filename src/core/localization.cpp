@@ -113,6 +113,8 @@ const std::vector<std::pair<const char*, const char*>>& RebornGerman() {
         {"%1 gets into the %2", "%1 steigt in den %2"},
         {"%1 is down!", "%1 ist am Boden!"},
         {"Using a medikit", "Medikit wird benutzt"},
+        {"PAUSED  -  P to go on", "PAUSE  -  P setzt fort"},
+        {"Group %1: %2 men", "Gruppe %1: %2 Mann"},
         {"%1 men use medikits", "%1 Mann benutzen Medikits"},
         {"Nobody selected is hurt", "Niemand der Ausgew\xE4hlten ist verletzt"},
         {"No medikits left", "Keine Medikits mehr"},

@@ -400,6 +400,7 @@ bool App::FinishLoading() {
         Toast("Game loaded");
     }
     mLevelLoaded = true;
+    mHeldPause = false;
     return true;
 }
 
@@ -606,6 +607,7 @@ void App::ApplyOriginalCameraLimits() {
 // ------------------------------------------------------------------------------------------ input
 
 void App::UpdateCameraFromInput(float dt) {
+    mCamera.Update(dt);   // milestone Q.4 / Q.10: the eased zoom and quarter turns (also in the automated runs)
     if (!mMode->CameraControlsEnabled() || mOptions.AutomatedTest()) return;
     const Uint8* keys = SDL_GetKeyboardState(nullptr);
     const bool fast = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
@@ -615,12 +617,13 @@ void App::UpdateCameraFromInput(float dt) {
     if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN]) mCamera.Pan(0, -pan);
     if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT]) mCamera.Pan(-pan, 0);
     if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) mCamera.Pan(pan, 0);
-    if (keys[SDL_SCANCODE_Q]) mCamera.Rotate(1.5f * dt, 0);
-    if (keys[SDL_SCANCODE_E]) mCamera.Rotate(-1.5f * dt, 0);
-    if (keys[SDL_SCANCODE_R]) mCamera.Rotate(0, 0.8f * dt);
-    if (keys[SDL_SCANCODE_F] && !mMode->OwnsHud()) mCamera.Rotate(0, -0.8f * dt);   // F: "get out" in the game modes
+    if (!mMode->OwnsHud()) {   // the viewers; in the game Q / E / R / F are the original's stamina, medikit, reload, secondary
+        if (keys[SDL_SCANCODE_Q]) mCamera.Rotate(1.5f * dt, 0);
+        if (keys[SDL_SCANCODE_E]) mCamera.Rotate(-1.5f * dt, 0);
+        if (keys[SDL_SCANCODE_R]) mCamera.Rotate(0, 0.8f * dt);
+        if (keys[SDL_SCANCODE_F]) mCamera.Rotate(0, -0.8f * dt);
+    }
     if (mWheel != 0) mCamera.ZoomSmooth(mWheel > 0 ? 0.9f : 1.1f);
-    mCamera.Update(dt);   // milestone Q.4: the eased zoom
 
     // scroll when the mouse touches the window edge (like the original)
     const bool focused = (SDL_GetWindowFlags(mWindow) & SDL_WINDOW_INPUT_FOCUS) != 0;
@@ -637,6 +640,7 @@ void App::UpdateCameraFromInput(float dt) {
 
 void App::HandleKey(SDL_Keycode key) {
     const bool inGame = mScreen == Screen::InGame;
+    const bool ctrl = (SDL_GetModState() & KMOD_CTRL) != 0;
     if (!mConfirmText.empty()) {   // a question is open: Enter = yes, Esc = no
         if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
             auto yes = mConfirmYes;
@@ -659,11 +663,12 @@ void App::HandleKey(SDL_Keycode key) {
     case SDLK_ESCAPE: GoBack(); break;
     case SDLK_F6: if (inGame) RequestSave("quicksave"); break;   // F5 is the original's hold fire
     case SDLK_F9: if (inGame || mScreen == Screen::Paused) QuickLoad(); break;
-    case SDLK_t:   // time speed: off -> 1 -> 2 -> 4 -> 8 -> off (game hours per second)
-        if (inGame) mClock.speed = mClock.speed == 0.f ? 1.f : (mClock.speed < 8.f ? mClock.speed * 2.f : 0.f);
+    case SDLK_p: if (inGame) mHeldPause = !mHeldPause; break;   // the original's General_Pause (Q.10)
+    case SDLK_t:   // Ctrl + T: time speed: off -> 1 -> 2 -> 4 -> 8 -> off (game hours per second; a test key)
+        if (inGame && ctrl) mClock.speed = mClock.speed == 0.f ? 1.f : (mClock.speed < 8.f ? mClock.speed * 2.f : 0.f);
         break;
-    case SDLK_n: if (inGame) mClock.hour = WrapHour(mClock.hour + 1.f); break;
-    case SDLK_b: if (inGame) mClock.hour = WrapHour(mClock.hour - 1.f); break;
+    case SDLK_n: if (inGame && ctrl) mClock.hour = WrapHour(mClock.hour + 1.f); break;
+    case SDLK_b: if (inGame && ctrl) mClock.hour = WrapHour(mClock.hour - 1.f); break;
     case SDLK_F2: mRenderSettings.shadows = !mRenderSettings.shadows; break;   // debugging: not saved
     case SDLK_F3: mRenderSettings.openAllBuildings = !mRenderSettings.openAllBuildings; break;
     case SDLK_F4: mRenderSettings.showHelperLayers = !mRenderSettings.showHelperLayers; break;
@@ -729,7 +734,9 @@ void App::Frame(float dt, bool draw) {
     UpdateAutoRenderScale(dt, drawableW, drawableH);
 
     // --- simulate
-    if (mScreen == Screen::InGame && mMode) {
+    if (mScreen == Screen::InGame && mMode && mHeldPause) {   // P: the world stands still, the camera still moves
+        UpdateCameraFromInput(dt);
+    } else if (mScreen == Screen::InGame && mMode) {
         UpdateCameraFromInput(dt);
         if (mClock.hour + mClock.speed * dt >= 24.f) ++mClock.day;
         mClock.hour = WrapHour(mClock.hour + mClock.speed * dt);
@@ -910,13 +917,20 @@ int App::RunAutomatedTest() {
     struct TimedKey {
         int step;
         SDL_Keycode key;
+        Uint16 mod;
     };
     std::vector<TimedKey> keys;
     for (const std::string& k : mOptions.shotKeys) {
         const size_t colon = k.find(':');
         if (colon == std::string::npos) continue;
-        const SDL_Keycode code = SDL_GetKeyFromName(k.substr(colon + 1).c_str());
-        if (code != SDLK_UNKNOWN) keys.push_back({(int)(std::atof(k.c_str()) / kTestStep), code});
+        std::string name = k.substr(colon + 1);   // "Ctrl+1": with Ctrl held
+        Uint16 mod = 0;
+        if (ToLower(name).rfind("ctrl+", 0) == 0) {
+            mod = KMOD_LCTRL;
+            name = name.substr(5);
+        }
+        const SDL_Keycode code = SDL_GetKeyFromName(name.c_str());
+        if (code != SDLK_UNKNOWN) keys.push_back({(int)(std::atof(k.c_str()) / kTestStep), code, mod});
     }
 
     // --pan right,forward[@seconds]: the camera moves once, after the scenario's own scripts placed it (0.5 s)
@@ -932,6 +946,7 @@ int App::RunAutomatedTest() {
                 SDL_Event e{};
                 e.type = SDL_KEYDOWN;
                 e.key.keysym.sym = k.key;
+                e.key.keysym.mod = k.mod;
                 HandleEvent(e);
             }
         for (const auto& click : clicks) {

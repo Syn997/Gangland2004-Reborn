@@ -65,6 +65,7 @@
 #include "ui/hud/hud.h"
 #include "ui/hud/minimap.h"
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -222,6 +223,14 @@ private:
     void SpawnPolice(GameContext& ctx);
     void SpawnNewsBoys(GameContext& ctx);
     void HoldFireSelected();
+    /// Keys 0-9 (Q.10, the original's Team0-9): Ctrl defines the group from the selected men, the key selects it,
+    /// pressed twice quickly the camera goes to it.
+    void SelectionGroupKey(GameContext& ctx, int group, RtsCamera& camera, bool define);
+    std::array<std::vector<int>, 10> mGroups;
+    int mLastGroup = -1;
+    float mLastGroupAt = -10.f;
+    /// Key M (the original's "Move Camera To Last Action"): where the latest alert was; modes with alerts override.
+    virtual bool LastActionPosition(Vec3& where) const { (void)where; return false; }
     /// Key H: the camera to the player's safehouse; pressed again, to the next one (mLastHouse).
     void GoToHouse(GameContext& ctx);
     int mLastHouse = -1;

@@ -488,6 +488,31 @@ void TacticalMode::CrouchSelected() {
 
 // The original's F5 (command 0x1E per man, 0x428b20): all hold their fire when one of them does not, else all
 // go back to auto attack. Same key in Reborn (quick save is F6; H is the original's go-to-house). A man who holds his fire drops the target he picked.
+void TacticalMode::SelectionGroupKey(GameContext& ctx, int group, RtsCamera& camera, bool define) {
+    (void)ctx;
+    std::vector<int>& ids = mGroups[(size_t)group];
+    if (define) {
+        ids.clear();
+        for (int id : mPlayerIds)
+            if (const Agent* a = mWorld.FindAgent(id); a && a->alive && a->selected) ids.push_back(id);
+        Say(TrF("Group %1: %2 men", {std::to_string(group), std::to_string(ids.size())}));
+        return;
+    }
+    ids.erase(std::remove_if(ids.begin(), ids.end(), [&](int id) {
+                  const Agent* a = mWorld.FindAgent(id);
+                  return !a || !a->alive || a->team != Team::Player;
+              }), ids.end());
+    if (ids.empty()) return;
+    ClearSelection();
+    for (int id : ids)
+        if (Agent* a = mWorld.FindAgent(id); a && !a->busy) a->selected = true;
+    const bool twice = mLastGroup == group && mTime - mLastGroupAt < 0.5f;
+    mLastGroup = group;
+    mLastGroupAt = mTime;
+    Vec3 centre;
+    if (twice && SelectionCentre(centre)) camera.LookAtMan(centre);
+}
+
 void TacticalMode::GoToHouse(GameContext& ctx) {
     Economy* economy = ActiveEconomy();
     if (!economy) return;
@@ -544,7 +569,8 @@ void TacticalMode::DrawHealthBars(GameContext& ctx) {
         // points at - nobody else, however many fight
         const bool hovered = a.id == mWorld.Highlighted();
         if (!a.selected && !hovered) continue;
-        const bool tired = a.team == Team::Player && a.selected && a.stamina < 1.f;
+        // Q held (the original's Character_Stamina): every selected man's stamina; otherwise only while not full
+        const bool tired = a.team == Team::Player && a.selected && (a.stamina < 1.f || SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_Q]);
         float x, y;
         if (!ProjectToCanvas(ctx, a.position + Vec3(0, a.type->Height() + 0.35f, 0), x, y)) continue;
         const float fraction = std::clamp(a.health / std::max(1.f, a.maxHealth), 0.f, 1.f);
@@ -553,7 +579,7 @@ void TacticalMode::DrawHealthBars(GameContext& ctx) {
         const UiColor color = a.team == Team::Enemy || a.Muscle() ? UiColor{0.9f, 0.2f, 0.15f, 1}
                                                                   : UiColor{1.f - fraction, 0.35f + 0.6f * fraction, 0.2f, 1};
         ui.Rect(x - w / 2, y, w * fraction, h, color);
-        // your men's stamina (the original shows it on Q, which turns the camera in Reborn): a blue bar below
+        // your men's stamina (the original shows it while Q is held): a blue bar below
         // while it is not full - running uses it up, an exhausted man walks
         if (tired) {
             ui.Rect(x - w / 2 - 1, y + h + 1, w + 2, 4, {0, 0, 0, 0.7f});

@@ -35,7 +35,7 @@
 //                               or spread evenly over the run)
 //      --shot-every <s>         also save numbered frames (out_000.bmp ...) every s simulated seconds
 //      --shot-from <s>          ... starting at s simulated seconds
-//      --key <s>:<key>          press a key at s simulated seconds (SDL key names: F5, Escape ...)
+//      --key <s>:<key>          press a key at s simulated seconds (SDL key names: F5, Escape, Ctrl+1 ...)
 // =====================================================================================================
 #pragma once
 

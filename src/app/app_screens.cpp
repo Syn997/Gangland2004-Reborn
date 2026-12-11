@@ -344,6 +344,10 @@ void App::DrawToastAndFps() {
         mUi->Rect(512 - w * 0.5f, 40, w, 34, {0, 0, 0, 0.7f * alpha});
         mUi->TextCentered(font, mToast, 512, 45, {1, 0.85f, 0.4f, alpha});
     }
+    if (mHeldPause && mScreen == Screen::InGame) {
+        const UiFont* font = mUi->Font(kHeadingFont, 30);
+        mUi->TextCentered(font, Tr("PAUSED  -  P to go on"), 512, 300, {1, 0.85f, 0.4f, 0.6f + 0.4f * std::fabs(std::sin(mTime * 2.f))});
+    }
     if (mSettings.showFps) {
         char fps[160];
         if (mScreen == Screen::InGame || mScreen == Screen::Paused)   // with the frame's times and the people drawn

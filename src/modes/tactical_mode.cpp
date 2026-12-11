@@ -886,30 +886,56 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
             }
         }
         return false;
-    case SDL_KEYDOWN:
+    case SDL_KEYDOWN: {
         if (e.key.keysym.sym == SDLK_SPACE) {
             Vec3 centre;
             if (SelectionCentre(centre)) ctx.camera.LookAtMan(centre);
             return true;
         }
-        if (e.key.keysym.sym == SDLK_f || e.key.keysym.sym == SDLK_x) {   // get out of the selected car
+        // Milestone Q.10: the original's default keys (its key table, 0x44e000). Ctrl + T / N / B stay Reborn's clock
+        // test keys (App).
+        const SDL_Keycode key = e.key.keysym.sym;
+        const bool ctrl = (e.key.keysym.mod & KMOD_CTRL) != 0;
+        if (ctrl && (key == SDLK_t || key == SDLK_n || key == SDLK_b)) return false;
+        if (key == SDLK_x) {   // get out of the selected car (the original: F1 with the car selected)
             UnloadSelectedCars();
             return true;
         }
-        if (e.key.keysym.sym == SDLK_F1) {   // the original's medikit key
-            HealSelected();
+        if (key == SDLK_F1 || key == SDLK_e) {   // Character_MedKit; F1 with a car selected: "All leave vehicle"
+            if (key == SDLK_F1 && std::any_of(mWorld.Cars().begin(), mWorld.Cars().end(),
+                                              [](const Car& c) { return c.selected && !c.passengers.empty(); }))
+                UnloadSelectedCars();
+            else
+                HealSelected();
             return true;
         }
-        if (e.key.keysym.sym == SDLK_F2) {   // the original's function keys: F2 reload, F3 / C crouch or stand
+        if (key == SDLK_F2 || key == SDLK_r) {   // Character_Reload
             ReloadSelected();
             return true;
         }
-        if (e.key.keysym.sym == SDLK_F3 || e.key.keysym.sym == SDLK_c) {
+        if (key == SDLK_F3 || key == SDLK_c) {   // Character_SitStand
             CrouchSelected();
             return true;
         }
-        if (e.key.keysym.sym == SDLK_F4 && !(e.key.keysym.mod & KMOD_SHIFT)) {   // Shift+F4: the helper layers
-            SecondarySelected();
+        if ((key == SDLK_F4 && !(e.key.keysym.mod & KMOD_SHIFT)) || key == SDLK_f) {   // Shift+F4: the helper layers
+            SecondarySelected();                                                       // F: Character_ToggleSecondaryAttack
+            return true;
+        }
+        if (key == SDLK_t) {   // General_Telephone
+            HudPhoneClicked();
+            return true;
+        }
+        if (key == SDLK_m) {   // General_MoveToLastAction
+            Vec3 where;
+            if (LastActionPosition(where)) ctx.camera.LookAtMan(where);
+            return true;
+        }
+        if (key == SDLK_v || key == SDLK_b) {   // General_RotateClockwise / CounterClockwise
+            ctx.camera.TurnQuarter(key == SDLK_v ? -1 : 1);
+            return true;
+        }
+        if (key >= SDLK_0 && key <= SDLK_9) {   // General_Team0-9: select the group, Ctrl defines it, twice: look at it
+            SelectionGroupKey(ctx, (int)(key - SDLK_0), ctx.camera, ctrl);
             return true;
         }
         if (e.key.keysym.sym == SDLK_F5) {   // the original's F5: hold fire / auto attack (quick save is F6)
@@ -921,6 +947,7 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
             return true;
         }
         return false;
+    }
     default:
         return false;
     }
@@ -928,7 +955,8 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
 
 std::string TacticalMode::HelpLine() const {
     return "Left click / drag: select  -  right click: move, attack, get in  -  double right click: run  -  "
-           "F: get out of the car  -  F1: medikit  -  F2: reload  -  F3 / C: crouch  -  F4: secondary attack  -  Space: centre";
+           "X: get out of the car  -  F1 / E: medikit  -  F2 / R: reload  -  F3 / C: crouch  -  F4 / F: secondary attack  -  "
+           "Space: centre";
 }
 
 void TacticalMode::HealSelected() {

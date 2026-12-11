@@ -175,6 +175,7 @@ private:
     BuildingVisibility mBuildingViews;   // closed / cut away / open, every frame
     RtsCamera mCamera;
     RenderSettings mRenderSettings;
+    bool mHeldPause = false;      // P (Q.10): the game stands still without the pause menu
     bool mDebugOverlay = false;   // F11: Reborn's information bars over the original HUD
     GameClock mClock;
     WeatherSchedule mWeather;   // milestone G.10: morning fog and rain (the level's own)
