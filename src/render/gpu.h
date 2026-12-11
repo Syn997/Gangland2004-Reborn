@@ -3,8 +3,8 @@
 //  render/gpu.h - what the rest of the engine may ask of the graphics card
 // =====================================================================================================
 //  The game, the interface and the app never call the graphics API themselves: they go through these
-//  functions (and the Renderer, the UiBatch). Today they are OpenGL (render/backend/gl/gpu_gl.cpp); a later
-//  backend (Vulkan) implements the same list.
+//  functions (and the Renderer, the UiBatch). OpenGL (render/backend/gl/gpu_gl.cpp) or, with --renderer vulkan,
+//  Vulkan (render/backend/vk/gpu_vk.cpp, milestone S.3: so far the 2D layer; the world still needs OpenGL).
 //
 //      gpu::Texture t = gpu::CreateTexture(gpu::PixelFormat::Rgba8, w, h, pixels);
 //      ui.Quad(t, ...);
@@ -16,11 +16,19 @@
 #include <string>
 #include <vector>
 
+struct SDL_Window;
+
 namespace reborn {
 
 struct MorphMesh;
 
 namespace gpu {
+
+enum class Api { OpenGL, Vulkan };
+/// OpenGL unless the app started Vulkan (StartVulkan, once, before anything else of this list).
+Api ActiveApi();
+/// Vulkan on a window made with SDL_WINDOW_VULKAN; false (and OpenGL stays) when this PC cannot.
+bool StartVulkan(SDL_Window* window);
 
 /// A texture as the engine passes it around; 0 = none.
 using Texture = uint32_t;
@@ -33,14 +41,22 @@ Texture CreateTexture(PixelFormat format, int width, int height, const void* pix
 void UpdateTexture(Texture texture, PixelFormat format, int width, int height, const void* pixels);
 void DeleteTexture(Texture texture);
 
-/// The frame starts black (colour and depth).
-void ClearFrame();
+/// The frame starts black (colour and depth), width x height pixels (the window's).
+void ClearFrame(int width, int height);
 /// Waits until the card has finished everything asked of it (timing).
 void WaitIdle();
 /// The frame as it is now: width x height RGBA, rows from the top.
 void ReadFrame(int width, int height, std::vector<uint8_t>& rgba);
 /// "<API version> / <card>", for the log.
 std::string Describe();
+/// Shows the frame (OpenGL: swaps the window's buffers).
+void Present(SDL_Window* window);
+/// The window's size in pixels.
+void DrawableSize(SDL_Window* window, int& width, int& height);
+/// 0 off, 1 vsync, -1 adaptive; false when the driver cannot.
+bool SetSwapInterval(int interval);
+/// Frees the Vulkan device (after every texture); nothing on OpenGL.
+void Shutdown();
 
 /// Character meshes (game/characters/character_library): the texture coordinates and triangles, then every key
 /// frame of every animation (frames x vertices x {position, normal}); ReleaseMorphMesh frees what both made.

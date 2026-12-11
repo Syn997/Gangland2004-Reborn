@@ -72,7 +72,7 @@ void App::RequestSave(const std::string& kind, const std::string& overwritePath)
 void App::CaptureThumbnail() {
     // the middle 16:9 part of the frame, box-filtered down to 320 x 180
     int w, h;
-    SDL_GL_GetDrawableSize(mWindow, &w, &h);
+    gpu::DrawableSize(mWindow, w, h);
     std::vector<uint8_t> pixels;
     gpu::ReadFrame(w, h, pixels);
     int cropW = w, cropH = w * 9 / 16;

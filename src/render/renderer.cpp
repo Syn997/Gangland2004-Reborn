@@ -46,6 +46,12 @@ Renderer::~Renderer() {
         if (*b) glDeleteBuffers(1, b);
 }
 
+bool Renderer::InitWithoutWorld() {
+    mTextures = std::make_unique<TextureCache>();
+    mModels = std::make_unique<ModelCache>(*mTextures);
+    return true;
+}
+
 bool Renderer::Init(int glVersion, const std::string& shaderDirectory, const std::string& cacheDirectory,
                     bool dumpShaders) {
     mTextures = std::make_unique<TextureCache>();

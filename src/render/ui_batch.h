@@ -9,7 +9,8 @@
 //      batch.SetAdditive(true); ...           //   r, g, b, a, coverage (1: an R8 font atlas, red is the alpha)
 //      batch.End();
 //
-//  Implemented by the backend (render/backend/gl/ui_batch_gl.cpp); shaders render/shaders/ui/.
+//  Implemented by the backends (render/backend/gl/ui_batch_gl.cpp, render/backend/vk/ui_batch_vk.cpp, chosen in
+//  render/gpu.cpp); shaders render/shaders/ui/.
 // =====================================================================================================
 #pragma once
 

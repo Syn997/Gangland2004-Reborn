@@ -353,6 +353,8 @@ const std::vector<std::pair<const char*, const char*>>& RebornGerman() {
         {"Classic", "Klassisch"},
         {"Film look", "Filmlook"},
         {"Smooth edges", "Kantengl\xE4ttung"},
+        {"The city is not drawn with Vulkan yet: start without --renderer vulkan to play.",
+         "Die Stadt wird mit Vulkan noch nicht gezeichnet: zum Spielen ohne --renderer vulkan starten."},
         {"Temporal", "Temporal"},
         {"Multisample", "Multisampling"},
         {"Not made yet", "Noch nicht erstellt"},

@@ -8,9 +8,37 @@ pixel-identical).
 |---|---|---|
 | S.1 | The code sorted for it: subfolders per topic, shaders as GLSL files, only `render/` talks to the graphics API (`render/gpu.h`, `render/ui_batch.h`), the renderer split into its passes (`render/passes/`) | done 2026-12-11 |
 | S.2 | Motion vectors and temporal anti-aliasing on OpenGL | done 2026-12-11 |
-| S.3 | A Vulkan backend for Modern, next to the OpenGL one (the same GLSL, compiled to SPIR-V) | next |
+| S.3 | A Vulkan backend for Modern, next to the OpenGL one (the same GLSL, compiled to SPIR-V) | S.3a (device, frames, menus) done 2026-12-12; S.3b (the world) next |
 | S.4 | DLSS, FSR and XeSS on Vulkan (they need what S.2 made: jitter, velocity, depth) | |
 | S.5 | Ray-traced shadows, then reflections, then global illumination | |
+
+## S.3a - Vulkan: the device, the frames, the menus
+
+**Start.** `--renderer vulkan` for a run. SDL loads the driver's Vulkan loader; Reborn needs Vulkan 1.3 (dynamic
+rendering, synchronization 2) and falls back to OpenGL, logged, when the PC has less. So far only the 2D layer
+draws on Vulkan: every menu works, and starting a level goes back to the main menu with a message (the world is S.3b).
+
+**Shaders.** The OpenGL GLSL, unchanged, compiled at run time by glslang (`render/backend/vk/spirv_compiler`) with
+Vulkan's relaxed rules: the loose uniforms become one block (binding 31, offsets from glslang's reflection, so the
+renderer keeps setting uniforms by name). glslang numbers each stage's textures on its own, so Reborn sets the
+texture bindings itself in the SPIR-V (texture *i* of the program gets binding *i* in both stages).
+`--vk-shader-test` compiles all 25 programs of both looks and fails on any binding clash.
+
+**Frames** (`render/backend/vk/vk_device`). A frame is drawn into an RGBA8 image of its own and copied into the
+window's swap chain image when shown, so tests can draw frames they never show and read any of them back
+(`--shot`). The viewport is flipped (negative height): y points up as in OpenGL and the same matrices work. Two
+frames are in flight; vertices, uniforms, descriptor sets, staging buffers and textures that were replaced or
+deleted stay with their frame until it comes round again. Texture uploads are recorded into a command buffer of
+their own, submitted just before the frame's drawing.
+
+**The switch.** `render/gpu.cpp` sends `gpu::` and `UiBatch` to OpenGL or Vulkan (`gpu::ActiveApi()`); the app
+asks it for the window's size, the swap interval and the present instead of calling SDL's OpenGL functions.
+
+**Tested.**
+* OpenGL: settings, campaign and a Modern night scene pixel-identical to the build before.
+* Vulkan (RTX 5080, driver 621.47, Vulkan 1.4): skirmish screen pixel-identical to OpenGL; settings, controls and
+  campaign the same apart from 1-pixel divider lines that land a row apart (the two APIs round half pixels
+  differently) and the Modern choice, which is greyed out on Vulkan for now.
 
 ## S.2 - temporal anti-aliasing
 

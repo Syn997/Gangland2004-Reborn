@@ -6,6 +6,8 @@
 #    reborn::sdl2main  SDL's WinMain shim (Windows only; empty elsewhere)
 #    reborn::lua50     Lua 5.0.x patched to load Gangland's 32-bit bytecode
 #    reborn::stb       stb_image + stb_vorbis + stb_truetype + stb_dxt + stb_image_write
+#    reborn::glslang   GLSL -> SPIR-V for the Vulkan renderer (milestone S.3)
+#    reborn::vulkan_headers  Khronos' Vulkan headers (the copy inside SDL2; Vulkan itself is loaded at run time)
 # ======================================================================================================
 
 # ---------------------------------------------------------------------------------------------- SDL2
@@ -109,3 +111,8 @@ endforeach()
 add_library(reborn_glslang INTERFACE)
 target_link_libraries(reborn_glslang INTERFACE glslang SPIRV glslang-default-resource-limits)
 add_library(reborn::glslang ALIAS reborn_glslang)
+
+# ------------------------------------------------------------------------------------ Vulkan headers
+add_library(reborn_vulkan_headers INTERFACE)
+target_include_directories(reborn_vulkan_headers SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/SDL2/src/video/khronos)
+add_library(reborn::vulkan_headers ALIAS reborn_vulkan_headers)

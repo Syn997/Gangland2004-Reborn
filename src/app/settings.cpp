@@ -5,6 +5,7 @@
 #include "core/ini_file.h"
 #include "core/keys.h"
 #include "core/log.h"
+#include "render/gpu.h"
 #include "core/strings.h"
 
 #include <algorithm>
@@ -228,7 +229,7 @@ bool ApplyDisplayMode(SDL_Window* window, DisplayMode mode, const Resolution& re
     } else {   // what the screen really shows (borderless: the desktop's size)
         int w = 0, h = 0, drawW = 0, drawH = 0;
         SDL_GetWindowSize(window, &w, &h);
-        SDL_GL_GetDrawableSize(window, &drawW, &drawH);
+        gpu::DrawableSize(window, drawW, drawH);
         const Resolution desktop = DesktopResolution(window);
         LogInfo("display: %s %dx%d (window %dx%d, drawn %dx%d, desktop %dx%d)", DisplayModeName(mode), resolution.width,
                 resolution.height, w, h, drawW, drawH, desktop.width, desktop.height);
@@ -238,11 +239,11 @@ bool ApplyDisplayMode(SDL_Window* window, DisplayMode mode, const Resolution& re
 
 VSyncMode ApplyVSync(VSyncMode mode) {
     if (mode == VSyncMode::Adaptive) {
-        if (SDL_GL_SetSwapInterval(-1) == 0) return VSyncMode::Adaptive;
+        if (gpu::SetSwapInterval(-1)) return VSyncMode::Adaptive;
         LogInfo("adaptive vsync not supported by the driver, using vsync on");
         mode = VSyncMode::On;
     }
-    if (SDL_GL_SetSwapInterval(mode == VSyncMode::On ? 1 : 0) != 0) {
+    if (!gpu::SetSwapInterval(mode == VSyncMode::On ? 1 : 0)) {
         if (mode != VSyncMode::Off) LogWarn("vsync: %s", SDL_GetError());   // some drivers cannot switch it
         return VSyncMode::Off;
     }

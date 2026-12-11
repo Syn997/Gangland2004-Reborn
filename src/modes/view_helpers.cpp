@@ -3,6 +3,7 @@
 #include "modes/view_helpers.h"
 
 #include "game/city/building_visibility.h"
+#include "render/gpu.h"
 #include "render/scene/camera.h"
 #include "ui/ui.h"
 
@@ -17,7 +18,7 @@ namespace {
 void PixelScale(SDL_Window* window, float& sx, float& sy, int& drawableW, int& drawableH) {
     int windowW, windowH;
     SDL_GetWindowSize(window, &windowW, &windowH);
-    SDL_GL_GetDrawableSize(window, &drawableW, &drawableH);
+    gpu::DrawableSize(window, drawableW, drawableH);
     sx = (float)drawableW / std::max(1, windowW);
     sy = (float)drawableH / std::max(1, windowH);
 }
@@ -26,7 +27,7 @@ void PixelScale(SDL_Window* window, float& sx, float& sy, int& drawableW, int& d
 
 bool ProjectToCanvas(const GameContext& ctx, const Vec3& p, float& canvasX, float& canvasY) {
     int w, h;
-    SDL_GL_GetDrawableSize(ctx.window, &w, &h);
+    gpu::DrawableSize(ctx.window, w, h);
     const Mat4 vp = ctx.camera.Projection((float)w / std::max(1, h)) * ctx.camera.View();
     const float clipX = vp.m[0] * p.x + vp.m[4] * p.y + vp.m[8] * p.z + vp.m[12];
     const float clipY = vp.m[1] * p.x + vp.m[5] * p.y + vp.m[9] * p.z + vp.m[13];

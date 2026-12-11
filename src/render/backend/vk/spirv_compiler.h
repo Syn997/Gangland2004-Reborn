@@ -10,8 +10,8 @@
 //      world.Find("uViewProj")           where the uniform lives in the program's uniform block
 //
 //  Same sources as OpenGL, with Vulkan's relaxed rules: the loose uniforms (uniform mat4 uViewProj;) become one
-//  uniform block, set 0 binding 0 ("Uniforms", std140 offsets taken from glslang's reflection); the textures get
-//  the bindings after it; inputs and outputs without a layout get locations in order. So a renderer keeps setting
+//  uniform block, set 0 binding 31 ("Uniforms", std140 offsets taken from glslang's reflection); the textures get
+//  bindings from 0; inputs and outputs without a layout get locations in order. So a renderer keeps setting
 //  uniforms by name, as ShaderProgram::Set does, and the Vulkan side copies them into the block.
 //
 //  --vk-shader-test compiles every program of the renderer (both looks) and reports each one's size and uniforms.
@@ -24,7 +24,7 @@
 
 namespace reborn::vk {
 
-/// A uniform of the program's uniform block, or a texture (sampler: offset -1, binding >= 1).
+/// A uniform of the program's uniform block, or a texture (sampler: offset -1, binding >= 0).
 struct SpirvUniform {
     std::string name;
     int offset = -1;     // bytes into the uniform block (-1: not in it)
@@ -37,6 +37,7 @@ struct SpirvProgram {
     std::vector<uint32_t> vertex, fragment;
     std::vector<SpirvUniform> uniforms;   // the block's members and the textures
     int uniformBlockSize = 0;             // bytes; 0 = no uniform block
+    int uniformBlockBinding = 0;          // its binding in set 0
     std::string log;                      // compiler messages (warnings, or why it failed)
 
     const SpirvUniform* Find(const char* name) const;

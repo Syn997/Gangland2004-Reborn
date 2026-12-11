@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // render/backend/gl/gpu_gl.cpp - render/gpu.h on OpenGL
-#include "render/gpu.h"
+#include "render/backend/gpu_backends.h"
 
 #include "render/backend/gl/gl_api.h"
 #include "render/scene/scene_types.h"
 
+#include <SDL.h>
+
 #include <cstring>
 
-namespace reborn::gpu {
+namespace reborn::gpu_gl {
+
+using gpu::PixelFormat;
+using gpu::Texture;
 
 namespace {
 
@@ -44,7 +49,7 @@ void DeleteTexture(Texture texture) {
     glDeleteTextures(1, &name);
 }
 
-void ClearFrame() {
+void ClearFrame(int, int) {
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
@@ -118,4 +123,16 @@ void ReleaseMorphMesh(MorphMesh& mesh) {
     mesh.frameTexture = mesh.frameBuffer = mesh.uvBuffer = mesh.indexBuffer = mesh.vao = 0;
 }
 
-}  // namespace reborn::gpu
+void Present(SDL_Window* window) {
+    SDL_GL_SwapWindow(window);
+}
+
+void DrawableSize(SDL_Window* window, int& width, int& height) {
+    SDL_GL_GetDrawableSize(window, &width, &height);
+}
+
+bool SetSwapInterval(int interval) {
+    return SDL_GL_SetSwapInterval(interval) == 0;
+}
+
+}  // namespace reborn::gpu_gl

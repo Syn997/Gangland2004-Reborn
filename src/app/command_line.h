@@ -83,6 +83,7 @@ struct AppOptions {
     float shotEvery = 0.f;         // > 0: frame sequence
     float shotFrom = 0.f;          // --shot-from <s>: the frame sequence starts there (trailer captures)
     std::vector<std::string> shotClicks;
+    std::string renderer;       // --renderer opengl|vulkan: this run only (milestone S.3; Vulkan: menus so far)
     bool vkShaderTest = false;  // --vk-shader-test: every shader compiled to SPIR-V for Vulkan (milestone S.3)
     bool dumpShaders = false;   // --dump-shaders: write the built-in GLSL into shaders/ (to edit; milestone G.6)
     std::string look;           // --look classic|modern|film: this run only

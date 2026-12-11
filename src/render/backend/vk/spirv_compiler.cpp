@@ -9,13 +9,16 @@
 #include "glslang/Public/ResourceLimits.h"
 #include "glslang/Public/ShaderLang.h"
 
+#include <cstring>
 #include <memory>
+#include <unordered_map>
 
 namespace reborn::vk {
 
 namespace {
 
 constexpr const char* kUniformBlock = "Uniforms";
+constexpr unsigned kUniformBlockBinding = 31;
 
 void InitializeOnce() {
     static const bool done = [] {
@@ -36,7 +39,7 @@ std::unique_ptr<glslang::TShader> ParseStage(EShLanguage stage, const char* sour
     shader->setEnvInputVulkanRulesRelaxed();   // loose uniforms -> one block, as written for OpenGL
     shader->setGlobalUniformBlockName(kUniformBlock);
     shader->setGlobalUniformSet(0);
-    shader->setGlobalUniformBinding(0);
+    shader->setGlobalUniformBinding(kUniformBlockBinding);   // the textures count from 0
     shader->setAutoMapBindings(true);
     shader->setAutoMapLocations(true);
     const auto messages = static_cast<EShMessages>(EShMsgSpvRules | EShMsgVulkanRules);
@@ -47,6 +50,38 @@ std::unique_ptr<glslang::TShader> ParseStage(EShLanguage stage, const char* sour
     const char* info = shader->getInfoLog();
     if (info && *info) log += info;
     return shader;
+}
+
+/// glslang numbers each stage's textures on its own (the crowd's vertex texture and the fragment's first one both
+/// got 0), so the bindings are set here: texture i of the program gets binding i in every stage, found by name.
+/// Returns how many bindings it could not place (a resource without a name it knows): then the program is refused.
+int SetTextureBindings(std::vector<uint32_t>& spirv, const std::vector<SpirvUniform>& uniforms) {
+    constexpr uint32_t kOpName = 5, kOpDecorate = 71, kDecorationBinding = 33;
+    std::unordered_map<uint32_t, int> bindingOf;   // result id -> binding
+    for (size_t at = 5; at < spirv.size();) {
+        const uint32_t words = spirv[at] >> 16, op = spirv[at] & 0xFFFF;
+        if (words == 0) break;
+        if (op == kOpName && words >= 3) {
+            const char* name = reinterpret_cast<const char*>(&spirv[at + 2]);
+            const size_t limit = (words - 2) * 4;
+            const std::string text(name, strnlen(name, limit));
+            for (const SpirvUniform& u : uniforms)
+                if (u.offset < 0 && u.name == text) bindingOf[spirv[at + 1]] = u.binding;
+        }
+        at += words;
+    }
+    int unplaced = 0;
+    for (size_t at = 5; at < spirv.size();) {
+        const uint32_t words = spirv[at] >> 16, op = spirv[at] & 0xFFFF;
+        if (words == 0) break;
+        if (op == kOpDecorate && words == 4 && spirv[at + 2] == kDecorationBinding) {
+            auto it = bindingOf.find(spirv[at + 1]);
+            if (it != bindingOf.end()) spirv[at + 3] = (uint32_t)it->second;
+            else if (spirv[at + 3] != kUniformBlockBinding) ++unplaced;
+        }
+        at += words;
+    }
+    return unplaced;
 }
 
 }  // namespace
@@ -83,6 +118,7 @@ bool CompileSpirv(const std::string& name, const char* vertexSource, const char*
         if (b.name == kUniformBlock) {
             block = i;
             out.uniformBlockSize = b.size;
+            out.uniformBlockBinding = b.getBinding();
         }
     }
     for (int i = 0; i < program.getNumUniformVariables(); ++i) {
@@ -102,11 +138,19 @@ bool CompileSpirv(const std::string& name, const char* vertexSource, const char*
         out.uniforms.push_back(std::move(entry));
     }
 
+    int nextBinding = 0;
+    for (SpirvUniform& u : out.uniforms)
+        if (u.offset < 0) u.binding = nextBinding++;
+
     glslang::SpvOptions options;
     options.disableOptimizer = true;   // no SPIRV-Tools in the build; the driver optimises
     spv::SpvBuildLogger logger;
     glslang::GlslangToSpv(*program.getIntermediate(EShLangVertex), out.vertex, &logger, &options);
     glslang::GlslangToSpv(*program.getIntermediate(EShLangFragment), out.fragment, &logger, &options);
+    if (SetTextureBindings(out.vertex, out.uniforms) + SetTextureBindings(out.fragment, out.uniforms) > 0) {
+        out.log += "a resource binding the compiler's reflection does not name";
+        return false;
+    }
     const std::string messagesText = logger.getAllMessages();
     if (!messagesText.empty()) out.log += messagesText;
     return !out.vertex.empty() && !out.fragment.empty();
@@ -155,7 +199,20 @@ int SpirvSelfTest() {
             continue;
         }
         int textures = 0;
-        for (const SpirvUniform& u : p.uniforms) textures += u.offset < 0 ? 1 : 0;
+        bool clash = false;   // two resources on one binding (the block included)
+        for (size_t i = 0; i < p.uniforms.size(); ++i) {
+            const SpirvUniform& u = p.uniforms[i];
+            if (u.offset >= 0) continue;
+            ++textures;
+            clash |= p.uniformBlockSize > 0 && u.binding == p.uniformBlockBinding;
+            for (size_t j = i + 1; j < p.uniforms.size(); ++j)
+                clash |= p.uniforms[j].offset < 0 && p.uniforms[j].binding == u.binding;
+        }
+        if (clash) {
+            ++failed;
+            LogError("vk-shader-test: %s: two resources share a binding", e.name);
+            continue;
+        }
         LogInfo("vk-shader-test: %-24s %6zu + %6zu words, uniform block %5d bytes, %2zu uniforms, %d textures%s",
                 e.name, p.vertex.size(), p.fragment.size(), p.uniformBlockSize, p.uniforms.size() - textures,
                 textures, p.log.empty() ? "" : " (with messages)");

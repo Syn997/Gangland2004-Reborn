@@ -35,12 +35,27 @@ constexpr size_t kMaxNameInput = ProfileStore::kMaxNameLength;
 // ------------------------------------------------------------------------------------------ setup
 
 bool App::CreateWindowAndContext() {
+    const bool test = mOptions.AutomatedTest();
+    const int width = test ? mOptions.width : mSettings.resolution.width;
+    const int height = test ? mOptions.height : mSettings.resolution.height;
+    // milestone S.3: --renderer vulkan (so far the menus; the world still needs OpenGL)
+    if (ToLower(mOptions.renderer) == "vulkan") {
+        Uint32 flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+        if (test) flags |= SDL_WINDOW_HIDDEN;
+        mWindow = SDL_CreateWindow(kWindowTitle, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
+        if (mWindow && gpu::StartVulkan(mWindow)) {
+            LogInfo("%s", gpu::Describe().c_str());
+            return true;
+        }
+        LogWarn("Vulkan is not available here (%s), OpenGL instead", mWindow ? "see above" : SDL_GetError());
+        if (mWindow) SDL_DestroyWindow(mWindow);
+        mWindow = nullptr;
+    }
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    const bool test = mOptions.AutomatedTest();
     const int samples = test ? mOptions.msaa : 4;   // 4x MSAA when available (automated runs: --msaa)
     if (samples > 1) {
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
@@ -48,8 +63,6 @@ bool App::CreateWindowAndContext() {
     }
     Uint32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
     if (test) flags |= SDL_WINDOW_HIDDEN;
-    const int width = test ? mOptions.width : mSettings.resolution.width;
-    const int height = test ? mOptions.height : mSettings.resolution.height;
 
     mWindow = SDL_CreateWindow(kWindowTitle, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
     if (!mWindow) {   // retry without multisampling
@@ -146,10 +159,12 @@ bool App::Init(const AppOptions& options, const ModManager& mods) {
     mUi = std::make_unique<Ui>();
     // sharp text: TrueType fonts dropped into Reborn/fonts come before the system's (ui/ui.h)
     mUi->SetFontFolders({(fs::u8path(mOptions.rebornRoot) / "fonts").u8string()});
-    if (!mRenderer->Init(mGlVersion, (fs::u8path(mOptions.rebornRoot) / "shaders").u8string(),
-                         (fs::u8path(mOptions.rebornRoot) / "cache").u8string(), mOptions.dumpShaders) ||
-        !mUi->Init())
-        return false;
+    const bool rendererReady =
+        gpu::ActiveApi() == gpu::Api::Vulkan
+            ? mRenderer->InitWithoutWorld()   // milestone S.3: the world is OpenGL's still
+            : mRenderer->Init(mGlVersion, (fs::u8path(mOptions.rebornRoot) / "shaders").u8string(),
+                              (fs::u8path(mOptions.rebornRoot) / "cache").u8string(), mOptions.dumpShaders);
+    if (!rendererReady || !mUi->Init()) return false;
     // milestone M.1: the HD textures made on this PC (UpscaleTextures.bat), if any
     mTexturePack = std::make_unique<TexturePack>();
     if (!mTexturePack->Open(TexturePackFolder(mOptions.rebornRoot))) mTexturePack.reset();
@@ -280,6 +295,7 @@ void App::Shutdown() {
     GetCharacters().Clear();
     mRenderer.reset();
     mUi.reset();
+    gpu::Shutdown();
     if (mGlContext) SDL_GL_DeleteContext(mGlContext);
     if (mWindow) SDL_DestroyWindow(mWindow);
     mGlContext = nullptr;
@@ -342,6 +358,13 @@ bool App::FinishLoading() {
     mMode.reset();
     mLevel = Level();
     mDoorPoints.clear();
+    if (gpu::ActiveApi() == gpu::Api::Vulkan) {   // milestone S.3: the menus run on Vulkan, the world not yet
+        mStatus = Tr("The city is not drawn with Vulkan yet: start without --renderer vulkan to play.");
+        LogWarn("Vulkan: levels need the OpenGL renderer for now");
+        mScreen = Screen::MainMenu;
+        mRestorePending = false;
+        return false;
+    }
     if (!mLevel.Load(mScenario.level)) {
         mStatus = "Could not load " + mScenario.level;
         mScreen = Screen::MainMenu;
@@ -779,7 +802,7 @@ void App::Frame(float dt, bool draw) {
     mTime += dt;
     mFps.Tick(dt);
     int drawableW, drawableH, windowW, windowH;
-    SDL_GL_GetDrawableSize(mWindow, &drawableW, &drawableH);
+    gpu::DrawableSize(mWindow, drawableW, drawableH);
     SDL_GetWindowSize(mWindow, &windowW, &windowH);
     UpdateAutoRenderScale(dt, drawableW, drawableH);
 
@@ -833,7 +856,7 @@ void App::Frame(float dt, bool draw) {
     }
 
     // --- draw the world
-    gpu::ClearFrame();
+    gpu::ClearFrame(drawableW, drawableH);
     if (WorldVisible()) {
         UpdateBuildingViews();
         Lighting light = ComputeLighting(mLevel.DaylightAt(mClock.hour, mClock.day), mClock.hour);
@@ -930,7 +953,7 @@ void App::UpdateAutoRenderScale(float dt, int drawableW, int drawableH) {
 
 void App::SaveScreenshot(const std::string& path) {
     int w, h;
-    SDL_GL_GetDrawableSize(mWindow, &w, &h);
+    gpu::DrawableSize(mWindow, w, h);
     std::vector<uint8_t> pixels;
     gpu::ReadFrame(w, h, pixels);
     SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ABGR8888);
@@ -1010,7 +1033,7 @@ int App::RunAutomatedTest() {
             if (click.first == step && std::sscanf(click.second.c_str(), "%f,%f", &cx, &cy) == 2) {
                 // canvas -> window pixels (hidden test windows have drawable == window size)
                 int w, h;
-                SDL_GL_GetDrawableSize(mWindow, &w, &h);
+                gpu::DrawableSize(mWindow, w, h);
                 const float scale = std::min(w / Ui::kCanvasWidth, h / Ui::kCanvasHeight);
                 mMouseX = (int)((w - Ui::kCanvasWidth * scale) * 0.5f + cx * scale);
                 mMouseY = (int)((h - Ui::kCanvasHeight * scale) * 0.5f + cy * scale);
@@ -1073,7 +1096,7 @@ int App::Run() {
         previous = now;
         Frame(dt);
         mLimiter.Wait(mSettings.frameLimit);   // before the swap, so vsync and the limit work together
-        SDL_GL_SwapWindow(mWindow);
+        gpu::Present(mWindow);
     }
     SaveSettings();
     return 0;

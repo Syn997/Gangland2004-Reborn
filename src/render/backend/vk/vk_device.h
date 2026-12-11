@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// =====================================================================================================
+//  render/backend/vk/vk_device.h - The Vulkan device, its frames and its textures (milestone S.3)
+// =====================================================================================================
+//  One per run, made by the app when it starts with --renderer vulkan (vk::GetDevice()). Vulkan 1.3 is
+//  required (dynamic rendering, synchronization 2); without it the app keeps OpenGL.
+//
+//  A frame is drawn into an image of its own (RGBA8, the drawable's size), not straight into the window:
+//
+//      BeginFrame(w, h)    waits for the frame two before, clears the image black and starts drawing into it
+//      ... draws ...       Commands() inside vkCmdBeginRendering; the viewport is flipped (negative height), so
+//                          y points up as in OpenGL and the same shaders and matrices work unchanged
+//      ReadFrame(...)      (screenshots, tests) copies the image out, waits, and lets the frame go on
+//      Present(window)     takes a swap chain image, copies the frame into it and shows it
+//
+//  A BeginFrame without a Present before it (automated tests draw frames they never show) just submits the
+//  previous frame. Two frames are in flight; what a frame needs only while the card reads it (vertices,
+//  uniforms, descriptor sets, staging buffers, deleted textures) lives in its slot until the slot comes round
+//  again. Texture uploads are recorded into the slot's upload commands, submitted just before its drawing.
+// =====================================================================================================
+#pragma once
+
+#include "render/backend/vk/vk_api.h"
+
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+struct SDL_Window;
+
+namespace reborn::vk {
+
+enum class TextureFormat { Rgba8, R8 };
+
+class Device {
+public:
+    bool Init(SDL_Window* window);
+    void Shutdown();
+    bool Ready() const { return mDevice != VK_NULL_HANDLE; }
+    std::string Describe() const { return mDescription; }
+
+    // ---- frames
+    void BeginFrame(int width, int height);
+    bool InFrame() const { return mRendering; }
+    VkCommandBuffer Commands() const { return mSlots[mSlot].commands; }
+    int FrameWidth() const { return mTargetWidth; }
+    int FrameHeight() const { return mTargetHeight; }
+    VkFormat FrameFormat() const { return VK_FORMAT_R8G8B8A8_UNORM; }
+    void ReadFrame(int width, int height, std::vector<uint8_t>& rgba);
+    void Present(SDL_Window* window);
+    void WaitIdle();
+    /// 0 off, 1 vsync, -1 adaptive (as SDL_GL_SetSwapInterval); false when the screen cannot do it.
+    bool SetSwapInterval(int interval);
+
+    // ---- per-frame memory: valid until the slot comes round again
+    /// Host-visible vertex memory; buffer and offset to bind.
+    void* AllocateVertices(size_t bytes, VkBuffer& buffer, VkDeviceSize& offset);
+    /// Uniform memory (aligned for a uniform buffer binding).
+    void* AllocateUniforms(size_t bytes, VkBuffer& buffer, VkDeviceSize& offset);
+    VkDescriptorSet AllocateDescriptorSet(VkDescriptorSetLayout layout);
+
+    // ---- textures (ids as gpu::Texture; 0 = none, read as opaque black like OpenGL's texture 0)
+    uint32_t CreateTexture(TextureFormat format, int width, int height, const void* pixels);
+    void UpdateTexture(uint32_t id, TextureFormat format, int width, int height, const void* pixels);
+    void DeleteTexture(uint32_t id);
+    VkImageView TextureView(uint32_t id) const;
+    VkSampler LinearClampSampler() const { return mSampler; }
+
+    VkDevice Handle() const { return mDevice; }
+
+private:
+    struct Image {
+        VkImage image = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE;
+        int width = 0, height = 0;
+    };
+    struct HostBuffer {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        uint8_t* mapped = nullptr;
+        VkDeviceSize size = 0, used = 0;
+    };
+    struct Slot {
+        VkCommandPool pool = VK_NULL_HANDLE;
+        VkCommandBuffer commands = VK_NULL_HANDLE, uploads = VK_NULL_HANDLE;
+        VkFence done = VK_NULL_HANDLE;
+        VkSemaphore acquired = VK_NULL_HANDLE;
+        bool recordingCommands = false, recordingUploads = false;
+        std::vector<HostBuffer> vertexChunks, uniformChunks, staging;
+        std::vector<VkDescriptorPool> descriptorPools;
+        size_t descriptorPool = 0;
+        std::vector<Image> deadImages;
+    };
+
+    bool CreateInstance(SDL_Window* window);
+    bool PickPhysicalDevice();
+    bool CreateDevice();
+    bool CreateSwapchain(SDL_Window* window);
+    void DestroySwapchain();
+    void CreateTarget(int width, int height);
+    void DestroyImage(Image& image);
+    bool CreateHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage, HostBuffer& out);
+    void DestroyHostBuffer(HostBuffer& buffer);
+    uint32_t MemoryType(uint32_t bits, VkMemoryPropertyFlags flags) const;
+    Image MakeTexture(TextureFormat format, int width, int height, const void* pixels);
+    VkCommandBuffer UploadCommands();
+    void BeginCommands();
+    void BeginRendering(bool clear);
+    void EndRendering();
+    /// Ends the slot's command buffers and submits them (waiting for / signalling the given semaphores).
+    void Submit(VkSemaphore wait, VkSemaphore signal);
+    /// The next slot: waits for its fence and frees what it held.
+    void Advance();
+    void ReleaseSlot(Slot& slot);
+    /// Waits for the slot's last submission and frees what it held.
+    void PrepareSlot(Slot& slot);
+    void* AllocateFrom(std::vector<HostBuffer>& chunks, VkBufferUsageFlags usage, size_t bytes, VkDeviceSize align,
+                       VkBuffer& buffer, VkDeviceSize& offset);
+
+    VkInstance mInstance = VK_NULL_HANDLE;
+    VkSurfaceKHR mSurface = VK_NULL_HANDLE;
+    VkPhysicalDevice mPhysical = VK_NULL_HANDLE;
+    VkPhysicalDeviceProperties mProperties{};
+    VkPhysicalDeviceMemoryProperties mMemory{};
+    VkDevice mDevice = VK_NULL_HANDLE;
+    VkQueue mQueue = VK_NULL_HANDLE;
+    uint32_t mQueueFamily = 0;
+    std::string mDescription;
+
+    VkSwapchainKHR mSwapchain = VK_NULL_HANDLE;
+    VkFormat mSwapchainFormat = VK_FORMAT_UNDEFINED;
+    VkExtent2D mSwapchainExtent{};
+    std::vector<VkImage> mSwapchainImages;
+    std::vector<VkSemaphore> mRendered;   // one per swap chain image
+    int mSwapInterval = 1;
+    bool mSwapchainStale = false;
+    std::vector<VkPresentModeKHR> mPresentModes;
+
+    Image mTarget;
+    int mTargetWidth = 0, mTargetHeight = 0;
+    bool mRendering = false;
+
+    static constexpr int kSlots = 2;
+    Slot mSlots[kSlots];
+    int mSlot = 0;
+
+    VkSampler mSampler = VK_NULL_HANDLE;
+    std::unordered_map<uint32_t, Image> mTextures;
+    uint32_t mNextTexture = 1;
+    Image mBlack;
+};
+
+/// The run's device (Ready() only with --renderer vulkan).
+Device& GetDevice();
+
+}  // namespace reborn::vk

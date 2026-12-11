@@ -1,0 +1,789 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// render/backend/vk/vk_device.cpp - see vk_device.h
+#include "render/backend/vk/vk_device.h"
+
+#include "core/log.h"
+
+#include <SDL.h>
+#include <SDL_vulkan.h>
+
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+
+namespace reborn::vk {
+
+namespace {
+
+constexpr VkDeviceSize kChunkBytes = 1u << 20;   // vertex and uniform memory per chunk (more chunks when a frame needs them)
+constexpr uint32_t kSetsPerPool = 1024;
+
+void ImageBarrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayout to,
+                  VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess, VkPipelineStageFlags2 dstStage,
+                  VkAccessFlags2 dstAccess) {
+    VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+    barrier.srcStageMask = srcStage;
+    barrier.srcAccessMask = srcAccess;
+    barrier.dstStageMask = dstStage;
+    barrier.dstAccessMask = dstAccess;
+    barrier.oldLayout = from;
+    barrier.newLayout = to;
+    barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = image;
+    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    dependency.imageMemoryBarrierCount = 1;
+    dependency.pImageMemoryBarriers = &barrier;
+    vkCmdPipelineBarrier2(cmd, &dependency);
+}
+
+std::string VersionText(uint32_t v) {
+    return std::to_string(VK_API_VERSION_MAJOR(v)) + "." + std::to_string(VK_API_VERSION_MINOR(v)) + "." +
+           std::to_string(VK_API_VERSION_PATCH(v));
+}
+
+}  // namespace
+
+Device& GetDevice() {
+    static Device device;
+    return device;
+}
+
+// ------------------------------------------------------------------------------------------ setup
+
+bool Device::Init(SDL_Window* window) {
+    if (!LoadGlobal(SDL_Vulkan_GetVkGetInstanceProcAddr())) {
+        LogWarn("Vulkan: no loader (%s)", SDL_GetError());
+        return false;
+    }
+    if (!CreateInstance(window) || !PickPhysicalDevice() || !CreateDevice()) {
+        Shutdown();
+        return false;
+    }
+    vkGetDeviceQueue(mDevice, mQueueFamily, 0, &mQueue);
+
+    for (Slot& slot : mSlots) {
+        VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+        poolInfo.queueFamilyIndex = mQueueFamily;
+        vkCreateCommandPool(mDevice, &poolInfo, nullptr, &slot.pool);
+        VkCommandBufferAllocateInfo allocate{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        allocate.commandPool = slot.pool;
+        allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        allocate.commandBufferCount = 2;
+        VkCommandBuffer buffers[2];
+        vkAllocateCommandBuffers(mDevice, &allocate, buffers);
+        slot.commands = buffers[0];
+        slot.uploads = buffers[1];
+        VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+        vkCreateFence(mDevice, &fence, nullptr, &slot.done);
+        VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        vkCreateSemaphore(mDevice, &semaphore, nullptr, &slot.acquired);
+    }
+    PrepareSlot(mSlots[0]);
+
+    VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    sampler.magFilter = sampler.minFilter = VK_FILTER_LINEAR;
+    sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    sampler.addressModeU = sampler.addressModeV = sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sampler.maxLod = 0.f;
+    vkCreateSampler(mDevice, &sampler, nullptr, &mSampler);
+
+    const uint8_t black[4] = {0, 0, 0, 255};
+    mBlack = MakeTexture(TextureFormat::Rgba8, 1, 1, black);
+
+    if (!CreateSwapchain(window)) {
+        Shutdown();
+        return false;
+    }
+    mDescription = "Vulkan " + VersionText(mProperties.apiVersion) + " / " + mProperties.deviceName;
+    return true;
+}
+
+bool Device::CreateInstance(SDL_Window* window) {
+    uint32_t version = VK_API_VERSION_1_0;
+    vkEnumerateInstanceVersion(&version);
+    if (version < VK_API_VERSION_1_3) {
+        LogWarn("Vulkan: the loader offers %s, 1.3 is needed", VersionText(version).c_str());
+        return false;
+    }
+    unsigned count = 0;
+    SDL_Vulkan_GetInstanceExtensions(window, &count, nullptr);
+    std::vector<const char*> extensions(count);
+    if (!SDL_Vulkan_GetInstanceExtensions(window, &count, extensions.data())) {
+        LogWarn("Vulkan: %s", SDL_GetError());
+        return false;
+    }
+    // REBORN_VK_VALIDATION=1: Khronos' validation layer, when installed (Vulkan SDK), reports misuse on the console
+    std::vector<const char*> layers;
+    if (const char* validate = std::getenv("REBORN_VK_VALIDATION"); validate && *validate == '1') {
+        uint32_t layerCount = 0;
+        vkEnumerateInstanceLayerProperties(&layerCount, nullptr);
+        std::vector<VkLayerProperties> available(layerCount);
+        vkEnumerateInstanceLayerProperties(&layerCount, available.data());
+        for (const VkLayerProperties& layer : available)
+            if (std::strcmp(layer.layerName, "VK_LAYER_KHRONOS_validation") == 0) layers.push_back("VK_LAYER_KHRONOS_validation");
+        LogInfo("Vulkan: validation %s", layers.empty() ? "requested but not installed" : "on");
+    }
+    VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+    app.pApplicationName = "Gangland Reborn";
+    app.pEngineName = "Gangland Reborn";
+    app.apiVersion = VK_API_VERSION_1_3;
+    VkInstanceCreateInfo info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+    info.pApplicationInfo = &app;
+    info.enabledExtensionCount = (uint32_t)extensions.size();
+    info.ppEnabledExtensionNames = extensions.data();
+    info.enabledLayerCount = (uint32_t)layers.size();
+    info.ppEnabledLayerNames = layers.data();
+    if (vkCreateInstance(&info, nullptr, &mInstance) != VK_SUCCESS) {
+        LogWarn("Vulkan: vkCreateInstance failed");
+        return false;
+    }
+    if (!LoadInstance(mInstance)) return false;
+    if (!SDL_Vulkan_CreateSurface(window, mInstance, &mSurface)) {
+        LogWarn("Vulkan: no surface (%s)", SDL_GetError());
+        return false;
+    }
+    return true;
+}
+
+bool Device::PickPhysicalDevice() {
+    uint32_t count = 0;
+    vkEnumeratePhysicalDevices(mInstance, &count, nullptr);
+    std::vector<VkPhysicalDevice> devices(count);
+    vkEnumeratePhysicalDevices(mInstance, &count, devices.data());
+    int best = -1;
+    for (VkPhysicalDevice candidate : devices) {
+        VkPhysicalDeviceProperties props;
+        vkGetPhysicalDeviceProperties(candidate, &props);
+        if (props.apiVersion < VK_API_VERSION_1_3) continue;
+        VkPhysicalDeviceVulkan13Features features13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+        VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        features.pNext = &features13;
+        vkGetPhysicalDeviceFeatures2(candidate, &features);
+        if (!features13.dynamicRendering || !features13.synchronization2) continue;
+        uint32_t extensionCount = 0;
+        vkEnumerateDeviceExtensionProperties(candidate, nullptr, &extensionCount, nullptr);
+        std::vector<VkExtensionProperties> extensions(extensionCount);
+        vkEnumerateDeviceExtensionProperties(candidate, nullptr, &extensionCount, extensions.data());
+        const bool swapchain = std::any_of(extensions.begin(), extensions.end(), [](const VkExtensionProperties& e) {
+            return std::strcmp(e.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0;
+        });
+        if (!swapchain) continue;
+        uint32_t familyCount = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(candidate, &familyCount, nullptr);
+        std::vector<VkQueueFamilyProperties> families(familyCount);
+        vkGetPhysicalDeviceQueueFamilyProperties(candidate, &familyCount, families.data());
+        for (uint32_t f = 0; f < familyCount; ++f) {
+            VkBool32 present = VK_FALSE;
+            vkGetPhysicalDeviceSurfaceSupportKHR(candidate, f, mSurface, &present);
+            if (!(families[f].queueFlags & VK_QUEUE_GRAPHICS_BIT) || !present) continue;
+            const int score = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 2 : 1;
+            if (score > best) {
+                best = score;
+                mPhysical = candidate;
+                mQueueFamily = f;
+                mProperties = props;
+            }
+            break;
+        }
+    }
+    if (!mPhysical) {
+        LogWarn("Vulkan: no card with Vulkan 1.3, dynamic rendering and a queue that can show the window");
+        return false;
+    }
+    vkGetPhysicalDeviceMemoryProperties(mPhysical, &mMemory);
+    return true;
+}
+
+bool Device::CreateDevice() {
+    const float priority = 1.f;
+    VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+    queue.queueFamilyIndex = mQueueFamily;
+    queue.queueCount = 1;
+    queue.pQueuePriorities = &priority;
+    VkPhysicalDeviceVulkan13Features features13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    features13.dynamicRendering = VK_TRUE;
+    features13.synchronization2 = VK_TRUE;
+    VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+    features.pNext = &features13;
+    const char* extensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+    info.pNext = &features;
+    info.queueCreateInfoCount = 1;
+    info.pQueueCreateInfos = &queue;
+    info.enabledExtensionCount = 1;
+    info.ppEnabledExtensionNames = extensions;
+    if (vkCreateDevice(mPhysical, &info, nullptr, &mDevice) != VK_SUCCESS) {
+        LogWarn("Vulkan: vkCreateDevice failed");
+        return false;
+    }
+    return LoadDevice(mDevice);
+}
+
+bool Device::CreateSwapchain(SDL_Window* window) {
+    VkSurfaceCapabilitiesKHR caps;
+    vkGetPhysicalDeviceSurfaceCapabilitiesKHR(mPhysical, mSurface, &caps);
+    if (!(caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) {
+        LogWarn("Vulkan: the window's images cannot be copied into");
+        return false;
+    }
+    int drawW = 0, drawH = 0;
+    SDL_Vulkan_GetDrawableSize(window, &drawW, &drawH);
+    VkExtent2D extent = caps.currentExtent;
+    if (extent.width == 0xFFFFFFFFu) {
+        extent.width = std::clamp((uint32_t)std::max(drawW, 1), caps.minImageExtent.width, caps.maxImageExtent.width);
+        extent.height = std::clamp((uint32_t)std::max(drawH, 1), caps.minImageExtent.height, caps.maxImageExtent.height);
+    }
+    mSwapchainExtent = extent;
+    mSwapchainStale = false;
+    if (extent.width == 0 || extent.height == 0) return true;   // minimised: made again when it has a size
+
+    uint32_t formatCount = 0;
+    vkGetPhysicalDeviceSurfaceFormatsKHR(mPhysical, mSurface, &formatCount, nullptr);
+    std::vector<VkSurfaceFormatKHR> formats(formatCount);
+    vkGetPhysicalDeviceSurfaceFormatsKHR(mPhysical, mSurface, &formatCount, formats.data());
+    if (formats.empty()) return false;
+    VkSurfaceFormatKHR chosen = formats[0];
+    for (VkFormat wanted : {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM}) {
+        auto it = std::find_if(formats.begin(), formats.end(), [&](const VkSurfaceFormatKHR& f) {
+            return f.format == wanted && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+        });
+        if (it != formats.end()) {
+            chosen = *it;
+            break;
+        }
+    }
+    mSwapchainFormat = chosen.format;
+
+    uint32_t modeCount = 0;
+    vkGetPhysicalDeviceSurfacePresentModesKHR(mPhysical, mSurface, &modeCount, nullptr);
+    mPresentModes.resize(modeCount);
+    vkGetPhysicalDeviceSurfacePresentModesKHR(mPhysical, mSurface, &modeCount, mPresentModes.data());
+    auto has = [&](VkPresentModeKHR m) { return std::find(mPresentModes.begin(), mPresentModes.end(), m) != mPresentModes.end(); };
+    VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR;   // always there
+    if (mSwapInterval == 0) mode = has(VK_PRESENT_MODE_IMMEDIATE_KHR) ? VK_PRESENT_MODE_IMMEDIATE_KHR
+                                   : has(VK_PRESENT_MODE_MAILBOX_KHR) ? VK_PRESENT_MODE_MAILBOX_KHR
+                                                                      : VK_PRESENT_MODE_FIFO_KHR;
+    else if (mSwapInterval < 0 && has(VK_PRESENT_MODE_FIFO_RELAXED_KHR)) mode = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
+
+    uint32_t images = caps.minImageCount + 1;
+    if (caps.maxImageCount > 0) images = std::min(images, caps.maxImageCount);
+    VkCompositeAlphaFlagBitsKHR alpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    if (!(caps.supportedCompositeAlpha & alpha))
+        for (VkCompositeAlphaFlagBitsKHR a : {VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR, VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
+                                              VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR})
+            if (caps.supportedCompositeAlpha & a) {
+                alpha = a;
+                break;
+            }
+
+    VkSwapchainKHR old = mSwapchain;
+    VkSwapchainCreateInfoKHR info{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
+    info.surface = mSurface;
+    info.minImageCount = images;
+    info.imageFormat = chosen.format;
+    info.imageColorSpace = chosen.colorSpace;
+    info.imageExtent = extent;
+    info.imageArrayLayers = 1;
+    info.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    info.preTransform = caps.currentTransform;
+    info.compositeAlpha = alpha;
+    info.presentMode = mode;
+    info.clipped = VK_TRUE;
+    info.oldSwapchain = old;
+    if (vkCreateSwapchainKHR(mDevice, &info, nullptr, &mSwapchain) != VK_SUCCESS) {
+        LogWarn("Vulkan: vkCreateSwapchainKHR failed");
+        mSwapchain = VK_NULL_HANDLE;
+        if (old) vkDestroySwapchainKHR(mDevice, old, nullptr);
+        return false;
+    }
+    if (old) vkDestroySwapchainKHR(mDevice, old, nullptr);
+    uint32_t imageCount = 0;
+    vkGetSwapchainImagesKHR(mDevice, mSwapchain, &imageCount, nullptr);
+    mSwapchainImages.resize(imageCount);
+    vkGetSwapchainImagesKHR(mDevice, mSwapchain, &imageCount, mSwapchainImages.data());
+    for (VkSemaphore s : mRendered) vkDestroySemaphore(mDevice, s, nullptr);
+    mRendered.assign(imageCount, VK_NULL_HANDLE);
+    VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    for (VkSemaphore& s : mRendered) vkCreateSemaphore(mDevice, &semaphore, nullptr, &s);
+    return true;
+}
+
+void Device::DestroySwapchain() {
+    for (VkSemaphore s : mRendered) vkDestroySemaphore(mDevice, s, nullptr);
+    mRendered.clear();
+    if (mSwapchain) vkDestroySwapchainKHR(mDevice, mSwapchain, nullptr);
+    mSwapchain = VK_NULL_HANDLE;
+    mSwapchainImages.clear();
+}
+
+void Device::Shutdown() {
+    if (mDevice) {
+        vkDeviceWaitIdle(mDevice);
+        for (Slot& slot : mSlots) {
+            ReleaseSlot(slot);
+            for (HostBuffer& b : slot.vertexChunks) DestroyHostBuffer(b);
+            for (HostBuffer& b : slot.uniformChunks) DestroyHostBuffer(b);
+            slot.vertexChunks.clear();
+            slot.uniformChunks.clear();
+            for (VkDescriptorPool p : slot.descriptorPools) vkDestroyDescriptorPool(mDevice, p, nullptr);
+            slot.descriptorPools.clear();
+            if (slot.pool) vkDestroyCommandPool(mDevice, slot.pool, nullptr);
+            if (slot.done) vkDestroyFence(mDevice, slot.done, nullptr);
+            if (slot.acquired) vkDestroySemaphore(mDevice, slot.acquired, nullptr);
+            slot = Slot{};
+        }
+        for (auto& entry : mTextures) DestroyImage(entry.second);
+        mTextures.clear();
+        DestroyImage(mBlack);
+        DestroyImage(mTarget);
+        if (mSampler) vkDestroySampler(mDevice, mSampler, nullptr);
+        mSampler = VK_NULL_HANDLE;
+        DestroySwapchain();
+        vkDestroyDevice(mDevice, nullptr);
+        mDevice = VK_NULL_HANDLE;
+    }
+    if (mSurface) vkDestroySurfaceKHR(mInstance, mSurface, nullptr);
+    if (mInstance) vkDestroyInstance(mInstance, nullptr);
+    mSurface = VK_NULL_HANDLE;
+    mInstance = VK_NULL_HANDLE;
+    mRendering = false;
+}
+
+// ------------------------------------------------------------------------------------------ memory
+
+uint32_t Device::MemoryType(uint32_t bits, VkMemoryPropertyFlags flags) const {
+    for (uint32_t i = 0; i < mMemory.memoryTypeCount; ++i)
+        if ((bits & (1u << i)) && (mMemory.memoryTypes[i].propertyFlags & flags) == flags) return i;
+    return UINT32_MAX;
+}
+
+bool Device::CreateHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage, HostBuffer& out) {
+    VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    info.size = size;
+    info.usage = usage;
+    info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (vkCreateBuffer(mDevice, &info, nullptr, &out.buffer) != VK_SUCCESS) return false;
+    VkMemoryRequirements req;
+    vkGetBufferMemoryRequirements(mDevice, out.buffer, &req);
+    VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocate.allocationSize = req.size;
+    allocate.memoryTypeIndex = MemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (allocate.memoryTypeIndex == UINT32_MAX || vkAllocateMemory(mDevice, &allocate, nullptr, &out.memory) != VK_SUCCESS) {
+        vkDestroyBuffer(mDevice, out.buffer, nullptr);
+        out = HostBuffer{};
+        return false;
+    }
+    vkBindBufferMemory(mDevice, out.buffer, out.memory, 0);
+    void* mapped = nullptr;
+    vkMapMemory(mDevice, out.memory, 0, VK_WHOLE_SIZE, 0, &mapped);
+    out.mapped = static_cast<uint8_t*>(mapped);
+    out.size = size;
+    out.used = 0;
+    return true;
+}
+
+void Device::DestroyHostBuffer(HostBuffer& buffer) {
+    if (buffer.buffer) vkDestroyBuffer(mDevice, buffer.buffer, nullptr);
+    if (buffer.memory) vkFreeMemory(mDevice, buffer.memory, nullptr);   // unmaps too
+    buffer = HostBuffer{};
+}
+
+void* Device::AllocateFrom(std::vector<HostBuffer>& chunks, VkBufferUsageFlags usage, size_t bytes, VkDeviceSize align,
+                           VkBuffer& buffer, VkDeviceSize& offset) {
+    for (HostBuffer& chunk : chunks) {
+        const VkDeviceSize at = (chunk.used + align - 1) / align * align;
+        if (at + bytes <= chunk.size) {
+            chunk.used = at + bytes;
+            buffer = chunk.buffer;
+            offset = at;
+            return chunk.mapped + at;
+        }
+    }
+    HostBuffer chunk;
+    if (!CreateHostBuffer(std::max<VkDeviceSize>(kChunkBytes, bytes), usage, chunk)) return nullptr;
+    chunk.used = bytes;
+    chunks.push_back(chunk);
+    buffer = chunk.buffer;
+    offset = 0;
+    return chunk.mapped;
+}
+
+void* Device::AllocateVertices(size_t bytes, VkBuffer& buffer, VkDeviceSize& offset) {
+    return AllocateFrom(mSlots[mSlot].vertexChunks, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, bytes, 16, buffer, offset);
+}
+
+void* Device::AllocateUniforms(size_t bytes, VkBuffer& buffer, VkDeviceSize& offset) {
+    const VkDeviceSize align = std::max<VkDeviceSize>(16, mProperties.limits.minUniformBufferOffsetAlignment);
+    return AllocateFrom(mSlots[mSlot].uniformChunks, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, bytes, align, buffer, offset);
+}
+
+VkDescriptorSet Device::AllocateDescriptorSet(VkDescriptorSetLayout layout) {
+    Slot& slot = mSlots[mSlot];
+    for (;;) {
+        if (slot.descriptorPool == slot.descriptorPools.size()) {
+            const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kSetsPerPool},
+                                                  {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kSetsPerPool * 4}};
+            VkDescriptorPoolCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+            info.maxSets = kSetsPerPool;
+            info.poolSizeCount = 2;
+            info.pPoolSizes = sizes;
+            VkDescriptorPool pool = VK_NULL_HANDLE;
+            if (vkCreateDescriptorPool(mDevice, &info, nullptr, &pool) != VK_SUCCESS) return VK_NULL_HANDLE;
+            slot.descriptorPools.push_back(pool);
+        }
+        VkDescriptorSetAllocateInfo allocate{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        allocate.descriptorPool = slot.descriptorPools[slot.descriptorPool];
+        allocate.descriptorSetCount = 1;
+        allocate.pSetLayouts = &layout;
+        VkDescriptorSet set = VK_NULL_HANDLE;
+        if (vkAllocateDescriptorSets(mDevice, &allocate, &set) == VK_SUCCESS) return set;
+        ++slot.descriptorPool;   // full: the next pool
+    }
+}
+
+// ------------------------------------------------------------------------------------------ textures
+
+void Device::DestroyImage(Image& image) {
+    if (image.view) vkDestroyImageView(mDevice, image.view, nullptr);
+    if (image.image) vkDestroyImage(mDevice, image.image, nullptr);
+    if (image.memory) vkFreeMemory(mDevice, image.memory, nullptr);
+    image = Image{};
+}
+
+VkCommandBuffer Device::UploadCommands() {
+    Slot& slot = mSlots[mSlot];
+    if (!slot.recordingUploads) {
+        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        vkBeginCommandBuffer(slot.uploads, &begin);
+        slot.recordingUploads = true;
+    }
+    return slot.uploads;
+}
+
+Device::Image Device::MakeTexture(TextureFormat format, int width, int height, const void* pixels) {
+    Image out;
+    out.width = std::max(1, width);
+    out.height = std::max(1, height);
+    const VkFormat vkFormat = format == TextureFormat::R8 ? VK_FORMAT_R8_UNORM : VK_FORMAT_R8G8B8A8_UNORM;
+    VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    info.imageType = VK_IMAGE_TYPE_2D;
+    info.format = vkFormat;
+    info.extent = {(uint32_t)out.width, (uint32_t)out.height, 1};
+    info.mipLevels = 1;
+    info.arrayLayers = 1;
+    info.samples = VK_SAMPLE_COUNT_1_BIT;
+    info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (vkCreateImage(mDevice, &info, nullptr, &out.image) != VK_SUCCESS) return Image{};
+    VkMemoryRequirements req;
+    vkGetImageMemoryRequirements(mDevice, out.image, &req);
+    VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocate.allocationSize = req.size;
+    allocate.memoryTypeIndex = MemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (allocate.memoryTypeIndex == UINT32_MAX || vkAllocateMemory(mDevice, &allocate, nullptr, &out.memory) != VK_SUCCESS) {
+        DestroyImage(out);
+        return Image{};
+    }
+    vkBindImageMemory(mDevice, out.image, out.memory, 0);
+    VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    view.image = out.image;
+    view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    view.format = vkFormat;
+    view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCreateImageView(mDevice, &view, nullptr, &out.view);
+
+    VkCommandBuffer cmd = UploadCommands();
+    if (pixels) {
+        const size_t bytes = (size_t)out.width * out.height * (format == TextureFormat::R8 ? 1 : 4);
+        HostBuffer staging;
+        if (CreateHostBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, staging)) {
+            std::memcpy(staging.mapped, pixels, bytes);
+            mSlots[mSlot].staging.push_back(staging);
+            ImageBarrier(cmd, out.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                         VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+            VkBufferImageCopy region{};
+            region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            region.imageExtent = {(uint32_t)out.width, (uint32_t)out.height, 1};
+            vkCmdCopyBufferToImage(cmd, staging.buffer, out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+            ImageBarrier(cmd, out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                         VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                         VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+            return out;
+        }
+    }
+    ImageBarrier(cmd, out.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    return out;
+}
+
+uint32_t Device::CreateTexture(TextureFormat format, int width, int height, const void* pixels) {
+    if (!mDevice) return 0;
+    Image image = MakeTexture(format, width, height, pixels);
+    if (!image.image) return 0;
+    const uint32_t id = mNextTexture++;
+    mTextures[id] = image;
+    return id;
+}
+
+void Device::UpdateTexture(uint32_t id, TextureFormat format, int width, int height, const void* pixels) {
+    auto it = mTextures.find(id);
+    if (it == mTextures.end()) return;
+    // a new image: the old one may still be read by a frame in flight (it goes when this slot comes round again)
+    Image image = MakeTexture(format, width, height, pixels);
+    if (!image.image) return;
+    mSlots[mSlot].deadImages.push_back(it->second);
+    it->second = image;
+}
+
+void Device::DeleteTexture(uint32_t id) {
+    auto it = mTextures.find(id);
+    if (it == mTextures.end()) return;
+    mSlots[mSlot].deadImages.push_back(it->second);
+    mTextures.erase(it);
+}
+
+VkImageView Device::TextureView(uint32_t id) const {
+    auto it = mTextures.find(id);
+    return it == mTextures.end() ? mBlack.view : it->second.view;
+}
+
+// ------------------------------------------------------------------------------------------ frames
+
+void Device::CreateTarget(int width, int height) {
+    VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    info.imageType = VK_IMAGE_TYPE_2D;
+    info.format = FrameFormat();
+    info.extent = {(uint32_t)width, (uint32_t)height, 1};
+    info.mipLevels = 1;
+    info.arrayLayers = 1;
+    info.samples = VK_SAMPLE_COUNT_1_BIT;
+    info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    vkCreateImage(mDevice, &info, nullptr, &mTarget.image);
+    VkMemoryRequirements req;
+    vkGetImageMemoryRequirements(mDevice, mTarget.image, &req);
+    VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocate.allocationSize = req.size;
+    allocate.memoryTypeIndex = MemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    vkAllocateMemory(mDevice, &allocate, nullptr, &mTarget.memory);
+    vkBindImageMemory(mDevice, mTarget.image, mTarget.memory, 0);
+    VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    view.image = mTarget.image;
+    view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    view.format = FrameFormat();
+    view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCreateImageView(mDevice, &view, nullptr, &mTarget.view);
+    mTarget.width = mTargetWidth = width;
+    mTarget.height = mTargetHeight = height;
+}
+
+void Device::BeginCommands() {
+    Slot& slot = mSlots[mSlot];
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(slot.commands, &begin);
+    slot.recordingCommands = true;
+}
+
+void Device::BeginRendering(bool clear) {
+    VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    color.imageView = mTarget.view;
+    color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    color.loadOp = clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+    color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    color.clearValue.color = {{0.f, 0.f, 0.f, 1.f}};
+    VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
+    info.renderArea = {{0, 0}, {(uint32_t)mTargetWidth, (uint32_t)mTargetHeight}};
+    info.layerCount = 1;
+    info.colorAttachmentCount = 1;
+    info.pColorAttachments = &color;
+    VkCommandBuffer cmd = Commands();
+    vkCmdBeginRendering(cmd, &info);
+    // y up, as OpenGL: the viewport starts at the bottom and has a negative height (Vulkan 1.1)
+    VkViewport viewport{0.f, (float)mTargetHeight, (float)mTargetWidth, -(float)mTargetHeight, 0.f, 1.f};
+    vkCmdSetViewport(cmd, 0, 1, &viewport);
+    VkRect2D scissor{{0, 0}, {(uint32_t)mTargetWidth, (uint32_t)mTargetHeight}};
+    vkCmdSetScissor(cmd, 0, 1, &scissor);
+    mRendering = true;
+}
+
+void Device::EndRendering() {
+    if (!mRendering) return;
+    vkCmdEndRendering(Commands());
+    mRendering = false;
+}
+
+void Device::Submit(VkSemaphore wait, VkSemaphore signal) {
+    Slot& slot = mSlots[mSlot];
+    VkCommandBuffer buffers[2];
+    uint32_t count = 0;
+    if (slot.recordingUploads) {
+        vkEndCommandBuffer(slot.uploads);
+        buffers[count++] = slot.uploads;
+        slot.recordingUploads = false;
+    }
+    if (slot.recordingCommands) {
+        vkEndCommandBuffer(slot.commands);
+        buffers[count++] = slot.commands;
+        slot.recordingCommands = false;
+    }
+    const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    VkSubmitInfo info{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    info.waitSemaphoreCount = wait ? 1 : 0;
+    info.pWaitSemaphores = &wait;
+    info.pWaitDstStageMask = &waitStage;
+    info.commandBufferCount = count;
+    info.pCommandBuffers = buffers;
+    info.signalSemaphoreCount = signal ? 1 : 0;
+    info.pSignalSemaphores = &signal;
+    vkQueueSubmit(mQueue, 1, &info, slot.done);
+}
+
+void Device::ReleaseSlot(Slot& slot) {
+    for (Image& image : slot.deadImages) DestroyImage(image);
+    slot.deadImages.clear();
+    for (HostBuffer& b : slot.staging) DestroyHostBuffer(b);
+    slot.staging.clear();
+    for (HostBuffer& b : slot.vertexChunks) b.used = 0;
+    for (HostBuffer& b : slot.uniformChunks) b.used = 0;
+    for (VkDescriptorPool p : slot.descriptorPools) vkResetDescriptorPool(mDevice, p, 0);
+    slot.descriptorPool = 0;
+}
+
+void Device::PrepareSlot(Slot& slot) {
+    vkWaitForFences(mDevice, 1, &slot.done, VK_TRUE, UINT64_MAX);
+    vkResetFences(mDevice, 1, &slot.done);
+    ReleaseSlot(slot);
+    vkResetCommandPool(mDevice, slot.pool, 0);
+}
+
+void Device::Advance() {
+    mSlot = (mSlot + 1) % kSlots;
+    PrepareSlot(mSlots[mSlot]);
+}
+
+void Device::BeginFrame(int width, int height) {
+    if (!mDevice) return;
+    if (mRendering || mSlots[mSlot].recordingCommands) {   // the last frame was not shown (tests): just finish it
+        EndRendering();
+        Submit(VK_NULL_HANDLE, VK_NULL_HANDLE);
+        Advance();
+    }
+    width = std::max(1, width);
+    height = std::max(1, height);
+    if (width != mTargetWidth || height != mTargetHeight) {
+        vkDeviceWaitIdle(mDevice);
+        DestroyImage(mTarget);
+        CreateTarget(width, height);
+    }
+    BeginCommands();
+    ImageBarrier(Commands(), mTarget.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT);
+    BeginRendering(true);
+}
+
+void Device::ReadFrame(int width, int height, std::vector<uint8_t>& rgba) {
+    rgba.assign((size_t)std::max(0, width) * std::max(0, height) * 4, 0);
+    if (!mDevice || !mSlots[mSlot].recordingCommands || width <= 0 || height <= 0) return;
+    const int rowPixels = width;
+    width = std::min(width, mTargetWidth);
+    height = std::min(height, mTargetHeight);
+    HostBuffer readback;
+    if (!CreateHostBuffer((VkDeviceSize)width * height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, readback)) return;
+    const bool wasRendering = mRendering;
+    EndRendering();
+    VkCommandBuffer cmd = Commands();
+    ImageBarrier(cmd, mTarget.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+    VkBufferImageCopy region{};
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageExtent = {(uint32_t)width, (uint32_t)height, 1};
+    vkCmdCopyImageToBuffer(cmd, mTarget.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.buffer, 1, &region);
+    ImageBarrier(cmd, mTarget.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT);
+    Submit(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    Slot& slot = mSlots[mSlot];
+    vkWaitForFences(mDevice, 1, &slot.done, VK_TRUE, UINT64_MAX);
+    vkResetFences(mDevice, 1, &slot.done);
+    vkResetCommandPool(mDevice, slot.pool, 0);
+    // rows from the top, as the image's are; the full width when the frame is narrower than asked
+    for (int y = 0; y < height; ++y)
+        std::memcpy(&rgba[(size_t)y * rowPixels * 4], readback.mapped + (size_t)y * width * 4, (size_t)width * 4);
+    DestroyHostBuffer(readback);
+    // the frame goes on: what is drawn next lands on top
+    BeginCommands();
+    if (wasRendering) BeginRendering(false);
+}
+
+void Device::Present(SDL_Window* window) {
+    if (!mDevice || !mSlots[mSlot].recordingCommands) return;
+    EndRendering();
+    int drawW = 0, drawH = 0;
+    SDL_Vulkan_GetDrawableSize(window, &drawW, &drawH);
+    if (mSwapchainStale || !mSwapchain || (uint32_t)drawW != mSwapchainExtent.width ||
+        (uint32_t)drawH != mSwapchainExtent.height) {
+        vkDeviceWaitIdle(mDevice);
+        CreateSwapchain(window);
+    }
+    Slot& slot = mSlots[mSlot];
+    uint32_t index = 0;
+    VkResult acquired = VK_ERROR_OUT_OF_DATE_KHR;
+    if (mSwapchain && mSwapchainExtent.width > 0)
+        acquired = vkAcquireNextImageKHR(mDevice, mSwapchain, UINT64_MAX, slot.acquired, VK_NULL_HANDLE, &index);
+    if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) {   // not shown this time (minimised, resized)
+        mSwapchainStale = true;
+        Submit(VK_NULL_HANDLE, VK_NULL_HANDLE);
+        Advance();
+        return;
+    }
+    VkCommandBuffer cmd = Commands();
+    const VkImage image = mSwapchainImages[index];
+    ImageBarrier(cmd, mTarget.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                 VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+    ImageBarrier(cmd, image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_BLIT_BIT, 0, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    VkImageBlit blit{};
+    blit.srcSubresource = blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    blit.srcOffsets[1] = {mTargetWidth, mTargetHeight, 1};
+    blit.dstOffsets[1] = {(int32_t)mSwapchainExtent.width, (int32_t)mSwapchainExtent.height, 1};
+    vkCmdBlitImage(cmd, mTarget.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                   &blit, VK_FILTER_LINEAR);
+    ImageBarrier(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                 VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_NONE, 0);
+    Submit(slot.acquired, mRendered[index]);
+    VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+    present.waitSemaphoreCount = 1;
+    present.pWaitSemaphores = &mRendered[index];
+    present.swapchainCount = 1;
+    present.pSwapchains = &mSwapchain;
+    present.pImageIndices = &index;
+    const VkResult shown = vkQueuePresentKHR(mQueue, &present);
+    if (shown != VK_SUCCESS) mSwapchainStale = true;   // out of date or suboptimal: made again next frame
+    Advance();
+}
+
+void Device::WaitIdle() {
+    if (mDevice) vkDeviceWaitIdle(mDevice);
+}
+
+bool Device::SetSwapInterval(int interval) {
+    auto has = [&](VkPresentModeKHR m) { return std::find(mPresentModes.begin(), mPresentModes.end(), m) != mPresentModes.end(); };
+    if (interval < 0 && !has(VK_PRESENT_MODE_FIFO_RELAXED_KHR)) return false;
+    if (interval == 0 && !has(VK_PRESENT_MODE_IMMEDIATE_KHR) && !has(VK_PRESENT_MODE_MAILBOX_KHR)) return false;
+    if (interval != mSwapInterval) {
+        mSwapInterval = interval;
+        mSwapchainStale = true;
+    }
+    return true;
+}
+
+}  // namespace reborn::vk

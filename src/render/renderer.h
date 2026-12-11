@@ -116,6 +116,8 @@ public:
     bool Init(int glVersion = 33, const std::string& shaderDirectory = {}, const std::string& cacheDirectory = {},
               bool dumpShaders = false);
     /// The remastered look can be drawn (OpenGL 4.5+ and its shaders built).
+    /// Milestone S.3, Vulkan: only the (empty) caches, so the menus can ask them; nothing of the world is drawn.
+    bool InitWithoutWorld();
     bool RemasterSupported() const { return mPost != nullptr; }
     /// FSR 1 upscaling is available (part of the remaster).
     bool UpscalingSupported() const { return mPost && mPost->CanUpscale(); }
