@@ -42,6 +42,7 @@ AppOptions ParseCommandLine(int argc, char** argv) {
         else if (arg == "--seconds") o.shotSeconds = (float)std::atof(value().c_str());
         else if (arg == "--click") o.shotClicks.push_back(value());
         else if (arg == "--key") o.shotKeys.push_back(value());
+        else if (arg == "--pan") o.shotPan = value();
         else if (arg == "--upscale-textures") o.upscaleTextures = true;
         else if (arg == "--upscaler") o.upscaler = value();
         else if (arg == "--upscale-model") o.upscaleModel = value();

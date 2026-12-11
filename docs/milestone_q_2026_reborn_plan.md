@@ -32,6 +32,28 @@ optional, not the default) and should simply look nice - at night like a modern 
 * Scenes v1 (chapter 1): loading splash, arms dealer deal dialog, restaurant, safehouse, street by day, street at
   night, T-Gun's den, end splash.
 
+**Q.0 done (2026-12-11)** - against the original itself instead of footage ([tools/compare/](../tools/compare/README.md)):
+
+* `drive_original.ps1` drives the player's own `gangland.exe` (windowed 1600 x 1200): it moves the game's cursor by
+  raw mouse steps, clicks, turns the wheel, presses keys, waits for a screen by its brightness and saves the window.
+  `record_original.ps1` records the scenes with it in about a minute (from the start through the intro, the menu and
+  chapter 1's splash to the game).
+* `capture.py` renders the same scenes (`scenes.ini`) with a private copy of Reborn at 1600 x 1200, both looks, fixed
+  settings (no HD pack). `--pan right,forward[@s]` is new for scenes away from where the script puts the camera.
+* `score.py` measures the scenes without the HUD and writes `reference/report.html` (the pictures side by side).
+* Scenes v1: chapter 1's story splash, its first view, the wheel's farthest and nearest zoom. The original's arrow
+  keys do not scroll, so other places of the map need clicks on the minimap (next scenes).
+* The footage targets above are replaced by the original's own numbers (day, chapter 1 start): luminance 54.7,
+  contrast 29.6, p95 107, saturation 0.31, warmth (R-B) +11.8 on 0-255.
+* Baseline: the splash matches (luminance +1, histogram 0.04). Classic's world is **~12 levels (~22 %) darker**, with
+  less contrast (-7 to -10) and dimmer highlights (p95 -17 to -24); hue and warmth are close (Q.2's job). Modern is
+  near in brightness (-6 to +1) but less saturated (-0.05 to -0.09). The numbers include content differences (the
+  closed safehouse, the missing neon sign).
+* Camera, found with it: the original **starts at zoom 0.3** (the camera call at gangland.exe 0x5b04c3: zoom 0.3,
+  pitch 0.8), and zoom is the *vertical* view angle. Q.1's reading (zoom 0.4 as the horizontal angle) gave the same
+  start picture but a too short zoom range: the wheel's farthest view is 1.72 x the start, the nearest 1 / 1.9 -
+  Reborn now 1.69 x and 1 / 1.89 (limits 7.2 - 22.9 m, ZoomMin 0.16 / ZoomMax 0.5 as in the exe).
+
 ## Q.1 Bugs found in the footage
 
 1. **End-of-chapter splash** shows the music path as headline, the headline as body, no story text, START instead of
@@ -62,6 +84,7 @@ Reborn's automated run at the same size.
    one, everything was 1.33 x too small (door 120 / 160 px, hero 110 / 145 px, the hero - newspaper distance
    125 / 165 px). Start 13.6 m, limits 5.4 - 17.2 m; the vertical view is kept at wide aspects. The game modes start
    with it unless a scenario or `--cam` sets a camera. Checked on chapter 1 and 3 skirmish maps.
+   *Corrected in Q.0: the start zoom is 0.3 and the angle the vertical one - same start picture, limits 7.2 - 22.9 m.*
 4. Splash layout: the picture's scene (rows 101 - 666 of its upper 1024 x 768, the same in all 125 pictures) fills
    the screen width on wide screens, fitted to the height when it would be cut (21:9); headline and text sit on the
    picture and grow with it; the button stays in the screen's corner. 4:3 is unchanged (matches the original).

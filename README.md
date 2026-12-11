@@ -68,7 +68,7 @@ installed next to the program.
 | 12 | Every campaign chapter and the twelve challenges playable and tested; wife and children carried into the next chapter; polish: the original's start-up logos, car damage, doors ([plan](docs/milestone11_12_finish_plan.md)) | done |
 | R | Resolution: Full HD and 4K screens - the screen's own resolution on the first start, Windows display scaling no longer blurs the picture, sharp text drawn from the system's fonts at the screen's pixel size, the world at full resolution unless it runs slow ([plan](docs/milestone_r_resolution.md)) | done |
 | M | Modern graphics: the Classic and Modern looks plus the film look (real-time light in linear HDR, lit rooms with their own lamps, light at the doors at night, relief and highlights on every surface, light shafts and lamp halos in fog and rain, reflections on wet streets, shadows of the lamps and the rooms' lamps) and HD textures made on your PC from your own copy with Real-ESRGAN (`UpscaleTextures.bat`) ([plan](docs/milestone_m_modern_graphics.md)) | done |
-| **Q** | **A real 2026 Reborn** - quality, measured against footage of the original: see the roadmap below ([plan](docs/milestone_q_2026_reborn_plan.md), [comparison](docs/footage_compare_2026_12_10.md)) | **in progress** (Q.1 done) |
+| **Q** | **A real 2026 Reborn** - quality, measured against the original itself ([tools/compare](tools/compare/README.md)): see the roadmap below ([plan](docs/milestone_q_2026_reborn_plan.md), [comparison](docs/footage_compare_2026_12_10.md)) | **in progress** (Q.0, Q.1 done) |
 | 15 | Setup program: pick the original game folder, Reborn is installed next to it | planned |
 
 The details of every package - what the original does (with the addresses in `gangland.exe`), what Reborn does and
@@ -273,6 +273,7 @@ it first when something goes wrong.
 --screen skirmish:M:B:L,L   with --shot: start skirmish map M (0 = first of the list) as boss B (0 Mario, 1 Sonny,
                            2 Romano, 3 Angelo) with these computer levels (0 none, 1 weak ... 4 hard)
 --shot-every S             with --shot: also save numbered frames every S seconds
+--pan R,F[@S]              with --shot: move the camera R m right and F m forward at S s (default 0.5)
 ```
 
 ## Scenarios

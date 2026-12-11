@@ -551,20 +551,20 @@ bool App::WorldVisible() const {
 namespace {
 
 // The original's camera (Game::StartGame, gangland.exe 0x5afee0) floats 30 m above the ground and zooms by changing
-// its field of view: zoom = the view angle in radians. Measured against the original at 4:3 (chapter 1, 1600 x 1200,
-// 2026-12-10): the angle is the *horizontal* one - doors, men and street distances all came out 1.33 x larger than
-// Reborn's earlier reading as the vertical angle (= 1 / 0.75). Reborn keeps that vertical view at every aspect, so
-// wide screens see more to the sides and nothing is cut off at the top and bottom.
+// its field of view: zoom = the vertical view angle in radians. The game starts at zoom 0.3, pitch 0.8 (the camera
+// call at 0x5b04c3; the 0.4 read before is a default it replaces). Measured against the original at 4:3 (chapter 1,
+// 1600 x 1200, tools/compare, 2026-12-11): the start picture, and the wheel's farthest (1.72 x more) and nearest
+// (1.9 x less) views all match. Reborn keeps that vertical view at every aspect, so wide screens see more to the
+// sides and nothing is cut off at the top and bottom.
 constexpr float kOriginalEyeHeight = 30.f;
-constexpr float kOriginalStartZoom = 0.4f, kOriginalStartPitch = 0.8f;
+constexpr float kOriginalStartZoom = 0.3f, kOriginalStartPitch = 0.8f;
 // The original's start view looks along the streets with north up; in Reborn's axes that is a quarter turn.
 constexpr float kOriginalStartYaw = -kPi * 0.5f;
 
 /// The `RtsCamera::distance` (a fovY camera that shows the same picture) for one of the original's zoom values.
 float OriginalZoomDistance(float zoom, float fovY) {
     const float slant = kOriginalEyeHeight / std::sin(kOriginalStartPitch);
-    const float verticalHalf = std::tan(std::clamp(zoom, 0.02f, 2.f) * 0.5f) * 0.75f;   // horizontal angle at 4:3
-    return slant * verticalHalf / std::tan(fovY * 0.5f);
+    return slant * std::tan(std::clamp(zoom, 0.02f, 2.f) * 0.5f) / std::tan(fovY * 0.5f);
 }
 
 }  // namespace
@@ -577,7 +577,7 @@ void App::ApplyOriginalStartView() {
 
 void App::ApplyOriginalCameraLimits() {
     // config/user.ini [Camera] PitchMin = 0.5, PitchMax = 1.5, ZoomMin = 0.16, ZoomMax = 0.5 (the original's zoom
-    // values, see OriginalZoomDistance: 0.16 -> 5.4 m, 0.4 -> 13.6 m, 0.5 -> 17.2 m)
+    // values, see OriginalZoomDistance: 0.16 -> 7.2 m, 0.3 -> 13.6 m (the start), 0.5 -> 22.9 m)
     IniFile user;
     user.Load("config/user.ini");
     const float zoomMin = user.GetFloat("camera", "zoommin", 0.16f), zoomMax = user.GetFloat("camera", "zoommax", 0.5f);
@@ -907,8 +907,14 @@ int App::RunAutomatedTest() {
         if (code != SDLK_UNKNOWN) keys.push_back({(int)(std::atof(k.c_str()) / kTestStep), code});
     }
 
+    // --pan right,forward[@seconds]: the camera moves once, after the scenario's own scripts placed it (0.5 s)
+    float panRight = 0, panForward = 0, panAt = 0.5f;
+    const bool pan = std::sscanf(mOptions.shotPan.c_str(), "%f,%f@%f", &panRight, &panForward, &panAt) >= 2;
+    const int panStep = (int)(panAt / kTestStep);
+
     if (!mOptions.testMouse.empty()) std::sscanf(mOptions.testMouse.c_str(), "%d,%d", &mMouseX, &mMouseY);
     for (int step = 0; step < steps + 2; ++step) {
+        if (pan && step == panStep) mCamera.Pan(panRight, panForward);
         for (const TimedKey& k : keys)
             if (k.step == step) {
                 SDL_Event e{};
