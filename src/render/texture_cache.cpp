@@ -208,7 +208,7 @@ std::unique_ptr<Texture> TextureCache::LoadDds(const std::string& vfsPath) {
     }
     const bool hasMips = levels > 1;
     texture->levels = levels;
-    // the original look: the full-size level only, as the original (SetMipmaps switches)
+    // Reborn's own levels only while SetMipmaps allows them (both looks since milestone Q.2)
     const bool showMips = hasMips && (texture->generatedLevels == 0 || mMipmaps);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, showMips ? levels - 1 : 0);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, showMips ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);

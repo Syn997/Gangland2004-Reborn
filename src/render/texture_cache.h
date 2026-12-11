@@ -39,7 +39,7 @@ public:
     /// 1x1 white texture, used for untextured materials.
     const Texture* White();
     size_t Count() const { return mTextures.size(); }
-    /// Milestone G.6: anisotropic filtering of the mipmapped textures (1 = off, the original's); applied to the
+    /// Milestone G.6: anisotropic filtering of the mipmapped textures (1 = off; both looks since Q.2); applied to the
     /// loaded ones and every one loaded later.
     void SetAnisotropy(float amount);
     /// Milestone G.9: show the mipmaps Reborn made (the remastered look) or only the full-size level (the original's).

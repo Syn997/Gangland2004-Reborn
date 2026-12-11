@@ -169,13 +169,27 @@ to Vincenzo and the original's camera looks at the opened safehouse from farther
   original's hero has seen (the night scenes use it).
 * Classic's mean luminance error over the nine scenes is 2.4 levels, histogram distance 0.15.
 
-Still open in Q.2:
-* **Shadows:** the original's are hard shapes from its shadow boxes ("outside shadow"), and its trees throw none
-  that shows; Reborn's shadow map draws the geometry, soft, trees included - at 12:00 Classic is 4.5 levels darker and
-  its highlights 19 lower, mostly from the tree's shadow on the sunlit street. Part of the clean-up (6).
-* **Clean-up (6):** MSAA, anisotropic filtering, alpha-to-coverage, a shadow map that does not swim.
-* Content: the men at the safehouse's front windows (the original shows Vincenzo's men behind them); how far the
-  fog of war reaches (the original shows the street around the safehouse at night where Reborn's run is black).
+**Q.2 clean-up (2026-12-11):**
+
+* **Alpha-to-coverage:** in a multisampled picture (the window's 4x MSAA, the remaster's buffer) Classic's opaque
+  passes write the cut-out alpha sharpened around the threshold (`(a - ref) / fwidth(a) + 0.5`) with
+  GL_SAMPLE_ALPHA_TO_COVERAGE on: leaves, fences and railings get smooth edges instead of stairs. Without
+  multisampling the old alpha test stays; Modern keeps its own (its opaque alpha carries the reflections).
+* **Trilinear and 8x anisotropic filtering** in Classic too (Reborn's mipmaps from G.9; anisotropy is now found on
+  OpenGL 3.3 as well). Still frames are alike - the game's textures are mostly magnified at its zooms - but the
+  pavement and facades in the distance no longer shimmer while the camera moves. (A first look said "blurrier
+  trees": that was the player's HD pack in the comparison, not the mipmaps.)
+* **Stable shadows:** already in G.6 - the shadow box moves in 128-texel steps and the sun in 0.25 degree steps.
+* `--msaa N` multisamples an automated run (normal play always asks for 4x), to check the above in captures.
+* Classic's scores are unchanged by the clean-up (mean luminance error 2.4, histogram 0.15); Modern's too.
+
+Left from Q.2:
+* **Shadow shapes:** the original's are hard shapes from its shadow boxes ("outside shadow"), Reborn's shadow map
+  draws the geometry, soft, trees included - at 12:00 Classic is 4.5 levels darker, contrast -14 %, highlights 19
+  lower, mostly from the tree's shadow on the sunlit street. The other day scenes are within the +-10 %.
+* **HD textures that keep the original's colours** (the pack is ~20 % darker and smoother, see Q.0): parked.
+* Content: the men at the safehouse's front windows; how far the fog of war reaches (the original shows the street
+  around the safehouse at night where Reborn's run is black).
 
 ## Q.3 Modern: nice graphics with the original's mood
 

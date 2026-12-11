@@ -276,6 +276,7 @@ it first when something goes wrong.
 --pan R,F[@S]              with --shot: move the camera R m right and F m forward at S s (default 0.5)
 --no-autopilot             with --shot: an automated chapter run keeps its camera and men (no autopilot)
 --no-fog-of-war            the city is not black where your men have not been (comparison captures)
+--msaa N                   multisampling in an automated run (normal play always asks for 4x)
 ```
 
 ## Scenarios

@@ -39,9 +39,10 @@ bool App::CreateWindowAndContext() {
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     const bool test = mOptions.AutomatedTest();
-    if (!test) {   // 4x MSAA when available
+    const int samples = test ? mOptions.msaa : 4;   // 4x MSAA when available (automated runs: --msaa)
+    if (samples > 1) {
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
-        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, samples);
     }
     Uint32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
     if (test) flags |= SDL_WINDOW_HIDDEN;

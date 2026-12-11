@@ -85,6 +85,7 @@ uniform float uUseShadows;
 uniform float uSoftShadows;     // milestone G.6: 1 = the remastered look's soft shadow edges
 uniform float uLodBias;         // milestone G.8: log2(render scale) while FSR upscales, so textures stay as sharp
 uniform float uEmissive;
+uniform float uCoverage;        // milestone Q.2: 1 = alpha-to-coverage (multisampled, original look): soft cut-out edges
 uniform float uAlphaRef;        // fragments with less alpha are discarded
 uniform float uBlendMode;
 uniform float uWater;           // 0 = no water, 1/2 = water layer of either flow direction
@@ -317,7 +318,14 @@ void main() {
 #endif
     vec4 tex = texture(uTexture, water ? WaterUv() : vUv, uLodBias);
     if (water) tex.a = 0.6;
-    if (tex.a < uAlphaRef) discard;
+    // cut-outs (leaves, fences, railings): with alpha-to-coverage the edge is spread over about a pixel - the coverage
+    // is the alpha sharpened around the threshold - instead of a hard step
+    float coverage = 1.0;
+    float alphaWidth = max(fwidth(tex.a), 1e-4);
+    if (uCoverage > 0.5 && uBlendMode < 0.5) {
+        coverage = clamp((tex.a - uAlphaRef) / alphaWidth + 0.5, 0.0, 1.0);
+        if (coverage <= 0.0) discard;
+    } else if (tex.a < uAlphaRef) discard;
 
     vec3 normal = normalize(vNormal);
     if (!gl_FrontFacing) normal = -normal;      // the data mixes winding orders
@@ -434,7 +442,7 @@ void main() {
         oColor = vec4(tex.rgb * uColor.rgb * (1.0 - fog) * seen, tex.a * uColor.a);
         return;
     }
-    oColor = vec4(mix(color, uFogColor, fog) * seen, uBlendMode > 0.5 ? tex.a * uColor.a : 1.0);
+    oColor = vec4(mix(color, uFogColor, fog) * seen, uBlendMode > 0.5 ? tex.a * uColor.a : coverage);
 }
 )GLSL";
 

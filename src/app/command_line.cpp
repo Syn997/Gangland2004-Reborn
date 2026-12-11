@@ -45,6 +45,7 @@ AppOptions ParseCommandLine(int argc, char** argv) {
         else if (arg == "--pan") o.shotPan = value();
         else if (arg == "--no-autopilot") o.noAutopilot = true;
         else if (arg == "--no-fog-of-war") o.noFogOfWar = true;
+        else if (arg == "--msaa") o.msaa = std::atoi(value().c_str());
         else if (arg == "--upscale-textures") o.upscaleTextures = true;
         else if (arg == "--upscaler") o.upscaler = value();
         else if (arg == "--upscale-model") o.upscaleModel = value();

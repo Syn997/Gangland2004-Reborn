@@ -86,6 +86,7 @@ struct AppOptions {
     std::string weather;        // --weather clear|fog|rain (milestone G.10)
     std::string testMouse;   // --mouse x,y: the cursor rests there (window pixels) during the test, no click
     std::vector<std::string> shotKeys;   // "seconds:KeyName"
+    int msaa = 0;               // --msaa N: multisampling in an automated run (normal play always asks for 4x)
     bool noFogOfWar = false;    // --no-fog-of-war: the city is not black where your men have not been (captures)
     bool noAutopilot = false;   // --no-autopilot: nobody plays the chapter in the test run (Q.0 captures)
     std::string shotPan;   // --pan right,forward[@seconds]: moves the camera in metres (comparison scenes, Q.0)

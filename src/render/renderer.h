@@ -333,6 +333,7 @@ private:
     size_t mShadowRebuilds = 0;
     std::unique_ptr<PostProcess> mPost;   // the remastered look (null: not supported)
     bool mRemasterThisFrame = false;
+    bool mCoverageThisFrame = false;   // milestone Q.2: alpha-to-coverage in this frame's opaque passes
     int mSceneWidth = 0, mSceneHeight = 0;
     float mLodBias = 0.f;   // milestone G.8
     Vec3 mSpriteLight{1, 1, 1};   // milestone G.9: the day's light on smoke

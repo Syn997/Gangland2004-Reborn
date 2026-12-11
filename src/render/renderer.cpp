@@ -233,12 +233,13 @@ bool Renderer::Init(int glVersion, const std::string& shaderDirectory, const std
         auto post = std::make_unique<PostProcess>();
         if (post->Init()) mPost = std::move(post);
         else LogWarn("remastered look: its shaders did not build; original look");
-        if (glVersion >= 46 || HasGlExtension("GL_ARB_texture_filter_anisotropic") ||
-            HasGlExtension("GL_EXT_texture_filter_anisotropic")) {
-            GLfloat most = 1.f;
-            glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &most);
-            mAnisotropyMax = std::max(1.f, std::min(8.f, most));
-        }
+    }
+    // up to 8x anisotropic filtering (milestone Q.2: in the original look too, so not only on OpenGL 4.5+)
+    if (glVersion >= 46 || HasGlExtension("GL_ARB_texture_filter_anisotropic") ||
+        HasGlExtension("GL_EXT_texture_filter_anisotropic")) {
+        GLfloat most = 1.f;
+        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &most);
+        mAnisotropyMax = std::max(1.f, std::min(8.f, most));
     }
     // milestone M.2: the modern looks' programs (the lit shader with MODERN) and the tiles' light lists
     if (mPost && mPost->CanModern()) {
@@ -801,6 +802,7 @@ void Renderer::ApplyFrameUniforms(ShaderProgram& p, const Mat4& viewProj, const 
     p.Set("uLodBias", mLodBias);
     p.Set("uTime", time);
     p.Set("uEmissive", 0.f);
+    p.Set("uCoverage", mCoverageThisFrame ? 1.f : 0.f);
     p.Set("uAlphaRef", kOpaqueAlphaRef);
     p.Set("uBlendMode", 0.f);
     p.Set("uWater", 0.f);
@@ -1224,8 +1226,11 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
                         std::min(1.f, light.ambient.z + light.sunColor.z * 0.5f));
     // milestone G.6: the remastered look (falls back to the original's where the driver cannot)
     mRemasterThisFrame = settings.remaster && mPost != nullptr;
-    mTextures->SetMipmaps(mRemasterThisFrame);   // milestone G.9: Reborn's mipmaps belong to the remaster
-    mTextures->SetAnisotropy(mRemasterThisFrame ? mAnisotropyMax : 1.f);
+    // milestone G.9 made mipmaps for the textures (the original's have none); milestone Q.2: in the original look too,
+    // trilinear with up to 8x anisotropic filtering - still frames are alike (the textures are mostly magnified), but
+    // the pavement and facades in the distance no longer shimmer while the camera moves
+    mTextures->SetMipmaps(true);
+    mTextures->SetAnisotropy(mAnisotropyMax);
     // milestone M.2: the modern looks (part of the remaster)
     mModernThisFrame = mRemasterThisFrame && mModernReady && settings.modern > 0;
     gKeepAlpha = mModernThisFrame;
@@ -1331,6 +1336,12 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     ShaderProgram& characterProgram = mModernThisFrame ? mCharacterModern : mCharacterProgram;
     ShaderProgram& crowdProgram = mModernThisFrame ? mCrowdModern : mCrowdProgram;
     ShaderProgram& worldProgram = mModernThisFrame ? mWorldModern : mWorldProgram;
+    // milestone Q.2: alpha-to-coverage for the cut-outs when the picture is multisampled (not in Modern: its opaque
+    // alpha carries the reflections)
+    GLint samples = 0;
+    glGetIntegerv(GL_SAMPLES, &samples);
+    mCoverageThisFrame = samples > 1 && !mModernThisFrame;
+    if (mCoverageThisFrame) glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
     for (ShaderProgram* program : {&characterProgram, &crowdProgram}) {
         if (program == &crowdProgram && !mInstancing) continue;
         ApplyFrameUniforms(*program, viewProj, shadowViewProj, eye, light, useShadows, settings.time,
@@ -1351,6 +1362,16 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     if (mModernThisFrame) ApplyModernUniforms(worldProgram, light, night);
     DrawStaticItems(worldProgram, BlendMode::Opaque, night, false);
     DrawDynamics(worldProgram, BlendMode::Opaque, false);
+    glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    mCoverageThisFrame = false;
+    worldProgram.Set("uCoverage", 0.f);
+    characterProgram.Use();
+    characterProgram.Set("uCoverage", 0.f);
+    if (mInstancing) {
+        crowdProgram.Use();
+        crowdProgram.Set("uCoverage", 0.f);
+    }
+    worldProgram.Use();
 
     // 3. blended: no depth writes so overlapping transparent surfaces do not cut each other
     glEnable(GL_BLEND);
