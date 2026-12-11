@@ -7,7 +7,9 @@
 namespace reborn {
 
 namespace {
-constexpr float kNightStarts = 19.5f;
+// milestone Q.3: the original has its windows lit by 18:30 (some already at 17:00), when its darkness has reached 1
+// (18:00); Reborn's night (lit windows, the cars' lights, the night music) started at 19:30
+constexpr float kNightStarts = 18.f;
 constexpr float kNightEnds = 6.5f;
 constexpr float kDayFogDensity = 0.0022f;
 constexpr float kNightFogDensity = 0.0045f;

@@ -115,6 +115,10 @@ uniform usamplerBuffer uTileList;   // per tile: offset, count; then the light n
 uniform vec4 uTileInfo;             // tile size (pixels), tiles across, -, -
 uniform float uInterior;            // 1: a room (no sky, no sun: its own light)
 uniform vec3 uRoomAmbient;          // linear
+uniform vec3 uSkyTint;             // the sky's share of the ambient light (milestone Q.3: neutral)
+uniform vec3 uWindowTint;          // milestone Q.3b: lit windows at night (warm amber), faded in with uNight
+uniform vec3 uRim;                  // milestone Q.3.7: the night sky's rim on the men (linear; 0 for the world)
+uniform float uOutdoorLight;        // milestone Q.3b: the sky and the moon dimmed at night, so the lamps win
 uniform float uLightScale;          // the original's light values -> linear light
 uniform float uBump;                // relief from the texture's brightness (0 = flat)
 uniform float uNight;               // 0..1
@@ -375,20 +379,24 @@ void main() {
         if (uInterior > 0.5) {   // a room: its ambient and its lamps
             light = uRoomAmbient;
         } else {                 // outdoors: the sky above, the street's bounce below, the sun or the moon
-            vec3 amb = ToLinear(uAmbient) * uLightScale;
+            vec3 amb = ToLinear(uAmbient) * uLightScale * uOutdoorLight;
             // in linear light the original's 50 / 50 of sky and sun gives pale shadows: less sky, more sun keeps its contrast
-            vec3 sky = amb * vec3(0.52, 0.56, 0.64), ground = amb * 0.34;
+            vec3 sky = amb * uSkyTint, ground = amb * 0.34;
             light = mix(ground, sky, n.y * 0.5 + 0.5);
             float nl = max(dot(n, -uSunDirection), 0.0);
             float sunShadow = uUseShadows > 0.5 && nl > 0.0 ? ShadowFactor(max(dot(normal, -uSunDirection), 0.0)) : 1.0;
-            vec3 sun = ToLinear(uSunColor) * uLightScale * 1.6 * sunShadow;
+            vec3 sun = ToLinear(uSunColor) * uLightScale * 1.6 * sunShadow * uOutdoorLight;
             light += sun * nl;
             spec += sun * Specular(n, view, -uSunDirection, rough, vec3(0.04));
         }
         light += TileLights(n, view, albedo, rough, spec);
         vec3 color = albedo * light + spec * (uBlendMode > 1.5 ? 0.0 : 1.0);
+        if (uInterior < 0.5 && uRim.b > 0.0) {   // edges turned from the eye catch the sky: men stand out of the dark
+            float edge = pow(1.0 - max(dot(normal, view), 0.0), 3.0) * (0.6 + 0.4 * max(normal.y, 0.0));
+            color += uRim * edge * (albedo + 0.08) * Outdoors();
+        }
         if (uEmissive > 0.0) {   // lit windows glow (their light is in the bloom), markers keep their colour
-            vec3 glow = albedo * (uEmissive < 0.95 ? 1.5 + 0.7 * uNight : 1.0);
+            vec3 glow = albedo * (uEmissive < 0.95 ? (1.5 + 0.7 * uNight) * mix(vec3(1.0), uWindowTint, uNight) : vec3(1.0));
             color = mix(color, glow, uEmissive);
         }
         float reflectivity = 0.0;
@@ -397,10 +405,11 @@ void main() {
             float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(normal, view), 0.0), 5.0);
             reflectivity = clamp((fresnel * 0.8 + 0.25) * gloss, 0.0, 0.85);
             color = mix(color, ToLinear(uFogColor) * uLightScale * 0.6, clamp(fresnel * gloss * 0.8, 0.0, 0.4));
-            // the lamps and the sun mirrored far along the wet street (the remaster's broad shine, in linear light)
+            // the sun mirrored far along the wet street (the remaster's broad shine, in linear light)
             float sunShine = uInterior > 0.5 ? 0.0 : pow(max(dot(shineNormal, normalize(view - uSunDirection)), 0.0), 60.0);
             color += ToLinear(uSunColor) * uLightScale * sunShine * gloss;
-            color += ToLinear(min(PointShine(shineNormal, view) * gloss * 2.5, vec3(1.5))) * uLightScale * vec3(1.0, 0.85, 0.65);
+            // (the lamps' own mirror images are the GGX highlights of TileLights, sharp where the puddles are smooth -
+            // milestone Q.3: the original look's broad PointShine on top of them burnt the puddles under a lamp white)
         }
         float fog = Haze();
         float seen = Explored();
@@ -880,7 +889,11 @@ void main() {
         vec2 c = vUv - 0.5;
         outColor *= 1.0 - 0.28 * smoothstep(0.25, 0.75, dot(c, c) * 2.2);  // vignette
     } else {
-        // the original's mood: linear up to 0.6, then a soft shoulder (bright lamps do not clip), gamma 2.2
+        // the original's mood: its saturation (milestone Q.3: the soft light and the occlusion mute the colours a
+        // little - +10 % matches the original's frames), linear up to 0.6, then a soft shoulder (bright lamps do not
+        // clip), gamma 2.2
+        float y = dot(color, vec3(0.2126, 0.7152, 0.0722));
+        color = max(mix(vec3(y), color, 1.1), 0.0);
         float l = max(color.r, max(color.g, color.b));
         float shoulder = l < 0.6 ? l : 0.6 + 0.4 * (1.0 - exp(-(l - 0.6) / 0.4));
         color *= l > 0.0 ? shoulder / l : 0.0;

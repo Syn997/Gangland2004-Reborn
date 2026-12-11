@@ -147,6 +147,22 @@ const Vec3 kLampColor(1.f, 0.8f, 0.58f);   // lamp posts: warm (the original's a
 const Vec3 kRoomColor(1.f, 0.76f, 0.5f);   // the lamps in the rooms
 constexpr float kRoomLight = 4.f;
 constexpr float kRoomSpacing = 6.f;        // metres between a room's lamps
+// milestone Q.3, Modern graded to the original (fitted with tools/compare against the original's frames and Classic):
+// the original's world comes out 1.25 x Direct3D's sum in its gamma space (Q.2) - about 1.6 x in linear light; the sky
+// light neutral (a blue sky made the shade cool and grey: warmth -6 to -12 on 0-255); the rooms shown about as bright
+// as the original draws them (at full texture colour, day and night alike), their lamps on top
+constexpr float kModernExposure = 1.55f;
+const Vec3 kSkyTint(0.56f, 0.56f, 0.58f);  // the sky's share of the ambient (the street's bounce is 0.34)
+const Vec3 kRoomAmbient(0.8f, 0.72f, 0.62f);
+constexpr float kRoomAmbientNight = 0.9f;
+// milestone Q.3b, Modern's night (the target picture: warm practical lights against a cool, dark street), faded in
+// with the darkness: the sky light a dark blue-grey, the sky and the moon at 45 % so the lamps, the doors and the lit
+// windows win, lit windows warm amber, and the streets damp with dew (a light sheen that catches the lamps)
+const Vec3 kNightSkyTint(0.38f, 0.45f, 0.78f);
+constexpr float kNightOutdoorLight = 0.45f;
+const Vec3 kNightWindowTint(1.f, 0.82f, 0.6f);
+constexpr float kNightDew = 0.35f;
+const Vec3 kNightRim(0.4f, 0.5f, 0.8f);     // milestone Q.3.7: the men's rim light at night (the cool sky)
 constexpr int kMaxModernLights = 1024;
 constexpr int kMaxLightsPerTile = 48;
 
@@ -794,8 +810,8 @@ void Renderer::ApplyFrameUniforms(ShaderProgram& p, const Mat4& viewProj, const 
     p.Set("uSunColor", light.sunColor);
     p.Set("uAmbient", light.ambient * ambientScale);
     p.Set("uFogColor", light.fogColor);
-    // milestone Q.2: the original draws without fog; Classic only has the weather's (Reborn's own, G.10)
-    p.Set("uFogDensity", mRemasterThisFrame ? light.fogDensity : std::max(0.f, light.fogDensity - light.clearHaze));
+    // milestone Q.2: the original draws without fog; only the weather's (Reborn's own, G.10) - Modern too (Q.3)
+    p.Set("uFogDensity", std::max(0.f, light.fogDensity - light.clearHaze));
     p.Set("uEye", eye);
     p.Set("uUseShadows", useShadows ? 1.f : 0.f);
     p.Set("uSoftShadows", mRemasterThisFrame ? 1.f : 0.f);
@@ -813,7 +829,8 @@ void Renderer::ApplyFrameUniforms(ShaderProgram& p, const Mat4& viewProj, const 
     // milestone G.10: the weather (people do not get wet streets on their clothes: see Draw)
     p.Set("uRainMap", 4);
     p.Set("uRainArea", mRainArea[0], mRainArea[1], mRainMapOn ? mRainArea[2] : 0.f, mRainMapOn ? mRainArea[3] : 0.f);
-    p.Set("uRainState", mRainTop, mRainRange, light.wetness, light.rain);
+    const float dew = mModernThisFrame ? kNightDew * std::clamp(light.darkness, 0.f, 1.f) : 0.f;   // milestone Q.3b
+    p.Set("uRainState", mRainTop, mRainRange, std::max(light.wetness, dew), light.rain);
     p.Set("uGroundFog", light.groundFog, light.groundFogHeight, 0.f, 0.f);
     // milestone G.11: the snow lying, falling, and its tracks
     p.Set("uSnow", light.snowCover, light.snow, mTrailsUploaded ? 1.f : 0.f, 0.f);
@@ -1093,9 +1110,13 @@ void Renderer::ApplyModernUniforms(ShaderProgram& p, const Lighting& light, bool
     p.Set("uTileList", 7);
     p.Set("uTileInfo", (float)mTileSize, (float)mTilesX, 0.f, 0.f);
     p.Set("uInterior", 0.f);
-    // a room's own light besides its lamps: daylight through the windows, dimmer at night
-    const float day = night ? 0.55f : 1.f;
-    p.Set("uRoomAmbient", Vec3(0.32f, 0.29f, 0.25f) * day);
+    // a room's own light besides its lamps: daylight through the windows, a little dimmer at night
+    p.Set("uRoomAmbient", kRoomAmbient * (night ? kRoomAmbientNight : 1.f));
+    const float dark = std::clamp(light.darkness, 0.f, 1.f);
+    p.Set("uSkyTint", kSkyTint * (1.f - dark) + kNightSkyTint * dark);
+    p.Set("uWindowTint", kNightWindowTint);
+    p.Set("uRim", Vec3(0, 0, 0));
+    p.Set("uOutdoorLight", 1.f + (kNightOutdoorLight - 1.f) * dark);
     p.Set("uLightScale", kLightScale);
     p.Set("uBump", 3.f);
     p.Set("uNight", std::clamp(light.darkness, 0.f, 1.f));
@@ -1352,6 +1373,7 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
         if (mModernThisFrame) {
             ApplyModernUniforms(*program, light, night);
             program->Set("uBump", 1.5f);
+            program->Set("uRim", kNightRim * std::clamp(light.darkness, 0.f, 1.f));
         }
     }
     DrawCharacters(characterProgram, crowdProgram, false);
@@ -1406,11 +1428,13 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
             modernPost.shadowViewProj = shadowViewProj;
             modernPost.sunDirection = Normalize(light.sunDirection);
             modernPost.sunColor = ToLinear(light.sunColor) * (kLightScale * kSunShare);
-            modernPost.medium[0] = light.fogDensity * 0.45f;
+            // milestone Q.3: no veil in clear weather by day; at night half the clear haze stays for the lamps' halos
+            const float clearAir = light.clearHaze * (1.f - 0.5f * std::clamp(light.darkness, 0.f, 1.f));
+            modernPost.medium[0] = std::max(0.f, light.fogDensity - clearAir) * 0.45f;
             modernPost.medium[1] = light.groundFog * 0.6f;
             modernPost.medium[2] = std::max(1.f, light.groundFogHeight);
             modernPost.medium[3] = 1.f;
-            modernPost.exposure = 1.f;
+            modernPost.exposure = kModernExposure;
         }
         mPost->Finish(camera.Projection((float)width / (float)std::max(1, height)), settings.occlusion, settings.glow,
                       mModernThisFrame ? &modernPost : nullptr);

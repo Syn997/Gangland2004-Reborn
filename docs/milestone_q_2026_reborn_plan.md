@@ -212,6 +212,33 @@ FSR 1, HD textures, the film look.
 Acceptance: within +-15 % of Classic's palette numbers, more depth, stable edges in motion, 60 fps at 1440p and
 3440x1440 on a current high-end card.
 
+**Q.3 first part (2026-12-11)** - Modern measured with the harness against the original's frames (and Classic):
+
+* **Before:** Modern was 4.8 levels off in luminance on average, 0.10 - 0.16 less saturated, 6 - 12 levels cooler
+  (R - B) and its highlights 10 - 40 levels dimmer; rooms dark (a room ambient of 0.3, 0.17 at night, where the
+  original draws its rooms at full texture colour).
+* **No haze in clear weather** (item 2): Modern drops `Lighting::clearHaze` like Classic, and the light in the air
+  keeps half of it only at night (the lamps' halos).
+* **The original's gain:** Modern's exposure is 1.55 - the original's 1.25 in its gamma space is about 1.6 in linear
+  light. **Neutral sky light** (0.56, 0.56, 0.58 instead of a blue 0.52, 0.56, 0.64: the shade was cool and grey).
+  **Rooms** lit about as bright as the original draws them (room ambient 0.8 / 0.72 / 0.62, 0.9 of it at night), their
+  lamps on top. The "Original" tone curve adds 10 % saturation (the soft light and the occlusion mute the colours).
+* Instead of the planned 3D colour table these few fitted numbers were enough: Modern's mean luminance error is now
+  **2.0 levels by day** (Classic 2.4), the histogram distance 0.13 - 0.18 by day (was 0.30 - 0.48); saturation within
+  +-0.02, warmth within +-2. The colour setting stays Original / Film (a "Neutral" would differ only by the 10 %).
+* **Night (Q.3b), faded in with the darkness:** the sky light a dark blue-grey (0.38, 0.45, 0.78), sky and moon at
+  45 % so the lamps, the doors' light and the lit windows win, lit windows warm amber (1, 0.82, 0.6), the streets damp
+  with dew (wetness 0.35). The start street at 22:00: contrast 0.114, p99 0.61, hue of the brightest 3 % 42 (warm), of
+  the darker half 209 (at 01:00: 0.110 / 0.61 / 42 / 231) - the Q.3b targets (>= 0.11, 0.6 - 0.7, 25 - 45, 210 - 230)
+  met or at their edge. The night scenes of the harness move away from the original on purpose (cooler, darker
+  street) but stay within -3 to +1 levels of luminance.
+* **Night starts at 18:00** (both looks): the original has its windows lit at 18:30 (some at 17:00), when its darkness
+  has reached 1; Reborn switched windows, the cars' lights and the night music at 19:30. Classic's 18:30 scene: contrast
+  -3.1 -> +0.9, histogram 0.20 -> 0.17.
+
+Left for Q.3: ambient occlusion and contact shadows (GTAO), the characters' shadow models, TAA, materials, rim
+light, headlights; at night in rain the lamps' shine in the puddles burns out white (already before this part).
+
 ## Q.3b The night look for Modern (the target picture, 2026-12-10)
 
 The target for Modern at night: a night street from *Empire of Sin* (2020) - the reference picture:
