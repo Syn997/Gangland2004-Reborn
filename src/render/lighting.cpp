@@ -44,7 +44,7 @@ Lighting ComputeLighting(const Vec3& sky, float hourIn) {
     // The light travels along (-sin a, -|cos(hour x pi / 12)| - 0.3, cos a) with a = (fmod(hour / 2 + 9, 6) + 3) x
     // pi / 6: from 6:00 to 18:00 the sun sweeps from -X over -Z to +X, the moon takes the same way by night.
     // (Milestone Q.2 checked it against the running original, chapter 1 from 10:15 to 16:15: its lamp and tree shadows
-    // point the same way at the same hour. Before about 11:00 the original's frames look different - most of the
+    // point the same way at the same hour. Up to about 12:00 (milestone Q.11: the 12:00 frame too) the original's frames look different - most of the
     // pavement dark, a few patches lit - because its z-pass stencil volumes then reach the camera 30 m up and the
     // test turns over: lit and shaded swap. Reborn does not copy that fault.)
     static const float kStrength[12] = {1.f, 1.f, 0.5f, 0, 1.f, 1.f, 1.f, 1.f, 1.f, 0, 0.5f, 1.f};

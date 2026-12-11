@@ -696,7 +696,9 @@ void World::UpdateAgent(Agent& a, float dt) {
         // milestone Q.11, window shopping: the original's civilian idle (gangland.exe 0x490560) looks 2 m to -x, +x,
         // -z and +z (0x50ee60: the tile there); is a building there, he turns to it and leans in to look
         // (IDLE_WINDOW, 0x5b) instead of standing
-        if ((a.idleState == "idle" || a.idleState == "idle_window") && a.type->HasAnimation("idle_window")) {
+        // (outdoors only: 0x490560 takes another branch for a man inside a building)
+        if ((a.idleState == "idle" || a.idleState == "idle_window") && a.type->HasAnimation("idle_window") &&
+            BuildingTileAt(a.position.x, a.position.z) < 0) {
             static const float kLook[4][2] = {{-2.f, 0}, {2.f, 0}, {0, -2.f}, {0, 2.f}};
             const char* idle = "idle";
             for (const auto& look : kLook)
@@ -799,6 +801,7 @@ void World::Patrol(Agent& a, const Vec3& to, bool run) {
 
 void World::Guard(Agent& a, const Vec3& post) {
     MoveTo(a, post, false);
+    a.hasPostYaw = false;
     a.patrolling = true;
     a.guarding = true;
     a.patrolA = a.patrolB = post;
@@ -819,6 +822,7 @@ void World::UpdatePatrol(Agent& a) {
         return;
     }
     a.patrolToB = !a.patrolToB;   // arrived: back to the other end (a guard stays: both ends are his post)
+    if (a.guarding && a.hasPostYaw) a.yaw = a.postYaw;   // at his window, looking out
 }
 
 bool World::StartHealing(Agent& a) {
@@ -1430,6 +1434,7 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
         d.yaw = a.yaw;
         d.textures = &a.type->SkinTextures(a.skin, a.poor, renderer.Textures());
         if (a.hidden && a.alive) d.tint = Vec3(0.45f, 0.45f, 0.55f);
+        d.indoors = BuildingTileAt(a.position.x, a.position.z) >= 0;
         renderer.characters.push_back(d);
         AppendWeaponDraw(renderer, a);
 

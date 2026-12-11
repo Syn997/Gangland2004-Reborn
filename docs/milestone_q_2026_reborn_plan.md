@@ -560,16 +560,27 @@ on ground people can walk - walls, trees and other cars stop it, and the crash c
 key takes over from a clicked destination; a right click drives on as before.
 Test: `[Test] KeyDrive = throttle,steer,seconds; ...` after `Board = 1`.
 
-## Q.11 Differences found frame by frame (planned)
+## Q.11 Differences found frame by frame (done)
 
 Chapter 1, the original against Reborn at the same moments (tools/compare, 2026-12-11):
 1. **Men behind the safehouse's front windows.** The original shows men sitting behind the ground-floor windows
    (a table row hidden below the wall's top); Reborn's windows show the empty room. Whose men they are (Vincenzo's
-   gang, men for hire, customers) is still open - next step: read the original's placement.
+   gang, men for hire, customers) is still open - next step: read the original's placement. *Done:* they are the
+   four HENCHMEN the map setup sends with charactercmd.fortify to the safehouse front (setupStaticDefendUnits);
+   the front's cost map marks one defend spot (bit 12, 0x1000) behind each window. Reborn's fortify put them on
+   random spots in the room - now on those cells, at the glass, facing out (placed there during the map setup).
+   Found with it: charactercmd.setdirection(family, character, dir) - Reborn read the family's number as the
+   character and turned a civilian instead of the boss's men.
 2. **The open room at night.** The original keeps the room you look into lit and its men clear at night;
-   Reborn darkens it with the hour.
+   Reborn darkens it with the hour. *Done:* the room itself is drawn unlit in both (its full texture colour at any
+   hour); what went dark were the men in it, lit by the night sky like the street. A man standing on a building
+   tile now takes the room's even light in Classic, faded in with the darkness (Modern lights him with the rooms'
+   lamps).
 3. **Long building shadows at noon.** The original's safehouse throws a big hard shadow over the street at 12:00;
-   Reborn's Classic has almost none there.
+   Reborn's Classic has almost none there. *Checked, not copied:* the original's 10:00 frame shows the same picture -
+   nearly everything dark, one lit wedge whose edge runs the same way - which is its z-pass stencil fault (the
+   shadow volumes reach the camera, lit and shaded swap; see render/lighting.cpp), not a building's shadow. At
+   12:00 the sun travels towards -Z at about 52 degrees, and the safehouse's shadow falls away from the street.
 4. **Health bar over the head** grows with the zoom in the original, stays small in Reborn. *Done:* the man's size
    (36 x 6 pixels of 640 at 7.2 m, 11 x 1 at 22.9 m - width 415 / camera distance on the canvas), pure green in a
    black frame.
@@ -582,6 +593,9 @@ Chapter 1, the original against Reborn at the same moments (tools/compare, 2026-
    start, Reborn "Fuehren Sie Vincenzos Befehle aus!". *Done:* the boss calls 1 s after the start (Reborn's guess
    was 4 s; the original waits at 2 s already).
 8. **Splash screen**: the text wraps a little wider; a stray mouse cursor at the top left in Reborn's captures.
+   *Done:* measured at 1600 x 1200 - text from x 170, letters 21.65 pixels (3 % wider), lines 21.5 pixels apart,
+   a black outline round every letter, wrapped at 1245 pixels: the chapter 1 splash now breaks its lines at the
+   same words; automated captures show no cursor unless --mouse places one.
 9. **Window shopping**: civilians next to a shop window lean in and look (IDLE_WINDOW, civilian_male / female,
    chosen by the civilian's idle 0x490560 when a building is beside him); Reborn's civilians never do. *Done:* a
    standing civilian with a building tile 2 m to -x / +x / -z / +z (the original's order) turns to it and plays

@@ -142,6 +142,7 @@ struct CharacterDraw {
     const std::vector<const Texture*>* textures = nullptr;  // per material; null entry = not drawn
     Vec3 tint{1, 1, 1};
     float highlight = 0;                                    // adds emissive glow (selection)
+    bool indoors = false;                                   // stands in a room: Classic lights him as the room
 };
 
 /// Milestone G.5: a model drawn alone into a small picture (the weapon shop's cards), framed by its bounds, seen

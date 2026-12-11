@@ -37,11 +37,18 @@ public:
     int Rows() const { return mRows; }
     bool Walkable(int column, int row) const;
     /// The raw cost word (bit 1 = wall; bit 2 or 3 (value 4 or 8) marks the one work spot: the store manager behind
-    /// his counter, the boss on his office chair; bits 7-9 seats and tables, bit 13 the door to the partner part -
-    /// docs/formats.md).
+    /// his counter, the boss on his office chair; bits 7-9 seats and tables, bit 12 a defend spot at a window, bit 13
+    /// the door to the partner part - docs/formats.md).
     uint16_t Cost(int column, int row) const;
     /// The work spot (the cell with cost bit 2 or 3) in model space; false if the map has none.
     bool WorkSpot(Vec3& spot) const;
+    /// Milestone Q.11: the defend spots (cost bit 12, 0x1000: the cells at the windows where the men of
+    /// charactercmd.fortify stand - the safehouse front has four), each in model space with the way out through the
+    /// nearest outer wall.
+    struct DefendSpot {
+        Vec3 spot, outward;
+    };
+    std::vector<DefendSpot> DefendSpots() const;
     /// Model space -> world (the building's quarter turns and centre, as the walk grid uses them).
     static Vec3 ToWorld(const LevelBuilding& building, const Vec3& model);
     /// The cell under a point in model space (x right, z towards the back); false outside the footprint.

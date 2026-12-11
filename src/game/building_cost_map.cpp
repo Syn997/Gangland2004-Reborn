@@ -104,6 +104,21 @@ bool BuildingCostMap::WorkSpot(Vec3& spot) const {
     return false;
 }
 
+std::vector<BuildingCostMap::DefendSpot> BuildingCostMap::DefendSpots() const {
+    std::vector<DefendSpot> spots;
+    for (int row = 0; row < mRows; ++row)
+        for (int column = 0; column < mColumns; ++column) {
+            if ((Cost(column, row) & 0x1000) == 0) continue;
+            // the nearest side of the outline: the front (last row) is -Z, the back +Z, column 0 +X, the last -X
+            const int toFront = mRows - 1 - row, toBack = row, toRight = column, toLeft = mColumns - 1 - column;
+            const int nearest = std::min(std::min(toFront, toBack), std::min(toRight, toLeft));
+            const Vec3 outward = nearest == toFront ? Vec3(0, 0, -1) : nearest == toBack ? Vec3(0, 0, 1)
+                                 : nearest == toRight ? Vec3(1, 0, 0) : Vec3(-1, 0, 0);
+            spots.push_back({CellCentre(column, row), outward});
+        }
+    return spots;
+}
+
 Vec3 BuildingCostMap::ToWorld(const LevelBuilding& building, const Vec3& m) {
     const float cy = std::cos(building.yaw), sy = std::sin(building.yaw);
     return Vec3(cy * m.x + sy * m.z + building.centre.x, 0, -sy * m.x + cy * m.z + building.centre.z);

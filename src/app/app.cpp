@@ -894,7 +894,9 @@ void App::Frame(float dt, bool draw) {
     mUi->BlockInput(false);
     if (confirming) DrawConfirm();
     DrawToastAndFps();
-    if (!mOptions.AutomatedTest() || mScreen != Screen::InGame) mUi->DrawCursor();
+    // automated captures: no cursor unless --mouse put it somewhere (Q.11: a mouse at 0,0 never moved showed at the
+    // top left of every menu capture)
+    if (!mOptions.AutomatedTest() || (mScreen != Screen::InGame && !mOptions.testMouse.empty())) mUi->DrawCursor();
     mUi->End();
 
     mClicked = false;

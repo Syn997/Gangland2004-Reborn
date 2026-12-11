@@ -227,8 +227,10 @@ buildings outside the business files by their model's name, e.g. `gambling_den_2
 * **Spots in the cost word** (milestone 8f, checked against the models): bit 2 or 3 (value 4 / 8, e.g. 0x9, 0x5) is the
   one **work spot** of a part - the arms dealer's place behind his counter, the boss's office chair behind his desk
   in the safehouse back part (a blocked cell: the chair). Bit 13 (0x2003, back parts) sits on the door to the front
-  part. Bits 7-9 (128, 256, 512) appear at tables and seats (gambling dens, casino), 4097 at residential doors - not
-  used yet.
+  part. Bits 7-9 (128, 256, 512) appear at tables and seats (gambling dens, casino) - not used yet. Bit 12 (0x1000,
+  seen as 4097 = 0x1001) marks the **defend spots**: the safehouse front has four, one behind each window of its front
+  wall (also at residential doors); Reborn puts the men of `charactercmd.fortify` there, facing out through the
+  nearest wall (milestone Q.11: the original's chapter 1 shows Vincenzo's four henchmen in those windows).
 
 ## Building interiors: floors, glass, the boss's chair (milestone 8f)
 

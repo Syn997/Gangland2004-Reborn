@@ -527,6 +527,13 @@ float Renderer::ShadeOf(int building) const {
     return burnt * (std::find(mFocusBuildings.begin(), mFocusBuildings.end(), building) != mFocusBuildings.end() ? 1.f : mOutsideShade);
 }
 
+// milestone Q.11: the original lights the men in a room as by day at any hour (the room's own even light, like the
+// room drawn unlit); Classic fades a man indoors to that light with the darkness - Modern has the rooms' lamps
+float Renderer::CharacterGlow(const CharacterDraw& c) const {
+    if (!c.indoors || mModernThisFrame) return c.highlight;
+    return std::max(c.highlight, 0.8f * std::clamp(mDarkness, 0.f, 1.f));
+}
+
 float Renderer::ShadeAt(const Vec3& p) const {
     if (mOutsideShade >= 1.f) return 1.f;
     for (const auto& a : mFocusAreas)
@@ -683,7 +690,7 @@ void Renderer::DrawCharacterList(ShaderProgram& program, const std::vector<Chara
 
         program.Set("uModel", Mat4::Translate(c.position) * Mat4::RotateY(c.yaw));
         program.Set("uLerp", blend ? 1.f - c.blendWeight : sample.lerp);
-        if (!shadowPass) program.Set("uEmissive", c.highlight);
+        if (!shadowPass) program.Set("uEmissive", CharacterGlow(c));
 
         // point attributes 0/1 at frame A and 3/4 at frame B inside the animation buffer
         glBindVertexArray(c.mesh->vao);
@@ -774,7 +781,7 @@ void Renderer::DrawCrowd(ShaderProgram& program, const std::vector<const Charact
         }
         const float shade = shadowPass ? 1.f : ShadeAt(c.position);
         entries.push_back({cp, {c.position.x, c.position.y, c.position.z, c.yaw, frameA, frameB, sample.lerp,
-                                shadowPass ? 0.f : c.highlight, c.tint.x * shade, c.tint.y * shade, c.tint.z * shade, 1.f,
+                                shadowPass ? 0.f : CharacterGlow(c), c.tint.x * shade, c.tint.y * shade, c.tint.z * shade, 1.f,
                                 oldA, oldB, oldLerp, oldWeight}});
     }
     if (entries.empty()) return;

@@ -306,6 +306,7 @@ private:
     float mOutsideShade = 1.f;   // colour of what is outside the focus buildings
     float ShadeOf(int building) const;
     float ShadeAt(const Vec3& p) const;
+    float CharacterGlow(const CharacterDraw& c) const;
     std::vector<bool> mBuildingHasLid;   // per building: it has a "ceiling" (needed to be cut away)
     std::vector<float> mBuildingTops;    // per building: its highest point (BuildingTops)
     std::vector<Item> mItems;

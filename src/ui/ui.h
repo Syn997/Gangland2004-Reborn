@@ -144,9 +144,9 @@ public:
     void TextRaw(const UiFont* font, const std::string& text, float x, float y, UiColor color, float scale = 1.f);
     void TextCentered(const UiFont* font, const std::string& text, float centreX, float y, UiColor color,
                       float scale = 1.f);
-    /// Word-wrapped text; returns the height used.
+    /// Word-wrapped text; returns the height used. lineHeight 0: 1.25 x the font's size.
     float TextBox(const UiFont* font, const std::string& text, float x, float y, float width, UiColor color,
-                  float scale = 1.f);
+                  float scale = 1.f, float lineHeight = 0.f);
     void DrawCursor();
 
     // --- widgets

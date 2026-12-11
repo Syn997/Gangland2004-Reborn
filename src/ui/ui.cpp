@@ -619,9 +619,9 @@ void Ui::TextCentered(const UiFont* font, const std::string& text, float centreX
 }
 
 float Ui::TextBox(const UiFont* font, const std::string& text, float x, float y, float width, UiColor color,
-                  float scale) {
+                  float scale, float wantedLineHeight) {
     if (!font) return 0;
-    const float lineHeight = font->size * 1.25f * scale;
+    const float lineHeight = wantedLineHeight > 0 ? wantedLineHeight : font->size * 1.25f * scale;
     float cursorY = y;
     std::istringstream words(Tr(text));
     std::string word, line;

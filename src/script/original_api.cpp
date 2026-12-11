@@ -860,9 +860,13 @@ int CmdSetPosition(lua_State* L) {
 }
 
 int CmdSetDirection(lua_State* L) {
-    Agent* a = UnitArg(L, 1);
+    // charactercmd.setdirection([family,] character, NORTH | SOUTH | EAST | WEST): the map setups give the family
+    // first (setupNPCBoss: "0, 352, EAST" - milestone Q.11: Reborn took the family's number for the character and
+    // turned a civilian), the missions leave it out
+    const bool withFamily = lua_gettop(L) >= 3;
+    Agent* a = UnitArg(L, withFamily ? 2 : 1);
     if (!a) return 0;
-    const std::string d = ToUpper(StringArg(L, 2));
+    const std::string d = ToUpper(StringArg(L, withFamily ? 3 : 2));
     a->yaw = d == "WEST" ? kPi * 0.5f : d == "EAST" ? -kPi * 0.5f : d == "SOUTH" ? kPi : 0.f;
     return 0;
 }
@@ -949,6 +953,33 @@ int CmdFortify(lua_State* L) {
     Agent* a = UnitArg(L, 2);
     int building;
     if (!a || !ToInt(L, 3, building)) return 0;
+    // milestone Q.11: the building's defend spots first (cost map bit 12: the cells at its windows - the safehouse
+    // front's four men of setupStaticDefendUnits stand there looking out, as the side-by-side captures show)
+    const Level& level = Lv(L);
+    if (building >= 0 && building < (int)level.Buildings().size()) {
+        const LevelBuilding& part = level.Buildings()[building];
+        BuildingCostMap costMap;
+        if (costMap.Load(part))
+            for (const BuildingCostMap::DefendSpot& d : costMap.DefendSpots()) {
+                // right at the glass (the cell's outer edge): seen from above he shows head and chest in the window
+                const Vec3 spot = BuildingCostMap::ToWorld(part, d.spot + d.outward * 0.3f);
+                const bool taken = std::any_of(W(L).Agents().begin(), W(L).Agents().end(), [&](const Agent& o) {
+                    return &o != a && o.alive && o.guarding && DistanceXZ(o.patrolA, spot) < 0.3f;
+                });
+                if (taken) continue;
+                const Vec3 out = BuildingCostMap::ToWorld(part, d.spot + d.outward) - spot;
+                if (Host(L).HostTime() < 1.f) {   // the map's setup: he is there from the start
+                    a->path.clear();
+                    a->pathIndex = 0;
+                    a->position = Vec3(spot.x, a->position.y, spot.z);
+                }
+                W(L).Guard(*a, spot);
+                a->hasPostYaw = true;
+                a->postYaw = std::atan2(-out.x, -out.z);   // facing = (-sin yaw, -cos yaw)
+                a->yaw = a->postYaw;
+                return 0;
+            }
+    }
     Vec3 post;
     Economy* economy = Host(L).HostEconomy();
     Business* b = economy ? economy->OfBuilding(building) : nullptr;

@@ -118,6 +118,8 @@ struct Agent {
     bool patrolToB = true;
     bool patrolRun = false;
     bool guarding = false;               // at a guard post (Guard): "fortifying" - aims and takes hits better
+    bool hasPostYaw = false;             // Q.11: at his post he faces this way (a window of the building he defends)
+    float postYaw = 0;
     // the original's function bar (gangland.exe 0x428b20): F3 crouch / stand (Character+0x174)
     bool sitting = false;                // ordered to crouch: stays down, aims better (general.ini [Balancing]);
                                          // any walk stands him up

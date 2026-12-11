@@ -54,12 +54,18 @@ bool DrawSplashScreen(Ui& ui, const SplashScreen& splash) {
     const UiFont* headlineFont = ui.Font(fonts.Get("SplashScreen", "Headline"));
     const UiFont* textFont = ui.Font(fonts.Get("SplashScreen", "Text"));
     const UiFont* statusFont = ui.Font(fonts.Get("SplashScreen", "StatusText"));
-    const float x = px(173), headlineScale = ScaleFor(headlineFont, 26) * scale, textScale = ScaleFor(textFont, 21) * scale;
+    // milestone Q.11, measured against the original's chapter 1 splash at 1600 x 1200: the text starts at x 170, its
+    // letters are 3 % wider than Reborn's 21 pixels gave, the lines 21.5 pixels apart, every letter in a black outline
+    const float x = px(170), headlineScale = ScaleFor(headlineFont, 26) * scale;
+    const float textScale = ScaleFor(textFont, 21.65f) * scale, lineHeight = 21.5f * kToCanvas * scale;
+    const float width = 1245 * kToCanvas * scale, o = std::max(0.6f, kToCanvas * scale);
     const UiColor shadow{0, 0, 0, 0.85f};
-    ui.Text(headlineFont, splash.headline, x + 1, py(824) + 1, shadow, headlineScale);
+    for (const auto& d : {std::pair{-o, 0.f}, {o, 0.f}, {0.f, -o}, {0.f, o}, {o, o}}) {
+        ui.Text(headlineFont, splash.headline, x + d.first, py(824) + d.second, shadow, headlineScale);
+        ui.TextBox(textFont, splash.text, x + d.first, py(867) + d.second, width, shadow, textScale, lineHeight);
+    }
     ui.Text(headlineFont, splash.headline, x, py(824), kHeadlineColour, headlineScale);
-    ui.TextBox(textFont, splash.text, x + 1, py(867) + 1, 1230 * kToCanvas * scale, shadow, textScale);
-    ui.TextBox(textFont, splash.text, x, py(867), 1230 * kToCanvas * scale, {1, 1, 1, 1}, textScale);
+    ui.TextBox(textFont, splash.text, x, py(867), width, {1, 1, 1, 1}, textScale, lineHeight);
 
     // START (gangland.exe 0x47c270): preplay/Main_Button_Normal.png (Over while pointed at), 128 x 32 at 140 / 40
     // pixels from the right / bottom edge of the screen, PrePlayMenu*Buttons
