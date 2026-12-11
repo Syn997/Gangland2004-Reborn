@@ -76,7 +76,7 @@ struct HudState {
     bool targetMode = false;              // the target button is pressed
     HudMix crouching = HudMix::None;      // the selected men crouch (F3)
     HudMix secondary = HudMix::None;      // ... use their secondary attack (F4)
-    HudMix holdFire = HudMix::None;       // ... hold their fire (the original's F5, Reborn's H)
+    HudMix holdFire = HudMix::None;       // ... hold their fire (F5, as in the original)
     // bottom right
     std::string bossPortrait;             // data/user_interface/telephoneview/vincenzo.png; empty = none
     std::string infoLine;                 // TelephoneView InfoLine (gold)

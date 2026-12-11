@@ -222,6 +222,9 @@ private:
     void SpawnPolice(GameContext& ctx);
     void SpawnNewsBoys(GameContext& ctx);
     void HoldFireSelected();
+    /// Key H: the camera to the player's safehouse; pressed again, to the next one (mLastHouse).
+    void GoToHouse(GameContext& ctx);
+    int mLastHouse = -1;
     /// Q.9: the safehouse's function bar (0x428b20): lock / unlock its door, to the mattresses / stand down (all
     /// your safehouses), put out a contract, the family's auto attack.
     void DrawSafehouseRow(GameContext& ctx, Business& b, float x, float y, std::string& hint);

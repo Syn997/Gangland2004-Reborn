@@ -450,10 +450,11 @@ occlusion by buildings.
 * The original's function bar place 4 (0x428b20, command 0x1E, Character+0x191): a man on hold fire picks no fight by
   himself (the idle searches 0x4cc3d0 / 0x4d0b30) and does not shoot back when hit (0x4bfd87); he shoots whom he
   is sent at. The button shows what the selected men do (attack / hold_fire / attack_hold for a mix) with the
-  original's help lines; a click or **H** sets all to hold fire, or all back. Reborn's key is H because F5 quick
-  saves; the help line says [H]. Saved with the man; `charactercmd.toggleautoattack(family, character)` for the
+  original's help lines; a click or **F5** (as in the original) sets all to hold fire, or all back. Saved with the man; `charactercmd.toggleautoattack(family, character)` for the
   scripts.
 * German texts added for Q.7's favour dialog and messages, which had none.
+* Keys as in the original (2026-12-11): **F5** hold fire, **H** the camera to your safehouse (pressed again: the next
+  one). Reborn's quick save moved from F5 to **F6**; F9 still loads it.
 
 ## Q.9 The safehouse's function bar (done)
 
@@ -473,7 +474,77 @@ in the building's panel when it is one of your safehouses; the help lines are th
 * **Toggle auto-attack** (attack / hold_fire): the family's own (family.setautoattack, the boss's 12 / 77).
 * Tests: `[Test] Mattresses = seconds`, `[Test] Contract = seconds`.
 
+## Q.10 Controls like the original (planned)
+
+The original's key table (its defaults at 0x44e000, DirectInput scan codes; the KEY CONFIG screen of the options
+lets the player change them, saved per profile as `Key_%c`). Groups: general (always), character (men selected),
+vehicle (a car of yours selected), fixed. "Reborn today" is the state on 2026-12-11.
+
+| Original key | Action (original name) | Reborn today |
+| --- | --- | --- |
+| F1 / F2 / F3 / F4 / F5 | medikit, reload, crouch, secondary attack, hold fire (function bar) | yes (F5 since today; quick save moved to F6) |
+| E | Use MedKit (Character_MedKit) | **missing** (E turns the camera) |
+| R | Reload (Character_Reload) | **missing** (R tilts the camera) |
+| C | Crouch / Stand | yes |
+| F | Toggle Secondary Attack | **missing** (F leaves the car; tilts the camera outside the game) |
+| Q | Show Stamina (held: the men's stamina bars) | **missing** (Q turns the camera) |
+| W A S D (men selected) | Turn selected men forward / left / back / right | **missing** (WASD scrolls) |
+| W A S D (car selected) | Drive the car yourself: accelerate, brake / reverse, steer | **missing** (cars only drive to a clicked point) |
+| E (car selected) | Toggle Rotation (Vehicle_ToggleFree) | **missing** |
+| H | Camera to the main safehouse | yes (since today; pressed again: the next safehouse) |
+| M | Camera to the last action (the last event / message) | **missing** |
+| V / B | Turn the camera 90 degrees clockwise / counter-clockwise | **missing** (V unused; B sets the clock back, a test key) |
+| T | Telephone (the boss's phone view) | **missing as a key** (T is the clock speed, a test key) |
+| G | Toggle Boss Detail View (Mario's detail view) | **missing** |
+| X | Toggle Bullet Type: normal / dum-dum / explosive bullets | **missing** - the family keeps dum-dum and explosive bullet stocks, nobody can fire them (X leaves the car) |
+| Z | Force Select | **missing** |
+| P | Pause | **missing as a key** (Esc opens the pause menu) |
+| 0 - 9 / Ctrl + 0 - 9 | Select / define selection group (Team0-9) | **missing** |
+| Space (held) | Move Camera (drag the world) | **different**: Space centres on the selection |
+| Left Alt (held) | Rotate Camera (with the mouse) | **different**: right / middle mouse drag turns |
+| Left Ctrl | Force Attack | **different**: Alt + right click (Ctrl + right click runs) |
+| Left Shift | Toggle Select (add / remove a man) | yes (Shift + click) |
+| - | Delay Commands, Master Volume up / down, Show / Hide Console, Show Game Statistics, Cycle keyboard layout | **missing** (unbound by default in the original too, apart from the console) |
+
+Options screen: the original's KEY CONFIG (four groups, "Press a key or ESC to cancel", DEFAULT KEYS) and the mouse
+settings (Invert X / Y, Invert Drag, Invert Rotation, Sensitivity, Rotation Speed, Drag Speed, Border Scroll Speed).
+Reborn has none of them.
+
+Plan:
+1. A key table like the original's (actions, groups, defaults above), stored per profile; Reborn's own keys (F6 / F9
+   quick save and load, F11, F12, the test keys) are added to it as a "Reborn" group, the test keys only in
+   development builds.
+2. The missing actions: medikit / reload / secondary on E / R / F, stamina bars on Q, turning the men with WASD,
+   selection groups, the camera keys (M, V / B, Space drag, Alt rotate), Force Attack on Ctrl, Force Select, P pause,
+   T telephone.
+3. Bigger pieces of their own: **special bullets** (X; dum-dum and explosive bullets from the family stocks, the
+   original's damage rules to be read from gangland.exe), **driving a car yourself** (WASD), the **boss detail view**
+   (G).
+4. The KEY CONFIG and mouse settings screens.
+5. Scrolling: the original scrolls with the arrow keys and the screen edge only; WASD stays a Reborn option
+   (Settings: "WASD scrolls the camera" off = the original's keys).
+
+## Q.11 Differences found frame by frame (planned)
+
+Chapter 1, the original against Reborn at the same moments (tools/compare, 2026-12-11):
+1. **Men behind the safehouse's front windows.** The original shows men sitting behind the ground-floor windows
+   (a table row hidden below the wall's top); Reborn's windows show the empty room. Whose men they are (Vincenzo's
+   gang, men for hire, customers) is still open - next step: read the original's placement.
+2. **The open room at night.** The original keeps the room you look into lit and its men clear at night;
+   Reborn darkens it with the hour.
+3. **Long building shadows at noon.** The original's safehouse throws a big hard shadow over the street at 12:00;
+   Reborn's Classic has almost none there.
+4. **Health bar over the head** grows with the zoom in the original, stays small in Reborn.
+5. **Selection ring**: one solid red ring in the original, dotted pieces in Reborn.
+6. **A red marker on the street** at the far zoom in Reborn that the original does not show.
+7. **The info line**: the original says "Ich muss mit ihr reden." at the start, Reborn "Fuehren Sie Vincenzos
+   Befehle aus!".
+8. **Splash screen**: the text wraps a little wider; a stray mouse cursor at the top left in Reborn's captures.
+9. **Window shopping**: civilians next to a shop window lean in and look (IDLE_WINDOW, civilian_male / female,
+   chosen by the civilian's idle 0x490560 when a building is beside him); Reborn's civilians never do.
+
 ## Order
 
+Q.10 controls and Q.11 come first now (the player's own wish: every feature of the original, then extended).
 Q.0 harness → Q.1 bugs → Q.2 Classic → Q.3 Modern → Q.5 interface (with ultrawide) → Q.4 motion → Q.6 sound.
 Milestone 15 (the setup program) goes on in parallel.

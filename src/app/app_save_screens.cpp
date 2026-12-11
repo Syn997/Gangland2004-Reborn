@@ -1,6 +1,6 @@
 // app/app_save_screens.cpp - saving and loading games, and the SAVE GAME / LOAD GAME screens (see app.h)
 //
-// Saving happens at the end of the frame it was asked for (pause menu, F5, a mission's autosave):
+// Saving happens at the end of the frame it was asked for (pause menu, F6, a mission's autosave):
 // right after the world is drawn, its picture becomes the thumbnail, then the [Save] header is written
 // and the game mode adds its own sections (game/save_game.h). Files go to
 // Reborn/savefiles/<profile>/ (or Reborn/savefiles/Guest/ without a profile).
@@ -239,7 +239,7 @@ void App::QuickLoad() {
     const std::string path = (fs::u8path(SaveDirectory()) / "quicksave.sav").u8string();
     std::error_code ec;
     if (!fs::exists(fs::u8path(path), ec)) {
-        Toast("No quick save yet (F5 saves).");
+        Toast("No quick save yet (F6 saves).");
         return;
     }
     LoadSavedGame(path);
@@ -293,7 +293,7 @@ void App::DrawLoadGame() {
     }
     if (mSaves.empty())
         mUi->TextBox(mUi->Font("impact", 20), "No saved games yet. Save during a mission from the pause "
-                     "menu (Esc), with F5, or let the missions autosave.", kListX + 12, kListY + 12, kListW - 24, kText, 0.9f);
+                     "menu (Esc), with F6, or let the missions autosave.", kListX + 12, kListY + 12, kListW - 24, kText, 0.9f);
 
     // --- details (right)
     const bool hasSelection = !mSaves.empty();
@@ -359,7 +359,7 @@ void App::DrawSaveGame() {
         mUi->Text(mUi->Font("impact", 23), mScenario.name, 560, kListY + 20, kGold);
         if (!moment.empty()) mUi->Text(mUi->Font("impact", 19), moment, 560, kListY + 52, kText);
         mUi->TextBox(mUi->Font("impact", 20), "Creates a new saved game with a picture of the current moment. "
-                     "F5 quick saves at any time, F9 loads the quick save.", 560, kListY + 92, 416, kText, 0.9f);
+                     "F6 quick saves at any time, F9 loads the quick save.", 560, kListY + 92, 416, kText, 0.9f);
     }
 
     std::string reason;

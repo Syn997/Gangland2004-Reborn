@@ -487,7 +487,19 @@ void TacticalMode::CrouchSelected() {
 }
 
 // The original's F5 (command 0x1E per man, 0x428b20): all hold their fire when one of them does not, else all
-// go back to auto attack. Reborn's key is H (F5 quick saves). A man who holds his fire drops the target he picked.
+// go back to auto attack. Same key in Reborn (quick save is F6; H is the original's go-to-house). A man who holds his fire drops the target he picked.
+void TacticalMode::GoToHouse(GameContext& ctx) {
+    Economy* economy = ActiveEconomy();
+    if (!economy) return;
+    std::vector<int> houses;
+    for (const Business& b : economy->Businesses())
+        if (b.kind == BusinessKind::Safehouse && b.owner == kPlayerFamily && !b.destroyed) houses.push_back(b.index);
+    if (houses.empty()) return;
+    const auto last = std::find(houses.begin(), houses.end(), mLastHouse);
+    mLastHouse = last == houses.end() || last + 1 == houses.end() ? houses.front() : *(last + 1);
+    ctx.camera.LookAtMan(economy->Businesses()[(size_t)mLastHouse].entrance);
+}
+
 void TacticalMode::HoldFireSelected() {
     std::vector<Agent*> men;
     for (Agent& a : mWorld.Agents())

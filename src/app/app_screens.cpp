@@ -303,7 +303,7 @@ void App::DrawPause() {
     y += kButtonGap;
     if (mUi->Button("QUIT GAME", kButtonX, y, kButtonWidth, kButtonHeight))
         Confirm("Quit Gangland Reborn? Progress since your last save is lost.", [this] { mRunning = false; });
-    mUi->TextCentered(mUi->Font(kHeadingFont, 15), "F5 quick save  -  F9 quick load", 512, y + 60, kDim);
+    mUi->TextCentered(mUi->Font(kHeadingFont, 15), "F6 quick save  -  F9 quick load", 512, y + 60, kDim);
 }
 
 // ------------------------------------------------------------------------------------------ overlays

@@ -335,8 +335,7 @@ void Hud::DrawFunctionBar(const HudState& state, HudActions& actions) {
         return hover && mUi->Clicked();
     };
     for (size_t i = 0; i < std::size(kButtons); ++i) {
-        std::string tip = OriginalTextRaw(kButtons[i].tooltip);
-        if (const size_t f5 = tip.find("[F5]"); f5 != std::string::npos) tip.replace(f5, 4, "[H]");   // F5 saves in Reborn
+        const std::string tip = OriginalTextRaw(kButtons[i].tooltip);
         if (button(mLayout.Box("FunctionBar").Moved(step * (float)i, 0), kButtons[i].icon, tip, false))
             actions.function = kButtons[i].function;
     }

@@ -213,7 +213,7 @@ it first when something goes wrong.
   a chapter unlocks when the one before it is completed. Completed chapters and the hero's experience are kept in
   the profile. **Skirmish** is the original's free game on a multiplayer map: the map list by area, your boss with
   his weapon, skills and weakness, and per slot *Weak / Local / Normal / Hard Computer* or *NO CPU*.
-* **Saving:** Esc → *Save game* (new save or overwrite, with a picture of the moment), **F5** quick save, **F9**
+* **Saving:** Esc → *Save game* (new save or overwrite, with a picture of the moment), **F6** quick save, **F9**
   quick load. Missions also autosave when a new objective begins. *Load game* lists every save with its picture;
   *Continue* loads the newest one of the current player.
 * **Settings:** display mode, resolution, VSync, frame limit, FPS counter; HUD size, sharp text, language (your
@@ -235,7 +235,9 @@ it first when something goes wrong.
 | F / X | everybody out of the car |
 | click the bars under the portrait | the selected man's XP PROGRESS window |
 | T, N / B | time speed (off, 1, 2, 4, 8 hours per second); one hour later / earlier |
-| F5 / F9 | quick save / quick load |
+| F6 / F9 | quick save / quick load |
+| F5 | hold fire / auto attack (as in the original) |
+| H | camera to your safehouse (again: the next one) |
 | F11 | Reborn's information bars over the original HUD |
 | F12 | screenshot |
 | Esc | pause menu (resume, save, load, settings, restart, main menu) |

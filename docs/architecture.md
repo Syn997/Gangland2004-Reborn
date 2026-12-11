@@ -134,7 +134,7 @@ Automated test runs (`--shot`) also start the scenario's `[Test] Script`, an aut
 
 ## Saved games
 
-Saving is split between the App and the game mode. The App picks the moment (pause menu, F5, a mission's `autosave`): right after the world of that frame is drawn it grabs a 320×180 thumbnail, writes the `[Save]` header (scenario, profile, clock, camera) and asks the mode for the rest through `GameMode::WriteSave`. `TacticalMode` stores the gang, enemies, allies and the player's cars with their ids, plus the opened buildings; `MissionMode` adds objectives, timer, marker and the Lua side: the current stage and the `state` table, serialised to Lua source text.
+Saving is split between the App and the game mode. The App picks the moment (pause menu, F6, a mission's `autosave`): right after the world of that frame is drawn it grabs a 320×180 thumbnail, writes the `[Save]` header (scenario, profile, clock, camera) and asks the mode for the rest through `GameMode::WriteSave`. `TacticalMode` stores the gang, enemies, allies and the player's cars with their ids, plus the opened buildings; `MissionMode` adds objectives, timer, marker and the Lua side: the current stage and the `state` table, serialised to Lua source text.
 
 Loading starts the save's scenario as usual and passes the file to `GameMode::Start` as `GameContext::restore`. The mode then rebuilds the saved objects instead of the scenario's `[Units]` (civilians and traffic are spawned fresh, with ids above the saved ones), and the mission script continues at the saved stage: its `setup` is skipped, its `run` starts again. A Lua coroutine itself cannot be saved, which is why missions are written as stages.
 

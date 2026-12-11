@@ -233,7 +233,7 @@ The scripts use the original engine's Lua API (`mm`, `fw`, `mission`, `family`, 
 `src/script/original_api.cpp`. A function that is not implemented yet logs
 `original API: <name> is not implemented yet` once and returns nothing.
 
-Saving works like in every mode (F5, the menu, and the scripts' own `fw.autosave` points). A saved game keeps the
+Saving works like in every mode (F6, the menu, and the scripts' own `fw.autosave` points). A saved game keeps the
 families, the world-state tags (`fw.definewstag`), contracts and markers; the job that was running starts again from
 Vincenzo's offer when the game is loaded. The scripts guard one-time rewards and splash screens with world-state tags,
 so they are not given twice (one exception in chapter 1: the $20000 at the start of the first T-Gun job).

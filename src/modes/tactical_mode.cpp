@@ -912,8 +912,12 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
             SecondarySelected();
             return true;
         }
-        if (e.key.keysym.sym == SDLK_h) {   // the original's F5 (F5 quick saves in Reborn)
+        if (e.key.keysym.sym == SDLK_F5) {   // the original's F5: hold fire / auto attack (quick save is F6)
             HoldFireSelected();
+            return true;
+        }
+        if (e.key.keysym.sym == SDLK_h) {   // the original's H: the camera to the family's house (again: the next one)
+            GoToHouse(ctx);
             return true;
         }
         return false;

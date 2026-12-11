@@ -657,7 +657,7 @@ void App::HandleKey(SDL_Keycode key) {
     }
     switch (key) {
     case SDLK_ESCAPE: GoBack(); break;
-    case SDLK_F5: if (inGame) RequestSave("quicksave"); break;
+    case SDLK_F6: if (inGame) RequestSave("quicksave"); break;   // F5 is the original's hold fire
     case SDLK_F9: if (inGame || mScreen == Screen::Paused) QuickLoad(); break;
     case SDLK_t:   // time speed: off -> 1 -> 2 -> 4 -> 8 -> off (game hours per second)
         if (inGame) mClock.speed = mClock.speed == 0.f ? 1.f : (mClock.speed < 8.f ? mClock.speed * 2.f : 0.f);
