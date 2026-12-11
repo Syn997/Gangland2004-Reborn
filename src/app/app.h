@@ -55,7 +55,7 @@ class App {
 public:
     enum class Screen {
         MainMenu, PlayerSelect, CreateProfile, Campaign, LoadGame, SaveGame,
-        Scenarios, FreeRoam, Settings, Loading, InGame, Paused, Skirmish, Intro
+        Scenarios, FreeRoam, Settings, Loading, InGame, Paused, Skirmish, Intro, Controls
     };
 
     bool Init(const AppOptions& options, const ModManager& mods);
@@ -141,6 +141,7 @@ private:
 
     // --- app_settings_screen.cpp
     void DrawSettings();
+    void DrawControls();   // milestone Q.10: keys and mouse (app_settings_screen.cpp)
     void ChangeDisplay(DisplayMode mode, const Resolution& resolution);
 
     // --- app_save_screens.cpp
@@ -176,6 +177,8 @@ private:
     RtsCamera mCamera;
     RenderSettings mRenderSettings;
     bool mHeldPause = false;      // P (Q.10): the game stands still without the pause menu
+    bool mWorldDrag = false, mWorldDragged = false;   // Space held (Q.10): the mouse drags the world
+    int mRebinding = -1;          // the CONTROLS screen waits for a key for this KeyAction
     bool mDebugOverlay = false;   // F11: Reborn's information bars over the original HUD
     GameClock mClock;
     WeatherSchedule mWeather;   // milestone G.10: morning fog and rain (the level's own)

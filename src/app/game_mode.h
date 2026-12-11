@@ -70,6 +70,7 @@ struct GameContext {
     bool autopilot = true;   // automated tests: the chapter autopilot plays (--no-autopilot: comparison captures)
     bool debugOverlay = false;   // F11: Reborn's information bars on top of the original HUD
     bool keyDriving = false;     // Settings "Car driving": W A S D drive the selected car (Q.10)
+    bool keysTurnMen = false;    // Settings "W A S D with men selected": the scroll keys turn the men (Q.10)
     /// Milestone P.2: how the buildings are shown this frame (for picking a building under the cursor).
     const BuildingVisibility* buildings = nullptr;
 };
@@ -100,6 +101,10 @@ public:
     virtual bool CameraControlsEnabled() const { return true; }
     /// True while W A S D / the arrows drive a car instead of scrolling (Q.10).
     virtual bool KeysDriveCar() const { return false; }
+    /// True while the scroll keys turn the selected men instead of scrolling (Q.10, the original's W A S D).
+    virtual bool KeysTurnMen() const { return false; }
+    /// A tap of Space (Q.10): the view goes to the selection.
+    virtual void CentreView(GameContext& ctx) { (void)ctx; }
     /// True while the mode plays its own music (the App then leaves the level's music alone).
     virtual bool OwnsMusic() const { return false; }
     /// Where the player's units are: a building one of them stands in is shown open

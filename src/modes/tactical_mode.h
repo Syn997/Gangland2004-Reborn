@@ -243,6 +243,11 @@ private:
     virtual bool LastActionPosition(Vec3& where) const { (void)where; return false; }
     /// Key H: the camera to the player's safehouse; pressed again, to the next one (mLastHouse).
     void GoToHouse(GameContext& ctx);
+    // Milestone Q.10: the original's W A S D turn the selected men (CONTROLS: "W A S D with men selected: Turn them")
+    bool KeyTurnsMen(GameContext& ctx, SDL_Keycode key);
+    bool KeysTurnMen() const override;
+    void CentreView(GameContext& ctx) override;   // a tap of Space: the view to the selection
+    bool mKeysTurnMen = false;
     int mLastHouse = -1;
     /// Q.9: the safehouse's function bar (0x428b20): lock / unlock its door, to the mattresses / stand down (all
     /// your safehouses), put out a contract, the family's auto attack.

@@ -6,11 +6,15 @@
 //   GRAPHICS  the look (Classic / Modern, the film look), weather, HD textures, open building under cursor, render
 //             scale - release polish: the effects are no longer switched one by one
 //   AUDIO     music and effects volume
+// and the CONTROLS page (milestone Q.10, the original's KEY CONFIG and mouse settings): every key of core/keys.h -
+// a click on one waits for the new key (Esc keeps the old one) - and the mouse: border scroll, drag and turn speed,
+// inverted drag and turn, car driving (click / W A S D) and W A S D with men selected (scroll / turn them).
 // Changes apply immediately. A new display mode or resolution has to be confirmed within 15 seconds,
 // otherwise it is reverted (in case the screen went black). Settings are written when leaving.
 #include "app/app.h"
 
 #include "audio/audio.h"
+#include "core/keys.h"
 #include "core/localization.h"
 #include "core/log.h"
 
@@ -188,9 +192,8 @@ void App::DrawSettings() {
         row();
     }
 
-    // milestone Q.10: cars driven by a right click (Reborn) or with W A S D (the original; the click works too)
-    if (mUi->Selector("Car driving", mSettings.keyDriving ? "W A S D keys" : "Click", x, y, w, rowH))
-        mSettings.keyDriving = !mSettings.keyDriving;
+    // milestone Q.10: the keys and the mouse have their own page (the original's KEY CONFIG and mouse settings)
+    if (mUi->Button("KEYS AND MOUSE", x, y, w, rowH)) GoTo(Screen::Controls);
     row();
 
     // --- audio
@@ -218,10 +221,87 @@ void App::DrawSettings() {
     if (mUi->Button("RESET", 790, 700, 200, 48))
         Confirm("Reset all settings to their defaults?", [this] {
             mSettings = Settings();
+            ResetKeys();
             UseDesktopDisplay(mSettings);
             ApplySettings(true);
         });
     if (mUi->Button("BACK", 34, 700, 200, 48)) GoBack();
+}
+
+void App::DrawControls() {
+    if (!WorldVisible()) DrawMenuBackground(0.6f);
+    else mUi->Rect(mUi->VisibleLeft(), 0, mUi->VisibleWidth(), Ui::kCanvasHeight, {0, 0, 0, 0.65f});
+    mUi->Text(mUi->Font("impact", 50), Tr("KEYS AND MOUSE"), 34, 22, kGold, 0.9f);
+
+    constexpr float kLeft = 34, kRight = 520, kTop = 92;
+    const float w = 470, keyH = 25, keyGap = 3, rowH = 34, gap = 5;
+    float x = kLeft, y = kTop;
+    const UiFont* group = mUi->Font("impact", 21);
+    const UiFont* font = mUi->Font("impact", 17);
+    auto heading = [&](const char* text) {
+        mUi->Text(group, Tr(text), x, y + 6, kCyan);
+        mUi->Rect(x, y + 32, w, 2, {0.1f, 0.75f, 0.95f, 0.5f});
+        y += 40;
+    };
+    auto keyRow = [&](KeyAction action) {
+        const bool waiting = mRebinding == (int)action;
+        const bool hover = mUi->Pressable(x, y, w, keyH) && mRebinding < 0;
+        mUi->Rect(x, y, w, keyH, waiting ? UiColor{0.95f, 0.55f, 0.15f, 0.25f}
+                                         : hover ? UiColor{1, 1, 1, 0.09f} : UiColor{0, 0, 0, 0.35f});
+        const float textY = y + (keyH - (font ? font->size : 0) * 1.15f) * 0.5f;
+        mUi->Text(font, Tr(KeyInfo(action).name), x + 14, textY, {0.92f, 0.9f, 0.86f, 1});
+        std::string value = Tr(KeyName(BoundKey(action)));
+        UiColor color = KeyClashes(action) ? UiColor{1, 0.35f, 0.3f, 1} : UiColor{1, 0.82f, 0.38f, 1};
+        if (waiting) {
+            value = Tr("Press a key - Esc keeps it");
+            color = std::fmod(mTime, 0.8f) < 0.5f ? kCyan : UiColor{0.35f, 0.9f, 1.f, 0.4f};
+        }
+        mUi->TextCentered(font, value, x + w * 0.76f, textY, color);
+        if (hover && mUi->Clicked()) mRebinding = (int)action;
+        y += keyH + keyGap;
+    };
+
+    // --- general keys (left column)
+    heading("GENERAL KEYS");
+    for (int i = 0; i < (int)KeyAction::Count; ++i)
+        if (KeyInfo((KeyAction)i).group == KeyGroup::General) keyRow((KeyAction)i);
+    y += 6;
+    const UiFont* small = mUi->Font("impact", 15);
+    mUi->Text(small, Tr("Fixed: arrows scroll, 0 - 9 select a group (Ctrl + number: make one),"), x, y, kDim);
+    mUi->Text(small, Tr("F1 - F4 the function bar, F6 quick save, F9 quick load, Esc the menu"), x, y + 19, kDim);
+
+    // --- the men's and the car's keys, the mouse (right column)
+    x = kRight;
+    y = kTop;
+    heading("MEN");
+    for (int i = 0; i < (int)KeyAction::Count; ++i)
+        if (KeyInfo((KeyAction)i).group == KeyGroup::Character) keyRow((KeyAction)i);
+    y += 4;
+    heading("CARS");
+    keyRow(KeyAction::VehicleView);
+    // cars driven by a right click (Reborn) or with W A S D (the original; the click works too)
+    if (mUi->Selector("Car driving", mSettings.keyDriving ? "W A S D keys" : "Click", x, y, w, rowH))
+        mSettings.keyDriving = !mSettings.keyDriving;
+    y += rowH + gap + 4;
+
+    heading("MOUSE");
+    // the original's W A S D turned the selected men; Reborn scrolls with them unless this is set
+    if (mUi->Selector("W A S D with men selected", mSettings.keysTurnMen ? "Turn them" : "Scroll", x, y, w, rowH))
+        mSettings.keysTurnMen = !mSettings.keysTurnMen;
+    y += rowH + gap;
+    mUi->Slider("Border scroll speed", mSettings.borderScroll, x, y, w, rowH);
+    y += rowH + gap;
+    mUi->Slider("Drag speed (Space)", mSettings.dragSpeed, x, y, w, rowH);
+    y += rowH + gap;
+    mUi->Slider("Turn speed (Alt, right drag)", mSettings.rotateSpeed, x, y, w, rowH);
+    y += rowH + gap;
+    if (mUi->Selector("Invert drag", OnOff(mSettings.invertDrag), x, y, w, rowH)) mSettings.invertDrag = !mSettings.invertDrag;
+    y += rowH + gap;
+    if (mUi->Selector("Invert turning", OnOff(mSettings.invertRotation), x, y, w, rowH))
+        mSettings.invertRotation = !mSettings.invertRotation;
+
+    if (mUi->Button("DEFAULT KEYS", 790, 700, 200, 48) && mRebinding < 0) ResetKeys();
+    if (mUi->Button("BACK", 34, 700, 200, 48) && mRebinding < 0) GoBack();
 }
 
 }  // namespace reborn

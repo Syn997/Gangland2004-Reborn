@@ -27,6 +27,15 @@
 //      Language   = auto                auto (the language of your game copy) | english
 //      SharpText  = 1                   the game's bitmap fonts redrawn from the system's TrueType fonts (Impact ...)
 //                                       at the screen's resolution; Reborn/fonts/<face>.ttf replaces a face (milestone R)
+//      [Controls]                       milestone Q.10, the CONTROLS screen
+//      CarDriving = click               click | keys (W A S D drive the selected car)
+//      KeysTurnMen = 0                  1: with men selected the scroll keys turn them (the original's W A S D)
+//      BorderScroll = 0.5               0 = off .. 1
+//      DragSpeed  = 0.5                 Space + mouse drags the world
+//      RotateSpeed = 0.5                Alt + mouse / right drag turn the view
+//      InvertDrag = 0
+//      InvertRotation = 0
+//      [Keys]                           the keys of the game, see core/keys.h
 //      [Audio]
 //      Music      = 0.7
 //      Effects    = 1.0
@@ -68,8 +77,18 @@ struct Settings {
     float effectsVolume = 1.f;
     float hudScale = 1.f;  // size of the in-game HUD (1 = the original's at 1600 x 1200; ui/hud/hud_layout.h)
     std::string language = "auto";   // auto (the game copy's language) | english (core/localization.h)
-    bool sharpText = true;
-    bool keyDriving = false;   // milestone Q.10: a selected car of yours is driven with W A S D (the original's way)  // milestone R: text from the system's TrueType fonts at the screen's pixel size (ui/ui.h)
+    bool sharpText = true;     // milestone R: text from the system's TrueType fonts at the screen's pixel size (ui/ui.h)
+    // milestone Q.10: the controls (the CONTROLS screen; the keys themselves are in core/keys.h, [Keys])
+    bool keyDriving = false;   // a selected car of yours is driven with W A S D (the original's way)
+    bool keysTurnMen = false;  // the scroll keys turn the selected men (the original's W A S D) instead of scrolling
+    float borderScroll = 0.5f; // 0 = off; 0.5 = the speed of the scroll keys
+    float dragSpeed = 0.5f;    // Space + mouse (0.5 = the world follows the mouse)
+    float rotateSpeed = 0.5f;  // Alt + mouse and the right mouse drag
+    bool invertDrag = false;
+    bool invertRotation = false;
+
+    /// 0..1 slider -> factor (0.5 -> 1)
+    static float SpeedFactor(float slider) { return 0.2f + 1.6f * slider; }
 
     bool Load(const std::string& diskPath);
     bool Save(const std::string& diskPath) const;

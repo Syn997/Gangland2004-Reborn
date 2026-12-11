@@ -2,6 +2,7 @@
 #include "app/settings.h"
 
 #include "core/ini_file.h"
+#include "core/keys.h"
 #include "core/log.h"
 #include "core/strings.h"
 
@@ -68,6 +69,13 @@ bool Settings::Load(const std::string& diskPath) {
     language = ToLower(Trim(ini.Get("interface", "language", language))) == "english" ? "english" : "auto";
     sharpText = ini.GetInt("interface", "sharptext", sharpText) != 0;
     keyDriving = ToLower(Trim(ini.Get("controls", "cardriving", "click"))) == "keys";
+    keysTurnMen = ini.GetInt("controls", "keysturnmen", keysTurnMen) != 0;
+    borderScroll = std::clamp(ini.GetFloat("controls", "borderscroll", borderScroll), 0.f, 1.f);
+    dragSpeed = std::clamp(ini.GetFloat("controls", "dragspeed", dragSpeed), 0.f, 1.f);
+    rotateSpeed = std::clamp(ini.GetFloat("controls", "rotatespeed", rotateSpeed), 0.f, 1.f);
+    invertDrag = ini.GetInt("controls", "invertdrag", invertDrag) != 0;
+    invertRotation = ini.GetInt("controls", "invertrotation", invertRotation) != 0;
+    LoadKeys(ini);
     return true;
 }
 
@@ -99,7 +107,15 @@ bool Settings::Save(const std::string& diskPath) const {
         << "Language = " << language << "\n"
         << "SharpText = " << (sharpText ? 1 : 0) << "\n\n"
         << "[Controls]\n"
-        << "CarDriving = " << (keyDriving ? "keys" : "click") << "\n\n"
+        << "CarDriving = " << (keyDriving ? "keys" : "click") << "\n"
+        << "KeysTurnMen = " << (keysTurnMen ? 1 : 0) << "\n"
+        << "BorderScroll = " << borderScroll << "\n"
+        << "DragSpeed = " << dragSpeed << "\n"
+        << "RotateSpeed = " << rotateSpeed << "\n"
+        << "InvertDrag = " << (invertDrag ? 1 : 0) << "\n"
+        << "InvertRotation = " << (invertRotation ? 1 : 0) << "\n\n";
+    SaveKeys(out);
+    out << "\n"
         << "[Audio]\n"
         << "Music = " << musicVolume << "\n"
         << "Effects = " << effectsVolume << "\n";

@@ -4,6 +4,7 @@
 
 #include "audio/audio.h"
 #include "core/ini_file.h"
+#include "core/keys.h"
 #include "core/localization.h"
 #include "core/log.h"
 #include "core/original_text.h"
@@ -46,7 +47,7 @@ std::string TacticalMode::CursorAction(GameContext& ctx, int windowX, int window
         }
     if (!anyUnit) return "";
     if (mTargetMode || mContractMode) return "attack";
-    if (agent && (SDL_GetModState() & KMOD_ALT) && Attackable(*agent, true)) return "attack";
+    if (agent && (KeyHeld(KeyAction::ForceAttack) || (SDL_GetModState() & KMOD_ALT)) && Attackable(*agent, true)) return "attack";
     // the same order as GiveOrder
     if (agent) {
         if (mDynastyStarted && mFeatures.dynasty && capo) {
@@ -65,7 +66,7 @@ std::string TacticalMode::CursorAction(GameContext& ctx, int windowX, int window
     }
     Vec3 ground;
     if (PickAt(ctx, windowX, windowY, ground)) {
-        if (std::string bomb = BombCursor(ground, (SDL_GetModState() & KMOD_CTRL) != 0); !bomb.empty()) return bomb;
+        if (std::string bomb = BombCursor(ground, KeyHeld(KeyAction::ForceAttack)); !bomb.empty()) return bomb;
         if (std::string special = SpecialCursor(nullptr, ground); !special.empty()) return special;
         if (const Car* car = mWorld.CarAt(ground)) return car->traffic || car->npcDriver ? "steal_car" : "entervehicle";
     }
@@ -551,10 +552,13 @@ void TacticalMode::UpdateKeyDriving(GameContext& ctx, float dt) {
     mKeyDrivenCar = driven->id;
     const Uint8* keys = SDL_GetKeyboardState(nullptr);
     const bool typing = (SDL_GetModState() & (KMOD_CTRL | KMOD_ALT)) != 0;
-    auto held = [&](SDL_Scancode a, SDL_Scancode b) { return !typing && (keys[a] || keys[b]); };
+    // the scroll keys (CONTROLS screen) and the arrows
+    auto held = [&](KeyAction action, SDL_Scancode arrow) { return !typing && (keys[arrow] || KeyHeld(action)); };
     driven->keyDriven = true;
-    driven->throttle = (held(SDL_SCANCODE_W, SDL_SCANCODE_UP) ? 1.f : 0.f) - (held(SDL_SCANCODE_S, SDL_SCANCODE_DOWN) ? 1.f : 0.f);
-    driven->steer = (held(SDL_SCANCODE_A, SDL_SCANCODE_LEFT) ? 1.f : 0.f) - (held(SDL_SCANCODE_D, SDL_SCANCODE_RIGHT) ? 1.f : 0.f);
+    driven->throttle = (held(KeyAction::ScrollUp, SDL_SCANCODE_UP) ? 1.f : 0.f) -
+                       (held(KeyAction::ScrollDown, SDL_SCANCODE_DOWN) ? 1.f : 0.f);
+    driven->steer = (held(KeyAction::ScrollLeft, SDL_SCANCODE_LEFT) ? 1.f : 0.f) -
+                    (held(KeyAction::ScrollRight, SDL_SCANCODE_RIGHT) ? 1.f : 0.f);
     if (phase) {
         driven->throttle = (*phase)[0];
         driven->steer = (*phase)[1];
@@ -592,6 +596,37 @@ void TacticalMode::SelectionGroupKey(GameContext& ctx, int group, RtsCamera& cam
     mLastGroupAt = mTime;
     Vec3 centre;
     if (twice && SelectionCentre(centre)) camera.LookAtMan(centre);
+}
+
+bool TacticalMode::KeysTurnMen() const {
+    if (!mKeysTurnMen) return false;
+    for (const Agent& a : mWorld.Agents())
+        if (a.selected && a.alive && !a.InVehicle() && a.team == Team::Player) return true;
+    return false;
+}
+
+bool TacticalMode::KeyTurnsMen(GameContext& ctx, SDL_Keycode key) {
+    // the turn is relative to the view: up the screen, down, left, right (the models face -Z: yaw = the camera's)
+    float turn;
+    if (KeyIs(KeyAction::ScrollUp, key)) turn = 0;
+    else if (KeyIs(KeyAction::ScrollDown, key)) turn = kPi;
+    else if (KeyIs(KeyAction::ScrollLeft, key)) turn = kPi * 0.5f;
+    else if (KeyIs(KeyAction::ScrollRight, key)) turn = -kPi * 0.5f;
+    else return false;
+    if (!KeysTurnMen()) return false;
+    int turned = 0;
+    for (Agent& a : mWorld.Agents())
+        if (a.selected && a.alive && !a.InVehicle() && a.team == Team::Player && !a.IsMoving()) {
+            a.yaw = ctx.camera.yaw + turn;
+            ++turned;
+        }
+    if (ctx.automatedTest) LogInfo("autotest: the keys turn %d men to %.2f", turned, ctx.camera.yaw + turn);
+    return true;
+}
+
+void TacticalMode::CentreView(GameContext& ctx) {
+    Vec3 centre;
+    if (SelectionCentre(centre)) ctx.camera.LookAtMan(centre);
 }
 
 void TacticalMode::GoToHouse(GameContext& ctx) {
@@ -651,7 +686,7 @@ void TacticalMode::DrawHealthBars(GameContext& ctx) {
         const bool hovered = a.id == mWorld.Highlighted();
         if (!a.selected && !hovered) continue;
         // Q held (the original's Character_Stamina): every selected man's stamina; otherwise only while not full
-        const bool tired = a.team == Team::Player && a.selected && (a.stamina < 1.f || SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_Q]);
+        const bool tired = a.team == Team::Player && a.selected && (a.stamina < 1.f || KeyHeld(KeyAction::Stamina));
         float x, y;
         if (!ProjectToCanvas(ctx, a.position + Vec3(0, a.type->Height() + 0.35f, 0), x, y)) continue;
         const float fraction = std::clamp(a.health / std::max(1.f, a.maxHealth), 0.f, 1.f);

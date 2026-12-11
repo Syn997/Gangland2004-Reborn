@@ -3,6 +3,7 @@
 #include "app/app.h"
 
 #include "audio/audio.h"
+#include "core/keys.h"
 #include "core/log.h"
 #include "core/localization.h"
 #include "core/strings.h"
@@ -231,6 +232,9 @@ void App::HandleStartupOptions() {
         GoTo(Screen::FreeRoam);
     } else if (o.shotScreen == "settings" || o.shotScreen == "options") {
         GoTo(Screen::Settings);
+    } else if (o.shotScreen == "controls") {
+        GoTo(Screen::Settings);
+        GoTo(Screen::Controls);
     } else if (o.shotScreen == "player") {
         GoTo(Screen::PlayerSelect);
     } else if (o.shotScreen == "newprofile") {
@@ -298,6 +302,7 @@ GameContext App::Context() {
     ctx.hudScale = mSettings.hudScale;
     ctx.debugOverlay = mDebugOverlay;
     ctx.keyDriving = mSettings.keyDriving;
+    ctx.keysTurnMen = mSettings.keysTurnMen;
     ctx.autopilot = !mOptions.noAutopilot;
     ctx.fogOfWar = !mOptions.noFogOfWar;
     ctx.buildings = &mBuildingViews;
@@ -495,7 +500,7 @@ void App::UpdateMusic() {
 
 void App::GoTo(Screen screen) {
     // screens opened from the pause menu return there, the rest to the main menu
-    if (screen == Screen::Settings || screen == Screen::LoadGame)
+    if ((screen == Screen::Settings && mScreen != Screen::Controls) || screen == Screen::LoadGame)
         mBackScreen = (mScreen == Screen::Paused || mScreen == Screen::SaveGame) ? Screen::Paused : mScreen;
     if (screen == Screen::LoadGame) RefreshSaves(false);
     if (screen == Screen::MainMenu || screen == Screen::PlayerSelect) RefreshSaves(true);   // the player's saves
@@ -537,6 +542,10 @@ void App::GoBack() {
         GoTo(mBackScreen);
         break;
     case Screen::LoadGame: GoTo(mBackScreen); break;
+    case Screen::Controls:
+        mRebinding = -1;
+        GoTo(Screen::Settings);
+        break;
     case Screen::SaveGame: GoTo(Screen::Paused); break;
     case Screen::Paused: mScreen = Screen::InGame; break;
     case Screen::InGame: mScreen = Screen::Paused; break;
@@ -553,6 +562,7 @@ bool App::WorldVisible() const {
     case Screen::Paused:
     case Screen::SaveGame: return true;
     case Screen::Settings:
+    case Screen::Controls:
     case Screen::LoadGame: return mBackScreen == Screen::Paused;
     default: return false;
     }
@@ -615,10 +625,13 @@ void App::UpdateCameraFromInput(float dt) {
     const float pan = mCamera.distance * 1.2f * dt * (fast ? 3.f : 1.f);
 
     if (!mMode->KeysDriveCar()) {   // Q.10: while you drive a car yourself the keys steer it
-        if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP]) mCamera.Pan(0, pan);
-        if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN]) mCamera.Pan(0, -pan);
-        if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT]) mCamera.Pan(-pan, 0);
-        if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) mCamera.Pan(pan, 0);
+        // the scroll keys (CONTROLS screen) and the arrows; with "W A S D turn the men" the scroll keys turn them
+        const bool scrollKeys = !mMode->KeysTurnMen();
+        auto held = [&](KeyAction action, SDL_Scancode arrow) { return keys[arrow] || (scrollKeys && KeyHeld(action)); };
+        if (held(KeyAction::ScrollUp, SDL_SCANCODE_UP)) mCamera.Pan(0, pan);
+        if (held(KeyAction::ScrollDown, SDL_SCANCODE_DOWN)) mCamera.Pan(0, -pan);
+        if (held(KeyAction::ScrollLeft, SDL_SCANCODE_LEFT)) mCamera.Pan(-pan, 0);
+        if (held(KeyAction::ScrollRight, SDL_SCANCODE_RIGHT)) mCamera.Pan(pan, 0);
     }
     if (!mMode->OwnsHud()) {   // the viewers; in the game Q / E / R / F are the original's stamina, medikit, reload, secondary
         if (keys[SDL_SCANCODE_Q]) mCamera.Rotate(1.5f * dt, 0);
@@ -628,16 +641,17 @@ void App::UpdateCameraFromInput(float dt) {
     }
     if (mWheel != 0) mCamera.ZoomSmooth(mWheel > 0 ? 0.9f : 1.1f);
 
-    // scroll when the mouse touches the window edge (like the original)
+    // scroll when the mouse touches the window edge (like the original; CONTROLS: its speed, 0 = off)
     const bool focused = (SDL_GetWindowFlags(mWindow) & SDL_WINDOW_INPUT_FOCUS) != 0;
-    if (focused && !mRotating && !mMouseDown) {
+    if (focused && !mRotating && !mMouseDown && !mWorldDrag && mSettings.borderScroll > 0.01f) {
+        const float edge = pan * 2.f * mSettings.borderScroll;   // 0.5: as fast as the scroll keys
         constexpr int kEdge = 4;
         int w, h;
         SDL_GetWindowSize(mWindow, &w, &h);
-        if (mMouseX <= kEdge) mCamera.Pan(-pan, 0);
-        if (mMouseX >= w - 1 - kEdge) mCamera.Pan(pan, 0);
-        if (mMouseY <= kEdge) mCamera.Pan(0, pan);
-        if (mMouseY >= h - 1 - kEdge) mCamera.Pan(0, -pan);
+        if (mMouseX <= kEdge) mCamera.Pan(-edge, 0);
+        if (mMouseX >= w - 1 - kEdge) mCamera.Pan(edge, 0);
+        if (mMouseY <= kEdge) mCamera.Pan(0, edge);
+        if (mMouseY >= h - 1 - kEdge) mCamera.Pan(0, -edge);
     }
 }
 
@@ -662,11 +676,14 @@ void App::HandleKey(SDL_Keycode key) {
         if (key == SDLK_ESCAPE) GoBack();
         return;
     }
+    if (inGame && !ctrl && KeyIs(KeyAction::Pause, key)) {   // the original's General_Pause (Q.10)
+        mHeldPause = !mHeldPause;
+        return;
+    }
     switch (key) {
     case SDLK_ESCAPE: GoBack(); break;
     case SDLK_F6: if (inGame) RequestSave("quicksave"); break;   // F5 is the original's hold fire
     case SDLK_F9: if (inGame || mScreen == Screen::Paused) QuickLoad(); break;
-    case SDLK_p: if (inGame) mHeldPause = !mHeldPause; break;   // the original's General_Pause (Q.10)
     case SDLK_t:   // Ctrl + T: time speed: off -> 1 -> 2 -> 4 -> 8 -> off (game hours per second; a test key)
         if (inGame && ctrl) mClock.speed = mClock.speed == 0.f ? 1.f : (mClock.speed < 8.f ? mClock.speed * 2.f : 0.f);
         break;
@@ -697,6 +714,25 @@ void App::HandleTextInput(const SDL_Event& e) {
 
 void App::HandleEvent(const SDL_Event& e) {
     if (e.type == SDL_QUIT) mRunning = false;
+    if (mScreen == Screen::Controls && mRebinding >= 0 && e.type == SDL_KEYDOWN) {   // the CONTROLS screen: a new key
+        if (e.key.keysym.sym != SDLK_ESCAPE) BindKey((KeyAction)mRebinding, e.key.keysym.sym);
+        mRebinding = -1;
+        return;
+    }
+    // Milestone Q.10: the original's fixed keys - Space held: the mouse drags the world (a tap centres the view on
+    // the selection), Alt held: the mouse turns it
+    if (mScreen == Screen::InGame && mMode && (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) &&
+        KeyIs(KeyAction::MoveWorld, e.key.keysym.sym)) {
+        if (e.type == SDL_KEYDOWN && !e.key.repeat) {
+            mWorldDrag = true;
+            mWorldDragged = false;
+        } else if (e.type == SDL_KEYUP && mWorldDrag) {
+            mWorldDrag = false;
+            GameContext ctx = Context();
+            if (!mWorldDragged) mMode->CentreView(ctx);
+        }
+        return;
+    }
     if (mScreen == Screen::InGame && mMode) {
         GameContext ctx = Context();
         if (mMode->HandleEvent(ctx, e)) return;
@@ -705,7 +741,16 @@ void App::HandleEvent(const SDL_Event& e) {
     case SDL_MOUSEMOTION:
         mMouseX = e.motion.x;
         mMouseY = e.motion.y;
-        if (mRotating && mScreen == Screen::InGame) mCamera.Rotate(-e.motion.xrel * 0.006f, e.motion.yrel * 0.004f);
+        if (mScreen != Screen::InGame) break;
+        if (mWorldDrag) {   // the world follows the mouse
+            const float k = mCamera.distance * 0.0022f * Settings::SpeedFactor(mSettings.dragSpeed) *
+                            (mSettings.invertDrag ? -1.f : 1.f);
+            mCamera.Pan(-e.motion.xrel * k, e.motion.yrel * k);
+            if (e.motion.xrel != 0 || e.motion.yrel != 0) mWorldDragged = true;
+        } else if (mRotating || KeyHeld(KeyAction::RotateWorld)) {
+            const float k = Settings::SpeedFactor(mSettings.rotateSpeed) * (mSettings.invertRotation ? -1.f : 1.f);
+            mCamera.Rotate(-e.motion.xrel * 0.006f * k, e.motion.yrel * 0.004f * k);
+        }
         break;
     case SDL_MOUSEBUTTONDOWN:
         if (e.button.button == SDL_BUTTON_LEFT && mScreen == Screen::Intro) mIntroTime = 1e6f;
@@ -826,6 +871,7 @@ void App::Frame(float dt, bool draw) {
     case Screen::Scenarios: DrawScenarioList(false); break;
     case Screen::FreeRoam: DrawScenarioList(true); break;
     case Screen::Settings: DrawSettings(); break;
+    case Screen::Controls: DrawControls(); break;
     case Screen::LoadGame: DrawLoadGame(); break;
     case Screen::SaveGame: DrawSaveGame(); break;
     case Screen::Loading: {
@@ -950,6 +996,8 @@ int App::RunAutomatedTest() {
                 e.type = SDL_KEYDOWN;
                 e.key.keysym.sym = k.key;
                 e.key.keysym.mod = k.mod;
+                HandleEvent(e);
+                e.type = SDL_KEYUP;   // a tap (Space: a tap centres the view, held it drags the world)
                 HandleEvent(e);
             }
         for (const auto& click : clicks) {

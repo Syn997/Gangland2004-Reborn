@@ -7,6 +7,7 @@
 #include "core/localization.h"
 #include "core/original_text.h"
 #include "core/ini_file.h"
+#include "core/keys.h"
 #include "core/log.h"
 #include "core/strings.h"
 #include "game/weapon_upgrades.h"
@@ -513,6 +514,7 @@ void TacticalMode::SpawnPlayerCar(GameContext& ctx, const IniFile& ini) {
 
 void TacticalMode::Update(GameContext& ctx, float dt) {
     mTime += dt;
+    mKeysTurnMen = ctx.keysTurnMen;
     if (DialogOpen()) {
         if (mDialogSince < 0) mDialogSince = mTime;
         if (ctx.automatedTest && mTime - mDialogSince > kTestDialogSeconds) {   // nobody clicks in a test
@@ -876,40 +878,45 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
             } else if (mTargetMode) {   // the HUD's target button was pressed: this click names the target
                 mTargetMode = false;
                 GiveOrder(ctx, e.button.x, e.button.y, false, true);
-            } else ClickSelect(ctx, e.button.x, e.button.y, (SDL_GetModState() & KMOD_SHIFT) != 0);
+            } else ClickSelect(ctx, e.button.x, e.button.y, KeyHeld(KeyAction::ToggleSelect) || (SDL_GetModState() & KMOD_SHIFT));
         } else if (e.button.button == SDL_BUTTON_RIGHT) {
             mTargetMode = mContractMode = false;
             // a right drag rotates the camera; only a right click gives an order (not on the HUD)
             if (std::abs(e.button.x - mRightDownX) + std::abs(e.button.y - mRightDownY) < 6 &&
                 !mHud.Contains(e.button.x, e.button.y)) {
                 const Uint32 now = SDL_GetTicks();
-                const bool run = now - mLastRightClick < kDoubleClickMs || (SDL_GetModState() & KMOD_CTRL);
+                // double right click: run; the original's Ctrl (Fixed_ForceAttack, CONTROLS screen) + right click
+                // attacks whatever is under the cursor (Alt + right click still does too)
+                const bool run = now - mLastRightClick < kDoubleClickMs;
                 mLastRightClick = now;
-                GiveOrder(ctx, e.button.x, e.button.y, run, (SDL_GetModState() & KMOD_ALT) != 0);
+                GiveOrder(ctx, e.button.x, e.button.y, run,
+                          KeyHeld(KeyAction::ForceAttack) || (SDL_GetModState() & KMOD_ALT) != 0);
             }
         }
         return false;
     case SDL_KEYDOWN: {
-        if (e.key.keysym.sym == SDLK_SPACE) {
-            Vec3 centre;
-            if (SelectionCentre(centre)) ctx.camera.LookAtMan(centre);
-            return true;
-        }
-        // Milestone Q.10: the original's default keys (its key table, 0x44e000). Ctrl + T / N / B stay Reborn's clock
-        // test keys (App).
+        // Milestone Q.10: the original's keys (its key table, 0x44e000), rebindable on the CONTROLS screen
+        // (core/keys.h); F1 - F4 and 0 - 9 are fixed. Ctrl + T / N / B stay Reborn's clock test keys (App).
+        // (Space - drag the world, a tap centres the view - is the App's: CentreView.)
         const SDL_Keycode key = e.key.keysym.sym;
         const bool ctrl = (e.key.keysym.mod & KMOD_CTRL) != 0;
         if (ctrl && (key == SDLK_t || key == SDLK_n || key == SDLK_b)) return false;
-        if (key == SDLK_x) {   // General_BulletType: normal / dum-dum / explosive bullets
+        if (KeyTurnsMen(ctx, key)) return true;   // the original's W A S D (CONTROLS: "W A S D with men selected")
+        if (KeyIs(KeyAction::Details, key)) {   // General_MarioDetailView: the boss's health and skill window
+            const Agent* boss = mWorld.FindAgent(CapoId());
+            mCharInfoAgent = boss && boss->alive && mCharInfoAgent != boss->id ? boss->id : 0;
+            return true;
+        }
+        if (KeyIs(KeyAction::BulletType, key)) {   // General_BulletType: normal / dum-dum / explosive bullets
             SetBulletPool(0, true);
             return true;
         }
-        if (key == SDLK_e && mKeyDrivenCar) {   // Vehicle_ToggleFree: the view turns with the car you drive, or stays
+        if (KeyIs(KeyAction::VehicleView, key) && mKeyDrivenCar) {   // Vehicle_ToggleFree: the view turns with the car you drive, or stays
             mCameraTurnsWithCar = !mCameraTurnsWithCar;
             Say(mCameraTurnsWithCar ? Tr("The view turns with the car") : Tr("The view stays"));
             return true;
         }
-        if (key == SDLK_F1 || key == SDLK_e) {   // Character_MedKit; F1 with a car selected: "All leave vehicle"
+        if (key == SDLK_F1 || KeyIs(KeyAction::MedKit, key)) {   // Character_MedKit; F1 with a car selected: "All leave vehicle"
             if (key == SDLK_F1 && std::any_of(mWorld.Cars().begin(), mWorld.Cars().end(),
                                               [](const Car& c) { return c.selected && !c.passengers.empty(); }))
                 UnloadSelectedCars();
@@ -917,40 +924,40 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
                 HealSelected();
             return true;
         }
-        if (key == SDLK_F2 || key == SDLK_r) {   // Character_Reload
+        if (key == SDLK_F2 || KeyIs(KeyAction::Reload, key)) {   // Character_Reload
             ReloadSelected();
             return true;
         }
-        if (key == SDLK_F3 || key == SDLK_c) {   // Character_SitStand
+        if (key == SDLK_F3 || KeyIs(KeyAction::SitStand, key)) {   // Character_SitStand
             CrouchSelected();
             return true;
         }
-        if ((key == SDLK_F4 && !(e.key.keysym.mod & KMOD_SHIFT)) || key == SDLK_f) {   // Shift+F4: the helper layers
+        if ((key == SDLK_F4 && !(e.key.keysym.mod & KMOD_SHIFT)) || KeyIs(KeyAction::Secondary, key)) {   // Shift+F4: the helper layers
             SecondarySelected();                                                       // F: Character_ToggleSecondaryAttack
             return true;
         }
-        if (key == SDLK_t) {   // General_Telephone
+        if (KeyIs(KeyAction::Telephone, key)) {   // General_Telephone
             HudPhoneClicked();
             return true;
         }
-        if (key == SDLK_m) {   // General_MoveToLastAction
+        if (KeyIs(KeyAction::LastAction, key)) {   // General_MoveToLastAction
             Vec3 where;
             if (LastActionPosition(where)) ctx.camera.LookAtMan(where);
             return true;
         }
-        if (key == SDLK_v || key == SDLK_b) {   // General_RotateClockwise / CounterClockwise
-            ctx.camera.TurnQuarter(key == SDLK_v ? -1 : 1);
+        if (KeyIs(KeyAction::RotateClockwise, key) || KeyIs(KeyAction::RotateCounterClockwise, key)) {
+            ctx.camera.TurnQuarter(KeyIs(KeyAction::RotateClockwise, key) ? -1 : 1);   // General_RotateClockwise / ...
             return true;
         }
         if (key >= SDLK_0 && key <= SDLK_9) {   // General_Team0-9: select the group, Ctrl defines it, twice: look at it
             SelectionGroupKey(ctx, (int)(key - SDLK_0), ctx.camera, ctrl);
             return true;
         }
-        if (e.key.keysym.sym == SDLK_F5) {   // the original's F5: hold fire / auto attack (quick save is F6)
+        if (KeyIs(KeyAction::HoldFire, key)) {   // the original's F5: hold fire / auto attack (quick save is F6)
             HoldFireSelected();
             return true;
         }
-        if (e.key.keysym.sym == SDLK_h) {   // the original's H: the camera to the family's house (again: the next one)
+        if (KeyIs(KeyAction::House, key)) {   // the original's H: the camera to the family's house (again: the next one)
             GoToHouse(ctx);
             return true;
         }
@@ -964,7 +971,7 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
 std::string TacticalMode::HelpLine() const {
     return "Left click / drag: select  -  right click: move, attack, get in  -  double right click: run  -  "
            "X: bullet type  -  F1 / E: medikit (with a car: get out)  -  F2 / R: reload  -  F3 / C: crouch  -  F4 / F: secondary attack  -  "
-           "Space: centre";
+           "Space: centre (held: drag the world)  -  Ctrl + right click: attack";
 }
 
 void TacticalMode::HealSelected() {
@@ -1132,7 +1139,7 @@ void TacticalMode::GiveOrder(GameContext& ctx, int windowX, int windowY, bool ru
     // a businessman or lawyer: bribe the civilian, or to the office of your safehouse
     if (!attack && SpecialOrder(clicked, target, units, run)) return;
     // right click on a business with a Bomber: the time bomb; on a bomb: defuse it
-    if (!clicked && BombOrder(target, units, run, (SDL_GetModState() & KMOD_CTRL) != 0)) return;
+    if (!clicked && BombOrder(target, units, run, KeyHeld(KeyAction::ForceAttack))) return;
 
     // right click on a car: get in - a car of the traffic is taken, its driver runs away
     Car* clickedCar = mWorld.CarAt(target);

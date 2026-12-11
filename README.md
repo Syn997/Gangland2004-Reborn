@@ -220,6 +220,10 @@ it first when something goes wrong.
   copy's or English); Look (*Classic* / *Modern*) and the film look, weather (Off / On / Winter), HD textures, open
   building under cursor, render scale (FSR, modern look); music and effects volume. A new display mode has to be
   confirmed within 15 seconds or it switches back.
+* **Keys and mouse** (Settings → *KEYS AND MOUSE*, like the original's KEY CONFIG): click a key to change it (Esc keeps
+  the old one; keys that clash are red), *DEFAULT KEYS*; car driving (click / W A S D), W A S D with men selected
+  (scroll / turn them), border scroll speed (0 = off), drag and turn speed, inverted drag and turning. The keys below
+  are the defaults.
 
 ### Controls
 
@@ -227,22 +231,26 @@ it first when something goes wrong.
 |---|---|
 | left click / drag | select your men |
 | right click (double: run) | walk; on an enemy: attack; on a store manager: deal; on Vincenzo: his job; on a man for hire: hire; on a car: get in; on a money bag or crate: pick it up; on the Chief of Police in your safehouse: talk |
-| Alt + right click, or the target button | attack anybody who is not of your family (the police will come) |
+| Ctrl (or Alt) + right click, or the target button | attack anybody who is not of your family (the police will come) |
+| Shift + left click | add a man to the selection or take him out |
 | W A S D / arrows / screen edge | scroll |
 | mouse wheel | zoom |
-| right or middle drag | rotate, tilt |
+| right or middle drag, or Alt held + mouse | rotate, tilt |
+| Space held + mouse / a tap of Space | drag the world / the view to the selected men |
+| W A S D with men selected | turn them up / left / down / right on the screen, if *W A S D with men selected* is *Turn them* (the original's keys; default: scroll) |
 | V / B | turn the view a quarter clockwise / counter-clockwise |
 | F1 or E / F2 or R / F3 or C / F4 or F | medikit / reload / crouch or stand up / secondary attack |
 | Q (held) | the selected men's stamina |
 | X, or a click on a bullet row | bullets: normal / dum-dum (x 1.5 damage) / explosive (x 2), from the family's stock |
 | F1 with the car selected | everybody out of the car |
-| W A S D / arrows with your car selected | drive it yourself, the camera follows (Settings: Car driving "W A S D keys"; the right click still drives too) |
+| W A S D / arrows with your car selected | drive it yourself, the camera follows (Settings > Keys and mouse: Car driving "W A S D keys"; the right click still drives too) |
 | E while you drive | the view turns with the car / stays |
 | 0 - 9 / Ctrl + 0 - 9 | select a group (twice: look at it) / make the selected men that group |
 | M | camera to the last alert |
 | T | the telephone (your boss's jobs) |
 | P | pause / go on (no menu) |
 | click the bars under the portrait | the selected man's XP PROGRESS window |
+| G | the boss's XP PROGRESS window (the original's boss detail view) |
 | Ctrl + T, Ctrl + N / B | time speed (off, 1, 2, 4, 8 hours per second); one hour later / earlier (test keys) |
 | F6 / F9 | quick save / quick load |
 | F5 | hold fire / auto attack (as in the original) |

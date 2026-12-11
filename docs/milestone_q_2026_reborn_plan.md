@@ -474,7 +474,7 @@ in the building's panel when it is one of your safehouses; the help lines are th
 * **Toggle auto-attack** (attack / hold_fire): the family's own (family.setautoattack, the boss's 12 / 77).
 * Tests: `[Test] Mattresses = seconds`, `[Test] Contract = seconds`.
 
-## Q.10 Controls like the original (planned)
+## Q.10 Controls like the original (done)
 
 The original's key table (its defaults at 0x44e000, DirectInput scan codes; the KEY CONFIG screen of the options
 lets the player change them, saved per profile as `Key_%c`). Groups: general (always), character (men selected),
@@ -488,27 +488,27 @@ vehicle (a car of yours selected), fixed. "Reborn today" is the state on 2026-12
 | C | Crouch / Stand | yes |
 | F | Toggle Secondary Attack | yes (leaving the car: X, or F1 with the car selected) |
 | Q | Show Stamina (held: the men's stamina bars) | yes |
-| W A S D (men selected) | Turn selected men forward / left / back / right | **missing** (WASD scrolls) |
+| W A S D (men selected) | Turn selected men forward / left / back / right | yes, as a setting: "W A S D with men selected: Scroll / Turn them" (default scroll) |
 | W A S D (car selected) | Drive the car yourself: accelerate, brake / reverse, steer | yes, as a setting (below) |
 | E (car selected) | Toggle Rotation (Vehicle_ToggleFree) | yes: the view turns with the car you drive, or stays |
 | H | Camera to the main safehouse | yes (since today; pressed again: the next safehouse) |
 | M | Camera to the last action (the last event / message) | yes: the latest minimap alert |
 | V / B | Turn the camera 90 degrees clockwise / counter-clockwise | yes, eased (the clock test keys are Ctrl + T / N / B now) |
 | T | Telephone (the boss's phone view) | yes |
-| G | Toggle Boss Detail View (Mario's detail view) | **missing** |
+| G | Toggle Boss Detail View (Mario's detail view) | yes: the boss's XP PROGRESS window (health and skill levels) |
 | X | Toggle Bullet Type: normal / dum-dum / explosive bullets | yes (Q.10 second part, below) |
-| Z | Force Select | **missing** |
+| Z | Force Select | **left out**: in gangland.exe only the default key table names it (slot +0x258), no code reads it - what it did is unknown |
 | P | Pause | yes: the world stands still, the camera moves, "PAUSED" blinks |
 | 0 - 9 / Ctrl + 0 - 9 | Select / define selection group (Team0-9) | yes (twice: the camera goes there; not saved yet) |
-| Space (held) | Move Camera (drag the world) | **different**: Space centres on the selection |
-| Left Alt (held) | Rotate Camera (with the mouse) | **different**: right / middle mouse drag turns |
-| Left Ctrl | Force Attack | **different**: Alt + right click (Ctrl + right click runs) |
+| Space (held) | Move Camera (drag the world) | yes; a tap without moving the mouse centres on the selection (Reborn) |
+| Left Alt (held) | Rotate Camera (with the mouse) | yes; right / middle mouse drag turns too |
+| Left Ctrl | Force Attack | yes: Ctrl + right click (Alt + right click too; Ctrl + right click no longer runs - double click) |
 | Left Shift | Toggle Select (add / remove a man) | yes (Shift + click) |
 | - | Delay Commands, Master Volume up / down, Show / Hide Console, Show Game Statistics, Cycle keyboard layout | **missing** (unbound by default in the original too, apart from the console) |
 
 Options screen: the original's KEY CONFIG (four groups, "Press a key or ESC to cancel", DEFAULT KEYS) and the mouse
 settings (Invert X / Y, Invert Drag, Invert Rotation, Sensitivity, Rotation Speed, Drag Speed, Border Scroll Speed).
-Reborn has none of them.
+Reborn: done, see "Keys and mouse" below.
 
 Plan:
 1. A key table like the original's (actions, groups, defaults above), stored per profile; Reborn's own keys (F6 / F9
@@ -524,6 +524,20 @@ Plan:
 5. Scrolling: the original scrolls with the arrow keys and the screen edge only; WASD stays a Reborn option
    (Settings: "WASD scrolls the camera" off = the original's keys).
 
+### Q.10 Keys and mouse (done)
+
+Settings > **KEYS AND MOUSE** (app_settings_screen.cpp DrawControls), the keys in core/keys.h:
+- Every action of the table above is rebindable: a click on the row, then the new key ("Press a key - Esc keeps it");
+  keys that clash (the same key twice in a group, or in a group and the general keys) are red; DEFAULT KEYS. Kept in
+  settings.ini [Keys] by SDL key name (one set for all profiles - the original kept them per profile). Fixed: the
+  arrows (always scroll), 0 - 9, F1 - F4 (the function bar), F6 / F9, Esc, F11, F12.
+- Reborn's scroll keys W A S D are actions of their own; with "W A S D with men selected: Turn them" the scroll keys
+  turn the selected men that stand (relative to the view) and the arrows scroll.
+- The mouse: border scroll speed (0 = off; 50 % = the scroll keys' speed), drag speed (Space), turn speed (Alt and
+  the right drag), invert drag, invert turning. Left out: the original's invert X / Y and sensitivity (the system's
+  own mouse settings do that).
+- Car driving (click / W A S D) moved here from Settings > Interface.
+
 ### Q.10 Special bullets (done)
 
 From gangland.exe: the family's bullet type is Family+0x148 (0 normal, 1 dum-dum, 2 explosive; family command 0x28,
@@ -537,7 +551,7 @@ with a message (the original leaves the men without ammunition). Saved with the 
 ### Q.10 Driving yourself (done)
 
 The original drives a selected car with W A S D (its vehicle key group); players found it clumsy, so Reborn keeps the
-right click as the default and offers both: Settings > Interface > **Car driving: Click / W A S D keys**
+right click as the default and offers both: Settings > Keys and mouse > **Car driving: Click / W A S D keys**
 (settings.ini [Controls] CarDriving = click | keys). With the keys, the one selected car of yours with a driver
 (no men selected) goes by W / S (gas; brake, then reverse) and A / D (steering), the arrows too; the camera keeps it
 in the middle and E turns the view with it. The car uses its [Engine] values; the front (or rear) bumper must stay

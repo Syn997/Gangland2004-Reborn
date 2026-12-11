@@ -23,7 +23,7 @@
 //
 //  Automated tests (used to check every build; renders off-screen at fixed 30 fps):
 //      --shot <out.bmp>         run, save a screenshot, exit
-//      --screen main|player|newprofile|campaign|load|settings|scenarios|freeroam|loading
+//      --screen main|player|newprofile|campaign|load|settings|controls|scenarios|freeroam|loading
 //                               which menu to capture
 //      --seconds <s>            simulated time before the screenshot
 //      --dump-shaders           write the built-in shaders to shaders/*.vert / *.frag (edit them there)
