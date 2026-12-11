@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  core/localization.h - The game speaks the language of the player's own copy (English / German)
 // =====================================================================================================

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // modes/tactical/tactical_economy.cpp - TacticalMode: businesses, deals, hiring, the weapon shop (see tactical_mode.h, tactical_internal.h)
 #include "modes/tactical/tactical_mode.h"
 #include "modes/tactical/tactical_internal.h"

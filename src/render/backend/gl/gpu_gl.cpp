@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // render/backend/gl/gpu_gl.cpp - render/gpu.h on OpenGL
 #include "render/gpu.h"
 

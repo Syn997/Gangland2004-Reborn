@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // render/renderer.cpp - see renderer.h
 #include "render/renderer.h"
 

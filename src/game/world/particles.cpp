@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/world/particles.cpp - see particles.h
 #include "game/world/particles.h"
 

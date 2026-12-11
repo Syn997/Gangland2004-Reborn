@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // app/screens/app_save_screens.cpp - saving and loading games, and the SAVE GAME / LOAD GAME screens (see app.h)
 //
 // Saving happens at the end of the frame it was asked for (pause menu, F6, a mission's autosave):

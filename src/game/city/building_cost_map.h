@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  game/city/building_cost_map.h - The original's walk data of a building interior (.cst cost maps)
 // =====================================================================================================

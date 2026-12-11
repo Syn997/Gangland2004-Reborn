@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // ui/hud/minimap.cpp - see minimap.h
 #include "ui/hud/minimap.h"
 

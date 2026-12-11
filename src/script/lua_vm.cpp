@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // script/lua_vm.cpp - see lua_vm.h
 #include "script/lua_vm.h"
 

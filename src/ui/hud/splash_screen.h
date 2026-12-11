@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  ui/hud/splash_screen.h - The original's splash screen: before a level and between a chapter's parts
 // =====================================================================================================

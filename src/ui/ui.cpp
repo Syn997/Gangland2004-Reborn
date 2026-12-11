@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // ui/ui.cpp - see ui.h
 #include "ui/ui.h"
 

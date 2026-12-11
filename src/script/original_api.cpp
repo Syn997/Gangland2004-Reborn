@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // script/original_api.cpp - see original_api.h
 //
 // Each function below names the original call it implements and its arguments as the original scripts

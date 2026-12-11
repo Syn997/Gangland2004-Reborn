@@ -1,4 +1,5 @@
 #version 330 core
+// SPDX-License-Identifier: GPL-3.0-or-later
 layout(location = 0) in vec3 aPositionA;
 layout(location = 1) in vec3 aNormalA;
 layout(location = 2) in vec2 aUv;

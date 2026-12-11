@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // formats/vta_animation.cpp - see vta_animation.h
 #include "formats/vta_animation.h"
 

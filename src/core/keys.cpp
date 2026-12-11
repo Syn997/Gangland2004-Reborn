@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // core/keys.cpp - the rebindable keys (see keys.h)
 #include "core/keys.h"
 

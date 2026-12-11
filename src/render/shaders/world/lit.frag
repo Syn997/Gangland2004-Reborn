@@ -1,4 +1,5 @@
 #version 330 core
+// SPDX-License-Identifier: GPL-3.0-or-later
 in vec3 vNormal;
 in vec2 vUv;
 in vec3 vWorld;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // core/ini_file.cpp - see ini_file.h
 #include "core/ini_file.h"
 

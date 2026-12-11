@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/characters/character_levels.cpp - see character_levels.h
 #include "game/characters/character_levels.h"
 

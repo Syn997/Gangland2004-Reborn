@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // render/backend/gl/gl_api.cpp - see gl_api.h
 #include "render/backend/gl/gl_api.h"
 

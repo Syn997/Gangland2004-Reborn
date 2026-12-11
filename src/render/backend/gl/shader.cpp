@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // render/backend/gl/shader.cpp - see shader.h
 #include "render/backend/gl/shader.h"
 

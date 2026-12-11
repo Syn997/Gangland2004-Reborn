@@ -20,7 +20,7 @@ BEGIN
             VALUE "FileDescription", "Gangland Reborn - an unofficial fan engine for Gangland (needs your own copy)"
             VALUE "FileVersion", "@PROJECT_VERSION@"
             VALUE "InternalName", "GanglandReborn"
-            VALUE "LegalCopyright", "Gangland Reborn contributors. Gangland belongs to its rights holders."
+            VALUE "LegalCopyright", "(C) 2026 Syn997 and the Gangland Reborn contributors, GPL-3.0-or-later. Gangland belongs to its rights holders."
             VALUE "OriginalFilename", "GanglandReborn.exe"
             VALUE "ProductName", "Gangland Reborn"
             VALUE "ProductVersion", "@PROJECT_VERSION@"

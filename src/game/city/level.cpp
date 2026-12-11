@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/city/level.cpp - see level.h
 #include "game/city/level.h"
 

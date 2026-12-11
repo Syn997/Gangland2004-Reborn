@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  render/renderer.h - Draws the city, vehicles and characters with sun shadows and day/night
 // =====================================================================================================

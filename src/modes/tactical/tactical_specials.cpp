@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // modes/tactical/tactical_specials.cpp - TacticalMode: the Businessman and the Lawyer (milestone 9D.10, see tactical_mode.h)
 //
 //  gangland.exe (docs/formats.md, "Businessman and Lawyer"):

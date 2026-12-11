@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // ui/hud/hud.cpp - see hud.h
 #include "ui/hud/hud.h"
 

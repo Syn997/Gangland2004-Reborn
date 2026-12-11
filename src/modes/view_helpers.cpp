@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // modes/view_helpers.cpp - see view_helpers.h
 #include "modes/view_helpers.h"
 

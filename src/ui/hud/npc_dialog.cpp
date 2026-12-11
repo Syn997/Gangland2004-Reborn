@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // ui/hud/npc_dialog.cpp - see npc_dialog.h
 #include "ui/hud/npc_dialog.h"
 

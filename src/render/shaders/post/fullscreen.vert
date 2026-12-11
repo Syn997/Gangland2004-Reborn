@@ -1,4 +1,5 @@
 #version 330 core
+// SPDX-License-Identifier: GPL-3.0-or-later
 out vec2 vUv;
 void main() {   // one triangle over the whole target
     vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);

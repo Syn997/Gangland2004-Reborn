@@ -66,4 +66,4 @@ jobs:
             | `${{ env.ZIP }}` | `${{ env.ZIP_HASH }}` |
             | `GanglandReborn.exe` | `${{ env.EXE_HASH }}` |
 
-            Built by GitHub Actions from commit ${{ github.sha }}.
+            Free software under the GPL-3.0-or-later; the source of this build is commit ${{ github.sha }}.

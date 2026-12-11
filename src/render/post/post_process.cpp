@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // render/post/post_process.cpp - see post_process.h
 #include "render/post/post_process.h"
 

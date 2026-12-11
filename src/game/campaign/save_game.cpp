@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/campaign/save_game.cpp - see save_game.h
 #include "game/campaign/save_game.h"
 

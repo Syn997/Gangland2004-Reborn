@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // app/tools/dev_tools.cpp - see dev_tools.h
 #include "app/tools/dev_tools.h"
 

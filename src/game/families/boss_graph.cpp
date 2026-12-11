@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/families/boss_graph.cpp - see boss_graph.h
 #include "game/families/boss_graph.h"
 

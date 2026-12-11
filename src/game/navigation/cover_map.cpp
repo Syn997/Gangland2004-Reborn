@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/navigation/cover_map.cpp - see cover_map.h
 #include "game/navigation/cover_map.h"
 

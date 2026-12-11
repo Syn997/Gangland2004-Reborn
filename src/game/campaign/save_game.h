@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  game/campaign/save_game.h - Saved games: file format, writer and the list for the load screen
 // =====================================================================================================

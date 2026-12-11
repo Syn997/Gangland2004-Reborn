@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  game/economy/business_catalog.h - What every kind of building is worth: data/text/businessproperties/*.ini
 // =====================================================================================================

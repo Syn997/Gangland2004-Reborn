@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/world/weather.cpp - see weather.h
 #include "game/world/weather.h"
 

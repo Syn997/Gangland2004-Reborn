@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  render/post/post_process.h - The remastered look (milestone G.6): the world into an HDR buffer, then light
 // =====================================================================================================

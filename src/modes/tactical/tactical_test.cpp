@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // modes/tactical/tactical_test.cpp - TacticalMode: automated test runs (see tactical_mode.h, tactical_internal.h)
 #include "modes/tactical/tactical_mode.h"
 #include "modes/tactical/tactical_internal.h"

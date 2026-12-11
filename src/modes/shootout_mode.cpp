@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  modes/shootout_mode.cpp - Type = shootout: a scripted cinematic fight, then the player takes over
 // =====================================================================================================

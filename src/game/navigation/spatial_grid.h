@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  game/navigation/spatial_grid.h - People sorted into 8 m squares, so "who is near here" does not ask everybody
 // =====================================================================================================

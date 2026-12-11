@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // formats/mmo_model.cpp - see mmo_model.h and docs/formats.md ("MMO model")
 #include "formats/mmo_model.h"
 

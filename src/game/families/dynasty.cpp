@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/families/dynasty.cpp - see dynasty.h
 #include "game/families/dynasty.h"
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // app/screens/app_player_screens.cpp - player (profile) selection, new profile, campaign (see app.h)
 //
 // The look follows the original "Select Profile" screens, with their artwork:

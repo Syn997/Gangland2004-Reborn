@@ -1,4 +1,5 @@
 #version 330 core
+// SPDX-License-Identifier: GPL-3.0-or-later
 in vec2 vUv;
 in float vFade;
 uniform vec4 uColor;

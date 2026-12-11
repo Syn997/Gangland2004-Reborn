@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/economy/goods.cpp - see goods.h
 #include "game/economy/goods.h"
 

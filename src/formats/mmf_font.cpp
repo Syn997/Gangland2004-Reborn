@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // formats/mmf_font.cpp - see mmf_font.h
 #include "formats/mmf_font.h"
 

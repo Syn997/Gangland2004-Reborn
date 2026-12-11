@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/families/leaders.cpp - see leaders.h
 #include "game/families/leaders.h"
 

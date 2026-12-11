@@ -143,6 +143,11 @@ More for developers (layout, command line, test switches, scenarios, conventions
 3. **Reborn's own where the original has nothing.** Weather, snow, the Modern look and a few rules are new. Each
    plan says which parts are Reborn's own.
 
+## License
+
+Gangland Reborn is free software under the **GNU General Public License v3.0 or later** ([LICENSE](LICENSE)): take
+it, change it, share it - as long as what you share stays open under the same license, with its source.
+
 ## Legal
 
 Gangland Reborn is an independent, unofficial fan project. It is not affiliated with, endorsed by or sponsored by the

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  render/assets/texture_pack.h - HD textures made on the player's PC from the game's own (milestone M.1)
 // =====================================================================================================

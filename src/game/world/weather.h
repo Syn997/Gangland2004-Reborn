@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  game/world/weather.h - Morning fog and rain (milestone G.10, Reborn's own: the original has no weather)
 // =====================================================================================================

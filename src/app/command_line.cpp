@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // app/command_line.cpp - see command_line.h
 #include "app/command_line.h"
 

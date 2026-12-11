@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // app/screens/app_settings_screen.cpp - the settings screen (see app.h and app/settings.h)
 //
 // One page in three groups, every row a selector ("< value >") or a slider:

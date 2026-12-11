@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // app/app.cpp - window, main loop, loading and input; see app.h
 #include "core/frame_probe.h"
 #include "app/app.h"

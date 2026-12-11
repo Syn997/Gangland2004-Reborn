@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/characters/character_library.cpp - see character_library.h
 #include "game/characters/character_library.h"
 

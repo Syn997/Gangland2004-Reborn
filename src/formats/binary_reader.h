@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  formats/binary_reader.h - Bounds-checked little-endian reader shared by the format decoders
 // =====================================================================================================

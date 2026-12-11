@@ -1,4 +1,5 @@
 #version 330 core
+// SPDX-License-Identifier: GPL-3.0-or-later
 layout(location = 2) in vec2 aUv;
 layout(location = 5) in vec4 iPlace;    // xyz position, w yaw (radians, Mat4::RotateY)
 layout(location = 6) in vec4 iFrames;   // key frame A and B in the type's buffer, lerp A -> B, glow

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  render/scene/camera.h - The strategy camera: orbits a point on the ground, like the original game
 // =====================================================================================================

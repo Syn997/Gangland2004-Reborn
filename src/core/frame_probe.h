@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // core/frame_probe.h - where the time of a slow frame went (milestone 9D.12)
 //
 // The frame calls Begin(); the code marks the end of each part with Mark("name"); a frame the App finds slow logs

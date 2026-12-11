@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/campaign/scenario.cpp - see scenario.h
 #include "game/campaign/scenario.h"
 

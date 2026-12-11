@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // modes/conquest/conquest_ai.cpp - ConquestMode: the AI families (milestone 9.4, see conquest_mode.h)
 // =====================================================================================================
 //  gangland.exe gives every AI family an AIPlayer (constructor 0x56cf90, update 0x56d200) with these managers,

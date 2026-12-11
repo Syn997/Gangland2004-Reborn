@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  render/assets/texture_cache.h - GPU textures loaded from the game's DDS files, cached by path
 // =====================================================================================================

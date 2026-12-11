@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/characters/ai_settings.cpp - see ai_settings.h
 #include "game/characters/ai_settings.h"
 

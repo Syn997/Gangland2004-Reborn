@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  modes/tactical/tactical_internal.h - Constants and small helpers shared by the tactical mode's source files
 // =====================================================================================================

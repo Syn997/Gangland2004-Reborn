@@ -1,4 +1,5 @@
 #include "world/crowd_common.glsl"
+// SPDX-License-Identifier: GPL-3.0-or-later
 uniform mat4 uShadowViewProj;
 out vec3 vNormal;
 out vec2 vUv;

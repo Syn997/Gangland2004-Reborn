@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/campaign/hall_of_fame.cpp - see hall_of_fame.h
 #include "game/campaign/hall_of_fame.h"
 

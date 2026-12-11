@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // app/game_mode.cpp - see game_mode.h
 #include "app/game_mode.h"
 

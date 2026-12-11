@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // formats/fmp_map.cpp - see fmp_map.h and docs/formats.md ("FMP tile map")
 #include "formats/fmp_map.h"
 

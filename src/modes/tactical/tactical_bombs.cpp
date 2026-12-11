@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // modes/tactical/tactical_bombs.cpp - TacticalMode: the Bomber's time bomb (milestone 9D.9, see tactical_mode.h)
 //
 //  gangland.exe (docs/formats.md, "Time bombs"):

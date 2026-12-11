@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // core/localization.cpp - see localization.h
 #include "core/localization.h"
 

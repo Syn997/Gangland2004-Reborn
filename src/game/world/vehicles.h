@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  game/world/vehicles.h - Cars: types from data/text/vehicleproperties/*.ini, models from data/models/vehicles
 // =====================================================================================================

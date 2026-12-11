@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  app/tools/dev_tools.h - Command line helpers for developers and modders (no window needed)
 // =====================================================================================================

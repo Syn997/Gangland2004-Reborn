@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // modes/conquest/conquest_mode.cpp - ConquestMode: setup, saving, the frame, the scripts' host (see conquest_mode.h)
 #include "core/frame_probe.h"
 #include "modes/conquest/conquest_mode.h"

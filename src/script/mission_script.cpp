@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // script/mission_script.cpp - see mission_script.h
 #include "script/mission_script.h"
 

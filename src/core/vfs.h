@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  core/vfs.h - Virtual file system over the ORIGINAL game installation, with override layers
 // =====================================================================================================

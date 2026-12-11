@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // formats/dds_image.cpp - see dds_image.h
 #include "formats/dds_image.h"
 

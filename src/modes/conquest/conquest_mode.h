@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  modes/conquest/conquest_mode.h - Type = conquest: an ORIGINAL chapter, run by the original Lua scripts
 // =====================================================================================================

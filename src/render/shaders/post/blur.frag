@@ -1,4 +1,5 @@
 #version 330 core
+// SPDX-License-Identifier: GPL-3.0-or-later
 in vec2 vUv;
 uniform sampler2D uSource;
 uniform vec4 uStep;         // one texel across or down

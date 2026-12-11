@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // app/tools/texture_upscale.cpp - see texture_upscale.h
 #include "app/tools/texture_upscale.h"
 

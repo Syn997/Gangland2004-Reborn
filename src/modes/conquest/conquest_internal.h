@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  modes/conquest/conquest_internal.h - Constants shared by the conquest mode's source files (see conquest_mode.h)
 // =====================================================================================================

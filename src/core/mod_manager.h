@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  core/mod_manager.h - Finds mods in Reborn/mods/ and mounts them into the virtual file system
 // =====================================================================================================

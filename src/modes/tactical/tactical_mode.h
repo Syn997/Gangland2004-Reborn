@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  modes/tactical/tactical_mode.h - Type = movement: your gang in the living city (select, move, drive, fight)
 // =====================================================================================================

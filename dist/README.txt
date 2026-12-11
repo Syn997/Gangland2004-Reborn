@@ -38,6 +38,7 @@ LEGAL
 -----
 Gangland Reborn is an unofficial fan project, not affiliated with or endorsed by the developers, publishers or rights
 holders of Gangland. Gangland and its content belong to their owners; this download contains none of it.
-The licenses of the libraries Reborn uses are in the "licenses" folder.
+Gangland Reborn is free software under the GNU General Public License v3.0 or later (LICENSE.txt); its source is at
+https://github.com/Syn997/Gangland2004-Reborn. The licenses of the libraries it uses are in the "licenses" folder.
 
 https://syn997.github.io/Gangland2004-Reborn/

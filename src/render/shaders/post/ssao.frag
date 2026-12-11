@@ -1,4 +1,5 @@
 #version 330 core
+// SPDX-License-Identifier: GPL-3.0-or-later
 in vec2 vUv;
 uniform sampler2D uDepth;
 uniform vec4 uProjection;   // the camera's m[0], m[5], m[10], m[14]

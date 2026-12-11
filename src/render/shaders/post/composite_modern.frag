@@ -1,4 +1,5 @@
 #version 330 core
+// SPDX-License-Identifier: GPL-3.0-or-later
 in vec2 vUv;
 uniform sampler2D uScene;
 uniform sampler2D uAo;

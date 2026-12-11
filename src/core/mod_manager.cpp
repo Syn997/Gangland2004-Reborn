@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // core/mod_manager.cpp - see mod_manager.h
 #include "core/mod_manager.h"
 

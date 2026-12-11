@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  script/original_runtime.h - Runs the ORIGINAL game's Lua scripts (data/lua, data/maps/**) unchanged
 // =====================================================================================================

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // modes/conquest/conquest_boss.cpp - ConquestMode: the boss's jobs, talking to him, the telephone (see conquest_mode.h)
 #include "modes/conquest/conquest_mode.h"
 #include "modes/conquest/conquest_internal.h"

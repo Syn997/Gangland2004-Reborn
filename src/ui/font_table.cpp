@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // ui/font_table.cpp - see font_table.h
 #include "ui/font_table.h"
 

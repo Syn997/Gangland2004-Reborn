@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  game/economy/top_generator.h - Upper floors and roofs of buildings, following the original TopGenerator
 // =====================================================================================================

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  game/city/building_visibility.h - Which buildings are shown closed, cut away or open (like the original)
 // =====================================================================================================

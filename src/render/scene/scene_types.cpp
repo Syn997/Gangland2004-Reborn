@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // render/scene/scene_types.cpp - see scene_types.h
 #include "render/scene/scene_types.h"
 

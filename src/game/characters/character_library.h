@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  game/characters/character_library.h - Character types and their animations (data/characters/**/character.ini)
 // =====================================================================================================

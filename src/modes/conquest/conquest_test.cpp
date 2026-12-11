@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // modes/conquest/conquest_test.cpp - ConquestMode: the autopilot of automated test runs (see conquest_mode.h)
 #include "modes/conquest/conquest_mode.h"
 #include "modes/conquest/conquest_internal.h"

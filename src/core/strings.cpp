@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // core/strings.cpp - see strings.h
 #include "core/strings.h"
 

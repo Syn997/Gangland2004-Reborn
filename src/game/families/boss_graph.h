@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  game/families/boss_graph.h - The boss's chain of jobs (data/maps/conquest/<district>/<chapter>/_bossgraph.ini)
 // =====================================================================================================

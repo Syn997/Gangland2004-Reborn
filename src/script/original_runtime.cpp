@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // script/original_runtime.cpp - see original_runtime.h
 #include "script/original_runtime.h"
 

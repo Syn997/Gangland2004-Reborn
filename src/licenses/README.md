@@ -1,5 +1,8 @@
 # Third-party licenses
 
+Reborn's own code is under the GNU General Public License v3.0 or later (`LICENSE` at the repository's root,
+`LICENSE.txt` next to the exe). The libraries below keep their own licenses, all of which allow this.
+
 Gangland Reborn includes the source of these libraries in `src/third_party/` (see `src/third_party/README.md`).
 Their licenses are collected here. Every copy of Reborn carries them, both the source and the built program (the
 release puts this folder next to `GanglandReborn.exe`).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/campaign/profiles.cpp - see profiles.h
 #include "game/campaign/profiles.h"
 

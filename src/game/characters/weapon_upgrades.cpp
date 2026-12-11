@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/characters/weapon_upgrades.cpp - see weapon_upgrades.h
 #include "game/characters/weapon_upgrades.h"
 

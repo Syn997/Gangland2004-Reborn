@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  modes/gallery_mode.cpp - Scenario type "gallery": every character and car of the game on display
 // =====================================================================================================

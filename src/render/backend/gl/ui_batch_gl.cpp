@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // render/backend/gl/ui_batch_gl.cpp - render/ui_batch.h on OpenGL
 #include "render/ui_batch.h"
 

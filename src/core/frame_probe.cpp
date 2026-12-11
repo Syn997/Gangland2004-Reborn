@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // core/frame_probe.cpp - see frame_probe.h
 #include "core/frame_probe.h"
 

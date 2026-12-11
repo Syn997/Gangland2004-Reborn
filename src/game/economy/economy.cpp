@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/economy/economy.cpp - see economy.h
 #include "core/frame_probe.h"
 #include "game/economy/economy.h"

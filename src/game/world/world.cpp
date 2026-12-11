@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/world/world.cpp - see world.h
 #include "core/frame_probe.h"
 #include "game/world/world.h"

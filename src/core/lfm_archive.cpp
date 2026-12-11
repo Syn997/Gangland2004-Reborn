@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // core/lfm_archive.cpp - see lfm_archive.h and docs/formats.md ("LFM archive")
 #include "core/lfm_archive.h"
 

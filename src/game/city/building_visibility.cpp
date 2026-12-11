@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/city/building_visibility.cpp - see building_visibility.h
 #include "game/city/building_visibility.h"
 

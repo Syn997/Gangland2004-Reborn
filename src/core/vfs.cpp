@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // core/vfs.cpp - see vfs.h
 #include "core/vfs.h"
 

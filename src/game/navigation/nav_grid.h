@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  game/navigation/nav_grid.h - Where people can walk and cars can drive, derived from the original map data
 // =====================================================================================================

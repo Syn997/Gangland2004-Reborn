@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  app/settings.h - Player settings (display, frame rate, graphics, audio), kept in Reborn/settings.ini
 // =====================================================================================================

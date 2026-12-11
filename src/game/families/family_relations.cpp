@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/families/family_relations.cpp - see family_relations.h
 #include "game/families/family_relations.h"
 

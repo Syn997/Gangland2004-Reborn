@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  ui/hud/hud_layout.h - Where the in-game HUD's elements sit: the original's corners, in its pixel size
 // =====================================================================================================

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/navigation/spatial_grid.cpp - see spatial_grid.h
 #include "game/navigation/spatial_grid.h"
 

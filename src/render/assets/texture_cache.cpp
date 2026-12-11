@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // render/assets/texture_cache.cpp - see texture_cache.h
 #include "render/assets/texture_cache.h"
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // modes/tactical/tactical_mode.cpp - TacticalMode: setup, saving, the frame, selection and orders, features (see tactical_mode.h, tactical_internal.h)
 #include "core/frame_probe.h"
 #include "modes/tactical/tactical_mode.h"

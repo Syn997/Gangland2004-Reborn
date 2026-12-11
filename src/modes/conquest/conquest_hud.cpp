@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // modes/conquest/conquest_hud.cpp - ConquestMode: what the player sees (see conquest_mode.h)
 #include "modes/conquest/conquest_mode.h"
 #include "modes/conquest/conquest_internal.h"

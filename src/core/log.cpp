@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // core/log.cpp - see log.h
 #include "core/log.h"
 

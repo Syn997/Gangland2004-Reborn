@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/city/daylight_curve.cpp - see daylight_curve.h
 #include "game/city/daylight_curve.h"
 

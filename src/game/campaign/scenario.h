@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  game/campaign/scenario.h - Scenarios: small ini files that start a level in a given game mode
 // =====================================================================================================

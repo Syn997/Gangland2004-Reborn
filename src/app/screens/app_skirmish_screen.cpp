@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // app/screens/app_skirmish_screen.cpp - the SKIRMISH screen (milestone 10.2, see app.h)
 //
 // The original's single player SKIRMISH (main menu 0x458d20, map window 0x45e420, lobby 0x45d850 / 0x41e4c0): one

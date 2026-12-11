@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/city/tile_catalog.cpp - see tile_catalog.h
 #include "game/city/tile_catalog.h"
 

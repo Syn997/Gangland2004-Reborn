@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  game/city/tile_catalog.h - Definitions of everything a tile map can place (data/maps/tileobjects/*.ini)
 // =====================================================================================================

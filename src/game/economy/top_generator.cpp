@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/economy/top_generator.cpp - see top_generator.h
 #include "game/economy/top_generator.h"
 

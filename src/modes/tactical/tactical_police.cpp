@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  modes/tactical/tactical_police.cpp - The Chief of Police and his visits (milestone P.8, a part of TacticalMode)
 // =====================================================================================================

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/city/building_cost_map.cpp - see building_cost_map.h
 #include "game/city/building_cost_map.h"
 

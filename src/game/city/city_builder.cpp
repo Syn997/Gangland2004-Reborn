@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/city/city_builder.cpp - see city_builder.h
 #include "game/city/city_builder.h"
 

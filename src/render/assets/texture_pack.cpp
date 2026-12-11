@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // render/assets/texture_pack.cpp - see texture_pack.h
 #include "render/assets/texture_pack.h"
 

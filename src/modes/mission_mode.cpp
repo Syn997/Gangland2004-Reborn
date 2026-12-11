@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  modes/mission_mode.cpp - Type = mission: the movement/combat sandbox driven by a Lua mission script
 // =====================================================================================================

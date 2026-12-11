@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/world/speech.cpp - see speech.h
 #include "game/world/speech.h"
 

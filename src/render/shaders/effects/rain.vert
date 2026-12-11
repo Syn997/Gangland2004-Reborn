@@ -1,4 +1,5 @@
 #version 330 core
+// SPDX-License-Identifier: GPL-3.0-or-later
 uniform mat4 uViewProj;
 uniform vec3 uEye;              // the camera
 uniform vec3 uCentre;           // where it looks

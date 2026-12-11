@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // render/scene/lighting.cpp - see lighting.h
 #include "render/scene/lighting.h"
 

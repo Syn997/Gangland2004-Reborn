@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // app/screens/app_screens.cpp - main menu, scenario lists, loading screen, HUD, pause menu and the shared
 // overlays (confirmation box, toast messages, FPS counter) of the App (see app.h)
 //

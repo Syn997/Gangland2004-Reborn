@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
 //  game/families/family.h - The player's family and which of the original's systems a scenario switches on
 // =====================================================================================================

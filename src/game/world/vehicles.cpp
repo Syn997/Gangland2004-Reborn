@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // game/world/vehicles.cpp - see vehicles.h
 #include "game/world/vehicles.h"
 
