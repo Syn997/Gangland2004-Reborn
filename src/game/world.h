@@ -263,6 +263,8 @@ public:
     /// The boss speaks for the family (events only hero types have lines for, 89 / 90): the first of your men
     /// with a line for it.
     bool BossSays(int event);
+    /// `answerer` says `event` once `first` has finished his line (at once if he says nothing): a dialog of two.
+    void SayAfter(const Agent& answerer, int event, const Agent& first, bool forPlayer = false);
     /// Where the camera looks (and its yaw): the sounds are heard from here (audio/audio.h, the original's FMOD
     /// listener), the voices and noises further away are quieter or not started at all.
     void SetListener(const Vec3& position, float yaw);
@@ -582,6 +584,12 @@ private:
     std::unordered_map<int, float> mWanted;   // family -> wanted level
     Speech mSpeech;
     Vec3 mListener;
+    struct LaterLine {
+        int speakerId, event;
+        float at;
+        bool forPlayer;
+    };
+    std::vector<LaterLine> mLaterLines;   // SayAfter
     std::vector<int16_t> mBuildingTiles;   // Q.6: per 5 m tile, the building on it (-1: none)
     int mTilesX = 0, mTilesZ = 0;
     float mClock = 0;                         // seconds since Init (speech intervals)

@@ -117,6 +117,7 @@ void World::Clear() {
                                 car.vehicle.type->halfWidth, -1);
     mAgents.clear();
     mCars.clear();
+    mLaterLines.clear();
     mAgentById.clear();
     mCarById.clear();
     mBlood.clear();
@@ -388,6 +389,12 @@ void World::SetAutoAttack(int family, bool on) {
         }
 }
 
+void World::SayAfter(const Agent& answerer, int event, const Agent& first, bool forPlayer) {
+    const float at = std::max(mClock, mSpeech.BusyUntil(first.id) + 0.3f);
+    if (at <= mClock) Say(answerer, event, forPlayer);
+    else mLaterLines.push_back({answerer.id, event, at, forPlayer});
+}
+
 bool World::BossSays(int event) {
     for (const Agent& a : mAgents)
         if (a.alive && a.team == Team::Player && !a.InVehicle() && mSpeech.HasLine(a, event)) return Say(a, event, true);
@@ -415,6 +422,15 @@ void World::Update(float dt) {
                 st.loopsStarted, mListener.x, mListener.z, nearCars, (int)mCars.size());
     }
     DecayWanted(dt);
+    for (size_t i = 0; i < mLaterLines.size();) {   // SayAfter: the answers whose turn it is
+        if (mLaterLines[i].at > mClock) {
+            ++i;
+            continue;
+        }
+        const LaterLine line = mLaterLines[i];
+        mLaterLines.erase(mLaterLines.begin() + (long)i);
+        if (const Agent* a = FindAgent(line.speakerId); a && a->alive) Say(*a, line.event, line.forPlayer);
+    }
     for (Agent& a : mAgents) UpdateAgent(a, dt);
     probe::Mark("people");
     for (Car& c : mCars) {

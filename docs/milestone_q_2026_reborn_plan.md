@@ -396,11 +396,11 @@ occlusion by buildings.
   29 a store manager greets your men (a stranger's / your own), 47 / 93 a thief steals / got something, 48 an
   infiltrator hides, 51 / 52 a bomber plants a bomb / it brought the building down, 53 a businessman sits down in
   the office, 54 a bazooka shot, 55 a hurt civilian when cops come, 62 / 63 a beauty engaged / turned down, 64 a
-  bomber in a burning car.
-* **Still not raised:** 9 / 10 and 35 / 36 (the boss hierarchy's errands, 0x4a5f90 / 0x4a5ff0), 13 / 14 (your man's
-  demand before the manager answers - needs a queue so the two do not talk at once), 40 / 86 (favours: no favour
-  system in Reborn), 91 / 92 (a bouncer spots a boss / leader), 65 / 66, the news vendors 71-82 - unless a script
-  asks for them. The F5 hold-fire toggle of the function bar (per man, Character+0x191) is not in Reborn either;
+  bomber in a burning car, 91 / 92 a bouncer picks out your capo / a grown-up leader.
+* **A dialog of two:** your man's demand (13 pay up / 14 half the business) and the store manager's answer after
+  it (`World::SayAfter` waits until the first line is over).
+* **Still not raised:** 9 / 10 and 35 / 36 (the boss hierarchy's errands, 0x4a5f90 / 0x4a5ff0), 40 / 86 (favours:
+  no favour system in Reborn), 65 / 66, the news vendors 71-82 - unless a script asks for them. The F5 hold-fire toggle of the function bar (per man, Character+0x191) is not in Reborn either;
   its slot has Reborn's target button.
 
 ## Order

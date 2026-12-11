@@ -429,7 +429,7 @@ bool Economy::Agrees(Business& b, Agent& dealer, bool takeOver) {
             takeOver ? "the take-over" : "the extortion", MuscleReady(b), Respect(family));
     if (!refuses) return true;
     if (Agent* manager = mWorld->FindAgent(b.storeManagerId); manager && manager->alive)
-        mWorld->Say(*manager, takeOver ? speech::kWontSell : speech::kWontPay, family == kPlayerFamily);
+        mWorld->SayAfter(*manager, takeOver ? speech::kWontSell : speech::kWontPay, dealer, family == kPlayerFamily);
     MuscleAttack(b, dealer);
     return false;
 }

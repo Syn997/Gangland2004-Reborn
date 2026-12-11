@@ -351,13 +351,17 @@ void TacticalMode::DrawDealDialog(GameContext& ctx) {
     if (card(extortImage, 196, extort == DealState::Possible, extortCaption)) {
         GetAudio().PlaySound(kOrderSound, 0.6f);
         Agent* dealer = DealingMan(b);
+        if (dealer) mWorld.Say(*dealer, speech::kDemandPay, true);   // "I ask you kindly to pay" (13)
         if (dealer && !mEconomy.Agrees(b, *dealer, false)) {   // his muscle stands by: he refuses and they attack
             Say(TrF("The store manager of the %1 refuses - his muscle attacks!", {Tr(b.Name())}));
             mDealBusiness = -1;
             return;
         }
         mEconomy.StartExtortion(b, kPlayerFamily, 25);
-        if (const Agent* manager = mWorld.FindAgent(b.storeManagerId)) mWorld.Say(*manager, speech::kPayUp, true);
+        if (const Agent* manager = mWorld.FindAgent(b.storeManagerId)) {
+            if (dealer) mWorld.SayAfter(*manager, speech::kPayUp, *dealer, true);   // after your man's demand
+            else mWorld.Say(*manager, speech::kPayUp, true);
+        }
         Say(TrF("\"Alright, alright! 25% - you'll get it.\"  %1 pays you now", {Tr(b.Name())}));
         mDealBusiness = -1;
         return;
@@ -382,6 +386,7 @@ void TacticalMode::DrawDealDialog(GameContext& ctx) {
             return;
         }
         Agent* dealer = DealingMan(b);
+        if (dealer) mWorld.Say(*dealer, speech::kDemandHalf, true);   // "Do we have a deal?" (14)
         if (dealer && !mEconomy.Agrees(b, *dealer, true)) {   // 80 % with muscle standing by (0x495620)
             Say(TrF("The store manager of the %1 refuses - his muscle attacks!", {Tr(b.Name())}));
             mDealBusiness = -1;
@@ -390,7 +395,10 @@ void TacticalMode::DrawDealDialog(GameContext& ctx) {
         mFamily.money -= b.Cost();
         mEconomy.SetOwner(b, kPlayerFamily);
         GetAudio().PlaySound(kCollectSound, 0.6f);
-        if (const Agent* manager = mWorld.FindAgent(b.storeManagerId)) mWorld.Say(*manager, speech::kTakeHalf, true);
+        if (const Agent* manager = mWorld.FindAgent(b.storeManagerId)) {
+            if (dealer) mWorld.SayAfter(*manager, speech::kTakeHalf, *dealer, true);   // after your man's demand
+            else mWorld.Say(*manager, speech::kTakeHalf, true);
+        }
         Say(TrF("You are a partner in the %1 now (50%)", {Tr(b.Name())}));
         mDealBusiness = -1;
         return;

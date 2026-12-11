@@ -35,6 +35,8 @@
 //      47 / 93 a thief starts to steal / got something (0x4a4d95)      48  an infiltrator hides (0x48c95b)
 //      51 / 52 a bomber plants a bomb / his bomb brought the building down; 53 a businessman sits down in
 //              the office (0x4a368f); 54 a bazooka shot
+//      13 / 14 your man asks a store manager to pay / for half; the manager answers when he is done
+//      91 / 92 a bouncer picks out your capo / one of your grown-up leaders as his target
 //      55      a hurt civilian when cops come to help                  62 / 63 a beauty: engaged / turned down
 //      64      a bomber in a burning car
 //      any     a script's charactercmd.talk / character.talk(family, character, event) (0x5838a0)
@@ -63,7 +65,7 @@ inline constexpr int kChiefRefused = 18, kChiefPaid = 19, kStranger = 21, kHiBos
 inline constexpr int kBlessing = 57, kCandles = 60, kLayLow = 77, kNoSafehouse = 87, kMarryFirst = 88;
 inline constexpr int kStealing = 47, kSlipsBy = 48, kBombPlanted = 51, kBuildingDown = 52, kInOffice = 53;
 inline constexpr int kBazookaFired = 54, kStolen = 93, kCallsPolice = 55, kEngagedLine = 62, kTurnedDown = 63;
-inline constexpr int kNoAirBags = 64;
+inline constexpr int kNoAirBags = 64, kDemandPay = 13, kDemandHalf = 14, kTheirBoss = 91, kTheirLeader = 92;
 }  // namespace speech
 
 class Speech {
@@ -75,6 +77,11 @@ public:
     /// True if the type has at least one line for the event (callers keep their own sound otherwise).
     bool HasLine(const Agent& speaker, int event);
     void Reset() { mLast.clear(); mBusyUntil.clear(); }
+    /// Until when he is talking (0: not at all).
+    float BusyUntil(int speakerId) const {
+        auto it = mBusyUntil.find(speakerId);
+        return it == mBusyUntil.end() ? 0.f : it->second;
+    }
 
 private:
     struct Event {

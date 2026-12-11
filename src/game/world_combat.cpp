@@ -335,7 +335,15 @@ void World::UpdateCombat(Agent& a, float dt) {
     if (!target && (a.team == Team::Enemy || !a.IsMoving()) && ((mFrame ^ (uint32_t)a.id) & 3u) == 0 &&
         (mNoAutoAttack.empty() || AutoAttack(FamilyRelations::CombatFamily(a)))) {
         target = FindVisibleEnemy(a);
-        if (target) a.targetId = target->id;
+        if (target) {
+            a.targetId = target->id;
+            // a bouncer who picks out your capo / one of your leaders calls it (91 / 92; only bouncers have lines)
+            if (target->team == Team::Player) {
+                const std::string type = ToUpper(target->type->Id());
+                if (target->maxXp > 0) Say(a, speech::kTheirBoss, true);
+                else if (type == "LAWYER" || type == "SEDUCTRESS" || type == "FAMILYHENCHMAN") Say(a, speech::kTheirLeader, true);
+            }
+        }
     }
     if (!target) return;
 
