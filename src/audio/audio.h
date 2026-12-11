@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -84,9 +85,17 @@ public:
     void SetRain(float level);
     float RainLevel() const { return mRainTarget; }
 
+    /// Milestone Q.6 (Reborn's own; FMOD 3 had no geometry here): how much a sound at (x, z) is hidden from the
+    /// listener at (lx, lz) by buildings, 0 (free) .. 1 (behind a whole building). A hidden sound is quieter and
+    /// muffled (a low-pass). `owner` lets the one who set it take it away again (ClearOcclusion), nobody else.
+    using Occlusion = std::function<float(float x, float z, float lx, float lz)>;
+    void SetOcclusion(const void* owner, Occlusion occlusion);
+    void ClearOcclusion(const void* owner);
+
     /// What the world's sounds did (tests: the counts are kept without an audio device too).
     struct Stats {
         int played = 0, tooFar = 0, tooSoon = 0, loopsStarted = 0;
+        int muffled = 0;   // Q.6: started behind buildings (occlusion over a quarter)
     };
     const Stats& GetStats() const { return mStats; }
 
@@ -104,6 +113,8 @@ private:
         bool loop = false;
         bool placed = false;          // in the world: the gains follow the listener
         float x = 0, y = 0, z = 0, minDistance = 1.f, volume = 1.f;
+        float muffle = 0;             // Q.6: 0 .. 1, the share of the low-passed signal (behind buildings)
+        float low[4] = {0, 0, 0, 0};  // the low-pass: two stages, left and right
     };
     void Place(Voice& voice) const;   // the gains of a voice in the world, from the listener
     bool Allowed(const Clip* clip, float x, float y, float z, SoundKind kind, bool cull);
@@ -131,6 +142,8 @@ private:
     std::string mMusicPath;
     float mMusicVolume = 0.7f;
     float mSoundVolume = 1.f;
+    Occlusion mOcclusion;
+    const void* mOcclusionOwner = nullptr;
     std::vector<Voice> mVoices;
     std::unordered_map<std::string, std::unique_ptr<Clip>> mClips;   // null entry = known missing
     float mListenerX = 0, mListenerY = 0, mListenerZ = 0, mRightX = 1, mRightZ = 0;

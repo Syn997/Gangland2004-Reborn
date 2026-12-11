@@ -59,7 +59,7 @@ void App::SelectProfile(const std::string& name) {
 }
 
 void App::DrawProfileCard(const Profile* profile, int number, float x, float y, bool selected) {
-    const bool hover = mUi->Hover(x, y, kCardW, kCardH);
+    const bool hover = mUi->Pressable(x, y, kCardW, kCardH);
     const std::string frame = selected ? "profilehighlightborder.png" : hover ? "profilebordermouseover.png" : "profileborder.png";
     if (!profile) {   // the "new profile" slot
         mUi->Draw(mUi->Image(kProfileArt + frame), x, y, kCardW, kCardH, {1, 1, 1, 0.75f});
@@ -166,7 +166,7 @@ void App::DrawCreateProfile() {
     for (size_t i = 0; i < portraits.size(); ++i) {
         const float px = x + 40 + i * (size + gap), py = y + 172;
         const bool chosen = (int)i == mPortraitChoice;
-        const bool hover = mUi->Hover(px, py, size, size);
+        const bool hover = mUi->Pressable(px, py, size, size);
         mUi->Rect(px - 4, py - 4, size + 8, size + 8, chosen ? kGold : hover ? UiColor{1, 1, 1, 0.35f} : UiColor{0, 0, 0, 0.5f});
         mUi->Draw(mUi->Image(PortraitImage(portraits[i])), px, py, size, size);
         mUi->TextCentered(mUi->Font(kHeadingFont, 17), Capitalised(portraits[i]), px + size * 0.5f, py + size + 8,
@@ -242,7 +242,7 @@ void App::DrawCampaign() {
         const float cy = 142 + (float)(cardIndex++ / perRow) * (cardH + 34);
         const bool selected = m->number - 1 == mSelectedMission;
         const bool unlocked = mCampaign.Unlocked(*m, *profile);
-        const bool hover = mUi->Hover(cx, cy, cardW, cardH + 26);
+        const bool hover = mUi->Pressable(cx, cy, cardW, cardH + 26);
         mUi->Draw(mUi->Image(kMapArt + (selected || hover ? "map_back_selected.png" : "map_back.png")), cx - 6, cy - 6,
                   cardW + 12, cardH + 12);
         const UiColor tint = unlocked ? UiColor{} : UiColor{0.45f, 0.45f, 0.45f, 1};

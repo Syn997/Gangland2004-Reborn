@@ -220,6 +220,7 @@ void TacticalMode::DrawProposal(GameContext& ctx) {
     if (clicked == 0) {
         if (mFamily.money < beauty->price) {
             Say(OriginalText(text::kLowOnCash));   // the original's "low on cash" message
+            mWorld.BossSays(speech::kLowOnCash);
             return;
         }
         AcceptProposal();

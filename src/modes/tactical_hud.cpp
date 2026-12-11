@@ -249,7 +249,7 @@ void TacticalMode::DrawCharacterInfo(GameContext& ctx) {
     ui.Text(font, a->name, x + 230, y + 11, white);
     // close (profileclosewindow2.png)
     const float cx = x + w - 34, cy = y + 12;
-    const bool closeHover = ui.Hover(cx - 4, cy - 4, 24, 24);
+    const bool closeHover = ui.Pressable(cx - 4, cy - 4, 24, 24);
     ui.Draw(ui.Image("data/user_interface/preplay/profileview/profileclosewindow2.png"), cx, cy, 16, 16,
             closeHover ? UiColor{1, 1, 1, 1} : UiColor{0.8f, 0.8f, 0.8f, 1});
     if (closeHover && ui.Clicked()) mCharInfoAgent = 0;

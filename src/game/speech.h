@@ -17,6 +17,12 @@
 //      26 / 27 a store manager refuses to pay / to give half (0x4954f0 / 0x495620): his muscle attacks
 //      28      "never mind" - you leave him alone
 //      59      the priest marries you
+//  Milestone Q.6 adds (the calls of the exe's Say wrapper 0x4b00e0 and of 0x4b94f0):
+//      25      a store manager your men shoot at ("Please don't shoot me!", 0x494be6)
+//      32      a man takes your order (0x4a9304, the command handler 0x4a9250; Probability 0.2)
+//      33      ... an order to attack ("Anything for you boss...")      34  he gets a new weapon
+//      89 / 90 your boss: low on cash / no bullets left (hero types only)
+//      94      thrown out of a burning car (0x4dbc1a)                    95  out of breath (0x4acdad, 0x4ac8e0)
 // =====================================================================================================
 #pragma once
 
@@ -35,6 +41,8 @@ namespace speech {
 inline constexpr int kBossGreetsNews = 1, kBossGreets = 3, kTaunt = 5, kHit = 6, kDie = 7, kPanic = 20;
 inline constexpr int kPayUp = 23, kTakeHalf = 24, kWontPay = 26, kWontSell = 27, kNeverMind = 28, kHealed = 45;
 inline constexpr int kWedding = 59;
+inline constexpr int kDontShoot = 25, kOrderTaken = 32, kAttackOrder = 33, kNewWeapon = 34, kLowOnCash = 89;
+inline constexpr int kNoAmmo = 90, kBurning = 94, kOutOfBreath = 95;
 }  // namespace speech
 
 class Speech {

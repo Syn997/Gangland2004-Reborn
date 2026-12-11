@@ -126,7 +126,7 @@ void App::DrawMainMenu() {
     // the active player at the top right (click: change player)
     if (const Profile* profile = ActiveProfile()) {
         const float x = 760, y = 18, w = 244, h = 64;
-        const bool hover = mUi->Hover(x, y, w, h);
+        const bool hover = mUi->Pressable(x, y, w, h);
         mUi->Rect(x, y, w, h, hover ? UiColor{1, 1, 1, 0.12f} : UiColor{0, 0, 0, 0.45f});
         mUi->Draw(mUi->Image(PortraitImage(profile->portrait)), x + 6, y + 6, 52, 52);
         mUi->Text(mUi->Font(kHeadingFont, 21), profile->name, x + 68, y + 8, kGold);

@@ -24,6 +24,7 @@
 #include "render/shader.h"
 #include "ui/font_table.h"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -169,6 +170,9 @@ public:
         return !mInputBlocked && mMouseX >= x && mMouseX < x + w && mMouseY >= y && mMouseY < y + h;
     }
     bool Clicked() const { return mClicked && !mInputBlocked; }
+    /// Hover() for something pressable, with the original's button sounds (0x4407c0 / 0x4408b0): highlight.wav
+    /// when the mouse moves onto it, click.wav when it is clicked.
+    bool Pressable(float x, float y, float w, float h, bool enabled = true);
     /// While blocked, widgets ignore the mouse (screens under a confirmation box).
     void BlockInput(bool blocked) { mInputBlocked = blocked; }
 
@@ -221,6 +225,7 @@ private:
     float mMouseX = 0, mMouseY = 0;
     bool mMouseDown = false, mClicked = false;
     bool mInputBlocked = false;
+    uint32_t mHoverKey = 0, mHoverKeyBefore = 0;   // the pressable under the mouse this frame / the last one
 };
 
 }  // namespace reborn

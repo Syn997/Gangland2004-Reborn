@@ -213,6 +213,7 @@ void TacticalMode::UpdateSpecials() {
                 const int cost = a->type->Stats().bribeCost;
                 if (mFamily.money < cost) {
                     Say(OriginalText(text::kLowOnCash));
+                    mWorld.BossSays(speech::kLowOnCash);
                 } else {
                     mFamily.money -= cost;
                     civilian->bribedBy = family;

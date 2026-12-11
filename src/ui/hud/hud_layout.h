@@ -79,6 +79,8 @@ public:
     // --- mouse
     bool Hover(const HudBox& box) const;
     bool Clicked(const HudBox& box) const { return Hover(box) && mUi->Clicked(); }
+    /// Hover() with the button sounds (Ui::Pressable).
+    bool Pressable(const HudBox& box);
     /// Where the mouse is inside a box: 0..1 from its left / top edge.
     void MouseIn(const HudBox& box, float& u, float& v) const;
     /// Marks a box as HUD (clicks on it belong to the HUD). Image/Rect do this by themselves.

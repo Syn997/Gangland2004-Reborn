@@ -979,6 +979,7 @@ void TacticalMode::GiveOrder(GameContext& ctx, int windowX, int windowY, bool ru
     }
     if (clicked && Attackable(*clicked, attack) && !units.empty()) {
         for (Agent* a : units) mWorld.Attack(*a, *clicked, true);
+        mWorld.Say(*units.front(), speech::kAttackOrder);   // the one you clicked first answers (Q.6)
         StartMarch(units, clicked->id);
         mMarker = clicked->position;
         mMarkerTime = mTime;
@@ -1028,7 +1029,8 @@ void TacticalMode::GiveOrder(GameContext& ctx, int windowX, int windowY, bool ru
         // spread the group on a sunflower spiral around the target so they do not bunch up
         const float angle = i * 2.39996f, radius = i == 0 ? 0.f : 1.1f * std::sqrt((float)i);
         mWorld.MoveTo(*units[i], target + Vec3(std::cos(angle) * radius, 0, std::sin(angle) * radius), run);
-        if (!units[i]->path.empty()) ++accepted;
+        // the order taken (0x4a9304: event 32, a 20 % chance); one voice for the group, not a choir
+        if (!units[i]->path.empty() && accepted++ == 0) mWorld.Say(*units[i], speech::kOrderTaken);
     }
     StartMarch(units, 0);
     for (Car& c : mWorld.Cars())

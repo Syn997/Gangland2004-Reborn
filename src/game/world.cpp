@@ -65,10 +65,48 @@ const std::vector<std::string>& World::DefaultTrafficTypes() {
 
 // ------------------------------------------------------------------------------------------ setup
 
+World::~World() {
+    GetAudio().ClearOcclusion(this);
+}
+
 void World::Init(const Level& level) {
     Clear();
     mNav.Build(level);
     mCover.Load(level.Info().Get("maps", "seekcovermap"), level.Map().width, level.Map().height);
+
+    // Q.6: the buildings' footprints for the sounds (axis aligned, whole tiles)
+    mTilesX = level.Map().width;
+    mTilesZ = level.Map().height;
+    mBuildingTiles.assign((size_t)std::max(0, mTilesX * mTilesZ), -1);
+    const std::vector<LevelBuilding>& buildings = level.Buildings();
+    for (size_t i = 0; i < buildings.size() && i < 32767; ++i) {
+        const LevelBuilding& b = buildings[i];
+        const int x0 = (int)std::lround(b.centre.x / kTileSize - b.tilesX * 0.5f);
+        const int z0 = (int)std::lround(b.centre.z / kTileSize - b.tilesZ * 0.5f);
+        for (int z = std::max(0, z0); z < std::min(mTilesZ, z0 + b.tilesZ); ++z)
+            for (int x = std::max(0, x0); x < std::min(mTilesX, x0 + b.tilesX); ++x)
+                mBuildingTiles[(size_t)(z * mTilesX + x)] = (int16_t)i;
+    }
+    GetAudio().SetOcclusion(this, [this](float x, float z, float lx, float lz) { return SoundOcclusion(x, z, lx, lz); });
+}
+
+float World::SoundOcclusion(float x, float z, float lx, float lz) const {
+    auto buildingAt = [&](float px, float pz) -> int {
+        const int tx = (int)std::floor(px / kTileSize), tz = (int)std::floor(pz / kTileSize);
+        if (tx < 0 || tz < 0 || tx >= mTilesX || tz >= mTilesZ) return -1;
+        return mBuildingTiles[(size_t)(tz * mTilesX + tx)];
+    };
+    const int source = buildingAt(x, z), listener = buildingAt(lx, lz);
+    const float dx = lx - x, dz = lz - z, length = std::sqrt(dx * dx + dz * dz);
+    constexpr float kStep = 0.5f, kWholeBuilding = 4.f;   // metres
+    const int steps = std::min(200, (int)(length / kStep));
+    float through = 0;
+    for (int i = 1; i < steps; ++i) {
+        const float t = (float)i / (float)steps;
+        const int b = buildingAt(x + dx * t, z + dz * t);
+        if (b >= 0 && b != source && b != listener) through += length / (float)steps;
+    }
+    return std::min(1.f, through / kWholeBuilding);
 }
 
 void World::Clear() {
@@ -340,6 +378,12 @@ bool World::Say(const Agent& speaker, int event, bool forPlayer) {
     return mSpeech.Say(speaker, event, forPlayer || speaker.team == Team::Player, mListener, mClock);
 }
 
+bool World::BossSays(int event) {
+    for (const Agent& a : mAgents)
+        if (a.alive && a.team == Team::Player && !a.InVehicle() && mSpeech.HasLine(a, event)) return Say(a, event, true);
+    return false;
+}
+
 void World::Update(float dt) {
     for (BloodPool& b : mBlood) b.age += dt;
     for (Shot& s : mShots) s.age += dt;
@@ -355,8 +399,9 @@ void World::Update(float dt) {
         const Audio::Stats& st = GetAudio().GetStats();
         int nearCars = 0;
         for (const Car& c : mCars) nearCars += DistanceXZ(c.vehicle.position, mListener) < Audio::kCullDistance ? 1 : 0;
-        LogInfo("sound: %d played, %d too far, %d too soon, %d engines running (%d started), heard from %.0f,%.0f "
-                "(%d of %d cars within 20 m)", st.played, st.tooFar, st.tooSoon, GetAudio().RunningLoops(),
+        LogInfo("sound: %d played (%d behind buildings), %d too far, %d too soon, %d engines running (%d started), "
+                "heard from %.0f,%.0f (%d of %d cars within 20 m)", st.played, st.muffled, st.tooFar, st.tooSoon,
+                GetAudio().RunningLoops(),
                 st.loopsStarted, mListener.x, mListener.z, nearCars, (int)mCars.size());
     }
     DecayWanted(dt);
@@ -397,7 +442,10 @@ void World::DamageCar(Car& car, float amount, Agent* by) {
     std::vector<int> riders = car.passengers;
     Unload(car);
     for (int id : riders)
-        if (Agent* a = FindAgent(id); a && a->alive) Damage(*a, 30.f, by);   // they get out singed
+        if (Agent* a = FindAgent(id); a && a->alive) {   // they get out singed, screaming (0x4dbb00: 94)
+            Say(*a, speech::kBurning);
+            Damage(*a, 30.f, by);
+        }
     PlaySoundAt("data/sound/vehicle/fire.wav", car.vehicle.position, SoundKind::Attack, 1.f, false);
     ScareCivilians(car.vehicle.position, 20.f);
     LogInfo("car %d is on fire", car.id);
@@ -796,6 +844,7 @@ void World::UpdateStamina(Agent& a, float dt) {
         if (a.stamina <= 0) {
             a.stamina = 0;
             a.running = false;
+            Say(a, speech::kOutOfBreath);   // 0x4acdad: once, when he has to stop running
         }
     } else if (a.stamina < 1.f) {
         a.stamina = std::min(1.f, a.stamina + dt * levels::StaminaIncrease(a) * (moving ? 0.5f : 1.f));

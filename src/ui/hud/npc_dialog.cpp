@@ -66,7 +66,7 @@ int DrawNpcDialog(HudLayout& layout, const NpcDialog& dialog) {
     int clicked = -1;
     for (size_t i = 0; i < dialog.buttons.size() && i < 2; ++i) {
         const HudBox b = inside(kButtonX[i], kButtonY, kButtonW, kButtonH);
-        const bool hover = layout.Hover(b);
+        const bool hover = layout.Pressable(b);
         layout.Image(kButton, b, hover ? UiColor{0.75f, 1, 0.7f, 1} : UiColor{0.5f, 1, 0.45f, 1});
         layout.Text(buttons, dialog.buttons[i],
                     inside(kButtonX[i] + kButtonW * 0.5f, kButtonY + (kButtonH - buttons.size) * 0.5f, 0, 0),

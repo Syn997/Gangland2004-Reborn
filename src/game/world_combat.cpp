@@ -394,6 +394,7 @@ void World::UpdateCombat(Agent& a, float dt) {
     if (a.weapon->magazine > 0 && a.ammo <= 0) {
         const int rounds = onReload ? std::clamp(onReload(a, *a.weapon), 0, a.weapon->magazine) : a.weapon->magazine;
         if (rounds <= 0) {   // nothing left in the family's stock: stop fighting
+            if (!a.outOfAmmo && a.team == Team::Player) BossSays(speech::kNoAmmo);
             a.outOfAmmo = true;
             a.targetId = 0;
             a.orderedAttack = false;
@@ -696,7 +697,9 @@ void World::Damage(Agent& victim, float amount, Agent* attacker) {
     if (attacker && victim.team == Team::Civilian && !victim.Muscle())
         ReportCrime(*attacker, victim, victim.police && victim.health > 0 ? 0.f : kWantedHurtCivilian, true);
     if (victim.health <= 0) Kill(victim, attacker);
-    else Say(victim, speech::kHit);
+    // a store manager shot at by your men begs (0x494be6); everybody else cries out
+    else if (!(attacker && attacker->team == Team::Player && Say(victim, speech::kDontShoot, true)))
+        Say(victim, speech::kHit);
 }
 
 void World::AddXp(Agent& agent, float amount) {

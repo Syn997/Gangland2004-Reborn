@@ -1,6 +1,7 @@
 // ui/ui.cpp - see ui.h
 #include "ui/ui.h"
 
+#include "audio/audio.h"
 #include "core/localization.h"
 #include "core/log.h"
 #include "core/vfs.h"
@@ -493,6 +494,8 @@ void Ui::Begin(int drawableWidth, int drawableHeight, const UiInput& input) {
     mMouseDown = input.mouseDown;
     mClicked = input.clicked;
     mInputBlocked = false;
+    mHoverKeyBefore = mHoverKey;
+    mHoverKey = 0;
 
     glViewport(0, 0, drawableWidth, drawableHeight);
     glDisable(GL_DEPTH_TEST);
@@ -648,8 +651,22 @@ void Ui::DrawCursor() {
 
 // ----------------------------------------------------------------------------------------- widgets
 
+bool Ui::Pressable(float x, float y, float w, float h, bool enabled) {
+    if (!enabled || !Hover(x, y, w, h)) return false;
+    // the same rectangle in two frames is the same pressable (immediate mode widgets have no identity)
+    uint32_t key = 2166136261u;
+    for (float v : {x, y, w, h}) key = (key ^ (uint32_t)(int)std::lround(v * 4.f)) * 16777619u;
+    key |= 1u;
+    if (mHoverKey == 0) {
+        mHoverKey = key;
+        if (key != mHoverKeyBefore) GetAudio().PlaySound("data/sound/ui/highlight.wav", 0.7f);
+    }
+    if (mClicked) GetAudio().PlaySound("data/sound/ui/click.wav", 0.8f);
+    return true;
+}
+
 bool Ui::Button(const std::string& label, float x, float y, float w, float h, bool enabled) {
-    const bool hover = enabled && Hover(x, y, w, h);
+    const bool hover = Pressable(x, y, w, h, enabled);
     const std::string& art = !hover ? mTheme.buttonNormal : mMouseDown ? mTheme.buttonPressed : mTheme.buttonHover;
     Draw(Image(art), x, y, w, h, enabled ? UiColor{} : UiColor{1, 1, 1, 0.45f});
 
@@ -664,7 +681,7 @@ bool Ui::Button(const std::string& label, float x, float y, float w, float h, bo
 }
 
 bool Ui::ListItem(const std::string& label, float x, float y, float w, float h, bool selected) {
-    const bool hover = Hover(x, y, w, h);
+    const bool hover = Pressable(x, y, w, h);
     if (selected) Rect(x, y, w, h, {0.55f, 0.12f, 0.05f, 0.75f});
     else if (hover) Rect(x, y, w, h, {1, 1, 1, 0.08f});
     if (const UiFont* font = Font(mTheme.widgetFont, mTheme.widgetFontSize)) {
@@ -676,7 +693,7 @@ bool Ui::ListItem(const std::string& label, float x, float y, float w, float h, 
 
 int Ui::Selector(const std::string& label, const std::string& value, float x, float y, float w, float h,
                  bool enabled) {
-    const bool hover = enabled && Hover(x, y, w, h);
+    const bool hover = Pressable(x, y, w, h, enabled);
     Rect(x, y, w, h, hover ? UiColor{1, 1, 1, 0.09f} : UiColor{0, 0, 0, 0.35f});
     const UiFont* font = Font(mTheme.widgetFont, mTheme.widgetFontSize);
     const float textY = y + (h - (font ? font->size : 0) * 1.15f) * 0.5f;

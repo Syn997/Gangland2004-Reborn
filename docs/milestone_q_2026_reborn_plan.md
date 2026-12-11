@@ -357,6 +357,28 @@ chapter 1, all 13 scenarios at each size without errors):
 Car engines, doors, explosions' own sounds, the remaining speech situations, 3D positional mixing with distance and
 occlusion by buildings.
 
+**Q.6 done (2026-12-11):**
+
+* **Already there:** the engines per vehicle class (0x4dfc40: towncar, hummer, viper, chrysler, truck, police, the
+  rest the mini), crashes, burning and exploding cars, bombs, grenades, the bazooka, ricochets, the weapons' own
+  [Sound] files, death cries, the scripts' `sound.playuisound`. The original's other samples are not played by it
+  either (car_horn, lock_pick, bell; alarm.wav only sounds when a mission script fails).
+* **Menu buttons:** the original's image buttons play `ui/highlight.wav` when the mouse moves onto them (0x4407c0) and
+  `ui/click.wav` when clicked (0x4408b0); Reborn's menus were silent. `Ui::Pressable` does both for the buttons, list
+  rows, selectors and the screens' own buttons (main menu, skirmish, profiles, deals, shop, the story's START).
+* **Doors** play as the door kind (0, 0x578b28), not as an attack.
+* **Speech:** the calls of the exe's Say wrapper 0x4b00e0 were listed (40 places). New in Reborn: 32 a man takes a
+  move order (20 %, one voice per group), 33 an attack order, 34 a bought weapon, 95 out of breath (0x4acdad), 94
+  thrown out of a burning car (0x4dbc1a), 25 a store manager shot at by your men (0x494be6), 89 / 90 the boss: low on
+  cash / no bullets left. Still open: 11 / 12 / 77 (the boss's "to the mattresses", "shoot to kill", "lay low"), 21,
+  37 / 38, 40, 41-44 (spotting a mole, ninja, bomber, thief), 57, 60 and the family talk (9 / 10, 15, 17-19, 35 /
+  36, 87 / 88) - their triggers need more of the exe read.
+* **Occlusion (Reborn's own; FMOD 3 had no geometry here):** World keeps the building on each 5 m tile; a sound with
+  other buildings between it and the listener (the camera's ground point) is up to half as loud and low-passed (two
+  one-pole stages near 800 Hz), full at 4 m of building. A sound in the building the camera looks at is not muffled.
+  The minute's sound log counts them ("behind buildings": about one in six in chapter 1's town).
+* Regression as before, without errors.
+
 ## Order
 
 Q.0 harness → Q.1 bugs → Q.2 Classic → Q.3 Modern → Q.5 interface (with ultrawide) → Q.4 motion → Q.6 sound.

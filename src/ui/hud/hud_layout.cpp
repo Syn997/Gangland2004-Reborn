@@ -245,6 +245,11 @@ float HudLayout::TextBox(const FontSpec& font, const std::string& text, const Hu
     return lineHeight * (float)lines.size();
 }
 
+bool HudLayout::Pressable(const HudBox& box) {
+    const CanvasRect r = ToCanvas(box);
+    return mUi->Pressable(r.x, r.y, r.w, r.h);
+}
+
 bool HudLayout::Hover(const HudBox& box) const {
     const CanvasRect r = ToCanvas(box);
     return mUi->Hover(r.x, r.y, r.w, r.h);

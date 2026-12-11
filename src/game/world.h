@@ -240,8 +240,15 @@ public:
     static const std::vector<std::string>& DefaultCivilianTypes();
     static const std::vector<std::string>& DefaultTrafficTypes();
 
+    World() = default;
+    World(const World&) = delete;
+    World& operator=(const World&) = delete;
+    ~World();
     void Init(const Level& level);
     void Clear();
+    /// Q.6: how much of the way from a sound at (x, z) to the listener at (lx, lz) runs through buildings other
+    /// than the ones the two stand in, 0 .. 1 (a whole building's depth, 4 m and more). Audio's occlusion.
+    float SoundOcclusion(float x, float z, float lx, float lz) const;
 
     /// Spawned objects keep their address until Clear() (stored in deques).
     Agent* Spawn(const std::string& characterType, Team team, const Vec3& position, float yaw = 0);
@@ -253,6 +260,9 @@ public:
 
     // --- speech (game/speech.h): the man says the original's line for the situation, if his type has one
     bool Say(const Agent& speaker, int event, bool forPlayer = false);
+    /// The boss speaks for the family (events only hero types have lines for, 89 / 90): the first of your men
+    /// with a line for it.
+    bool BossSays(int event);
     /// Where the camera looks (and its yaw): the sounds are heard from here (audio/audio.h, the original's FMOD
     /// listener), the voices and noises further away are quieter or not started at all.
     void SetListener(const Vec3& position, float yaw);
@@ -571,6 +581,8 @@ private:
     std::unordered_map<int, float> mWanted;   // family -> wanted level
     Speech mSpeech;
     Vec3 mListener;
+    std::vector<int16_t> mBuildingTiles;   // Q.6: per 5 m tile, the building on it (-1: none)
+    int mTilesX = 0, mTilesZ = 0;
     float mClock = 0;                         // seconds since Init (speech intervals)
     SpatialGrid mGrid;
     struct Seat {

@@ -48,7 +48,7 @@ int BossIndex(const std::string& portrait) {
 
 /// A row "<  value  >" over its whole width: -1 / +1 when the left / right half was clicked.
 int Cycler(Ui& ui, const std::string& value, float x, float y, float w, float h) {
-    const bool hover = ui.Hover(x, y, w, h);
+    const bool hover = ui.Pressable(x, y, w, h);
     ui.Rect(x, y, w, h, hover ? UiColor{1, 1, 1, 0.09f} : UiColor{0, 0, 0, 0.35f});
     const float aw = h * 0.42f;
     const bool left = hover && ui.MouseX() < x + w * 0.5f;
@@ -152,8 +152,8 @@ void App::DrawSkirmish() {
     if (const UiImage* picture = map.image.empty() ? nullptr : mUi->Image(map.image))
         mUi->Draw(picture, picX, picY, picW, picH);
     const float arrowY = picY + picH * 0.5f - 24;
-    if (mUi->Hover(mx + 2, arrowY, 22, 48) && mUi->Clicked()) mSkirmishMap = (mSkirmishMap + mapCount - 1) % mapCount;
-    if (mUi->Hover(mx + mw - 24, arrowY, 22, 48) && mUi->Clicked()) mSkirmishMap = (mSkirmishMap + 1) % mapCount;
+    if (mUi->Pressable(mx + 2, arrowY, 22, 48) && mUi->Clicked()) mSkirmishMap = (mSkirmishMap + mapCount - 1) % mapCount;
+    if (mUi->Pressable(mx + mw - 24, arrowY, 22, 48) && mUi->Clicked()) mSkirmishMap = (mSkirmishMap + 1) % mapCount;
     mUi->Draw(mUi->Image(kMapArt + "arrow-left.png"), mx + 2, arrowY, 22, 48);
     mUi->Draw(mUi->Image(kMapArt + "arrow-right.png"), mx + mw - 24, arrowY, 22, 48);
     const float tx = mx + 22, tw = mw - 44;
@@ -167,7 +167,7 @@ void App::DrawSkirmish() {
     const float tabW = (mw - 24) / 4.f;
     for (int t = 0; t < 4; ++t) {
         const float bx = mx + 12 + t * tabW;
-        const bool on = mFameTab == t, hover = mUi->Hover(bx, ty, tabW - 4, 24);
+        const bool on = mFameTab == t, hover = mUi->Pressable(bx, ty, tabW - 4, 24);
         mUi->Rect(bx, ty, tabW - 4, 24, on ? UiColor{1, 0.82f, 0.3f, 0.25f} : hover ? UiColor{1, 1, 1, 0.1f} : UiColor{0, 0, 0, 0.4f});
         const std::string label = OriginalText(text::kFameTabs[t]);
         const float scale = std::min(1.f, (tabW - 12) / std::max(1.f, mUi->TextWidthRaw(small, label)));

@@ -70,7 +70,7 @@ bool DrawSplashScreen(Ui& ui, const SplashScreen& splash) {
         ui.TextCentered(statusFont, Tr("LOADING..."), bx + bw * 0.5f, by + 5 * kToCanvas, kStartColour, statusScale);
         return false;
     }
-    const bool hover = ui.Hover(bx, by, bw, bh);
+    const bool hover = ui.Pressable(bx, by, bw, bh);
     ui.Draw(ui.Image(hover ? "data/user_interface/preplay/main_button_over.png"
                            : "data/user_interface/preplay/main_button_normal.png"),
             bx, by, bw, bh);

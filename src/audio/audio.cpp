@@ -266,11 +266,27 @@ void Audio::SetListener(float x, float y, float z, float yaw) {
     if (mDevice) SDL_UnlockAudioDevice(mDevice);
 }
 
+void Audio::SetOcclusion(const void* owner, Occlusion occlusion) {
+    if (mDevice) SDL_LockAudioDevice(mDevice);
+    mOcclusion = std::move(occlusion);
+    mOcclusionOwner = owner;
+    if (mDevice) SDL_UnlockAudioDevice(mDevice);
+}
+
+void Audio::ClearOcclusion(const void* owner) {
+    if (owner != mOcclusionOwner) return;
+    SetOcclusion(nullptr, nullptr);
+}
+
 void Audio::Place(Voice& v) const {
     const float dx = v.x - mListenerX, dy = v.y - mListenerY, dz = v.z - mListenerZ;
     const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
     // FMOD 3's rolloff: full volume inside the minimum distance, then minimum / distance
-    const float gain = v.volume * mSoundVolume * std::min(1.f, v.minDistance / std::max(distance, 1e-3f));
+    float gain = v.volume * mSoundVolume * std::min(1.f, v.minDistance / std::max(distance, 1e-3f));
+    // Q.6: behind buildings a sound is half as loud and muffled
+    const float hidden = mOcclusion ? std::clamp(mOcclusion(v.x, v.z, mListenerX, mListenerZ), 0.f, 1.f) : 0.f;
+    gain *= 1.f - 0.5f * hidden;
+    v.muffle = hidden;
     const float pan = distance > 1e-3f ? std::clamp((dx * mRightX + dz * mRightZ) / distance, -1.f, 1.f) : 0.f;
     v.gainLeft = gain * std::sqrt(0.5f * (1 - pan));
     v.gainRight = gain * std::sqrt(0.5f * (1 + pan));
@@ -302,6 +318,7 @@ bool Audio::PlaySoundAt(const std::string& path, float x, float y, float z, Soun
     const Clip* clip = LoadClip(path);
     if (!clip || !Allowed(clip, x, y, z, kind, cull)) return false;
     ++mStats.played;
+    if (mOcclusion && mOcclusion(x, z, mListenerX, mListenerZ) > 0.25f) ++mStats.muffled;
     if (!mDevice) return true;
     Voice voice{clip, 0, 0, 0};
     voice.placed = true;
@@ -417,7 +434,7 @@ void Audio::Mix(float* out, int frames) {
         const std::vector<float>& s = v.clip->samples;
         const size_t clipFrames = s.size() / 2;
         if (clipFrames == 0) continue;
-        if (v.step == 1.f && !v.loop) {   // the common case: one sample per frame
+        if (v.step == 1.f && !v.loop && v.muffle <= 0) {   // the common case: one sample per frame
             size_t p = (size_t)v.position;
             for (int i = 0; i < frames && p < clipFrames; ++i, ++p) {
                 out[i * 2] += s[p * 2] * v.gainLeft;
@@ -426,15 +443,27 @@ void Audio::Mix(float* out, int frames) {
             v.position = (double)p;
             continue;
         }
-        for (int i = 0; i < frames; ++i) {   // pitched or looping: linear interpolation
+        // a low-pass near 800 Hz (two one-pole stages at 44.1 kHz) for a sound behind buildings
+        constexpr float kLowPass = 0.107f;
+        for (int i = 0; i < frames; ++i) {   // pitched, looping or muffled: linear interpolation
             if (v.position >= (double)clipFrames) {
                 if (!v.loop) break;
                 v.position -= (double)clipFrames;
             }
             const size_t a = (size_t)v.position, b = a + 1 < clipFrames ? a + 1 : (v.loop ? 0 : a);
             const float t = (float)(v.position - (double)a);
-            out[i * 2] += (s[a * 2] + (s[b * 2] - s[a * 2]) * t) * v.gainLeft;
-            out[i * 2 + 1] += (s[a * 2 + 1] + (s[b * 2 + 1] - s[a * 2 + 1]) * t) * v.gainRight;
+            float left = s[a * 2] + (s[b * 2] - s[a * 2]) * t;
+            float right = s[a * 2 + 1] + (s[b * 2 + 1] - s[a * 2 + 1]) * t;
+            if (v.muffle > 0) {
+                v.low[0] += (left - v.low[0]) * kLowPass;
+                v.low[1] += (v.low[0] - v.low[1]) * kLowPass;
+                v.low[2] += (right - v.low[2]) * kLowPass;
+                v.low[3] += (v.low[2] - v.low[3]) * kLowPass;
+                left += (v.low[1] - left) * v.muffle;
+                right += (v.low[3] - right) * v.muffle;
+            }
+            out[i * 2] += left * v.gainLeft;
+            out[i * 2 + 1] += right * v.gainRight;
             v.position += v.step;
         }
     }

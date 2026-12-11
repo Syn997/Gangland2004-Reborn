@@ -261,7 +261,7 @@ void TacticalMode::DrawBusinessPanel(GameContext& ctx) {
             const std::string icon = Hud::CharacterIcon(type);
             const float ix = x + 168 + 34.f * (float)i, iy = row;
             const bool on = own.RecruitOn(recruitTypes[i]);
-            const bool hover = ui.Hover(ix, iy, 30, 30);
+            const bool hover = ui.Pressable(ix, iy, 30, 30);
             if (!icon.empty()) ui.Draw(ui.Image(icon), ix, iy, 30, 30, on ? UiColor{1, 1, 1, 1} : UiColor{0.55f, 0.55f, 0.55f, 1});
             else ui.Rect(ix, iy, 30, 30, {0.05f, 0.12f, 0.2f, 1});
             if (!on) ui.Draw(ui.Image("data/user_interface/functionbar/overlays/disabled.png"), ix, iy, 30, 30);
@@ -288,7 +288,7 @@ void TacticalMode::DrawBusinessPanel(GameContext& ctx) {
     ui.Text(small, hint, x + 16, y + h - 30, {0.85f, 0.85f, 0.85f, 0.8f});
     // close (x) in the corner
     const float cx = x + w - 30, cy = y + 8;
-    const bool hover = ui.Hover(cx, cy, 22, 22);
+    const bool hover = ui.Pressable(cx, cy, 22, 22);
     ui.TextCentered(ui.Font("impact", 21), "X", cx + 11, cy, hover ? gold : value);
     if (hover && ui.Clicked()) mInfoBusiness = -1;
 }
@@ -325,7 +325,7 @@ void TacticalMode::DrawDealDialog(GameContext& ctx) {
     const std::string folder = "data/user_interface/dialogs/";
     auto card = [&](const char* image, float cardX, bool enabled, const std::string& caption) {
         const float cx = px(cardX), cy = py(20), cw = 146 * scale, ch = 186 * scale;
-        const bool hover = enabled && ui.Hover(cx, cy, cw, ch);
+        const bool hover = ui.Pressable(cx, cy, cw, ch, enabled);
         const float shade = enabled ? (hover ? 1.f : 0.88f) : 0.45f;
         ui.Draw(ui.Image(folder + image), cx, cy, cw, ch, {shade, shade, shade, 1}, 0, 0, 148.f / 256.f, 188.f / 256.f);
         if (!caption.empty()) {
@@ -395,7 +395,7 @@ void TacticalMode::DrawDealDialog(GameContext& ctx) {
     }
     // "Never mind, I'm leaving!"
     const float bx = px(231), by = py(214), bw = 216 * scale, bh = 26 * scale;
-    const bool hover = ui.Hover(bx, by, bw, bh);
+    const bool hover = ui.Pressable(bx, by, bw, bh);
     ui.TextCentered(ui.Font(GetFontTable().Get("NPCDialog", "Buttons")), "Never mind, I'm leaving!", bx + bw * 0.5f, by + 5 * scale,
                     hover ? UiColor{1, 0.9f, 0.5f, 1} : UiColor{1, 1, 1, 1}, ts);
     if (hover && ui.Clicked()) {
@@ -754,7 +754,7 @@ void TacticalMode::DrawWeaponShop(GameContext& ctx) {
         const int index = mShopPage * perPage + i;
         if (index >= (int)offers.size()) break;
         const float cx = px(24 + i * 158.f), cy = py(256), cw = 154 * scale, ch = 154 * scale;
-        const bool hover = ui.Hover(cx, cy, cw, ch);
+        const bool hover = ui.Pressable(cx, cy, cw, ch);
         if (index == mShopSelected) ui.Draw(ui.Image(kShopMarker), cx, cy, cw, ch, {1, 0.85f, 0.35f, 1}, 0, 0, 156.f / 256.f, 156.f / 256.f);
         const WeaponDef& offer = *offers[(size_t)index];
         mShopModels[(size_t)i] = !offer.displayModel.empty() ? offer.displayModel : offer.model;
@@ -781,10 +781,13 @@ void TacticalMode::DrawWeaponShop(GameContext& ctx) {
     }
     if (ui.Button("BUY", px(140), by, 130, 36, selected && buyers > 0 && mFamily.money >= price)) {
         // every man of the type who can take it gets it (0x408490), each paying the difference
+        bool thanked = false;
         for (Agent* a : men)
             if (a->type == type && upgrades::CanUpgrade(*a, *selected)) {
                 mFamily.money -= upgrades::Price(*a, *selected);
                 mWorld.GiveWeapon(*a, selected->id);
+                if (!thanked) mWorld.Say(*a, speech::kNewWeapon);   // one of them is pleased
+                thanked = true;
             }
         GetAudio().PlaySound(kCollectSound, 0.6f);
         LogInfo("shop: %d x %s bought %s for $%d", buyers, mShopType.c_str(), selected->id.c_str(), price);
