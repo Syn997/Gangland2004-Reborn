@@ -1,7 +1,7 @@
 // ui/hud/minimap.cpp - see minimap.h
 #include "ui/hud/minimap.h"
 
-#include "render/backend/gl/gl_api.h"
+#include "render/gpu.h"
 #include "ui/ui.h"
 
 #include <algorithm>
@@ -24,10 +24,7 @@ float Smooth(float edge0, float edge1, float x) {
 }  // namespace
 
 Minimap::~Minimap() {
-    if (mTexture) {
-        GLuint texture = mTexture;
-        glDeleteTextures(1, &texture);
-    }
+    gpu::DeleteTexture(mTexture);
 }
 
 void Minimap::LoadArt() {
@@ -251,19 +248,8 @@ void Minimap::Compose(const Vec3& centre, float yaw, const std::vector<Dot>& dot
     Stamp(mRim, 0, 0, mRim.w, mRim.h, 0, 0, yaw);
     Stamp(mGlass, 0, 0, mGlass.w, mGlass.h, 0, 0);
 
-    if (!mTexture) {
-        GLuint texture;
-        glGenTextures(1, &texture);
-        mTexture = texture;
-        glBindTexture(GL_TEXTURE_2D, texture);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    }
-    glBindTexture(GL_TEXTURE_2D, mTexture);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, kSize, kSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, mPicture.data());
+    if (!mTexture) mTexture = gpu::CreateTexture(gpu::PixelFormat::Rgba8, kSize, kSize, mPicture.data());
+    else gpu::UpdateTexture(mTexture, gpu::PixelFormat::Rgba8, kSize, kSize, mPicture.data());
 }
 
 }  // namespace reborn

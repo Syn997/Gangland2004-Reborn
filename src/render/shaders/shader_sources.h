@@ -57,5 +57,8 @@ extern const char* const kFsrRcasFragment;
 // Milestone G.10: rain streaks and splashes, made in the vertex shader from the drop's number (no vertex data).
 extern const char* const kRainVertex;
 extern const char* const kRainFragment;
+// The 2D layer (render/ui_batch.h): textured, coloured triangles in window pixels.
+extern const char* const kUiVertex;
+extern const char* const kUiFragment;
 
 }  // namespace reborn::shaders

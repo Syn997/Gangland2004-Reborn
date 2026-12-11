@@ -7,7 +7,7 @@
 #include "core/vfs.h"
 #include "formats/mmo_model.h"
 #include "formats/vta_animation.h"
-#include "render/backend/gl/gl_api.h"
+#include "render/gpu.h"
 #include "render/assets/texture_cache.h"
 
 #include <algorithm>
@@ -240,11 +240,7 @@ void CharacterLibrary::Clear() {
 // ------------------------------------------------------------------------------------------- type
 
 CharacterType::~CharacterType() {
-    if (mMesh.frameTexture) glDeleteTextures(1, &mMesh.frameTexture);
-    if (mMesh.frameBuffer) glDeleteBuffers(1, &mMesh.frameBuffer);   // all animations share it
-    if (mMesh.uvBuffer) glDeleteBuffers(1, &mMesh.uvBuffer);
-    if (mMesh.indexBuffer) glDeleteBuffers(1, &mMesh.indexBuffer);
-    if (mMesh.vao) glDeleteVertexArrays(1, &mMesh.vao);
+    gpu::ReleaseMorphMesh(mMesh);
 }
 
 const CharacterAnimation* CharacterType::Animation(const std::string& state) const {
@@ -357,17 +353,7 @@ bool CharacterType::Load(const std::string& id, const std::string& displayName, 
         uvs[i * 2] = rest.vertices[i].uv[0];
         uvs[i * 2 + 1] = rest.vertices[i].uv[1];
     }
-    glGenVertexArrays(1, &mMesh.vao);
-    glBindVertexArray(mMesh.vao);
-    glGenBuffers(1, &mMesh.uvBuffer);
-    glBindBuffer(GL_ARRAY_BUFFER, mMesh.uvBuffer);
-    glBufferData(GL_ARRAY_BUFFER, uvs.size() * sizeof(float), uvs.data(), GL_STATIC_DRAW);
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (const void*)0);
-    glGenBuffers(1, &mMesh.indexBuffer);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mMesh.indexBuffer);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(uint32_t), indices.data(), GL_STATIC_DRAW);
-    glBindVertexArray(0);
+    gpu::UploadMorphMesh(mMesh, uvs, indices);
 
     FindSockets(mmo);
     mDefaultWeapon = ToUpper(Trim(ini.Get("general", "weaponfire")));
@@ -441,24 +427,11 @@ bool CharacterType::LoadAnimations(const IniFile& ini, const std::string& animPa
         mAnimations[s.name] = std::move(anim);
     }
     if (allFrames.empty()) return false;
-    glGenBuffers(1, &mMesh.frameBuffer);
-    glBindBuffer(GL_ARRAY_BUFFER, mMesh.frameBuffer);
-    glBufferData(GL_ARRAY_BUFFER, allFrames.size() * sizeof(float), allFrames.data(), GL_STATIC_DRAW);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    const bool batched = gpu::UploadMorphFrames(mMesh, allFrames);
     for (auto& entry : mAnimations) entry.second.gpu.frameBuffer = mMesh.frameBuffer;
-    // the same floats as a texture buffer for instanced drawing, if the driver takes that many (OpenGL 3.3
-    // only promises 65536 texels; desktop drivers take 2^27 and more)
-    GLint maxTexels = 0;
-    glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &maxTexels);
-    if ((double)allFrames.size() <= (double)maxTexels) {
-        glGenTextures(1, &mMesh.frameTexture);
-        glBindTexture(GL_TEXTURE_BUFFER, mMesh.frameTexture);
-        glTexBuffer(GL_TEXTURE_BUFFER, GL_R32F, mMesh.frameBuffer);
-        glBindTexture(GL_TEXTURE_BUFFER, 0);
-    } else {
-        LogWarn("character %s: %zu animation floats exceed the driver's texture buffers (%d), drawn one by one",
-                mId.c_str(), allFrames.size(), maxTexels);
-    }
+    if (!batched)
+        LogWarn("character %s: %zu animation floats exceed the driver's texture buffers, drawn one by one",
+                mId.c_str(), allFrames.size());
     return !mAnimations.empty();
 }
 

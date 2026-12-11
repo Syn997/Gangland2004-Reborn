@@ -9,7 +9,7 @@
 #include "core/strings.h"
 #include "core/vfs.h"
 #include "game/characters/character_library.h"
-#include "render/backend/gl/gl_api.h"
+#include "render/gpu.h"
 #include "render/scene/lighting.h"
 
 #include <algorithm>
@@ -72,8 +72,7 @@ bool App::CreateWindowAndContext() {
         return false;
     }
     mGlVersion = GlVersion();
-    LogInfo("OpenGL: %s / %s (%d.%d)", (const char*)glGetString(GL_VERSION), (const char*)glGetString(GL_RENDERER),
-            mGlVersion / 10, mGlVersion % 10);
+    LogInfo("%s (%d.%d)", gpu::Describe().c_str(), mGlVersion / 10, mGlVersion % 10);
     return true;
 }
 
@@ -831,8 +830,7 @@ void App::Frame(float dt, bool draw) {
     }
 
     // --- draw the world
-    glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    gpu::ClearFrame();
     if (WorldVisible()) {
         UpdateBuildingViews();
         Lighting light = ComputeLighting(mLevel.DaylightAt(mClock.hour, mClock.day), mClock.hour);
@@ -840,7 +838,7 @@ void App::Frame(float dt, bool draw) {
         const Uint64 start = SDL_GetPerformanceCounter();
         mRenderer->Draw(mCamera, drawableW, drawableH, mRenderSettings, light);
         if (mSettings.showFps || mOptions.AutomatedTest()) {   // measured: wait for the GPU
-            glFinish();
+            gpu::WaitIdle();
             mDrawMs = 1000.f * (float)(SDL_GetPerformanceCounter() - start) / (float)SDL_GetPerformanceFrequency();
             if (mOptions.AutomatedTest() && mScreen == Screen::InGame) mDrawTimes.push_back(mDrawMs);
         }
@@ -930,13 +928,11 @@ void App::UpdateAutoRenderScale(float dt, int drawableW, int drawableH) {
 void App::SaveScreenshot(const std::string& path) {
     int w, h;
     SDL_GL_GetDrawableSize(mWindow, &w, &h);
-    std::vector<uint8_t> pixels((size_t)w * h * 4);
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    std::vector<uint8_t> pixels;
+    gpu::ReadFrame(w, h, pixels);
     SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ABGR8888);
-    for (int y = 0; y < h; ++y)   // OpenGL rows start at the bottom
-        std::memcpy((uint8_t*)surface->pixels + (size_t)y * surface->pitch, &pixels[(size_t)(h - 1 - y) * w * 4],
-                    (size_t)w * 4);
+    for (int y = 0; y < h; ++y)
+        std::memcpy((uint8_t*)surface->pixels + (size_t)y * surface->pitch, &pixels[(size_t)y * w * 4], (size_t)w * 4);
     SDL_SaveBMP(surface, path.c_str());
     SDL_FreeSurface(surface);
     LogInfo("screenshot: %s", path.c_str());

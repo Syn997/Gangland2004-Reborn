@@ -12,7 +12,7 @@
 #include "core/localization.h"
 #include "core/log.h"
 #include "core/strings.h"
-#include "render/backend/gl/gl_api.h"
+#include "render/gpu.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -72,22 +72,19 @@ void App::CaptureThumbnail() {
     // the middle 16:9 part of the frame, box-filtered down to 320 x 180
     int w, h;
     SDL_GL_GetDrawableSize(mWindow, &w, &h);
-    std::vector<uint8_t> pixels((size_t)w * h * 4);
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    std::vector<uint8_t> pixels;
+    gpu::ReadFrame(w, h, pixels);
     int cropW = w, cropH = w * 9 / 16;
     if (cropH > h) {
         cropH = h;
         cropW = h * 16 / 9;
     }
-    const int left = (w - cropW) / 2, bottom = (h - cropH) / 2;
+    const int left = (w - cropW) / 2, top = (h - cropH) / 2;
     mThumbnail.assign((size_t)kThumbnailWidth * kThumbnailHeight * 3, 0);
     for (int ty = 0; ty < kThumbnailHeight; ++ty)
         for (int tx = 0; tx < kThumbnailWidth; ++tx) {
             const int x0 = left + tx * cropW / kThumbnailWidth, x1 = left + (tx + 1) * cropW / kThumbnailWidth;
-            // OpenGL rows start at the bottom
-            const int y0 = bottom + (kThumbnailHeight - 1 - ty) * cropH / kThumbnailHeight;
-            const int y1 = bottom + (kThumbnailHeight - ty) * cropH / kThumbnailHeight;
+            const int y0 = top + ty * cropH / kThumbnailHeight, y1 = top + (ty + 1) * cropH / kThumbnailHeight;
             int sum[3] = {0, 0, 0}, count = 0;
             for (int y = y0; y < std::max(y1, y0 + 1); ++y)
                 for (int x = x0; x < std::max(x1, x0 + 1); ++x) {

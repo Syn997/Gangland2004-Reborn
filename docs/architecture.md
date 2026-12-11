@@ -17,7 +17,7 @@
            game/           the city, its people, families, economy and campaign
              │
    ┌─────────┼──────────┬──────────┬──────────┐
- render/    ui/       audio/    script/      (independent of each other, except ui uses render's GL loader)
+ render/    ui/       audio/    script/      (independent of each other, except ui draws through render/ui_batch.h)
    │         │          │          │
    └─────────┴────┬─────┴──────────┘
                formats/        pure decoders: bytes in, structs out
@@ -27,7 +27,8 @@
                third_party/    SDL2, Lua 5.0, stb
 ```
 
-Every module has subfolders by topic; includes always name the full path from `src/` (`#include "game/world/world.h"`).
+Only `render/` talks to the graphics API: the game, the interface and the app use `render/gpu.h`, `render/ui_batch.h`
+and the `Renderer` (only the window's OpenGL context is still made in `app/app.cpp`). Every module has subfolders by topic; includes always name the full path from `src/` (`#include "game/world/world.h"`).
 CMake picks up every `.cpp` / `.h` below a module's folder.
 
 | Folder | Files | Responsibility |
@@ -41,7 +42,10 @@ CMake picks up every `.cpp` / `.h` below a module's folder.
 | | `math_types`, `strings`, `random`, `log`, `frame_probe` | basics |
 | `formats/` | `mmo_model`, `dds_image`, `fmp_map`, `vta_animation`, `mmf_font` | one decoder per file format, no GL, no engine state |
 | `render/` | `renderer` | shadow map + opaque, water, alpha and additive passes, the modern looks' lights |
+| | `gpu` | all the rest of the engine may ask of the graphics card: textures, the frame (clear, read back), character meshes |
+| | `ui_batch` | the 2D layer's textured triangles |
 | `render/backend/gl/` | `gl_api`, `shader` | OpenGL functions loaded at run time through SDL; GLSL programs |
+| | `gpu_gl`, `ui_batch_gl` | `gpu.h` and `ui_batch.h` on OpenGL |
 | `render/shaders/` | `world/`, `shadow/`, `post/`, `effects/` | the GLSL files (`.vert`, `.frag`, shared `.glsl` with `#include`), built into the exe by `embed_shaders.cmake` |
 | | `shader_sources` | the C++ names of the shaders, the modern and instanced variants |
 | `render/scene/` | `scene_types` | what the game hands to the renderer: `StaticObject`, `DynamicDraw`, `CharacterDraw`; key-frame sampling |

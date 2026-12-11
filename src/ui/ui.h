@@ -20,8 +20,8 @@
 // =====================================================================================================
 #pragma once
 
-#include "render/backend/gl/gl_api.h"
-#include "render/backend/gl/shader.h"
+#include "render/gpu.h"
+#include "render/ui_batch.h"
 #include "ui/font_table.h"
 
 #include <cstdint>
@@ -37,7 +37,7 @@ struct UiColor {
 };
 
 struct UiImage {
-    GLuint texture = 0;
+    gpu::Texture texture = 0;
     int width = 0, height = 0;
 };
 
@@ -48,7 +48,7 @@ struct UiFont {
         float u0, v0, u1, v1;
         float advance;
     };
-    GLuint texture = 0;          // single-channel coverage atlas
+    gpu::Texture texture = 0;    // single-channel coverage atlas
     int atlasWidth = 0, atlasHeight = 0;
     float size = 0;              // line height in pixels
     int nominal = 0;             // the size in the file name (data/fonts/ansi/impact/19.mmf -> 19)
@@ -63,7 +63,7 @@ struct UiFont {
         bool ok = false;                                  // false: the TrueType font lacks it (the bitmap's)
     };
     struct SharpAtlas {
-        GLuint texture = 0;
+        gpu::Texture texture = 0;
         int width = 0, height = 0;
         float pixelsPerUnit = 0;   // screen pixels per canvas unit it was drawn for
         SharpGlyph glyphs[256];
@@ -192,7 +192,7 @@ public:
     float ToPixelY(float canvasY) const { return canvasY * mScale + mOffsetY; }
 
 private:
-    void Quad(GLuint texture, float x, float y, float w, float h, float u0, float v0, float u1, float v1,
+    void Quad(gpu::Texture texture, float x, float y, float w, float h, float u0, float v0, float u1, float v1,
               UiColor color, bool coverageTexture);
     std::unique_ptr<UiFont> LoadFont(const std::string& vfsPath, const std::string& face);
     void AttachTrueType(UiFont& font, const std::string& face, const std::vector<uint8_t>& atlas);
@@ -206,13 +206,13 @@ private:
     std::unordered_map<std::string, std::shared_ptr<UiTrueType>> mTrueTypes;
 
     UiTheme mTheme;
-    ShaderProgram mProgram;
-    GLuint mVao = 0, mVbo = 0, mWhite = 0;
+    UiBatch mBatcher;
+    gpu::Texture mWhite = 0;
     // quads are collected and drawn together while they share a texture (milestone 9.6: a big fight's health bars
     // and the HUD's letters were a draw call each): x, y, u, v, r, g, b, a, coverage per vertex
     void Flush();
     std::vector<float> mBatch;
-    GLuint mBatchTexture = 0;
+    gpu::Texture mBatchTexture = 0;
 public:
     /// Draw calls of the 2D layer in the last frame.
     size_t DrawCalls() const { return mLastDrawCalls; }

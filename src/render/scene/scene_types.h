@@ -13,7 +13,6 @@
 #pragma once
 
 #include "core/math_types.h"
-#include "render/backend/gl/gl_api.h"
 
 #include <cmath>
 #include <string>
@@ -105,18 +104,18 @@ struct MorphBatch {
 /// The static part of a character mesh: texture coordinates and triangles.
 /// Positions and normals come from a MorphAnimation.
 struct MorphMesh {
-    GLuint vao = 0, uvBuffer = 0, indexBuffer = 0;
+    uint32_t vao = 0, uvBuffer = 0, indexBuffer = 0;   // the backend's handles
     size_t vertexCount = 0;
     /// Milestone G.3: every key frame of every animation of the type in one buffer (MorphAnimation::firstFrame says
     /// where each starts), also seen as a texture buffer of floats so instanced drawing can fetch any frame per
     /// man; 0 when the driver's texture buffers are too small (then each man is drawn on his own).
-    GLuint frameBuffer = 0, frameTexture = 0;
+    uint32_t frameBuffer = 0, frameTexture = 0;
     std::vector<MorphBatch> batches;
 };
 
 /// Key frames of one animation, uploaded as frames x vertices x {position[3], normal[3]}.
 struct MorphAnimation {
-    GLuint frameBuffer = 0;            // the type's MorphMesh::frameBuffer
+    uint32_t frameBuffer = 0;          // the type's MorphMesh::frameBuffer
     uint32_t firstFrame = 0;           // where this animation's key frames start in it
     std::vector<float> keyTimes;       // normalised time (0..1) of every key frame
     float duration = 1.f;              // seconds

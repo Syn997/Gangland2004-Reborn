@@ -119,4 +119,7 @@ const char* const kRainVertex = kGlsl_effects_rain_vert;   // effects/rain.vert
 
 const char* const kRainFragment = kGlsl_effects_rain_frag;   // effects/rain.frag
 
+const char* const kUiVertex = kGlsl_ui_ui_vert;   // ui/ui.vert
+const char* const kUiFragment = kGlsl_ui_ui_frag;   // ui/ui.frag
+
 }  // namespace reborn::shaders

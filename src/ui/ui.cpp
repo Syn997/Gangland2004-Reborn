@@ -28,49 +28,8 @@ namespace reborn {
 
 namespace {
 
-const char* const kUiVertex = R"GLSL(
-#version 330 core
-layout(location = 0) in vec2 aPosition;   // window pixels, origin top left
-layout(location = 1) in vec2 aUv;
-layout(location = 2) in vec4 aColor;
-layout(location = 3) in float aCoverage;  // 1 = single-channel font atlas: red is the alpha
-uniform vec2 uScreen;
-out vec2 vUv;
-out vec4 vColor;
-out float vCoverage;
-void main() {
-    vUv = aUv;
-    vColor = aColor;
-    vCoverage = aCoverage;
-    gl_Position = vec4(aPosition.x / uScreen.x * 2.0 - 1.0, 1.0 - aPosition.y / uScreen.y * 2.0, 0.0, 1.0);
-}
-)GLSL";
-
-const char* const kUiFragment = R"GLSL(
-#version 330 core
-in vec2 vUv;
-in vec4 vColor;
-in float vCoverage;
-uniform sampler2D uTexture;
-out vec4 oColor;
-void main() {
-    vec4 t = texture(uTexture, vUv);
-    if (vCoverage > 0.5) t = vec4(1.0, 1.0, 1.0, t.r);
-    oColor = t * vColor;
-}
-)GLSL";
-
-GLuint UploadRgba(const uint8_t* rgba, int width, int height) {
-    GLuint texture;
-    glGenTextures(1, &texture);
-    glBindTexture(GL_TEXTURE_2D, texture);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    return texture;
+gpu::Texture UploadRgba(const uint8_t* rgba, int width, int height) {
+    return gpu::CreateTexture(gpu::PixelFormat::Rgba8, width, height, rgba);
 }
 
 /// Decodes PNG/TGA (stb_image) or DDS into RGBA8.
@@ -146,34 +105,17 @@ bool LoadImageRgba(const std::string& vfsPath, std::vector<uint8_t>& rgba, int& 
 
 Ui::~Ui() {
     for (auto& entry : mImages)
-        if (entry.second) glDeleteTextures(1, &entry.second->texture);
+        if (entry.second) gpu::DeleteTexture(entry.second->texture);
     for (auto& entry : mFonts) {
         if (!entry.second) continue;
-        glDeleteTextures(1, &entry.second->texture);
-        for (auto& atlas : entry.second->sharp) glDeleteTextures(1, &atlas->texture);
+        gpu::DeleteTexture(entry.second->texture);
+        for (auto& atlas : entry.second->sharp) gpu::DeleteTexture(atlas->texture);
     }
-    if (mWhite) glDeleteTextures(1, &mWhite);
-    if (mVbo) glDeleteBuffers(1, &mVbo);
-    if (mVao) glDeleteVertexArrays(1, &mVao);
+    gpu::DeleteTexture(mWhite);
 }
 
 bool Ui::Init() {
-    if (!mProgram.Build("ui", kUiVertex, kUiFragment)) return false;
-
-    glGenVertexArrays(1, &mVao);
-    glBindVertexArray(mVao);
-    glGenBuffers(1, &mVbo);
-    glBindBuffer(GL_ARRAY_BUFFER, mVbo);
-    constexpr GLsizei stride = 9 * sizeof(float);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, (const void*)0);
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (const void*)(2 * sizeof(float)));
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, (const void*)(4 * sizeof(float)));
-    glEnableVertexAttribArray(3);
-    glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride, (const void*)(8 * sizeof(float)));
-    glBindVertexArray(0);
+    if (!mBatcher.Init()) return false;
 
     const uint8_t white[4] = {255, 255, 255, 255};
     mWhite = UploadRgba(white, 1, 1);
@@ -222,14 +164,14 @@ const UiImage* Ui::ImageFile(const std::string& diskPath) {
 
 void Ui::ForgetImages() {
     for (auto& entry : mImages)
-        if (entry.second) glDeleteTextures(1, &entry.second->texture);
+        if (entry.second) gpu::DeleteTexture(entry.second->texture);
     mImages.clear();
 }
 
 void Ui::ForgetFile(const std::string& diskPath) {
     auto it = mImages.find("file:" + diskPath);
     if (it == mImages.end()) return;
-    if (it->second) glDeleteTextures(1, &it->second->texture);
+    if (it->second) gpu::DeleteTexture(it->second->texture);
     mImages.erase(it);
 }
 
@@ -270,15 +212,7 @@ std::unique_ptr<UiFont> Ui::LoadFont(const std::string& vfsPath, const std::stri
         const MmfFont::Glyph& g = mmf.glyphs[i];
         font->glyphs[i] = {g.u0, g.v0, g.u1, g.v1, g.advance};
     }
-    glGenTextures(1, &font->texture);
-    glBindTexture(GL_TEXTURE_2D, font->texture);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, font->atlasWidth, font->atlasHeight, 0, GL_RED, GL_UNSIGNED_BYTE,
-                 mmf.atlas.data());
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    font->texture = gpu::CreateTexture(gpu::PixelFormat::R8, font->atlasWidth, font->atlasHeight, mmf.atlas.data());
     AttachTrueType(*font, face, mmf.atlas);
     return font;
 }
@@ -452,14 +386,7 @@ const UiFont::SharpAtlas* Ui::Sharp(const UiFont& font, float pixelsPerUnit) {
     }
     atlas->width = width;
     atlas->height = height;
-    glGenTextures(1, &atlas->texture);
-    glBindTexture(GL_TEXTURE_2D, atlas->texture);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, width, height, 0, GL_RED, GL_UNSIGNED_BYTE, pixels.data());
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    atlas->texture = gpu::CreateTexture(gpu::PixelFormat::R8, width, height, pixels.data());
     font.sharp.push_back(std::move(atlas));
     return font.sharp.back().get();
 }
@@ -497,33 +424,22 @@ void Ui::Begin(int drawableWidth, int drawableHeight, const UiInput& input) {
     mHoverKeyBefore = mHoverKey;
     mHoverKey = 0;
 
-    glViewport(0, 0, drawableWidth, drawableHeight);
-    glDisable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    mProgram.Use();
-    glUniform2f(mProgram.Location("uScreen"), (float)drawableWidth, (float)drawableHeight);
-    mProgram.Set("uTexture", 0);
-    glActiveTexture(GL_TEXTURE0);
-    glBindVertexArray(mVao);
-    glBindBuffer(GL_ARRAY_BUFFER, mVbo);
+    mBatcher.Begin(drawableWidth, drawableHeight);
 }
 
 void Ui::End() {
     Flush();
     mLastDrawCalls = mDrawCalls;
     mDrawCalls = 0;
-    glBindVertexArray(0);
-    glDisable(GL_BLEND);
-    glEnable(GL_DEPTH_TEST);
+    mBatcher.End();
 }
 
 void Ui::SetAdditive(bool additive) {
     Flush();
-    glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+    mBatcher.SetAdditive(additive);
 }
 
-void Ui::Quad(GLuint texture, float x, float y, float w, float h, float u0, float v0, float u1, float v1,
+void Ui::Quad(gpu::Texture texture, float x, float y, float w, float h, float u0, float v0, float u1, float v1,
               UiColor c, bool coverageTexture) {
     const float X = ToPixelX(x), Y = ToPixelY(y), W = w * mScale, H = h * mScale;
     if (texture != mBatchTexture) {
@@ -538,13 +454,7 @@ void Ui::Quad(GLuint texture, float x, float y, float w, float h, float u0, floa
 
 void Ui::Flush() {
     if (mBatch.empty()) return;
-    glBindVertexArray(mVao);
-    glBindBuffer(GL_ARRAY_BUFFER, mVbo);
-    // a fresh store for every batch (the driver need not wait for the previous draw)
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(mBatch.size() * sizeof(float)), mBatch.data(), GL_STREAM_DRAW);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, mBatchTexture);
-    glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(mBatch.size() / 9));
+    mBatcher.Draw(mBatchTexture, mBatch);
     ++mDrawCalls;
     mBatch.clear();
 }
