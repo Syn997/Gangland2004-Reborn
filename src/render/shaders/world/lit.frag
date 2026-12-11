@@ -19,6 +19,9 @@ uniform float uSoftShadows;     // milestone G.6: 1 = the remastered look's soft
 uniform float uLodBias;         // milestone G.8: log2(render scale) while FSR upscales, so textures stay as sharp
 uniform float uEmissive;
 uniform float uCoverage;        // milestone Q.2: 1 = alpha-to-coverage (multisampled, original look): soft cut-out edges
+#ifdef VULKAN
+uniform float uSampleCount;   // milestone S.3: Vulkan GLSL has no gl_NumSamples, the Vulkan backend sets it
+#endif
 uniform float uAlphaRef;        // fragments with less alpha are discarded
 uniform float uBlendMode;
 uniform float uWater;           // 0 = no water, 1/2 = water layer of either flow direction
@@ -280,7 +283,11 @@ void main() {
 #ifdef MODERN
         // milestone Q.3: the modern look's alpha carries the reflections, so the coverage goes straight into the
         // sample mask (dithered per pixel) instead of alpha-to-coverage
+#ifdef VULKAN
+        int samples = int(uSampleCount);
+#else
         int samples = gl_NumSamples;
+#endif
         int covered = clamp(int(coverage * float(samples) + fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))), 0, samples);
         if (covered == 0) discard;
         gl_SampleMask[0] = (1 << covered) - 1;

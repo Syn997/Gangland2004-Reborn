@@ -20,6 +20,7 @@
 #include "core/mod_manager.h"
 #include "core/vfs.h"
 #include "game/city/level.h"
+#include "render/backend/vk/spirv_compiler.h"
 #include "script/lua_vm.h"
 
 #include <SDL.h>
@@ -89,6 +90,7 @@ int main(int argc, char** argv) {
     options.rebornRoot = ExecutableFolder();
     LogOpen((fs::u8path(options.rebornRoot) / "reborn.log").u8string());
     LogInfo("Gangland Reborn");
+    if (options.vkShaderTest) return vk::SpirvSelfTest();   // needs no game files
 
     options.gameRoot = FindGameRoot(options.gameRoot, options.rebornRoot);
     if (options.gameRoot.empty() || !GetVfs().MountGame(options.gameRoot)) {

@@ -16,6 +16,7 @@ release puts this folder next to `GanglandReborn.exe`).
 | SDL2: Khronos headers (inside SDL2) | as shipped with SDL 2.30.9 | OpenGL, EGL and Vulkan declarations | MIT (OpenGL, GLES2) and Apache-2.0 (EGL, Vulkan) | `SDL2-khronos-mit.txt`, `SDL2-khronos-apache-2.0.txt` |
 | Lua | 5.0 | running the original game's `.luac` scripts | MIT (Tecgraf, PUC-Rio) | `lua-5.0.txt` |
 | stb_image, stb_vorbis, stb_truetype, stb_dxt, stb_image_write | 2.x / 1.x / 1.28 / 1.13 / 1.19 | pictures, OGG music and sounds, sharp text from the system's fonts, the HD texture tool | MIT or public domain (Unlicense), either | `stb.txt` |
+| glslang | 16.7.0 | turning the GLSL shaders into SPIR-V for Vulkan | BSD-3-Clause, BSD-2-Clause, MIT, Apache-2.0 and GPL-3.0 with the Bison exception (per file, listed in its notice) | `glslang.txt` |
 | AMD FidelityFX Super Resolution 1.0 | 1.0 | upscaling in the Modern look (a GLSL port in `src/render/shaders/post/fsr_*.frag`) | MIT | `fsr1.txt` |
 
 Reborn's changes to Lua 5.0 are listed in `src/third_party/lua-5.0/REBORN_PATCHES.md`. SDL2 was trimmed (no tests,

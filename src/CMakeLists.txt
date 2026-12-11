@@ -9,7 +9,7 @@
 #
 #  or through the CMakeLists.txt / CMakePresets.json at the repository root. See README.md.
 # ======================================================================================================
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.22)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     project(GanglandReborn VERSION 0.4.0 LANGUAGES C CXX)
@@ -58,7 +58,7 @@ set(REBORN_EMBEDDED ${REBORN_GENERATED}/render/shaders/embedded_shaders.cpp
 add_executable(GanglandReborn ${REBORN_SOURCES} ${REBORN_SHADER_FILES} ${REBORN_EMBEDDED})
 set_source_files_properties(${REBORN_SHADER_FILES} PROPERTIES HEADER_FILE_ONLY ON)
 target_include_directories(GanglandReborn PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${REBORN_GENERATED})
-target_link_libraries(GanglandReborn PRIVATE reborn::sdl2main reborn::sdl2 reborn::lua50 reborn::stb)
+target_link_libraries(GanglandReborn PRIVATE reborn::sdl2main reborn::sdl2 reborn::lua50 reborn::stb reborn::glslang)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${REBORN_SOURCES} ${REBORN_SHADER_FILES})
 source_group(generated FILES ${REBORN_EMBEDDED})
 

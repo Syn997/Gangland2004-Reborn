@@ -7,7 +7,7 @@ for tests, Reborn's own scenarios and the code conventions. How the engine works
 
 ## Building (details)
 
-Requirements: **CMake 3.20+** and a C++17 compiler. SDL2, Lua and stb are included in `src/third_party`, so nothing
+Requirements: **CMake 3.22+** and a C++17 compiler. SDL2, Lua, stb and glslang are included in `src/third_party`, so nothing
 has to be downloaded. OpenGL is loaded at run time, so no GL SDK is needed either.
 
 The result is a single executable, `GanglandReborn(.exe)`, with no DLLs beside it. A post-build step copies
@@ -123,6 +123,7 @@ Reborn/
 --report-untranslated      list Reborn's own texts that have no translation yet
 --model-info <model.mmo>   layers and materials of a model
 --dump-shaders             write the built-in shaders to shaders/ (edited copies there replace them)
+--vk-shader-test           compile every shader to SPIR-V for the Vulkan renderer and report it (needs no game files)
 --dump-nav out.bmp         with --level/--scenario: save the walkable grid as an image (1 px = 0.625 m)
 --test-path ax,az,bx,bz    with --dump-nav: can somebody walk from a to b?
 --check-doors              every building model with an interior: its door layers, cost map and street door

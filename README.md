@@ -119,7 +119,7 @@ how it was tested.
 
 ## Building from source
 
-You need **CMake 3.20+** and a C++17 compiler. SDL2, Lua 5.0 and stb are included, so nothing has to be downloaded.
+You need **CMake 3.22+** and a C++17 compiler. SDL2, Lua 5.0, stb and glslang are included, so nothing has to be downloaded.
 
 ```powershell
 cmake --preset vs2022            # Visual Studio 2022 (or vs2026)
