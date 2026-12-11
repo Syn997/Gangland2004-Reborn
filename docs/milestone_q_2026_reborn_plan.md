@@ -385,7 +385,7 @@ occlusion by buildings.
 * **Speech:** the calls of the exe's Say wrapper 0x4b00e0 were listed (40 places). New in Reborn: 32 a man takes a
   move order (20 %, one voice per group), 33 an attack order, 34 a bought weapon, 95 out of breath (0x4acdad), 94
   thrown out of a burning car (0x4dbc1a), 25 a store manager shot at by your men (0x494be6), 89 / 90 the boss: low on
-  cash / no bullets left. Still open: 11 / 12 / 77 (the boss's "to the mattresses", "shoot to kill", "lay low"), 21,
+  cash / no bullets left. Still open: 11 / 12 / 77 (the boss's call to arms, fire at will, hold back), 21,
   37 / 38, 40, 41-44 (spotting a mole, ninja, bomber, thief), 57, 60 and the family talk (9 / 10, 15, 17-19, 35 /
   36, 87 / 88) - their triggers need more of the exe read.
 * **Occlusion (Reborn's own; FMOD 3 had no geometry here):** World keeps the building on each 5 m tile; a sound with
@@ -401,7 +401,7 @@ occlusion by buildings.
   scripts ask for (favours, contracts, the family's lines) now play, logged as "says speech event N".
 * **From the exe:** 11 a man of yours comes through the door of your safehouse (0x5788e0, the door's message; new
   `GameMode::DoorOpened`); 12 / 77 `family.setautoattack` on / off is message 0x2B (0x56eab0 -> 0x4f4a80), the
-  boss says "Shoot to kill!" / "Lay low."; 15 grown children near their father (10 m); 16-19 the Chief of
+  boss orders to fire at will / to hold back; 15 grown children near their father (10 m); 16-19 the Chief of
   Police (impatient, greets, refused or ignored, paid); 37 / 38 a man for hire offers himself / is hired; 57
   the priest begins the blessing and 59 now when you are married (Reborn had 59 at the start; 0x4966be /
   0x4967ef); 60 the wife goes home for a child; 87 a beauty does not listen without a safehouse (0x4baaa5 asks
@@ -427,7 +427,7 @@ occlusion by buildings.
   boss killed (priority 10), 74 a civilian killed by a gang, 75 a business extorted, 76 a business blown up. A boy
   who is not talking shouts the most urgent item; one boy per item.
 * **Filler** (0x494490): after 30 s with nothing new a boy shouts the wanted level of the family that owns the
-  business nearest to him: < 50 his "My arm is hurting!" (101), < 100 / < 600 / more 80 / 81 / 82.
+  business nearest to him: < 50 his complaint about his arm (101), < 100 / < 600 / more 80 / 81 / 82.
 
 ### Q.7 Favours and the boss's errands (done)
 
@@ -439,9 +439,9 @@ occlusion by buildings.
   targets are the rival men nearest your safehouse, blue on the minimap; done, he says 86 and joins for nothing.
   Automated tests leave favours out unless `[Test] Favor = seconds` (and `AcceptFavor = 1`) asks for one.
 * **Errands** (0x4a5ff0 / 0x4a5f70, picked by MissionManager::AcceptedMission 0x580670): with a job on offer that
-  you have not taken, sending one of your men to another makes him say 9 ("I better go see the old man!") and the
-  other answer 35 ("The boss wants to see ya!"); with the job taken 10 / 36. Your capo answers the boss's offer with
-  65 ("I'm on it") or, on LATER, 66.
+  you have not taken, sending one of your men to another makes him say 9 (he should see the boss) and the
+  other answer 35 (the boss wants him); with the job taken 10 / 36. Your capo answers the boss's offer with
+  65 (yes) or, on LATER, 66.
 * **Fixed on the way:** the mattresses line (11) looked for your safehouse in a list only a saved game fills; it
   now asks the economy, like the favours.
 
@@ -506,7 +506,7 @@ vehicle (a car of yours selected), fixed. "Reborn today" is the state on 2026-12
 | Left Shift | Toggle Select (add / remove a man) | yes (Shift + click) |
 | - | Delay Commands, Master Volume up / down, Show / Hide Console, Show Game Statistics, Cycle keyboard layout | **missing** (unbound by default in the original too, apart from the console) |
 
-Options screen: the original's KEY CONFIG (four groups, "Press a key or ESC to cancel", DEFAULT KEYS) and the mouse
+Options screen: the original's KEY CONFIG (four groups, a prompt for the key, DEFAULT KEYS) and the mouse
 settings (Invert X / Y, Invert Drag, Invert Rotation, Sensitivity, Rotation Speed, Drag Speed, Border Scroll Speed).
 Reborn: done, see "Keys and mouse" below.
 
@@ -589,7 +589,7 @@ Chapter 1, the original against Reborn at the same moments (tools/compare, 2026-
 6. **A red marker on the street** at the far zoom in Reborn that the original does not show. *Done:* the map
    editor's Red_cross.mmo (ground_general.ini [200], the border of a chapter's area) is no longer drawn; the walk
    grid still reads it.
-7. **The info line**: the original says "Ich muss mit Dir reden." (0x694db0, "I need to talk to you.") at the
+7. **The info line**: the original shows the boss's call (0x694db0) at the
    start, Reborn "Fuehren Sie Vincenzos Befehle aus!". *Done:* the boss calls 1 s after the start (Reborn's guess
    was 4 s; the original waits at 2 s already).
 8. **Splash screen**: the text wraps a little wider; a stray mouse cursor at the top left in Reborn's captures.

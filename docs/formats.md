@@ -346,8 +346,8 @@ Income (gangland.exe):
   family money FUN_004f3ed0); an extortioner gets `till * share` (+0x2c, Lua `startextortion(b, p, share)`);
 - the earnings statistics restart every 600000 ms (FUN_005776e0).
 - The store manager's dialog (data/user_interface/dialogs/dialog_npc_*.png) states the shares: EXTORT
-  "gives you 25%", TAKE OVER "makes you partner, gives you 50%" (arms dealer: "lets you buy weapons",
-  residential: "lets you fortify the building and cover the street").
+  "gives you 25%", TAKE OVER makes you a partner with half (arms dealer: you can buy weapons there,
+  residential: you can fortify the building and cover the street).
 
 ## Recruiting, weapons and ammunition
 
@@ -363,7 +363,7 @@ Income (gangland.exe):
   3 medikits, 4 explosives, 5 chemicals; pools 1 and 2 are not used by any weapon), `AmmoUsage` per shot,
   `Cycles` (magazine), `Category`, `[Display] Name / DescName / UsedBy`, a `_ui.mmo` preview. Characters list
   what they can carry in `[AvailableWeapons]`.
-- Weapon shop (milestone 9.7): an arms dealer the family owns ("TAKE OVER - lets you buy weapons"), window
+- Weapon shop (milestone 9.7): an arms dealer the family owns (its take-over offers weapons), window
   `user_interface/buy_weapons/background.png` (0x406310; drawn by 0x4078d0 / 0x407fe0, buying 0x408490):
   - A man carries one weapon, an index into his type's `[AvailableWeapons]` (Character+0x100, FUN_004a9c90): the
     list is the type's upgrade path. `charactercmd.setweapon` (0x5832c0) picks an entry of it.
@@ -422,7 +422,7 @@ The role is Character+0x210 (FUN_004ccc30 sets it).
   +0x5c) the level goes up; at the last level the experience stops at that threshold. Everybody has 3 levels with
   the thresholds of 0x4b0070 (code immediates), the heroes 6 with their combat table (track 0 of the tables at
   0x68a750 ...). Reborn reads both from the player's gangland.exe.
-- **Messages** (your family only): a man "gained a level" (0x68c024), the hero's combat / business / leadership
+- **Messages** (your family only): a man gained a level (0x68c024), the hero's combat / business / leadership
   levels (0x68c038 / 0x68c000 / 0x68bfdc), each with `data/sound/fx/reward.wav`.
 - **Per level** (characterproperties `[Levels]`, N = level + 1, read by 0x4b4de0 into the type table 0x6aa030,
   0x41 values per type: Accuracy at +0x24, Armor at +0x3C, Loyalty at +0x54 ...):
@@ -566,7 +566,7 @@ The role is Character+0x210 (FUN_004ccc30 sets it).
   +InShopBoost (speech event 0x35). A building's +0 float multiplies what each customer pays (0x48f808).
 - Bribe (0x4a3250 / 0x4a6dc0 orders, 0x4a3040 / 0x4a6bb0 finish): a CIVILIAN_FEMALE (0x2F) / CIVILIAN_MALE (0x30)
   not bribed by the family; walk to 4 m (0x66e770); the civilian waits with chance 0.9 + Family+0x164 x 0.0001
-  (0x497ad0); within 5 m (25 squared, 0x670138) 0x4f3d60 takes BribeCost ("We're low on cash!" 0x68b52c) and 0x490810
+  (0x497ad0); within 5 m (25 squared, 0x670138) 0x4f3d60 takes BribeCost (the low-on-cash message 0x68b52c) and 0x490810
   sets Civilian+0x1D4 = the family (mBribeFamilyID): 0x490860 -> 0x4adc90 uncovers VisualRange / 5 tiles around him
   for that family; 0x4b6830 draws `models/general/effects/bribe_civilian` 2.5 m over him. Text "Bribe civilian - Cost:
   $1000" 0x688f20, cursor `targeticons/bribe.png`; in office `inoffice.png`.
@@ -613,7 +613,7 @@ The role is Character+0x210 (FUN_004ccc30 sets it).
 - **Wanted level**: one number per family (Family+0x160), 0-999. AddWanted (0x4f6320) adds and caps at 999 (a quarter
   when the family's flag +0x109 is set - not known yet); the getter (0x4f62a0) returns 0 while the family's police
   station relation says so (the Chief of Police bribed). The scripts read it with `getwantedlevel`; Vincenzo's jobs
-  fail with "NEVER ever let the POLICE get involved!" when it is above 0.
+  fail (the police got involved) when it is above 0.
 - **Raised by**: a civilian (vtable 0x670338) or a cop shot at: +20 for the shooter's family (0x49c380, 0x49fae0);
   a civilian hurt: +1000, i.e. at once the highest level (0x49c250).
 - **The cop** (update 0x4a0d10): every 45 + rand(8) ticks he looks at the families' men within 4 tiles; one inside the
@@ -694,10 +694,9 @@ The role is Character+0x210 (FUN_004ccc30 sets it).
 
 ## Function bar and keys (2026-11-02)
 
-* Function bar (0x428b20), places 0-4: medikit (`med_kit`, "[F1] Use medic-kit" 0x6858d0), reload (`reload`, "[F2]
-  Reload"), crouch / stand (`stand` "[F3] Change to Crouch" 0x685880 / `sit` "[F3] Change to Stand up" 0x68589c /
-  `sit_slash_stand` "[F3] Change All to Crouch" 0x68585c, from Character+0x174), primary / secondary attack
-  (`primaryattack` "[F4] Change to secondary attack" 0x68582c / `secondaryattack` / `primary_slash_secondaryattack`,
+* Function bar (0x428b20), places 0-4: medikit (`med_kit`, help line 0x6858d0), reload (`reload`), crouch / stand
+  (`stand` help line 0x685880 / `sit` 0x68589c / `sit_slash_stand` 0x68585c, from Character+0x174), primary /
+  secondary attack (`primaryattack` help line 0x68582c / `secondaryattack` / `primary_slash_secondaryattack`,
   from Character+0x241, shown when a man has a secondary attack: vfunc +0x94), auto attack / hold fire (`attack` /
   `hold_fire` / `attack_hold`, Character+0x191). The target button is place 5.
 * Key bindings (0x44d170, DirectInput codes): V / B rotate 90 degrees, 1-0 teams, T telephone, Z force select, G boss
@@ -719,7 +718,7 @@ The role is Character+0x210 (FUN_004ccc30 sets it).
   worker type - vtable +0x30: distillery DISTILLER (0x3b), brothels PROSTITUTE (0x40), loan shark LOANSHARK (0x3e) -
   up to its work places (+0x10, the size of the list the building loader fills).
 * Liquor (classes of 0x572860: speak-easies, gambling dens): message 0x70 toggles +0xC8 (off at the start; function
-  bar "[F4] Toggle whether liquor is used ...", 0x6856bc); on, a customer in the back pays double if the owner can
+  bar, help line 0x6856bc); on, a customer in the back pays double if the owner can
   take 4 liquor (0x572970).
 * Thief (0x4a46f0): 15 s (0x3a98 ms) inside a business of another family, then StealPercentageN (type table
   +0x9C) % of that family's liquor and of each ammunition pool; texts 0x68a684 / 0x68a640 / 0x68a698.

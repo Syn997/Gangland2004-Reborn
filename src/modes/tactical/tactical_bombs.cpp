@@ -151,7 +151,7 @@ void TacticalMode::UpdateBombs() {
                         if (stock) *stock -= kBombExplosives;
                         const Vec3 at = a->position + a->Facing() * 0.6f;
                         mWorld.PlaceTimeBomb(at, kBombSeconds, a, family, job.business);
-                        mWorld.Say(*a, speech::kBombPlanted);   // "He he he, it's gonna go boom!" (51)
+                        mWorld.Say(*a, speech::kBombPlanted);   // the bomber's line (51)
                         LogInfo("bomb: %s planted a bomb at %s", a->name.c_str(), mEconomy.Businesses()[(size_t)job.business].Name().c_str());
                         if (a->team == Team::Player) Say(Tr("The bomb is ticking - 10 seconds!"));
                     }
@@ -201,7 +201,7 @@ void TacticalMode::BombExploded(const World::TimeBomb& bomb) {
     LogInfo("bomb: %s is destroyed, %d killed inside", name.c_str(), killed);
     if (planter && planter->alive && bomb.family != kNoFamily) {
         mWorld.AddXp(*planter, 100.f);
-        mWorld.Say(*planter, speech::kBuildingDown);   // "Building go boom!" (52)
+        mWorld.Say(*planter, speech::kBuildingDown);   // the bomber's line when it falls (52)
     }
     if (owner == kPlayerFamily) Say(TrF("Your %1 was blown up!", {Tr(name)}));
     else if (bomb.family == kPlayerFamily) Say(TrF("%1 is destroyed", {Tr(name)}));

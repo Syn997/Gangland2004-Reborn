@@ -17,7 +17,7 @@
 //  Talking to the boss (gangland.exe: the phone FUN_00480570, the missions' LuaMission 0x673d58):
 //    * Under a boss (boss mode ALL / PARTIAL) there are no phone calls - text 0x68931c.
 //      When he has something to say (text 0x694db0), he is marked; walk your capo up to him and
-//      his dialog opens: a job offer has "I'M ON IT!" (the job starts) and "LATER". Coming back to him while a
+//      his dialog opens: a job offer has an accept button (the job starts) and a later one. Coming back to him while a
 //      job runs is the report (the scripts' "report to the boss" objective is answered this way).
 //    * Once you are the boss (NOBOSS) the telephone works - with a leader in office (in your safehouse),
 //      otherwise text 0x689340. The boss's job chain ends then
@@ -197,7 +197,7 @@ private:
 
     /// What the original engine keeps track of when someone dies (the scripts ask with getbossmode ...):
     ///  * kills count for the killer's family (family.getkillcount)
-    ///  * a family whose boss died is in boss mode "noboss" (con1's world.lua: "Vincenzo must survive!")
+    ///  * a family whose boss died is in boss mode "noboss" (con1's world.lua: Vincenzo must survive)
     ///  * killing one of your own family's men who is not in your group is "war" against your boss
     ///  * Reborn rule (not yet verified in the original): your capo dead = the chapter is lost
     void FamilyRulesOnDeath(Agent& victim, Agent* killer);
@@ -306,7 +306,7 @@ private:
     bool TestHire();
 
     /// Contracts (the job's targets): the gang attacks the nearest one that is still alive.
-    /// The targets of a "kill" job: its contracts, or (no contract: "Kill Jimmy 'T-Gun'!") the rival bosses.
+    /// The targets of a "kill" job: its contracts, or (no contract: a job to kill a named boss) the rival bosses.
     std::vector<int> TestTargets();
 
     void TestFight();

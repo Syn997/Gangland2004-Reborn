@@ -25,7 +25,7 @@ constexpr float kRoundSeconds = 5.f;          // a customer spends every 5000 ms
 constexpr int kSpendMin = 73, kSpendRange = 128, kSpendDivisor = 200;   // base * (73 + rand & 127) / 200
 constexpr float kCollectDistance = 2.f;       // a family member this close to the door collects
 constexpr float kPeriodSeconds = 600.f;       // statistics period (600000 ms)
-constexpr int kOwnerShare = 50;               // "TAKE OVER - makes you partner, gives you 50%"
+constexpr int kOwnerShare = 50;               // TAKE OVER: makes you a partner with half the takings
 constexpr int kExtortShare = 25;              // "EXTORT - gives you 25%"
 // --- the civilians' shopping (the civilian's update 0x48f440, milestone P.3)
 constexpr float kStepSeconds = 0.064f;        // the original simulates in steps of 0x40 ms (0x556664)

@@ -509,7 +509,7 @@ void World::DamageCar(Car& car, float amount, Agent* by) {
     Unload(car);
     for (int id : riders)
         if (Agent* a = FindAgent(id); a && a->alive) {   // they get out singed, screaming (0x4dbb00: 94)
-            if (!Say(*a, speech::kNoAirBags)) Say(*a, speech::kBurning);   // a bomber: "There go my wheels!" (64)
+            if (!Say(*a, speech::kNoAirBags)) Say(*a, speech::kBurning);   // a bomber in a burning car (64)
             Damage(*a, 30.f, by);
         }
     PlaySoundAt("data/sound/vehicle/fire.wav", car.vehicle.position, SoundKind::Attack, 1.f, false);

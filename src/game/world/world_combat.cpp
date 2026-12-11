@@ -241,7 +241,7 @@ void World::UpdateStealth(Agent& a) {
     });
     if (!seen) {
         a.hidden = true;
-        Say(a, speech::kSlipsBy);   // the infiltrator: "They'll never notice the difference..." (48, 0x48c95b)
+        Say(a, speech::kSlipsBy);   // the infiltrator hides (48, 0x48c95b)
         LogInfo("%s hides", a.name.c_str());
     }
 }

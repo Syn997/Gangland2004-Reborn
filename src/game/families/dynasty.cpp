@@ -187,7 +187,7 @@ std::string Dynasty::StartChild(const FamilyView& family) {
     if (!mChildren.empty() || leaders >= kMaxLeaders) return "You already have a child to look after.";
     if (!HomeSpot(family, mHome)) return "You need a safehouse for your family.";
     // FUN_0049b3c0: she walks to the safehouse, the sequence starts at state 0
-    mWorld->Say(*wife, speech::kCandles, true);   // "Light up the candles, honey..." (0x49b3f7)
+    mWorld->Say(*wife, speech::kCandles, true);   // her line for a child (0x49b3f7)
     mChildPhase = 0;
     wife->invulnerable = true;   // spouse +0x200 >= 0: she takes no damage (FUN_0049b540)
     mWorld->MoveTo(*wife, mHome, false);

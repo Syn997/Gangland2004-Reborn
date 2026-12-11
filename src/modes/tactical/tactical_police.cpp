@@ -7,9 +7,9 @@
 //      * every police station has its chief; the station is linked to the nearest safehouse that has an owner
 //      * between 16.9 and 17.3 o'clock he takes four cops (STREETCOP; FBIAGENT when the station is bigger) and
 //        walks to that safehouse, where he waits 50 s. To the family's player, if it has no boss above it
-//        (Family+0x194 NOBOSS): data/sound/ui/police.wav and "Chief of Police is waiting in your safehouse!",
-//        20 s before the end "Chief of Police is getting impatient!"
-//      * one of the family's men inside talks to him: "Pay your 'taxes'" - $3000. Paid (0x4f3d60): he goes home.
+//        (Family+0x194 NOBOSS): data/sound/ui/police.wav and a message that he waits in your
+//        safehouse, 20 s before the end one that he is getting impatient
+//      * one of the family's men inside talks to him: he wants $3000. Paid (0x4f3d60): he goes home.
 //        Refused or not enough money: the family's wanted level +1000 (999) and the raid. Not talked to in
 //        time: the same (a family of the computer is let off: 0x4f6220)
 //      * the raid: 40 s in the building, then he ends the family's extortion of it (0x574860) or goes for the
@@ -290,7 +290,7 @@ void TacticalMode::UpdatePolice(GameContext& ctx) {
         } else if (DistanceXZ(a->position, chief->position) <= kTalkDistance) {
             mChiefDialog = mChiefTalkVisit;
             mChiefTalker = 0;
-            mWorld.Say(*chief, speech::kChiefGreets, true);   // "... a little gold for your old friend O'Hara?" (0x4bb20c)
+            mWorld.Say(*chief, speech::kChiefGreets, true);   // his greeting (0x4bb20c)
             LogInfo("police: you talk to the Chief of Police");
         }
     }
@@ -349,7 +349,7 @@ void TacticalMode::UpdatePolice(GameContext& ctx) {
                 if (v.family == kPlayerFamily && mFamily.bossMode == BossMode::NoBoss) {
                     GetAudio().PlaySound(kPoliceSound, 0.8f);
                     Say(OriginalText(text::kChiefImpatient));
-                    mWorld.Say(*chief, speech::kChiefImpatient, true);   // "I want my damn money! Now!!!" (16)
+                    mWorld.Say(*chief, speech::kChiefImpatient, true);   // impatient (16)
                 }
             }
             if (mWorldTime > v.deadline) {
@@ -409,7 +409,7 @@ void TacticalMode::DrawChiefDialog(GameContext& ctx) {
         mChiefDialog = -1;
         return;
     }
-    // the original's NPC dialog (0x4ba5b0): "Chief Of Police", "Pay your 'taxes'", the demand, two answers
+    // the original's NPC dialog (0x4ba5b0): his name, the title, the demand, two answers
     NpcDialog dialog;
     dialog.portraitTexture = ctx.renderer.PortraitTexture(chief->id);
     dialog.name = OriginalText(text::kChiefName);

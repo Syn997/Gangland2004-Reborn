@@ -27,12 +27,12 @@
 //  places (the list the building loader 0x573040 fills, its size at +0x10).
 //
 //  Liquor (speak-easies and gambling dens, vtable +0x2c = 0x572970; function bar 0x428b20, message 0x70):
-//  the owner switches "[F4] Toggle whether liquor is used or not in the speak-easy" (off at the start). While
+//  the owner switches the speak-easy's liquor on or off with F4 (off at the start). While
 //  it is on, a customer in the back part pays double if the owner can take 4 liquor from the stock.
 //
 //  Theft (thief 0x4a46f0): a THIEF inside a business of another family for 15 s takes StealPercentageN % of
-//  that family's liquor and of each ammunition pool ("You stole %d liquer", "You stole a total of %d
-//  ammunition", "Nothing to steal!").
+//  that family's liquor and of each ammunition pool (a message says how much was
+//  stolen, or that there was nothing).
 //
 //  Not used by the original in single player: FoodUpkeep / LiquorCost of the characters and LiquorUsage of the
 //  business files are not read by gangland.exe. Spare parts repair vehicles (0x4d4280; Reborn has no garage

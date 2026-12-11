@@ -10,7 +10,7 @@ the behaviour, and marked Reborn's own where it does not.
 | P.3 | Customers thin out over time (18 -> 10 within 90 s in the economy test): the original's shopping rule | done 2026-11-13 |
 | P.4 | The store manager's dialog, the shop and the hire dialog pause the game; the deal dialog no longer closes when the men walk 6 m away | done 2026-11-16 |
 | P.5 | Collection with the original's money carrier, who can be robbed | done 2026-11-16 |
-| P.6 | The character info panel; recruitment on / off per business (the original's "Disable / Enable recruitment of %s") | done 2026-11-16 |
+| P.6 | The character info panel; recruitment on / off per business (the original's switch per recruit type) | done 2026-11-16 |
 | P.7 | Hired men walk to a fight together (formation) instead of one by one | done 2026-11-16 |
 | P.8 | The random event "cops come to Vincenzo" (8.8; free mode needs it) | done 2026-11-17 |
 | P.9 | The proposal and the wedding as in the original (its dialog art; the capo in the church) | done 2026-11-17 |
@@ -120,7 +120,7 @@ the behaviour, and marked Reborn's own where it does not.
 ## P.6 Character info window and recruitment on / off (2026-11-16, done)
 
 * **The character info window** - the original (0x455370 / 0x455670): the health and experience bars under the
-  selected man's portrait say "Health and Skill Level Progress. Left Click For Details."; a click opens the
+  selected man's portrait show the original's help line (0x686c0c); a click opens the
   "XP PROGRESS" window (stats/top_window.png, middle_window.png, bottom_window.png - 600 wide, the close button
   preplay/profileview/profileclosewindow2.png): Health:, XP:, XP To Next Level:, then COMBAT LEVEL, LEADERSHIP LEVEL
   and BUSINESS LEVEL, each with a 60 x 7 bar per level (0x457fb0).
@@ -129,7 +129,7 @@ the behaviour, and marked Reborn's own where it does not.
   each), everybody else his combat levels. A second click on the bars or the close button shuts it. Reborn's own:
   his name in the title bar and "Level n" at the end of a row.
 * **Recruitment on / off** - the original's function bar for a business (0x428b20): an icon per recruit type of its
-  tables with "Disable recruitment of %s" / "Enable recruitment of %s" and the "disabled" overlay
+  tables with the original's off / on help lines and the "disabled" overlay
   (functionbar/overlays/disabled.png); the business keeps the switched-off types (0x579190).
   **Reborn**: a "Recruits" row in the business panel of a business you own or extort: the types' 32 x 32 icons,
   a click switches one off (dimmed, the red cross) or on, the original's help text at the bottom. Switched off,
@@ -158,10 +158,9 @@ the behaviour, and marked Reborn's own where it does not.
     the nearest safehouse that has an owner;
   * between 16.9 and 17.3 o'clock he takes four cops (STREETCOP, FBIAGENT at a bigger station) to that safehouse
     and waits there 50 s. A family without a boss above it (Family+0x194 = NOBOSS) hears data/sound/ui/police.wav
-    and "Chief of Police is waiting in your safehouse!", 20 s before the end "Chief of Police is getting
-    impatient!" (the minimap shows him every 2 s);
-  * one of its men in the same building talks to him (0x4bce40 / 0x4ba5b0): the NPC dialog "Chief Of Police",
-    "Pay your 'taxes'", "Hello there you old Scoundrel! ... $3000 ...", "Here you are!" / "Forget it!". Paid
+    and a message that he waits in the safehouse, 20 s before the end one that he is getting impatient (the minimap shows him every 2 s);
+  * one of its men in the same building talks to him (0x4bce40 / 0x4ba5b0): the NPC dialog: his name, the title,
+    his demand for $3000, a pay and a refuse button. Paid
     (0x49ea90, 0x4f3d60): he goes home. Refused, not enough money, or nobody came in time: the family's wanted level
     +1000 (999) and the raid: 40 s in each building, then the family's extortion of it ends (0x574860) or he goes
     for its man in the office (+0x70); then the nearest next business of the family (0x49e8d0); home at the end;
@@ -178,9 +177,9 @@ the behaviour, and marked Reborn's own where it does not.
 ## P.9 Proposal and wedding as in the original (2026-11-17, done)
 
 * **The proposal** - the original (FUN_00492620) uses its NPC dialog (0x4424b0 / 0x442b10 / 0x442950, the same as
-  the boss's and the Chief of Police's): her live portrait, "Civilian Beauty", her wish with the price, "I'll buy
-  it!" / "I'll pay!" and "Forget it baby!". **Reborn** now shows exactly that (it was a Reborn panel) and the game
-  waits while it is open (like the other dialogs of P.4). Without the money: the original's "We're low on cash!".
+  the boss's and the Chief of Police's): her live portrait, her name, her wish with the price, a buy / pay
+  button and a no button. **Reborn** now shows exactly that (it was a Reborn panel) and the game
+  waits while it is open (like the other dialogs of P.4). Without the money: the original's low-on-cash message.
 * **The wedding** - the original (0x4bcc50) starts it only when the capo is in the church, in the priest's
   building within 4 m of him; it does not ask where the fiancee is - she walks to her place at the priest.
   **Reborn**: a right click on the priest from anywhere walks the capo into the church first ("To the church!",

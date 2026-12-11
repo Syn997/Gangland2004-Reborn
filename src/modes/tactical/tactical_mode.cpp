@@ -917,7 +917,7 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
             Say(mCameraTurnsWithCar ? Tr("The view turns with the car") : Tr("The view stays"));
             return true;
         }
-        if (key == SDLK_F1 || KeyIs(KeyAction::MedKit, key)) {   // Character_MedKit; F1 with a car selected: "All leave vehicle"
+        if (key == SDLK_F1 || KeyIs(KeyAction::MedKit, key)) {   // Character_MedKit; F1 with a car selected: everybody out of the car
             if (key == SDLK_F1 && std::any_of(mWorld.Cars().begin(), mWorld.Cars().end(),
                                               [](const Car& c) { return c.selected && !c.passengers.empty(); }))
                 UnloadSelectedCars();

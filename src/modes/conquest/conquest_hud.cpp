@@ -142,7 +142,7 @@ void ConquestMode::DrawCall(GameContext& ctx) {
     dialog.portraitImage = mPortrait;
     dialog.name = mBossName;
     dialog.text = Tr(mOpenCall.text);
-    // face to face there is only "I'm on it!" (the original's dialog, screenshot 2026-10-26); the telephone of a
+    // face to face there is only the accept button (the original's dialog, screenshot 2026-10-26); the telephone of a
     // boss of his own family offers LATER as well
     if (mOpenCall.withOk) dialog.buttons = UnderBoss() ? std::vector<std::string>{OriginalText(text::kOnIt)}
                                                       : std::vector<std::string>{OriginalText(text::kOnIt), Tr("LATER")};

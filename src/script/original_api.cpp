@@ -671,7 +671,7 @@ int FamilyGetSpouse(lua_State* L) {
 }
 
 int FamilyGetCapoChildren(lua_State* L) {
-    // family.getcapochildren(family) -> the capo's children (chapter 5: "...and get a child")
+    // family.getcapochildren(family) -> the capo's children (chapter 5's child objective)
     ScriptFamily* f = FamilyArg(L, 1);
     PushList(L, f ? Host(L).HostCapoChildren(f->id) : std::vector<int>{});
     return 1;

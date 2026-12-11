@@ -16,8 +16,8 @@
 //
 //  Shares (the store manager's dialog, data/user_interface/dialogs/dialog_npc_*.png)
 //      EXTORT      "gives you 25%"                    - not possible in businesses owned by a family
-//      TAKE OVER   "makes you partner, gives you 50%" - costs the business's Cost
-//                  (arms dealer: "lets you buy weapons", residential: "lets you fortify the building")
+//      TAKE OVER   makes you a partner (half the takings) - costs the business's Cost
+//                  (arms dealer: you can buy weapons there, residential: you can fortify the building)
 //      The shares wait in the business (its till) until somebody of the family comes by: a family
 //      member inside the business or within 2 m of its door collects them (FUN_004bc1b0).
 //      Collectors (milestone P.5; business update 0x5776e0, World::RecruitWorker 0x5bb4d0, Skimmer 0x48dfe0):
@@ -45,7 +45,7 @@
 //      50 x 0.01 - respect x 0.0005  >=  random(0..1) x 0.4      (respect 200: always; 999: hardly ever)
 //  TAKE OVER is refused with 80 % while muscle stands by. A refusal sets the muscle on the man who asked.
 //  When a deal is made the muscle leaves (0x5748b0 / 0x574910 -> 0x492e50). Reborn: a stunned or dead man
-//  is no muscle (the boss's tip in job 1: "take Tony with you to STUN any muscle").
+//  is no muscle (the boss's tip in job 1: take Tony along to stun the muscle).
 //
 //  Respect (Family+0x164, 200 at the start, at most 200 + 800 x n / 50 and 999): a family gains 2 for every
 //  civilian at a business it owns, about every 5 s (0x48f440 -> 0x4f6370). Reborn: n = the businesses the
@@ -133,7 +133,7 @@ struct Business {
     int workerCalled = 0;                      // the civilian on his way in to become one
     float workerCallAt = 0;                    // mission time of the next call
     float workerGiveUpAt = 0;
-    // P.6: the recruit types switched off (the original's "Disable recruitment of %s", per business 0x428b20 /
+    // P.6: the recruit types switched off (the original's recruitment switch, per business 0x428b20 /
     // 0x579190): none of them comes to the tables, those waiting leave
     std::vector<std::string> recruitOff;
     bool RecruitOn(const std::string& type) const {

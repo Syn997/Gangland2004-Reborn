@@ -7,7 +7,7 @@
 //    (Economy::UpdateBoosts) and finishes a bribe:
 //    right click on a CIVILIAN_MALE / CIVILIAN_FEMALE nobody of the family has bribed (0x4a3250): he walks to 4 m of
 //        him; the civilian stops for him with chance 0.9 + respect x 0.0001 (0x497ad0); within 5 m the family pays
-//        BribeCost (0x4f3d60 - "We're low on cash!" if it cannot) and the civilian is the family's (Civilian+0x1D4,
+//        BribeCost (0x4f3d60 - the low-on-cash line if it cannot) and the civilian is the family's (Civilian+0x1D4,
 //        0x490810): its eyes - he uncovers the map around him (0x4adc90, VisualRange / 5 tiles) and shows the
 //        bribe_civilian marker over his head to that family (0x4b6830).
 //    In office (state 10): sitting at work in a building of the family, he raises every business of his family within
@@ -179,7 +179,7 @@ void TacticalMode::UpdateSpecials() {
             done = true;
             if (DistanceXZ(a->position, mOfficeJobs[i].chair) < 1.2f && !a->targetId) {
                 mWorld.SitDown(*a);
-                mWorld.Say(*a, speech::kInOffice, true);   // the businessman: "Keep the dough coming!" (53)
+                mWorld.Say(*a, speech::kInOffice, true);   // the businessman sits down (53)
                 LogInfo("office: %s works in the office", a->name.c_str());
             }
         }

@@ -264,7 +264,7 @@ void Hud::DrawSelected(const HudState& state, HudActions& actions) {
     const HudBox& textAt = mLayout.Box("PanelText");
     Portrait(a, state.selectedPortrait, "boss", mLayout.Box("SelectedPortrait"), mLayout.Box("SelectedFace"), mLayout.Box("SelectedHealth"), true);
     LevelMarks(a, mLayout.Box("SelectedXp"), mLayout.Box("SelectedStar"));
-    // the bars open his info window (0x455370: "Health and Skill Level Progress. Left Click For Details.")
+    // the bars open his info window (0x455370)
     HudBox bars = mLayout.Box("SelectedHealth");
     bars.y += 4;
     bars.h = 18;

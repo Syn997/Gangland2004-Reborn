@@ -19,13 +19,13 @@
 //      28      "never mind" - you leave him alone
 //      59      the priest marries you
 //  Milestone Q.6 adds (the calls of the exe's Say wrapper 0x4b00e0 and of 0x4b94f0):
-//      25      a store manager your men shoot at ("Please don't shoot me!", 0x494be6)
+//      25      a store manager your men shoot at (begging, 0x494be6)
 //      32      a man takes your order (0x4a9304, the command handler 0x4a9250; Probability 0.2)
-//      33      ... an order to attack ("Anything for you boss...")      34  he gets a new weapon
+//      33      ... an order to attack (he agrees)                34  he gets a new weapon
 //      89 / 90 your boss: low on cash / no bullets left (hero types only)
 //      94      thrown out of a burning car (0x4dbc1a)                    95  out of breath (0x4acdad, 0x4ac8e0)
-//      11      one of your family comes through the door of your safehouse: "Hit the mattresses!" (0x578966)
-//      12 / 77 family.setautoattack on / off: the boss's "Shoot to kill!" / "Lay low." (message 0x2B, 0x4f4a80)
+//      11      one of your family comes through the door of your safehouse: the call to arms (0x578966)
+//      12 / 77 family.setautoattack on / off: the boss orders to fire at will / to hold back (message 0x2B, 0x4f4a80)
 //      15      a grown child near his father (0x499dbe, 10 m)           16 - 19 the Chief of Police: impatient,
 //              greets you (0x4bb20c), you refuse (0x49eae6), you pay (0x49eb51)
 //      21 / 29 a store manager when your men come to talk: a stranger's / your own (Reborn's moment)

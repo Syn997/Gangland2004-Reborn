@@ -8,7 +8,7 @@
 //      level        Character+0xA0, 0-based. Only a family's men level up: when the experience reaches the
 //                   level's threshold (vfunc +0x5c) the level goes up; at the last level the experience stops at
 //                   its threshold. Everybody has 3 levels (thresholds in 0x4b0070), the heroes 6 (their combat
-//                   table, see game/families/leaders.h). Your men: "%s gained a level" / the hero's "Combat level", and
+//                   table, see game/families/leaders.h). Your men: a level gained / the hero: his new combat level, and
 //                   his leadership and business levels are announced too, with data/sound/fx/reward.wav.
 //      per level    characterproperties [Levels] AccuracyN / ArmorN / LoyaltyN / StealthN / RevealStealthN /
 //                   StaminaIncreaseN / StaminaDecreaseN (N = level + 1; read by 0x4b4de0 into the type table

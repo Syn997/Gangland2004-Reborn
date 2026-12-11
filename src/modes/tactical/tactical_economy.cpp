@@ -290,7 +290,7 @@ void TacticalMode::DrawBusinessPanel(GameContext& ctx) {
     const int waiting = (b.owner == kPlayerFamily ? b.ownerTill : 0) + (b.extortioner == kPlayerFamily ? b.extortTill : 0);
     if (b.owner == kPlayerFamily || b.extortioner == kPlayerFamily)
         line("To collect", waiting > 0 ? TrF("%1  - send a man in", {Dollars(waiting)}) : Dollars(waiting), gold);
-    // the original's help line for the liquor switch ("[F4] Toggle whether liquor is used ...", 0x428b20)
+    // the original's help line for the liquor switch (0x428b20)
     const std::string hint = !recruitHint.empty() ? recruitHint
                              : liquorSwitch     ? OriginalText(text::kHelpLiquor)
                              : b.hasCounter ? Tr("Right click the store manager with your men to deal with him")
@@ -359,7 +359,7 @@ void TacticalMode::DrawDealDialog(GameContext& ctx) {
     if (card(extortImage, 196, extort == DealState::Possible, extortCaption)) {
         GetAudio().PlaySound(kOrderSound, 0.6f);
         Agent* dealer = DealingMan(b);
-        if (dealer) mWorld.Say(*dealer, speech::kDemandPay, true);   // "I ask you kindly to pay" (13)
+        if (dealer) mWorld.Say(*dealer, speech::kDemandPay, true);   // your man asks for the money (13)
         if (dealer && !mEconomy.Agrees(b, *dealer, false)) {   // his muscle stands by: he refuses and they attack
             Say(TrF("The store manager of the %1 refuses - his muscle attacks!", {Tr(b.Name())}));
             mDealBusiness = -1;
@@ -374,7 +374,7 @@ void TacticalMode::DrawDealDialog(GameContext& ctx) {
         mDealBusiness = -1;
         return;
     }
-    // an arms dealer you own sells you weapons ("TAKE OVER - lets you buy weapons")
+    // an arms dealer you own sells you weapons (what the take-over offers)
     const bool shop = b.kind == BusinessKind::ArmsDealer && b.owner == kPlayerFamily && mFeatures.recruiting;
     if (shop) takeOverCaption = "BUY WEAPONS";
     if (card(takeOverImage, 350, takeOver == DealState::Possible || shop, takeOverCaption)) {
@@ -394,7 +394,7 @@ void TacticalMode::DrawDealDialog(GameContext& ctx) {
             return;
         }
         Agent* dealer = DealingMan(b);
-        if (dealer) mWorld.Say(*dealer, speech::kDemandHalf, true);   // "Do we have a deal?" (14)
+        if (dealer) mWorld.Say(*dealer, speech::kDemandHalf, true);   // your man asks for half (14)
         if (dealer && !mEconomy.Agrees(b, *dealer, true)) {   // 80 % with muscle standing by (0x495620)
             Say(TrF("The store manager of the %1 refuses - his muscle attacks!", {Tr(b.Name())}));
             mDealBusiness = -1;
@@ -411,7 +411,7 @@ void TacticalMode::DrawDealDialog(GameContext& ctx) {
         mDealBusiness = -1;
         return;
     }
-    // "Never mind, I'm leaving!"
+    // your man leaves him alone
     const float bx = px(231), by = py(214), bw = 216 * scale, bh = 26 * scale;
     const bool hover = ui.Pressable(bx, by, bw, bh);
     ui.TextCentered(ui.Font(GetFontTable().Get("NPCDialog", "Buttons")), "Never mind, I'm leaving!", bx + bw * 0.5f, by + 5 * scale,
@@ -449,7 +449,7 @@ void TacticalMode::UpdateThieves() {
         if (a.stealSince == -2 || a.IsMoving()) continue;   // done here / still walking
         if (a.stealSince < 0) {
             a.stealSince = mWorldTime;
-            mWorld.Say(a, speech::kStealing);   // "It's all mine..." (47)
+            mWorld.Say(a, speech::kStealing);   // the thief starts (47)
         }
         if (mWorldTime - a.stealSince < goods::kStealSeconds) continue;
         a.stealSince = -2;
@@ -473,7 +473,7 @@ void TacticalMode::UpdateThieves() {
         if (liquor > 0) Say(OriginalFormat(text::kStoleLiquor, {std::to_string(liquor)}));
         if (ammo > 0) Say(OriginalFormat(text::kStoleAmmo, {std::to_string(ammo)}));
         if (liquor == 0 && ammo == 0) Say(OriginalText(text::kNothingToSteal));
-        else mWorld.Say(a, speech::kStolen, true);   // "There you go!" (93, 0x4a4d95)
+        else mWorld.Say(a, speech::kStolen, true);   // the thief got something (93, 0x4a4d95)
     }
 }
 

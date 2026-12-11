@@ -60,7 +60,7 @@ against gangland.exe (Ghidra) where the original has a rule.
   the fire frames, fire.wav, the explosion, car_crash1-3 and car_wheels.wav): enemies shoot at your car when your men
   drive (x its Armor), blasts hit cars, a hard crash costs (x CollisionArmor). Below 400 of Reborn's 1000 hit points it
   smokes from its SmokePos, at 0 it burns (everybody gets out, singed) and 6 s later explodes (5 m, cars close by catch
-  fire) and stays as a black wreck (`fw.isvehiclevalid` false - the Thief challenge's "The car was destroyed!").
+  fire) and stays as a black wreck (`fw.isvehiclevalid` false - the Thief challenge fails then).
   Skidding wheels when a driven car turns hard at speed. Saved. Test key `[Test] CarDamage = seconds, amount`.
 * **Doors** (dooropening / doorclosing.wav, 0x5776e0 / 0x5788e0): a building's street door stands open while
   somebody is in the doorway (the "door closed" leaf is hidden, the "door open" one shows), with the sounds near the

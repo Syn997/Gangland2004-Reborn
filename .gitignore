@@ -1,3 +1,22 @@
+# Build output
 build*/
+out/
+
+# Logs and screenshots
 *.log
 screenshot_*.bmp
+
+# The original game's files never belong here (Gangland Reborn ships no game content)
+*.lfm
+*.luac
+*.mmo
+*.mmc
+*.mmf
+*.vta
+*.fmp
+*.dds
+*.lcl
+*.ogg
+*.wav
+*.bik
+[Gg]angland.exe

@@ -96,14 +96,14 @@ AI families (9.4), who fight with all of it. 9D.1 can start any time - it needs 
   dead skip the update that runs the crossfade down, so he was drawn in the pose he died in (standing, next to his
   blood). The fade now runs out and the fall plays. In the gallery the die animations were always right.
 * **Talking to Vincenzo** - his dialog opens by itself when your capo comes close or walks into his room (the
-  business part he sits in); nobody has to click him. Face to face there is only "I'm on it!" - the job starts.
+  business part he sits in); nobody has to click him. Face to face there is only the accept button - the job starts.
   (The telephone, when you are the boss, keeps LATER.)
 * **The arms dealer's muscle** - the original's store managers hire men (HOODLUM_LEADER, then HOODLUMs, up to the
   business's MaxHoodlums, every 60 s, not while a family's man is inside). They warn a family's man in the business
   and attack him at their next look round, defend the store manager and each other, and refuse deals: EXTORT while
   `0.5 - respect x 0.0005 >= random x 0.4` (respect starts at 200: always), TAKE OVER with 80 %. A refusal sets them
   on the man who asked. When a deal is made they leave. Reborn: a stunned or dead man is no muscle - the boss's tip
-  for job 1 ("take Tony with you to STUN any muscle"). Respect: +2 for every customer in a business the family owns,
+  for job 1 (take Tony along to stun the muscle). Respect: +2 for every customer in a business the family owns,
   about every 5 s, at most 200 + 16 per business (formats.md "Muscle and respect").
 * **German** - every text Reborn shows is translated on a German copy: the UI translates when it draws, messages
   with values are templates (`TrF`), Reborn's scenarios carry `Name_de` / `Description_de`, mission scripts
@@ -122,7 +122,7 @@ AI families (9.4), who fight with all of it. 9D.1 can start any time - it needs 
 
 ## Progress (2026-11-02)
 
-* **Crouching on order (9D.6)** - the original's function key F3 (and C, "Press C to crouch! It boosts accuracy!"):
+* **Crouching on order (9D.6)** - the original's function key F3 (and C, which a tip says boosts accuracy):
   the selected men crouch where they are (all of them when one stands, else all stand up). Crouching (Character
   +0x174) they aim with half the error (SittingAccuracyMultiplier) and take SittingArmorMultiplier of the damage, shoot
   and die with the *_SITTING animations and do not walk after targets of their own; any walk order stands them up.
@@ -146,7 +146,7 @@ AI families (9.4), who fight with all of it. 9D.1 can start any time - it needs 
 
 * **One hired man at the arms dealer and the bistro from the start** - in the original a man of the store manager's
   waits in both shops of the first two jobs and attacks when you ask for the money (the user's play; the restaurant
-  job's own text: "If all HELL breaks loose, remember to hide behind anything you can find and take COVER!").
+  job's own text tells you to take cover).
   Neither the map setup nor the job scripts create him: the store manager hires him (0x494c40). Reborn hires the
   first one at the start and a new one a minute after he is gone (one man per business; the original's limit,
   business +0x7c, is never filled from the data files as far as found - MaxHoodlums is the most).
@@ -194,7 +194,7 @@ After 9D the order is G (graphics and animations), P (polish), then milestone 10
 
 * **The toggle** - F4 or the function bar's fourth button (Shift+F4 now shows the helper layers), Lua
   `charactercmd.usesecondaryweapon(family, character)` (0x583b80, family command 0x1D; 0x1C turns it off). The
-  button shows what the selected men use: "primaryattack" ([F4] Change to secondary attack), "secondaryattack"
+  button shows what the selected men use: "primaryattack" (F4 switches to the secondary attack), "secondaryattack"
   ([F4] Change to primary attack), "primary_slash_secondaryattack" ([F4] Change all to primary attack). With none
   on, all take it; otherwise all go back.
 * **Who has one** (vfunc +0x94 0x44fda0, weapon getter +0x4c): Mario / the hero, Sonny and the Bomber - DYNAMITE;
@@ -253,7 +253,7 @@ After 9D the order is G (graphics and animations), P (polish), then milestone 10
   business panel shows "Income boost +N%".
 * **Bribing** (0x4a3250 / 0x4a3040; BribeCost 1000): right click on a civilian (CIVILIAN_MALE / CIVILIAN_FEMALE,
   cursor "bribe", text "Bribe civilian - Cost: $1000"): he walks up; the civilian stops for him with chance 0.9 +
-  respect x 0.0001; within 5 m the family pays ("We're low on cash!" if it cannot) and the civilian is the family's
+  respect x 0.0001; within 5 m the family pays (a low-on-cash message if it cannot) and the civilian is the family's
   eyes (Civilian+0x1D4): the map around him is uncovered and enemies near him show on the minimap; the original's
   bribe_civilian marker floats over him. The original uncovers VisualRange / 5 tiles - 255 m for civilians, the whole
   district - Reborn 30 m, the gangsters' sight. Saved with the game.
