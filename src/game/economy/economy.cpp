@@ -166,9 +166,9 @@ void Economy::Init(const Level& level, World& world, uint32_t seed) {
             const int id = back ? b.back : b.front;
             // not a work place: the boss's desk, a counter (its "operate" / "workzone" layer), the store manager's desk
             std::vector<Vec3> work;
-            Vec3 point;
+            Vec3 desk;
             for (const char* layer : {"operate", "workzone"})
-                if (id >= 0 && level.LayerBoxCentre(id, layer, point)) work.push_back(point);
+                if (id >= 0 && level.LayerBoxCentre(id, layer, desk)) work.push_back(desk);
             if (b.hasCounter) work.push_back(b.counter);   // the store manager's place (his desk in an office)
             for (const std::array<float, 4>& t : level.Tables(id)) {
                 if (std::any_of(work.begin(), work.end(), [&](const Vec3& w) {

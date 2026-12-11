@@ -1522,9 +1522,9 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
         char frame[80];
         if (b.building) {
             // the fire ball (0.05 s a frame), the dust after it rising a little
-            const int fire = (int)(b.age / 0.05f);
-            if (fire < 32) {
-                std::snprintf(frame, sizeof(frame), "data/effect_textures/shop_explosion/shop_explosion_%02d.dds", fire);
+            const int fireFrame = (int)(b.age / 0.05f);
+            if (fireFrame < 32) {
+                std::snprintf(frame, sizeof(frame), "data/effect_textures/shop_explosion/shop_explosion_%02d.dds", fireFrame);
                 const Vec3 at = b.position + Vec3(0, b.radius * 0.45f, 0);
                 renderer.sprites.push_back({frame, at, at, b.radius * 1.6f, {1, 1, 1}, 1.f});
             }

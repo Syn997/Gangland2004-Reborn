@@ -175,7 +175,7 @@ void ConquestMode::UpdateAiFamilies(float dt) {
         if (Agent* capo = mWorld.FindAgent(f.F().capo); capo && capo->alive) {
             ai.capoXp += ai.settings.Get("FamilyManager", "CapoXPPerSecond") * dt;
             if (ai.capoXp >= 1.f) {
-                mWorld.AddXp(*capo, (int)ai.capoXp);
+                mWorld.AddXp(*capo, std::floor(ai.capoXp));
                 ai.capoXp -= (int)ai.capoXp;
             }
         }

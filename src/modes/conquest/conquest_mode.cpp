@@ -525,7 +525,7 @@ void ConquestMode::ApplyCarriedFamily(GameContext& ctx) {
         Agent* son = mWorld.Spawn(type, Team::Player, mWorld.Nav().RandomWalkable(mRandom, capo->position, 3.f), capo->yaw);
         if (!son) continue;
         son->family = 0;
-        if (colon != std::string::npos) mWorld.AddXp(*son, std::atoi(entry.substr(colon + 1).c_str()));
+        if (colon != std::string::npos) mWorld.AddXp(*son, (float)std::atoi(entry.substr(colon + 1).c_str()));
         mFamily.members.push_back(son->id);
         mFamily.group.push_back(son->id);
         mPlayerIds.push_back(son->id);

@@ -106,7 +106,7 @@ void BuildingVisibility::Init(const Level& level) {
         r.minZ = std::min(a.z, c.z) - kRoomMargin;
         r.maxZ = std::max(a.z, c.z) + kRoomMargin;
     }
-    const long withRoom = std::count_if(mRooms.begin(), mRooms.end(), [](const Room& r) { return r.hasRoom; });
+    const long withRoom = (long)std::count_if(mRooms.begin(), mRooms.end(), [](const Room& r) { return r.hasRoom; });
     LogInfo("BuildingVisibility: %zu buildings, %ld with a room", mRooms.size(), withRoom);
 }
 

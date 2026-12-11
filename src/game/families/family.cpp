@@ -67,10 +67,10 @@ void Family::Write(SaveWriter& out) const {
     out.Set("Boss", bossId);
     out.Set("BossIsNpc", bossIsNpc);
     std::string houses;
-    for (int id : safehouses) houses += (houses.empty() ? "" : ",") + std::to_string(id);
+    for (int house : safehouses) houses += (houses.empty() ? "" : ",") + std::to_string(house);
     out.Set("Safehouses", houses);
     std::string leaders;
-    for (int id : caposottos) leaders += (leaders.empty() ? "" : ",") + std::to_string(id);
+    for (int leader : caposottos) leaders += (leaders.empty() ? "" : ",") + std::to_string(leader);
     out.Set("Caposottos", leaders);
 }
 
@@ -89,7 +89,7 @@ void Family::Read(const IniFile& save) {
     bossId = s->GetInt("boss", 0);
     bossIsNpc = s->GetInt("bossisnpc", 0) != 0;
     safehouses.clear();
-    for (const std::string& id : SplitList(SaveValue(*s, "safehouses"))) safehouses.push_back(std::atoi(id.c_str()));
+    for (const std::string& house : SplitList(SaveValue(*s, "safehouses"))) safehouses.push_back(std::atoi(house.c_str()));
     caposottos = {};
     const std::vector<std::string> leaders = SplitList(SaveValue(*s, "caposottos"));
     for (size_t i = 0; i < leaders.size() && i < caposottos.size(); ++i) caposottos[i] = std::atoi(leaders[i].c_str());

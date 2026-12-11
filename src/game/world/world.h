@@ -78,11 +78,11 @@ struct Agent {
     float blendFromTime = 0, blendLeft = 0;
     /// Starts another animation from its beginning and fades the current pose out (the original cuts hard).
     /// `startTime`: where it starts (the original's startframe / fps for walk and run).
-    void SwitchAnimation(const std::string& name, float startTime = 0) {
+    void SwitchAnimation(const std::string& next, float startTime = 0) {
         blendFrom = animation;   // the same one again (the next shot): fades from its end into its start
         blendFromTime = animationTime;
         blendLeft = kAnimationBlend;
-        animation = name;
+        animation = next;
         animationTime = startTime;
     }
     static constexpr float kAnimationBlend = 0.15f;   // seconds

@@ -124,7 +124,7 @@ void TacticalMode::DrawHud(GameContext& ctx) {
     DrawCursorAction(ctx);
 
     if (ctx.debugOverlay) {   // F11: Reborn's information line
-        const long civilians = std::count_if(mWorld.Agents().begin(), mWorld.Agents().end(), [this](const Agent& a) {
+        const long civilians = (long)std::count_if(mWorld.Agents().begin(), mWorld.Agents().end(), [this](const Agent& a) {
             return a.team == Team::Civilian && !(mEconomy.Ready() && mEconomy.ManagedBy(a.id));
         });
         char info[96];
@@ -240,7 +240,7 @@ void TacticalMode::DrawCharacterInfo(GameContext& ctx) {
     Ui& ui = ctx.ui;
     const std::string stats = "data/user_interface/stats/";
     const bool hero = leaders::KindOf(a->type) == leaders::Kind::Hero || leaders::HeroThreshold(a->type, 0, 0) >= 0;
-    const float w = 600, h = hero ? 340 : 220;
+    const float w = 600.f, h = hero ? 340.f : 220.f;
     const float x = ui.VisibleLeft() + (ui.VisibleWidth() - w) * 0.5f, y = ui.VisibleTop() + (ui.VisibleHeight() - h) * 0.5f;
     mCharInfoRect = {x, y, w, h};
     const float u = 600.f / 1024.f;

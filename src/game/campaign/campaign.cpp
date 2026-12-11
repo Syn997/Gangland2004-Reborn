@@ -43,9 +43,9 @@ void Campaign::Load() {
         mMissions.push_back(std::move(m));
     }
 
-    const long available = std::count_if(mMissions.begin(), mMissions.end(),
+    const long available = (long)std::count_if(mMissions.begin(), mMissions.end(),
                                          [](const CampaignMission& m) { return m.Available(); });
-    const long challenges = std::count_if(mMissions.begin(), mMissions.end(), [](const CampaignMission& m) { return m.challenge; });
+    const long challenges = (long)std::count_if(mMissions.begin(), mMissions.end(), [](const CampaignMission& m) { return m.challenge; });
     LogInfo("Campaign: %zu chapters and %ld challenges, %ld playable", mMissions.size() - challenges, challenges, available);
 }
 
