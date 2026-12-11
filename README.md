@@ -234,7 +234,8 @@ it first when something goes wrong.
 | V / B | turn the view a quarter clockwise / counter-clockwise |
 | F1 or E / F2 or R / F3 or C / F4 or F | medikit / reload / crouch or stand up / secondary attack |
 | Q (held) | the selected men's stamina |
-| X, or F1 with the car selected | everybody out of the car |
+| X, or a click on a bullet row | bullets: normal / dum-dum (x 1.5 damage) / explosive (x 2), from the family's stock |
+| F1 with the car selected | everybody out of the car |
 | 0 - 9 / Ctrl + 0 - 9 | select a group (twice: look at it) / make the selected men that group |
 | M | camera to the last alert |
 | T | the telephone (your boss's jobs) |

@@ -65,7 +65,7 @@ struct HudState {
     bool showStock = false;
     int money = 0;
     std::array<int, 6> ammo{};   // the family's pools (game/family.h): 0-2 bullets, 3 medikits, 4 explosives, 5 chemicals
-    int activePool = 0;          // the bullet pool of the selected man's weapon (marked)
+    int activePool = 0;          // the bullets the family fires (marked; 0 normal, 1 dum-dum, 2 explosive)
     // top right
     unsigned minimapTexture = 0;          // ui/hud/minimap.h (0 = no minimap: ui.showminimap(false))
     std::vector<HudGood> goods;
@@ -93,6 +93,7 @@ struct HudActions {
     bool bossClicked = false;        // the boss's portrait
     bool infoClicked = false;        // the health / experience bars under the selected man (P.6: his info window)
     bool phoneClicked = false;
+    int bulletPoolClicked = -1;      // a bullet row of the stock column (0 normal, 1 dum-dum, 2 explosive)
     bool minimapClicked = false;     // ... at (minimapU, minimapV) of its picture (Minimap::ToWorld)
     float minimapU = 0, minimapV = 0;
 };
@@ -111,7 +112,7 @@ public:
 
 private:
     void DrawLeaderBar(const HudState& state, HudActions& actions);
-    void DrawStock(const HudState& state);
+    void DrawStock(const HudState& state, HudActions& actions);
     void DrawGoods(const HudState& state);
     void DrawMinimap(const HudState& state, HudActions& actions);
     void DrawSelected(const HudState& state, HudActions& actions);

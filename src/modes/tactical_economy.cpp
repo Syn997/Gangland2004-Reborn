@@ -554,11 +554,13 @@ bool TacticalMode::HireOne() {
 }
 
 int TacticalMode::ReloadFromStock(Agent& agent, const WeaponDef& weapon) {
+    agent.bulletPool = 0;
     if (!weapon.NeedsAmmo()) return weapon.magazine;
-    const int pool = std::clamp(weapon.ammoPool, 0, Family::kAmmoTypes - 1);
+    int pool = std::clamp(weapon.ammoPool, 0, Family::kAmmoTypes - 1);
     if (agent.team != Team::Player) {
         // the others (0x4aaf60): a man of a family shoots from its stock (mission and AI families alike) ...
         if (Family* f = agent.family > 0 ? mFamilySystem.Find(agent.family) : nullptr) {
+            if (weapon.UsesBulletType()) agent.bulletPool = pool = f->bulletPool;   // the family's bullets (Q.10)
             int& stock = f->ammo[(size_t)pool];
             const int rounds = std::min(weapon.magazine, stock / weapon.ammoUsage);
             stock -= rounds * weapon.ammoUsage;
@@ -572,6 +574,16 @@ int TacticalMode::ReloadFromStock(Agent& agent, const WeaponDef& weapon) {
         agent.ownThrows -= rounds * weapon.ammoUsage;
         if (rounds <= 0 && !agent.outOfAmmo) LogInfo("%s has no %s left", agent.name.c_str(), weapon.id.c_str());
         return rounds;
+    }
+    if (weapon.UsesBulletType()) {   // the bullets you chose (Q.10, X)
+        // Reborn: the special ones used up, the family goes back to normal bullets (the original's men stand there
+        // out of ammunition until you press X)
+        if (mFeatures.recruiting && mFamily.bulletPool != 0 && mFamily.ammo[(size_t)mFamily.bulletPool] < weapon.ammoUsage &&
+            mFamily.ammo[0] >= weapon.ammoUsage) {
+            mFamily.bulletPool = 0;
+            Say(Tr("Special bullets used up - back to normal bullets"));
+        }
+        agent.bulletPool = pool = mFamily.bulletPool;
     }
     // your family pays only with the weapons system switched on
     if (!mFeatures.recruiting) return weapon.magazine;

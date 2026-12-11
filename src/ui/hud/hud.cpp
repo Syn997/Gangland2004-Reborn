@@ -73,7 +73,7 @@ HudActions Hud::Draw(Ui& ui, const HudState& state, float userScale) {
     HudActions actions;
     DrawMessages(state);
     DrawLeaderBar(state, actions);
-    if (state.showStock) DrawStock(state);
+    if (state.showStock) DrawStock(state, actions);
     DrawMinimap(state, actions);
     DrawGoods(state);
     DrawSelected(state, actions);
@@ -199,7 +199,7 @@ void Hud::DrawLeaderBar(const HudState& state, HudActions& actions) {
 
 // ------------------------------------------------------------------------------------------- left column
 
-void Hud::DrawStock(const HudState& state) {
+void Hud::DrawStock(const HudState& state, HudActions& actions) {
     const FontSpec& font = GetFontTable().Get("ResourceBar", "Texts");
     const HudBox& textAt = mLayout.Box("ColumnText");
     auto row = [&](const char* boxName, const std::string& icon, const std::string& text, UiColor color, bool marked) {
@@ -224,6 +224,7 @@ void Hud::DrawStock(const HudState& state) {
     for (int pool = 0; pool < 3; ++pool) {
         const bool active = pool == state.activePool;
         row(kBullets[pool][0], kBullets[pool][1], std::to_string(state.ammo[pool]), active ? kWhite : kRed, active);
+        if (mLayout.Clicked(mLayout.Box(kBullets[pool][0]))) actions.bulletPoolClicked = pool;   // Q.10: the bullets to fire
     }
 }
 

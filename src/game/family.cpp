@@ -5,6 +5,7 @@
 #include "core/strings.h"
 #include "game/save_game.h"
 
+#include <algorithm>
 #include <cstdlib>
 
 namespace reborn {
@@ -57,6 +58,7 @@ void Family::Write(SaveWriter& out) const {
     std::string list;
     for (int a : ammo) list += (list.empty() ? "" : ",") + std::to_string(a);
     out.Set("Ammo", list);
+    out.Set("BulletPool", bulletPool);
     std::string stock;
     for (int g : goods) stock += (stock.empty() ? "" : ",") + std::to_string(g);
     out.Set("Goods", stock);
@@ -78,6 +80,7 @@ void Family::Read(const IniFile& save) {
     money = s->GetInt("money", money);
     const std::vector<std::string> values = SplitList(SaveValue(*s, "ammo"));
     for (size_t i = 0; i < values.size() && i < ammo.size(); ++i) ammo[i] = std::atoi(values[i].c_str());
+    bulletPool = std::clamp(s->GetInt("bulletpool", 0), 0, 2);
     goods = {};
     const std::vector<std::string> stock = SplitList(SaveValue(*s, "goods"));
     for (size_t i = 0; i < stock.size() && i < goods.size(); ++i) goods[i] = std::atoi(stock[i].c_str());

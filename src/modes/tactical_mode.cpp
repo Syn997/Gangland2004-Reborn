@@ -256,6 +256,7 @@ void TacticalMode::WriteSave(SaveWriter& out) {
         out.Set("Health", a->health);
         out.Set("Weapon", a->weapon ? a->weapon->id : std::string());
         out.Set("Ammo", a->ammo);
+        if (a->bulletPool) out.Set("BulletPool", a->bulletPool);
         out.Set("Vehicle", a->vehicleId);
         out.Set("Skin", a->skin);
         out.Set("Selected", a->selected);
@@ -324,6 +325,7 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
             a->stamina = std::clamp(section.GetFloat("stamina", 1.f), 0.f, 1.f);
             a->sitting = section.GetInt("sitting", 0) != 0;
             a->holdFire = section.GetInt("holdfire", 0) != 0;
+            a->bulletPool = std::clamp(section.GetInt("bulletpool", 0), 0, 2);
             if (section.GetInt("secondary", 0)) {   // the weapon saved is the secondary one
                 a->secondary = true;
                 a->primaryWeapon = SaveValue(section, "primaryweapon");
@@ -601,7 +603,7 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
     // ammunition arrived (shop, mission reward): units that ran dry can reload again
     for (Agent& a : mWorld.Agents())
         if (a.outOfAmmo && a.weapon && a.weapon->NeedsAmmo() &&
-            mFamily.ammo[std::clamp(a.weapon->ammoPool, 0, Family::kAmmoTypes - 1)] >= a.weapon->ammoUsage)
+            mFamily.ammo[(size_t)(a.weapon->UsesBulletType() ? mFamily.bulletPool : std::clamp(a.weapon->ammoPool, 0, Family::kAmmoTypes - 1))] >= a.weapon->ammoUsage)
             a.outOfAmmo = false;
     if (mTest.active) UpdateTestSequence(ctx);
     // [Test] HurtLeader = seconds, damage: the gang's first man gets hurt (automated runs: dying, healing)
@@ -897,8 +899,8 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
         const SDL_Keycode key = e.key.keysym.sym;
         const bool ctrl = (e.key.keysym.mod & KMOD_CTRL) != 0;
         if (ctrl && (key == SDLK_t || key == SDLK_n || key == SDLK_b)) return false;
-        if (key == SDLK_x) {   // get out of the selected car (the original: F1 with the car selected)
-            UnloadSelectedCars();
+        if (key == SDLK_x) {   // General_BulletType: normal / dum-dum / explosive bullets
+            SetBulletPool(0, true);
             return true;
         }
         if (key == SDLK_F1 || key == SDLK_e) {   // Character_MedKit; F1 with a car selected: "All leave vehicle"
@@ -955,7 +957,7 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
 
 std::string TacticalMode::HelpLine() const {
     return "Left click / drag: select  -  right click: move, attack, get in  -  double right click: run  -  "
-           "X: get out of the car  -  F1 / E: medikit  -  F2 / R: reload  -  F3 / C: crouch  -  F4 / F: secondary attack  -  "
+           "X: bullet type  -  F1 / E: medikit (with a car: get out)  -  F2 / R: reload  -  F3 / C: crouch  -  F4 / F: secondary attack  -  "
            "Space: centre";
 }
 

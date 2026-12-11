@@ -185,6 +185,7 @@ void TacticalMode::FillHud(GameContext& ctx, HudState& state) {
     state.showStock = mFeatures.family;
     state.money = mFamily.money;
     for (int i = 0; i < Family::kAmmoTypes && i < (int)state.ammo.size(); ++i) state.ammo[(size_t)i] = mFamily.ammo[(size_t)i];
+    state.activePool = mFamily.bulletPool;   // the family's bullets are marked (Q.10, X / a click on the row)
 
     // top right: the minimap and the goods the map's businesses make (0x476700; [Logic] NoStoreManagers hides them)
     if (mMinimapVisible) state.minimapTexture = mMinimap.Texture();
@@ -202,7 +203,6 @@ void TacticalMode::FillHud(GameContext& ctx, HudState& state) {
         const Agent& first = *state.selected.front();
         state.selectedPortrait = ctx.renderer.PortraitTexture(first.id);
         state.selectedKills = first.kills;
-        if (first.weapon && first.weapon->ammoPool >= 0 && first.weapon->ammoPool < 3) state.activePool = first.weapon->ammoPool;
     }
     state.targetMode = mTargetMode;
     int selected = 0, sitting = 0, armed = 0, secondary = 0, holding = 0;
@@ -328,6 +328,7 @@ void TacticalMode::HandleHudActions(GameContext& ctx, const HudActions& actions)
     }
     if (actions.bossClicked) HudBossClicked();
     if (actions.phoneClicked) HudPhoneClicked();
+    if (actions.bulletPoolClicked >= 0) SetBulletPool(actions.bulletPoolClicked, false);
 }
 
 bool TacticalMode::Seen(const Vec3& position) const {
@@ -452,7 +453,7 @@ void TacticalMode::ReloadSelected() {
         const WeaponDef& weapon = *a.weapon;
         if (weapon.magazine <= 0 || a.ammo >= weapon.magazine || a.reloading) continue;
         if (mFeatures.recruiting && weapon.NeedsAmmo())   // what is left goes back into the stock first
-            mFamily.ammo[std::clamp(weapon.ammoPool, 0, Family::kAmmoTypes - 1)] += a.ammo * weapon.ammoUsage;
+            mFamily.ammo[(size_t)AmmoPoolOf(a)] += a.ammo * weapon.ammoUsage;
         const int rounds = ReloadFromStock(a, weapon);
         if (rounds > 0) {
             a.ammo = rounds;
@@ -488,6 +489,33 @@ void TacticalMode::CrouchSelected() {
 
 // The original's F5 (command 0x1E per man, 0x428b20): all hold their fire when one of them does not, else all
 // go back to auto attack. Same key in Reborn (quick save is F6; H is the original's go-to-house). A man who holds his fire drops the target he picked.
+int TacticalMode::AmmoPoolOf(const Agent& a) const {
+    if (!a.weapon) return 0;
+    return a.weapon->UsesBulletType() ? std::clamp(a.bulletPool, 0, 2) : std::clamp(a.weapon->ammoPool, 0, Family::kAmmoTypes - 1);
+}
+
+void TacticalMode::SetBulletPool(int pool, bool toggle) {
+    // the original's X (General_BulletType, 0x57090d): the next of the three bullet stocks that is not empty
+    int next = std::clamp(pool, 0, 2);
+    if (toggle) {
+        next = (mFamily.bulletPool + 1) % 3;
+        if (mFamily.ammo[(size_t)next] <= 0) next = (next + 1) % 3;
+        if (mFamily.ammo[(size_t)next] <= 0) next = (next + 1) % 3;
+    }
+    if (next == mFamily.bulletPool) return;
+    mFamily.bulletPool = next;
+    // Reborn loads a magazine at a time: the men change magazines at once, so the next shot already fires them
+    for (int id : mPlayerIds) {
+        Agent* a = mWorld.FindAgent(id);
+        if (!a || !a->alive || !a->weapon || !a->weapon->UsesBulletType() || a->bulletPool == next) continue;
+        if (mFeatures.recruiting) mFamily.ammo[(size_t)AmmoPoolOf(*a)] += a->ammo * a->weapon->ammoUsage;
+        a->ammo = ReloadFromStock(*a, *a->weapon);
+        a->outOfAmmo = a->ammo <= 0;
+    }
+    static const char* const kNames[3] = {"Normal bullets", "Dum-dum bullets", "Explosive bullets"};
+    Say(Tr(kNames[next]));
+}
+
 void TacticalMode::SelectionGroupKey(GameContext& ctx, int group, RtsCamera& camera, bool define) {
     (void)ctx;
     std::vector<int>& ids = mGroups[(size_t)group];

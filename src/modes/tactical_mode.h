@@ -226,6 +226,10 @@ private:
     /// Keys 0-9 (Q.10, the original's Team0-9): Ctrl defines the group from the selected men, the key selects it,
     /// pressed twice quickly the camera goes to it.
     void SelectionGroupKey(GameContext& ctx, int group, RtsCamera& camera, bool define);
+    /// Key X / a click on a bullet row (Q.10): the family's bullets; toggle = the next stock that is not empty.
+    void SetBulletPool(int pool, bool toggle);
+    /// The family stock a man's magazine came from (his bullet type for guns).
+    int AmmoPoolOf(const Agent& a) const;
     std::array<std::vector<int>, 10> mGroups;
     int mLastGroup = -1;
     float mLastGroupAt = -10.f;

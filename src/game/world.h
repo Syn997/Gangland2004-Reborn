@@ -90,6 +90,7 @@ struct Agent {
     float health = 100, maxHealth = 100;
     const WeaponDef* weapon = nullptr;   // null: unarmed
     int ammo = 0;                        // shots left in the magazine
+    int bulletPool = 0;                  // ... of these bullets (0 normal, 1 dum-dum, 2 explosive; WeaponDef::UsesBulletType)
     int targetId = 0;                    // agent being attacked (0 = none)
     bool orderedAttack = false;          // the target was chosen by the player
     bool reloading = false;
@@ -520,6 +521,8 @@ private:
     Agent* AimedShot(Agent& shooter, Agent& target);
     float AimError(const Agent& shooter, const Agent& target) const;
     void ThrowExplosive(Agent& shooter, Agent& target);
+    /// Dum-dum and explosive bullets hit harder (Q.10, 0x4ab31c): x 1.5 / x 2 for guns of the bullet pools.
+    static float ShotDamageFactor(const Agent& shooter);
     void UpdateProjectiles(float dt);
     void Damage(Agent& victim, float amount, Agent* attacker);
     void Kill(Agent& victim, Agent* killer);

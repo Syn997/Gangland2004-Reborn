@@ -420,6 +420,10 @@ void World::UpdateCombat(Agent& a, float dt) {
     }
 }
 
+float World::ShotDamageFactor(const Agent& shooter) {
+    return shooter.weapon && shooter.weapon->UsesBulletType() ? WeaponDef::BulletDamageFactor(shooter.bulletPool) : 1.f;
+}
+
 void World::FireShot(Agent& shooter, Agent& target) {
     const WeaponDef& weapon = *shooter.weapon;
     if (weapon.magazine > 0) --shooter.ammo;
@@ -447,7 +451,7 @@ void World::FireShot(Agent& shooter, Agent& target) {
     if (target.InVehicle()) {   // the shot hits the car (most of them: it is big)
         if (Car* car = FindCar(target.vehicleId)) {
             const float chance = std::clamp(1.f - AimError(shooter, target) / 6.f, 0.3f, 0.95f);
-            if (mRandom.Chance(chance)) DamageCar(*car, weapon.damage, &shooter);
+            if (mRandom.Chance(chance)) DamageCar(*car, weapon.damage * ShotDamageFactor(shooter), &shooter);
         }
         return;
     }
@@ -461,7 +465,7 @@ void World::FireShot(Agent& shooter, Agent& target) {
         victim = AimedShot(shooter, target);
         if (!victim) return;
     }
-    Damage(*victim, weapon.damage, &shooter);
+    Damage(*victim, weapon.damage * ShotDamageFactor(shooter), &shooter);
     // stun weapons and sprays paralyze (the original sets miParalyzeUntilTime = now + time, keeps the longer one)
     if (const float stun = weapon.ParalyzeSeconds(); stun > 0 && victim->alive) {
         victim->paralyzed = std::max(victim->paralyzed, stun);

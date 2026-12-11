@@ -49,6 +49,10 @@ struct WeaponDef {
     int category = 0;            // [Display] Category: 0 handguns, 1 machine guns, 2 shotguns, 3 rifles, 4 not sold
 
     bool NeedsAmmo() const { return ammoPool >= 0 && ammoUsage > 0 && magazine > 0; }
+    /// Milestone Q.10: a gun of the bullet pools 0-2 fires the family's chosen bullets (0x4ab1c4: pool < 3 and a
+    /// usage): normal, dum-dum or explosive; damage x (1 + 0.5 x pool) (0x4ab31c).
+    bool UsesBulletType() const { return ammoPool >= 0 && ammoPool < 3 && ammoUsage > 0 && magazine > 0; }
+    static float BulletDamageFactor(int pool) { return pool >= 0 && pool < 3 ? 1.f + 0.5f * (float)pool : 1.f; }
 
     bool IsMelee() const { return type.compare(0, 3, "HIT") == 0; }   // HIT, HIT_PARALYZE, HIT_POISON
     bool IsGasGrenade() const { return type == "GASGRENADE"; }       // lands at the target: World::GasCloud

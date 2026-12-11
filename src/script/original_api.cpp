@@ -447,6 +447,29 @@ int FamilyAddMoney(lua_State* L) {
     return 0;
 }
 
+// Milestone Q.10: the family's bullets (Family+0x148; Lua 0x584f50 getcurrentammopool, 0x586120 setammopool)
+int FamilyGetCurrentAmmoPool(lua_State* L) {
+    ScriptFamily* f = FamilyArg(L, 1);
+    lua_pushnumber(L, f ? f->F().bulletPool : 0);
+    return 1;
+}
+
+int FamilySetAmmoPool(lua_State* L) {
+    // family.setammopool(family, pool): 0 normal, 1 dum-dum, 2 explosive bullets
+    ScriptFamily* f = FamilyArg(L, 1);
+    const int pool = (int)luaL_checknumber(L, 2);
+    if (f && pool >= 0 && pool < 3) f->F().bulletPool = pool;
+    return 0;
+}
+
+int FamilyGetAmmoPoolValue(lua_State* L) {
+    // family.getammopoolvalue(family, pool): the stock of that pool
+    ScriptFamily* f = FamilyArg(L, 1);
+    const int pool = (int)luaL_checknumber(L, 2);
+    lua_pushnumber(L, f && pool >= 0 && pool < 6 ? f->Ammo()[pool] : 0);
+    return 1;
+}
+
 int FamilyAddAmmo(lua_State* L) {
     // family.addammo(family, pool, amount)
     ScriptFamily* f = FamilyArg(L, 1);
@@ -1655,6 +1678,8 @@ void OriginalApi::Register(lua_State* L, OriginalRuntime& runtime) {
         {"family", "getmoney", FamilyGetMoney}, {"family", "addmoney", FamilyAddMoney},
         {"family", "usemoney", FamilyUseMoney}, {"map", "getnearestaccessible", MapGetNearestAccessible},
         {"family", "addammo", FamilyAddAmmo}, {"family", "addmember", FamilyAddMember},
+        {"family", "getcurrentammopool", FamilyGetCurrentAmmoPool}, {"family", "setammopool", FamilySetAmmoPool},
+        {"family", "getammopoolvalue", FamilyGetAmmoPoolValue},
         {"family", "addsoldier", FamilyAddSoldier}, {"family", "addsuperunitmember", FamilyAddSuperUnitMember},
         {"family", "canaddmember", FamilyCanAddMember}, {"family", "getsoldiers", FamilyGetSoldiers},
         {"family", "getownedbuildings", FamilyGetOwnedBuildings},

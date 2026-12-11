@@ -496,7 +496,7 @@ vehicle (a car of yours selected), fixed. "Reborn today" is the state on 2026-12
 | V / B | Turn the camera 90 degrees clockwise / counter-clockwise | yes, eased (the clock test keys are Ctrl + T / N / B now) |
 | T | Telephone (the boss's phone view) | yes |
 | G | Toggle Boss Detail View (Mario's detail view) | **missing** |
-| X | Toggle Bullet Type: normal / dum-dum / explosive bullets | **missing** - the family keeps dum-dum and explosive bullet stocks, nobody can fire them (X leaves the car) |
+| X | Toggle Bullet Type: normal / dum-dum / explosive bullets | yes (Q.10 second part, below) |
 | Z | Force Select | **missing** |
 | P | Pause | yes: the world stands still, the camera moves, "PAUSED" blinks |
 | 0 - 9 / Ctrl + 0 - 9 | Select / define selection group (Team0-9) | yes (twice: the camera goes there; not saved yet) |
@@ -523,6 +523,16 @@ Plan:
 4. The KEY CONFIG and mouse settings screens.
 5. Scrolling: the original scrolls with the arrow keys and the screen edge only; WASD stays a Reborn option
    (Settings: "WASD scrolls the camera" off = the original's keys).
+
+### Q.10 Special bullets (done)
+
+From gangland.exe: the family's bullet type is Family+0x148 (0 normal, 1 dum-dum, 2 explosive; family command 0x28,
+Lua family.getcurrentammopool 0x584f50 / setammopool / getammopoolvalue). Every gun of the bullet pools (AmmoPool < 3
+with an AmmoUsage, 0x4ab1c4) fires from that stock, and the shot's damage is x (1 + 0.5 x pool) (0x4ab31c: x 1, x 1.5,
+x 2). X (0x57090d) goes to the next of the three stocks that is not empty. The AI families keep normal bullets.
+Reborn: a click on a bullet row of the stock column picks it too; the men change magazines at once (Reborn loads a
+magazine at a time, the original takes each shot from the stock); used up, the family goes back to normal bullets
+with a message (the original leaves the men without ammunition). Saved with the family and the man.
 
 ## Q.11 Differences found frame by frame (planned)
 

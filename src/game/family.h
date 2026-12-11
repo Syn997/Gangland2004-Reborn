@@ -75,6 +75,9 @@ struct Family {
     std::string name = "Family";
     int money = 0;
     std::array<int, kAmmoTypes> ammo{};
+    /// Milestone Q.10: the bullets the family's guns fire (Family+0x148, family command 0x28; the X key):
+    /// 0 normal, 1 dum-dum, 2 explosive.
+    int bulletPool = 0;
     std::array<int, 10> goods{};  // the stock of goods by the original's type number (game/goods.h; 1..9 used)
     BossMode bossMode = BossMode::All;
     /// The part of collected business income the family keeps under its boss mode (rewards from the
