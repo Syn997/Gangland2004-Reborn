@@ -236,8 +236,14 @@ Acceptance: within +-15 % of Classic's palette numbers, more depth, stable edges
   has reached 1; Reborn switched windows, the cars' lights and the night music at 19:30. Classic's 18:30 scene: contrast
   -3.1 -> +0.9, histogram 0.20 -> 0.17.
 
-Left for Q.3: ambient occlusion and contact shadows (GTAO), the characters' shadow models, TAA, materials, rim
-light, headlights; at night in rain the lamps' shine in the puddles burns out white (already before this part).
+* **Rain at night:** the puddles under a lamp burnt out white - Modern mirrored each lamp twice, as the GGX highlight
+  of its light and again with the original look's broad shine (boosted ~8 x). Only the GGX highlight is kept.
+* **Rim light (item 7):** at night the men catch a cool edge of the sky (fresnel, outdoors only, faded in with the
+  darkness), so they stand out of the dark street.
+* The characters' own shadow models (item 3) are not needed: the men already cast into the sun's shadow map and the
+  lamps' shadow cubes with their real meshes.
+* Regression: Lua self-test 167 / 0, the 13 scenarios in both looks, the 16 skirmish maps, chapter 1 by the autopilot
+  (to the main mission) - all without errors.
 
 ## Q.3b The night look for Modern (the target picture, 2026-12-10)
 
