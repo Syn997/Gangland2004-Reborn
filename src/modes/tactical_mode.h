@@ -190,6 +190,7 @@ protected:
     float mTestCrouchAt = -1;                      // [Test] Crouch = seconds
     float mTestCarDamageAt = -1, mTestCarDamage = 0;   // [Test] CarDamage = seconds, amount: the car nearest your gang
     float mTestSecondaryAt = -1;                   // [Test] Secondary = seconds
+    float mTestMattressesAt = -1, mTestContractAt = -1;   // [Test] Mattresses / Contract = seconds (Q.9)
     float mTestBombAt = -1;                        // [Test] Bomb = seconds, x, z: the first Bomber blows up the business there
     Vec3 mTestBombTarget;
     float mTestBribeAt = -1, mTestOfficeAt = -1;   // [Test] Bribe / Office = seconds
@@ -221,6 +222,16 @@ private:
     void SpawnPolice(GameContext& ctx);
     void SpawnNewsBoys(GameContext& ctx);
     void HoldFireSelected();
+    /// Q.9: the safehouse's function bar (0x428b20): lock / unlock its door, to the mattresses / stand down (all
+    /// your safehouses), put out a contract, the family's auto attack.
+    void DrawSafehouseRow(GameContext& ctx, Business& b, float x, float y, std::string& hint);
+    void UpdateLocks();
+    bool PutOutContract(Agent& target);
+    void PayBounty(Agent& victim, Agent* killer);
+    bool mContractMode = false;              // the next left click names the man to put a contract on
+    float mContractReadyAt = 0;              // world time the next contract may be put out
+    static constexpr int kContractCost = 20000;     // 0x56ef4e: 0x4e20
+    static constexpr float kContractPause = 60.f;   // the button's [mm:ss]: the next contract after a minute
     void RestoreUnits(GameContext& ctx, const IniFile& save);
 
     // automated test sequence: walk -> board -> drive -> unload

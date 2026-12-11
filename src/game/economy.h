@@ -151,6 +151,8 @@ struct Business {
 
     float boost = 1.f;                         // income factor (building +0, 0x48f808): businessmen and lawyers raise it
     bool destroyed = false;                    // blown up by a time bomb (milestone 9D.9): a burnt-out shell
+    bool locked = false;                       // Q.9: its door locked (the original's door state 2, 0x579480): only
+                                               // its family and the police get in
     std::vector<int> muscle;                   // the store manager's hired men (agent ids)
     float muscleHireTimer = -1;                // mission time of the last hire (-1: not counting yet)
     float muscleScanAt = 0;                    // next look round for intruders

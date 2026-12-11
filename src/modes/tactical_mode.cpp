@@ -72,6 +72,8 @@ bool TacticalMode::Start(GameContext& ctx) {
             mTestCarDamage = (float)std::atof(v[1].c_str());
         }
         mTestSecondaryAt = ini.GetFloat("test", "secondary", -1);
+        mTestMattressesAt = ini.GetFloat("test", "mattresses", -1);
+        mTestContractAt = ini.GetFloat("test", "contract", -1);
         mTestBribeAt = ini.GetFloat("test", "bribe", -1);
         mTestOfficeAt = ini.GetFloat("test", "office", -1);
         // [Test] Bomb = seconds, x, z (or seconds alone: the nearest business that makes money and is not yours)
@@ -170,8 +172,9 @@ bool TacticalMode::Start(GameContext& ctx) {
         --agent.medikits;
         return true;
     };
-    mWorld.onDeath = [this](Agent& victim, Agent*) {
+    mWorld.onDeath = [this](Agent& victim, Agent* killer) {
         if (victim.team == Team::Player) Say(TrF("%1 is down!", {Tr(victim.name)}));
+        if (victim.contractBy >= 0) PayBounty(victim, killer);
         if (mDynastyStarted) mDynasty.OnDeath(victim);
     };
     mWorld.onBombExplodes = [this](const World::TimeBomb& bomb) { BombExploded(bomb); };
@@ -262,6 +265,10 @@ void TacticalMode::WriteSave(SaveWriter& out) {
         out.Set("Xp", a->xp);
         if (a->level) out.Set("Level", a->level);
         if (a->kills) out.Set("Kills", a->kills);
+        if (a->contractBy >= 0) {
+            out.Set("ContractBy", a->contractBy);
+            out.Set("ContractReward", a->contractReward);
+        }
         if (a->stamina < 1.f) out.Set("Stamina", a->stamina);
         if (a->sitting) out.Set("Sitting", 1);
         if (a->holdFire) out.Set("HoldFire", 1);
@@ -328,6 +335,8 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
             a->xp = section.GetInt("xp", 0);
             a->level = section.GetInt("level", 0);
             a->kills = section.GetInt("kills", 0);
+            a->contractBy = section.GetInt("contractby", -1);
+            a->contractReward = section.GetInt("contractreward", 0);
             const std::string list = SaveValue(section, "list");
             if (list == "player") mPlayerIds.push_back(a->id);
             if (list == "enemy") mEnemyIds.push_back(a->id);
@@ -526,6 +535,7 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
     if (ActiveEconomy()) UpdateEconomy(ctx, dt * scale);
     if (ActiveEconomy()) UpdatePolice(ctx);
     if (ActiveEconomy() && mFeatures.recruiting) UpdateFavor(ctx);
+    if (ActiveEconomy()) UpdateLocks();
     probe::Mark("economy");
     UpdateBombs();
     UpdateSpecials();
@@ -632,6 +642,27 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
             if (Agent* a = mWorld.FindAgent(id)) a->selected = true;
         CrouchSelected();
         LogInfo("test: the gang crouches");
+    }
+    // [Test] Mattresses = seconds: every safehouse of yours locked; Contract = seconds: a contract on the nearest man
+    // of another family (the money for it is given)
+    if (mTestMattressesAt >= 0 && mWorldTime > mTestMattressesAt && ActiveEconomy()) {
+        mTestMattressesAt = -1;
+        for (Business& s : mEconomy.Businesses())
+            if (s.kind == BusinessKind::Safehouse && s.owner == kPlayerFamily) {
+                s.locked = true;
+                LogInfo("test: %s locked", s.Name().c_str());
+            }
+    }
+    if (mTestContractAt >= 0 && mWorldTime > mTestContractAt) {
+        mTestContractAt = -1;
+        const Agent* capo = mWorld.FindAgent(CapoId());
+        Agent* best = nullptr;
+        for (Agent& a : mWorld.Agents())
+            if (capo && a.alive && !a.removed && !a.police && Economy::FamilyOf(a) > kPlayerFamily &&
+                (!best || DistanceXZ(a.position, capo->position) < DistanceXZ(best->position, capo->position)))
+                best = &a;
+        mFamily.money += kContractCost;
+        if (best) PutOutContract(*best);
     }
     // [Test] Secondary = seconds: the whole gang takes its secondary attack (F4)
     if (mTestSecondaryAt >= 0 && mWorldTime > mTestSecondaryAt) {
@@ -835,12 +866,16 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
         if (e.button.button == SDL_BUTTON_LEFT && mDragging) {
             mDragging = false;
             if (IsDragBox()) BoxSelect(ctx);
-            else if (mTargetMode) {   // the HUD's target button was pressed: this click names the target
+            else if (mContractMode) {   // the safehouse's contract button: this click names the man
+                mContractMode = false;
+                if (Agent* a = AgentUnderCursor(ctx, e.button.x, e.button.y)) PutOutContract(*a);
+                else Say("No contract put out");
+            } else if (mTargetMode) {   // the HUD's target button was pressed: this click names the target
                 mTargetMode = false;
                 GiveOrder(ctx, e.button.x, e.button.y, false, true);
             } else ClickSelect(ctx, e.button.x, e.button.y, (SDL_GetModState() & KMOD_SHIFT) != 0);
         } else if (e.button.button == SDL_BUTTON_RIGHT) {
-            mTargetMode = false;
+            mTargetMode = mContractMode = false;
             // a right drag rotates the camera; only a right click gives an order (not on the HUD)
             if (std::abs(e.button.x - mRightDownX) + std::abs(e.button.y - mRightDownY) < 6 &&
                 !mHud.Contains(e.button.x, e.button.y)) {

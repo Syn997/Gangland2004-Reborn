@@ -91,6 +91,8 @@ void ConquestMode::AppendMinimapMarkers(GameContext& ctx, std::vector<Minimap::M
     for (const Alert& alert : mAlerts) markers.push_back({alert.position, Kind::Alert});
     for (int id : mContracts)
         if (const Agent* a = mWorld.FindAgent(id); a && a->alive) markers.push_back({a->position, Kind::Alert});
+    for (const Agent& a : mWorld.Agents())   // Q.9: the bounties
+        if (a.contractBy >= 0 && a.alive && !mContracts.count(a.id)) markers.push_back({a.position, Kind::Alert});
     for (int building : mBuildingMarkers) {
         Vec3 door;
         if (ctx.level.BuildingEntrance(building, door)) markers.push_back({door, Kind::Prospect});

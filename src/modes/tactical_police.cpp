@@ -187,6 +187,10 @@ void TacticalMode::ChiefRaid(ChiefVisit& v) {
     Business& b = mEconomy.Businesses()[(size_t)v.target];
     v.visited.push_back(v.target);
     LogInfo("police: the raid of %s", b.Name().c_str());
+    if (b.locked) {   // 0x5794b0: the police break a locked door open
+        b.locked = false;
+        LogInfo("police: break the locked door of %s", b.Name().c_str());
+    }
     if (b.extortioner == v.family) {
         mEconomy.StopExtortion(b);
         LogInfo("police: the raid ends family %d's extortion of %s", v.family, b.Name().c_str());

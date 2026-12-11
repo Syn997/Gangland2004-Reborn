@@ -440,6 +440,24 @@ occlusion by buildings.
   scripts.
 * German texts added for Q.7's favour dialog and messages, which had none.
 
+## Q.9 The safehouse's function bar (done)
+
+The original's bar for a selected building of your family (0x428b20) - Reborn shows it as a row of the four icons
+in the building's panel when it is one of your safehouses; the help lines are the original's, without their keys.
+* **Lock / unlock door** (lock_door): the business's door state 2 (0x579480; 0 open, 1 closed, 3 broken open by
+  0x5794b0). Locked, nobody but the family's own men and the police walks in - a path through the door ends in front
+  of it; the AI does not storm a locked safehouse and it cannot be taken; the chief's raid breaks the door open, a
+  bomb takes the lock with the building. Saved with the business.
+* **Go to the mattresses / stand down** (matresses): every safehouse of the family locked (the boss calls it, 11) /
+  all open again; the button says "Stand down" while all are locked (0x429bd3).
+* **Put out contract** (contract / contract_disabled): family message 0x31 (0x4f5b03): $20,000 (the AI's own
+  contracts 0x56ef4e cost the same), then a click on a man of another family (not one who has a contract already).
+  Whoever's family kills him gets the bounty (0x4f6a50, "Bounty paid: $%d!" for yours); the AI families go after
+  contracts with their top person priority; the men are marked on the minimap. The next contract after a minute
+  (the button's [mm:ss]).
+* **Toggle auto-attack** (attack / hold_fire): the family's own (family.setautoattack, the boss's 12 / 77).
+* Tests: `[Test] Mattresses = seconds`, `[Test] Contract = seconds`.
+
 ## Order
 
 Q.0 harness → Q.1 bugs → Q.2 Classic → Q.3 Modern → Q.5 interface (with ultrawide) → Q.4 motion → Q.6 sound.

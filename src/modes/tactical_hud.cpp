@@ -45,7 +45,7 @@ std::string TacticalMode::CursorAction(GameContext& ctx, int windowX, int window
             capo = capo || a.id == CapoId();
         }
     if (!anyUnit) return "";
-    if (mTargetMode) return "attack";
+    if (mTargetMode || mContractMode) return "attack";
     if (agent && (SDL_GetModState() & KMOD_ALT) && Attackable(*agent, true)) return "attack";
     // the same order as GiveOrder
     if (agent) {

@@ -588,6 +588,7 @@ void Economy::StopExtortion(Business& b) {
 
 void Economy::Destroy(Business& b) {
     b.destroyed = true;
+    b.locked = false;
     if (mWorld) mWorld->AddNews(speech::kNewsBombing, 1);   // Q.7: 0x4ecf77
     b.owner = b.extortioner = kNoFamily;
     b.ownerTill = b.extortTill = 0;
@@ -1332,6 +1333,7 @@ void Economy::Write(SaveWriter& out) const {
         out.Set("Earned", b.earnedPeriod);
         out.Set("Total", b.earnedTotal);
         if (b.serveLiquor) out.Set("Liquor", 1);
+        if (b.locked) out.Set("Locked", 1);
         if (b.destroyed) out.Set("Destroyed", 1);
         if (!b.recruitOff.empty()) {
             std::string off;
@@ -1361,6 +1363,7 @@ void Economy::Read(const IniFile& save) {
         b->earnedPeriod = s.GetInt("earned");
         b->earnedTotal = s.GetInt("total");
         b->serveLiquor = s.GetInt("liquor") != 0;
+        b->locked = s.GetInt("locked") != 0;
         b->recruitOff.clear();
         for (const std::string& t : SplitList(s.Get("recruitoff"))) b->SetRecruit(t, false);
         if (s.GetInt("destroyed") != 0) {

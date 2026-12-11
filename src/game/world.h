@@ -120,6 +120,8 @@ struct Agent {
     // the original's function bar (gangland.exe 0x428b20): F3 crouch / stand (Character+0x174)
     bool sitting = false;                // ordered to crouch: stays down, aims better (general.ini [Balancing]);
                                          // any walk stands him up
+    int contractBy = -1;                 // Q.9: a family put out a contract on him (Character+0x108 = 1, +0x10C)
+    int contractReward = 0;              // ... the bounty for whoever kills him (+0x110)
     bool holdFire = false;               // F5 in the original (Character+0x191, command 0x1E): picks no fight by
                                          // himself and does not shoot back - only at whom he is sent
 

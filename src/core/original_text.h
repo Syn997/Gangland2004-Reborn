@@ -106,6 +106,14 @@ inline constexpr uint32_t kHelpPrimaryAll = 0x6857c8;        // [F4] Change all 
 inline constexpr uint32_t kHelpHoldFire = 0x68578c;     // [F5] Change to hold-fire       (icon "attack")
 inline constexpr uint32_t kHelpAutoAttack = 0x685768;   // [F5] Change to auto-attack     (icon "hold_fire")
 inline constexpr uint32_t kHelpHoldFireAll = 0x68573c;  // [F5] Change all to hold-fire   (icon "attack_hold")
+// the safehouse's function bar (0x428b20, a building of the player's family selected)
+inline constexpr uint32_t kHelpLockDoor = 0x68570c;     // [F1] Lock door              (icon "lock_door")
+inline constexpr uint32_t kHelpUnlockDoor = 0x68571c;   // [F1] Unlock door
+inline constexpr uint32_t kHelpMattresses = 0x685644;   // [F2] Go to the mattresses   (icon "matresses")
+inline constexpr uint32_t kHelpStandDown = 0x685660;    // [F2] Stand down
+inline constexpr uint32_t kHelpContract = 0x685620;     // [F3] Put out contract       (icon "contract" / "contract_disabled")
+inline constexpr uint32_t kHelpFamilyAttack = 0x6855fc; // [F4] Toggle auto-attack     (icon "attack" / "hold_fire")
+inline constexpr uint32_t kBountyPaid = 0x68e008;       // Bounty paid: $%d!
 // goods (game/goods.h)
 inline constexpr uint32_t kHelpLiquor = 0x6856bc;       // [F4] Toggle whether liquor is used or not in the speak-easy
 inline constexpr uint32_t kDeliverPerMinute = 0x684744; // Deliver: %d / minute (the weapon shop)

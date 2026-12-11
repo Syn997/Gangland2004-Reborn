@@ -577,10 +577,21 @@ void ConquestMode::AiCombat(AiFamily& ai, ScriptFamily& f) {
                                 s.Get("AttackManager", "MinPersonPriority"), s.Get("AttackManager", "MaxPersonPriority"));
         candidates.push_back({t, "AttackManager", "Person"});
     }
-    // ... and the safehouses of hostile families
+    // Q.9: a man with a contract on him (0x4f6a50 pays the family that kills him)
+    for (const Agent& a : mWorld.Agents()) {
+        if (a.contractBy < 0 || !a.alive || a.removed || a.InVehicle() || Economy::FamilyOf(a) == f.id) continue;
+        if (!mWorld.Relations().Hostile(f.id, Economy::FamilyOf(a)) || have(AiTask::Kind::Attack, a.id, -1)) continue;
+        AiTask t;
+        t.kind = AiTask::Kind::Attack;
+        t.targetAgent = a.id;
+        t.where = a.position;
+        t.priority = s.Get("AttackManager", "MaxPersonPriority");
+        candidates.push_back({t, "AttackManager", "Person"});
+    }
+    // ... and the safehouses of hostile families (not a locked one: nobody gets in)
     if (Economy* economy = ActiveEconomy())
         for (const Business& b : economy->Businesses()) {
-            if (b.kind != BusinessKind::Safehouse || b.owner == kNoFamily || !mWorld.Relations().Hostile(f.id, b.owner) ||
+            if (b.kind != BusinessKind::Safehouse || b.owner == kNoFamily || b.locked || !mWorld.Relations().Hostile(f.id, b.owner) ||
                 have(AiTask::Kind::Attack, 0, b.index) || !ai.knownBuildings.count(b.index))
                 continue;
             const float bonus = s.Get("AttackManager", "DistToSafeHouseBonus");
@@ -895,7 +906,7 @@ void ConquestMode::UpdateSafehouseCapture() {
     Economy* economy = ActiveEconomy();
     if (!economy) return;
     for (Business& b : economy->Businesses()) {
-        if (b.kind != BusinessKind::Safehouse || b.owner == kNoFamily) continue;
+        if (b.kind != BusinessKind::Safehouse || b.owner == kNoFamily || b.locked) continue;
         bool ownerInside = false;
         int intruder = kNoFamily;
         for (const Agent& a : mWorld.Agents()) {

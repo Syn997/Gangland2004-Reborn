@@ -211,7 +211,9 @@ void TacticalMode::DrawBusinessPanel(GameContext& ctx) {
                     if (std::find(recruitTypes.begin(), recruitTypes.end(), ToUpper(r.type)) == recruitTypes.end())
                         recruitTypes.push_back(ToUpper(r.type));
     const bool recruitRow = !recruitTypes.empty();
-    const float w = 360, h = 285 + 23.f * ((made > 0) + showWorkers + liquorSwitch + boosted + b.destroyed) + (recruitRow ? 34.f : 0.f);
+    const bool safehouseRow = b.kind == BusinessKind::Safehouse && b.owner == kPlayerFamily && !b.destroyed;
+    const float w = 360, h = 285 + 23.f * ((made > 0) + showWorkers + liquorSwitch + boosted + b.destroyed) +
+                             (recruitRow ? 34.f : 0.f) + (safehouseRow ? 34.f : 0.f);
     const float x = ui.VisibleLeft() + ui.VisibleWidth() - w - 12, y = 268;
     mInfoRect = {x, y, w, h};
     ui.Panel(x, y, w, h, b.Name());
@@ -277,6 +279,11 @@ void TacticalMode::DrawBusinessPanel(GameContext& ctx) {
                 }
             }
         }
+        row += 34;
+    }
+    if (safehouseRow) {
+        ui.Text(font, Tr("Safehouse"), x + 16, row + 5, label, 0.9f);
+        DrawSafehouseRow(ctx, businesses[mInfoBusiness], x + 168, row, recruitHint);
         row += 34;
     }
     const int waiting = (b.owner == kPlayerFamily ? b.ownerTill : 0) + (b.extortioner == kPlayerFamily ? b.extortTill : 0);
@@ -656,6 +663,126 @@ void TacticalMode::DrawHireDialog(GameContext& ctx) {
         return;
     }
     if (ui.Button("NOT NOW", x + w - 210, y + h - 58, 180, 40)) mHireAgent = 0;
+}
+
+// ================================================================================================ the safehouse
+
+namespace {
+/// The original's help line without its function key ("[F1] Lock door" -> "Lock door"): Reborn's keys differ.
+std::string WithoutKey(const std::string& help) {
+    const size_t close = help.find("] ");
+    return help.size() > 1 && help[0] == '[' && close != std::string::npos ? help.substr(close + 2) : help;
+}
+}  // namespace
+
+void TacticalMode::DrawSafehouseRow(GameContext& ctx, Business& b, float x, float y, std::string& hint) {
+    Ui& ui = ctx.ui;
+    const std::string folder = "data/user_interface/functionbar/";
+    bool allLocked = true;   // 0x429bd3: "Stand down" when every safehouse of the family is locked
+    for (const Business& s : mEconomy.Businesses())
+        if (s.kind == BusinessKind::Safehouse && s.owner == kPlayerFamily && !s.destroyed) allLocked = allLocked && s.locked;
+    const float wait = std::max(0.f, mContractReadyAt - mWorldTime);
+    const bool canContract = wait <= 0 && mFamily.money >= kContractCost;
+    const bool autoAttack = mWorld.AutoAttack(kPlayerFamily);
+    struct Icon {
+        std::string image;
+        std::string help;
+        bool on;
+    };
+    char clock[16];
+    std::snprintf(clock, sizeof clock, " [%02d:%02d]", (int)wait / 60, (int)wait % 60);
+    const Icon icons[4] = {
+        {"lock_door", OriginalText(b.locked ? text::kHelpUnlockDoor : text::kHelpLockDoor), b.locked},
+        {"matresses", OriginalText(allLocked ? text::kHelpStandDown : text::kHelpMattresses), allLocked},
+        {canContract ? "contract" : "contract_disabled",
+         OriginalText(text::kHelpContract) + " (" + Dollars(kContractCost) + ")" + (wait > 0 ? std::string(clock) : ""), mContractMode},
+        {autoAttack ? "attack" : "hold_fire", OriginalText(text::kHelpFamilyAttack), !autoAttack},
+    };
+    for (int i = 0; i < 4; ++i) {
+        const float ix = x + 34.f * (float)i;
+        const bool hover = ui.Pressable(ix, y, 30, 30, i != 2 || canContract);
+        ui.Draw(ui.Image(folder + icons[i].image + ".png"), ix, y, 30, 30, hover ? UiColor{1, 1, 1, 1} : UiColor{0.88f, 0.88f, 0.88f, 1});
+        if (icons[i].on) ui.Draw(ui.Image("data/user_interface/ammobar/ammomarker.png"), ix - 3, y - 3, 36, 36);
+        if (!hover) continue;
+        hint = WithoutKey(icons[i].help);
+        if (!ui.Clicked()) continue;
+        GetAudio().PlaySound(kOrderSound, 0.5f);
+        switch (i) {
+        case 0:
+            b.locked = !b.locked;
+            LogInfo("safehouse: %s %s", b.Name().c_str(), b.locked ? "locked" : "unlocked");
+            break;
+        case 1:   // to the mattresses: every safehouse locked (the boss calls it, 11) / stand down: all open again
+            for (Business& s : mEconomy.Businesses())
+                if (s.kind == BusinessKind::Safehouse && s.owner == kPlayerFamily && !s.destroyed) s.locked = !allLocked;
+            if (!allLocked) mWorld.BossSays(speech::kMattresses);
+            Say(allLocked ? "Your safehouses are open again" : "To the mattresses: your safehouses are locked");
+            LogInfo("safehouse: %s", allLocked ? "stand down" : "to the mattresses");
+            break;
+        case 2:
+            if (!canContract) break;
+            mContractMode = true;
+            mTargetMode = false;
+            Say("Click the man to put out a contract on");
+            break;
+        case 3: mWorld.SetAutoAttack(kPlayerFamily, !autoAttack); break;
+        }
+    }
+}
+
+void TacticalMode::UpdateLocks() {
+    // nobody but the family's own men (and the police) walks into a locked building: a path through its door ends
+    // in front of it
+    for (const Business& b : mEconomy.Businesses()) {
+        if (!b.locked) continue;
+        for (Agent& a : mWorld.Agents()) {
+            if (!a.alive || a.removed || a.InVehicle() || a.police || !a.IsMoving()) continue;
+            const int family = Economy::FamilyOf(a);
+            if (family == b.owner || DistanceXZ(a.position, b.entrance) > 12.f || mEconomy.InsideBusiness(b, a.position)) continue;
+            const size_t end = std::min(a.path.size(), a.pathIndex + 6);
+            for (size_t i = a.pathIndex; i < end; ++i)
+                if (mEconomy.InsideBusiness(b, a.path[i])) {
+                    a.path.resize(i);   // he stops at the door
+                    break;
+                }
+        }
+    }
+}
+
+bool TacticalMode::PutOutContract(Agent& target) {
+    // family message 0x31 (0x4f5b03): not on a man of your own, not twice; the money goes at once
+    const int family = Economy::FamilyOf(target);
+    if (!target.alive || target.removed || target.police || family == kNoFamily || family == kPlayerFamily) {
+        Say("A contract is put out on a man of another family");
+        return false;
+    }
+    if (target.contractBy >= 0) {
+        Say("He already has a contract on him");
+        return false;
+    }
+    if (mFamily.money < kContractCost) {
+        mWorld.BossSays(speech::kLowOnCash);
+        return false;
+    }
+    mFamily.money -= kContractCost;
+    target.contractBy = kPlayerFamily;
+    target.contractReward = kContractCost;
+    mContractReadyAt = mWorldTime + kContractPause;
+    Say(TrF("A contract of %1 is out on %2", {Dollars(kContractCost), Tr(target.name)}));
+    LogInfo("contract: on %s (family %d) for $%d", target.name.c_str(), family, kContractCost);
+    return true;
+}
+
+void TacticalMode::PayBounty(Agent& victim, Agent* killer) {
+    // 0x4f6a50: the family whose man killed him gets the bounty - any family but his own
+    const int by = killer ? Economy::FamilyOf(*killer) : kNoFamily;
+    const int reward = victim.contractReward;
+    victim.contractBy = -1;
+    victim.contractReward = 0;
+    if (by == kNoFamily || by == Economy::FamilyOf(victim) || reward <= 0) return;
+    if (Family* f = by == kPlayerFamily ? &mFamily : mFamilySystem.Find(by)) f->money += reward;
+    if (by == kPlayerFamily) Say(OriginalFormat(text::kBountyPaid, {std::to_string(reward)}));
+    LogInfo("contract: %s killed, family %d gets $%d", victim.name.c_str(), by, reward);
 }
 
 // ================================================================================================ favours
