@@ -26,7 +26,7 @@
 //  moving things (cars, people, weapons) are drawn on top.
 //
 //  Static objects come from SetStaticScene(); their layers are sorted once into parts (see
-//  SelectLayers in renderer.cpp). Buildings switch between closed, cut away and open every frame
+//  SelectLayers in passes/scene_items.cpp). Buildings switch between closed, cut away and open every frame
 //  (SetBuildingViews) without rebuilding anything:
 //
 //      part          drawn when the building is      layers

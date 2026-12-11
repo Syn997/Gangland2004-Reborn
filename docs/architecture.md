@@ -41,9 +41,14 @@ CMake picks up every `.cpp` / `.h` below a module's folder.
 | | `keys` | key bindings |
 | | `math_types`, `strings`, `random`, `log`, `frame_probe` | basics |
 | `formats/` | `mmo_model`, `dds_image`, `fmp_map`, `vta_animation`, `mmf_font` | one decoder per file format, no GL, no engine state |
-| `render/` | `renderer` | shadow map + opaque, water, alpha and additive passes, the modern looks' lights |
+| `render/` | `renderer` | the frame: which passes run, in which order, into which buffers (`Renderer::Draw`) |
+| | `renderer_internal` | what the renderer's files share: constants, small helpers, the modern look's numbers |
 | | `gpu` | all the rest of the engine may ask of the graphics card: textures, the frame (clear, read back), character meshes |
 | | `ui_batch` | the 2D layer's textured triangles |
+| `render/passes/` | `scene_items` | the static scene sorted into items; buildings' parts (closed, cut away, open), shades |
+| | `geometry` | drawing the city, the cars and the people; the per-frame uniforms |
+| | `shadows`, `lights` | the sun's shadow map; the lamps (the original's chosen lights, the modern light lists, the lamps' shadow cubes) |
+| | `effects`, `pictures` | sprites, rain, snow tracks; the HUD's portraits and the shop's model views |
 | `render/backend/gl/` | `gl_api`, `shader` | OpenGL functions loaded at run time through SDL; GLSL programs |
 | | `gpu_gl`, `ui_batch_gl` | `gpu.h` and `ui_batch.h` on OpenGL |
 | `render/shaders/` | `world/`, `shadow/`, `post/`, `effects/` | the GLSL files (`.vert`, `.frag`, shared `.glsl` with `#include`), built into the exe by `embed_shaders.cmake` |

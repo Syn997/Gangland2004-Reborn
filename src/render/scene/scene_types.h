@@ -40,7 +40,7 @@ enum class BuildingView : uint8_t { Closed, CutAway, Open };
 /// Something placed in the level. The renderer resolves the model and picks the layers once.
 struct StaticObject {
     std::string model;                 // virtual path of the .mmo
-    std::vector<std::string> layers;   // layers to draw; empty = every visible layer (see renderer.cpp)
+    std::vector<std::string> layers;   // layers to draw; empty = every visible layer (see render/passes/scene_items.cpp)
     int wallVariant = -1;              // buildings: which "wall<N>" facade to show (-1 = the first)
     Mat4 world = Mat4::Identity();
     BlendMode blend = BlendMode::Opaque;
