@@ -499,9 +499,7 @@ private:
             DrawSplashScreen(ui, {mModal.image, Tr(mModal.title), Tr(mModal.text), true});
             return;
         }
-        ui.Rect(ui.VisibleLeft(), ui.VisibleTop(), ui.VisibleWidth(), ui.VisibleHeight(), {0, 0, 0, 0.85f});
-        if (const UiImage* image = mModal.image.empty() ? nullptr : ui.Image(mModal.image))
-            ui.Draw(image, 0, 0, Ui::kCanvasWidth, Ui::kCanvasHeight, {}, 0, 0, 1, 768.f / 1024.f);
+        DrawSplashPicture(ui, mModal.image, {0, 0, 0, 0.85f});   // milestone Q.5: fills wide screens like the splash
 
         const UiFont* headline = ui.Font("impact", 29);
         const UiFont* body = ui.Font(GetFontTable().Get("SplashScreen", "Text"));

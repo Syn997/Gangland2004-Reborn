@@ -105,7 +105,7 @@ public:
         }
         if (mScripted) {
             const UiFont* small = ui.Font("impact", 17);
-            ui.Text(small, "SPACE: skip", 940, Ui::kCanvasHeight - 24, {0.6f, 0.6f, 0.6f, 0.8f * mLetterbox});
+            ui.Text(small, "SPACE: skip", ui.VisibleLeft() + ui.VisibleWidth() - 84, Ui::kCanvasHeight - 24, {0.6f, 0.6f, 0.6f, 0.8f * mLetterbox});
         }
     }
 

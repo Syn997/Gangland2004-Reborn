@@ -592,7 +592,7 @@ void TacticalMode::DrawRecruitLabels(GameContext& ctx) {
     const std::string text = TrF("Hire %1 - Cost: %2", {Tr(stats.uiName.empty() ? a->name : stats.uiName), Dollars(stats.recruitCost)});
     const float w = ui.TextWidth(font, text) + 12;
     float x = ui.MouseX() + 22, y = ui.MouseY() + 30;
-    x = std::min(x, (float)Ui::kCanvasWidth - w - 4);
+    x = std::min(x, ui.VisibleLeft() + ui.VisibleWidth() - w - 4);   // milestone Q.5: the screen's edge on wide screens
     ui.Rect(x, y - 2, w, 20, {0, 0, 0, 0.7f});
     ui.Text(font, text, x + 6, y, {1, 0.85f, 0.35f, 1});
 }

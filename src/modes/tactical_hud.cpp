@@ -536,10 +536,10 @@ void TacticalMode::DrawCarPanel(GameContext& ctx) {
     const UiFont* font = ui.Font("impact", 19);
     const UiFont* small = ui.Font("impact", 17);
 
-    // selected car (bottom right): who is inside
+    // selected car (bottom right of the screen - milestone Q.5: its corner on wide screens too): who is inside
     for (const Car& car : mWorld.Cars()) {
         if (!car.selected || car.traffic) continue;
-        const float x = 714, y = 640 - 22.f * std::max<size_t>(car.passengers.size(), 1);
+        const float x = ui.VisibleLeft() + ui.VisibleWidth() - 310, y = 640 - 22.f * std::max<size_t>(car.passengers.size(), 1);
         ui.Rect(x - 10, y - 6, 310, 22.f * (car.passengers.size() + 1) + 12, {0, 0, 0, 0.55f});
         const char* state = !car.HasDriver() ? "parked - nobody inside"
                             : car.routeIndex < car.route.size() ? "driving" : "waiting";

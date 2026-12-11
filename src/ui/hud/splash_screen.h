@@ -29,6 +29,10 @@ struct SplashScreen {
     std::string button;     // the button's label; empty = START (before a level); GO ON! between a chapter's parts
 };
 
+/// Only the picture, fitted as DrawSplashScreen fits it (milestone Q.5: the mission end screen on wide screens);
+/// returns its scale (1 at 4:3).
+float DrawSplashPicture(Ui& ui, const std::string& image, UiColor background = {0, 0, 0, 1});
+
 /// Draws the whole screen (canvas units); true when START was clicked.
 bool DrawSplashScreen(Ui& ui, const SplashScreen& splash);
 

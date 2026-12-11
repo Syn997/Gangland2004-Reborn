@@ -21,23 +21,34 @@ float ScaleFor(const UiFont* font, float pixels) {
 
 }  // namespace
 
+namespace {
+float SplashScale(const Ui& ui) {
+    constexpr float kBandTop = 101.f, kBandBottom = 667.f;
+    return std::max(1.f, std::min(ui.VisibleWidth() / Ui::kCanvasWidth, ui.VisibleHeight() / (kBandBottom - kBandTop)));
+}
+}  // namespace
+
+float DrawSplashPicture(Ui& ui, const std::string& path, UiColor background) {
+    const float scale = SplashScale(ui);
+    ui.Rect(ui.VisibleLeft(), ui.VisibleTop(), ui.VisibleWidth(), ui.VisibleHeight(), background);
+    if (const UiImage* image = path.empty() ? nullptr : ui.Image(path))
+        ui.Draw(image, Ui::kCanvasWidth * 0.5f * (1.f - scale), Ui::kCanvasHeight * 0.5f * (1.f - scale),
+                Ui::kCanvasWidth * scale, Ui::kCanvasHeight * scale, {}, 0, 0, 1, 768.f / 1024.f);
+    return scale;
+}
+
 bool DrawSplashScreen(Ui& ui, const SplashScreen& splash) {
     // The picture's scene is the band of rows 101 - 666 of its upper 1024 x 768 (black above and below, centred on
     // row 384). At 4:3 the original shows that block as it is; on wider screens it fills the width with the band
     // (bars above and below only) and writes on it at the same place, larger with it. Very wide screens fit the band
     // to the height instead, so nothing of the scene is cut off.
-    constexpr float kBandTop = 101.f, kBandBottom = 667.f;
-    const float scale = std::max(1.f, std::min(ui.VisibleWidth() / Ui::kCanvasWidth,
-                                               ui.VisibleHeight() / (kBandBottom - kBandTop)));
+    const float scale = SplashScale(ui);
     const float frameX = Ui::kCanvasWidth * 0.5f * (1.f - scale), frameY = Ui::kCanvasHeight * 0.5f * (1.f - scale);
     // the original's 1600 x 1200 layout -> canvas, on the picture
     auto px = [&](float x) { return frameX + x * kToCanvas * scale; };
     auto py = [&](float y) { return frameY + y * kToCanvas * scale; };
 
-    if (const UiImage* image = splash.image.empty() ? nullptr : ui.Image(splash.image)) {
-        ui.Rect(ui.VisibleLeft(), ui.VisibleTop(), ui.VisibleWidth(), ui.VisibleHeight(), {0, 0, 0, 1});
-        ui.Draw(image, frameX, frameY, Ui::kCanvasWidth * scale, Ui::kCanvasHeight * scale, {}, 0, 0, 1, 768.f / 1024.f);
-    }
+    if (!splash.image.empty()) DrawSplashPicture(ui, splash.image);
 
     const FontTable& fonts = GetFontTable();
     const UiFont* headlineFont = ui.Font(fonts.Get("SplashScreen", "Headline"));

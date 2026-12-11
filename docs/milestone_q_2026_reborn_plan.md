@@ -325,6 +325,19 @@ zoom / pan smooth within the original's limits.
   5120x1440.
 * Controller support: not planned.
 
+**Q.5 done (2026-12-11)** - checked at 2560 x 1080, 3440 x 1440 and 5120 x 1440 (menus, settings, the story splash,
+chapter 1, all 13 scenarios at each size without errors):
+
+* Most of it was already there: the HUD follows the screen height (Settings "HUD size" is on top of that; 100 % now
+  shows as **Auto**), the vertical view is kept (Q.1), the menus and dialogs sit on the centred 4:3 canvas, the story
+  pictures fill the width (fitted to the height at 32:9, Q.1), the desktop's own size is the first of the resolution
+  list, the minimap's view shape comes from the window's corners, edge scrolling, culling and the cut-away use the
+  whole window. The fog of war covers the full width - on 32:9 the sides of chapter 1's start are black because the
+  men have not seen them yet, as in the original.
+* Fixed: the selected car's panel sat at the 4:3 canvas' bottom right (towards the middle on wide screens) - now in the
+  screen's corner; the shootout's "SPACE: skip" and the hire price next to the mouse keep to the screen's edge; the
+  mission end screen's picture fills wide screens like the splash (`DrawSplashPicture`).
+
 ## Q.6 Sound
 
 Car engines, doors, explosions' own sounds, the remaining speech situations, 3D positional mixing with distance and

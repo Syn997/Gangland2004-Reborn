@@ -163,8 +163,10 @@ void App::DrawSettings() {
     x = kLeft;
     y = leftY;
     heading("INTERFACE");
+    // milestone Q.5: the HUD always follows the screen height (the original's size at 1200 lines); 100 % shows as Auto
     char hudSize[16];
     std::snprintf(hudSize, sizeof hudSize, "%d%%", (int)std::lround(mSettings.hudScale * 100));
+    if (std::fabs(mSettings.hudScale - 1.f) < 0.01f) std::snprintf(hudSize, sizeof hudSize, "Auto");
     if (int step = mUi->Selector("HUD size", hudSize, x, y, w, rowH))   // 75% .. 200% in steps of 25%
         mSettings.hudScale = std::clamp(std::round(mSettings.hudScale * 4 + step) / 4.f, 0.75f, 2.f);
     row();
