@@ -4,11 +4,13 @@
 //  Rebuilt from the original game's per-frame building pass (the function the city's draw calls with
 //  the visible tile rectangle and the camera; see docs/formats.md, "Buildings: cut-away and interiors"):
 //
-//  * Open      a building one of your units can see into, which in practice means one standing in it.
+//  * Open      a building one of your units can see into, which in practice means one standing in it;
+//              and (milestone Q.2) the player's own opened businesses, as the original shows its safehouse.
 //              Upper floors, roof and ceiling are hidden, the interior (furniture included) is shown.
 //  * CutAway   a building between the camera and the point it looks at: the original moves that
 //              point 4 m towards the camera (or uses a point 14 m in front of a camera closer than
-//              18 m) and cuts every building whose centre lies on the camera's side of it. Only the
+//              18 m) and cuts every building wholly on the camera's side of it (milestone Q.2: its footprint
+//              corner farthest along the view, as the original's corner test). Only the
 //              ground floor is drawn, closed by its "ceiling" lid, so the street behind stays visible.
 //              Reborn: a building one of your units has been inside during this session (explored) is
 //              cut open instead - shown Open, with its interior.
@@ -42,7 +44,9 @@ public:
 
     /// `viewers`: where your units are; the building each one stands in is opened.
     /// `cutAway`: the camera cut-away (a setting; the original always does it).
-    void Update(const RtsCamera& camera, const std::vector<Vec3>& viewers, bool cutAway);
+    /// `shownRooms`: buildings shown open anyway (milestone Q.2: the player's own opened businesses, as the original).
+    void Update(const RtsCamera& camera, const std::vector<Vec3>& viewers, bool cutAway,
+                const std::vector<int>& shownRooms = {});
 
     /// The view ray under the mouse cursor (milestone G.4); `valid` false when there is none (menus, cursor
     /// outside the window). `seconds`: a running clock. Applied by the next Update.

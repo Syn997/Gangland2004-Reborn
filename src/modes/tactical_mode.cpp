@@ -105,7 +105,7 @@ bool TacticalMode::Start(GameContext& ctx) {
         mWorld.Relations().Load(ctx.restore->Get("world", "alliances"));
         mCapoXpCap = ctx.restore->GetInt("world", "capoxpcap", -1);
     }
-    mFogOfWar = ini.GetInt("scenario", "fogofwar", 1) != 0;
+    mFogOfWar = ini.GetInt("scenario", "fogofwar", 1) != 0 && ctx.fogOfWar;
     if (mFeatures.economy) StartEconomy(ctx, ctx.restore);
 
     const uint32_t seed = (uint32_t)ini.GetInt("units", "seed", 7);
@@ -389,6 +389,14 @@ bool TacticalMode::OpenBuildingNow(GameContext& ctx, int buildingId) {
 void TacticalMode::AppendViewers(std::vector<Vec3>& out) const {
     for (const Agent& a : mWorld.Agents())
         if (a.team == Team::Player && a.alive && !a.InVehicle()) out.push_back(a.position);
+}
+
+// Milestone Q.2: the original's building pass (gangland.exe 0x533af0) shows a building's room when the building is
+// opened for walking (+0x96) and its business passes 0x573ac0 / its vtable's +0x38 - read as "the player's own
+// business": chapter 1 opens with the safehouse shown open (Vincenzo and his men inside) though the hero stands outside.
+void TacticalMode::AppendShownRooms(std::vector<int>& out) const {
+    for (int id : mOpenBuildings)
+        if (const Business* b = mEconomy.OfBuilding(id); b && b->owner == kPlayerFamily) out.push_back(id);
 }
 
 void TacticalMode::SpawnPlayerUnits(const IniFile& ini) {

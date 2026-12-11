@@ -411,11 +411,12 @@ void main() {
     float diffuse = max(dot(normal, -uSunDirection), 0.0);
     float shadow = uUseShadows > 0.5 && diffuse > 0.0 ? ShadowFactor(diffuse) : 1.0;
     vec3 lamps = uEmissive < 1.0 ? PointLights(normal) : vec3(0.0);
-    // milestone Q.2: the original's daylight comes out 1.25 x Direct3D's plain sum of its half-and-half light (measured
-    // against gangland.exe at 4:3: shade, facades turned from the sun, sunlit pavement and trees alike; the texture
-    // stage saturates at white) - Classic adds it the same way
+    // milestone Q.2: the original's world comes out 1.25 x what Direct3D's plain sum would give (measured against
+    // gangland.exe at 4:3: shade, facades turned from the sun, sunlit pavement and trees; and the unlit too - rooms,
+    // lit windows and neon signs at 1.25 x their texture), while its menus and splash pictures do not - Classic
+    // scales its world the same way
     const float kOriginalLightGain = 1.25;
-    vec3 light = mix((uAmbient + uSunColor * diffuse * shadow) * kOriginalLightGain + lamps, vec3(1.0), uEmissive);
+    vec3 light = mix(uAmbient + uSunColor * diffuse * shadow + lamps, vec3(1.0), uEmissive) * kOriginalLightGain;
     vec3 color = tex.rgb * uColor.rgb * light;
     if (wet > 0.0 || puddle > 0.0) {   // the sky, the sun and the lamps in the wet
         // a dark mirror: a little of the grey sky (more at a glancing view), the sun and the lamps as highlights

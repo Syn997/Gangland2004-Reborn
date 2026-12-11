@@ -140,7 +140,42 @@ Acceptance: day scenes within +-10 % of the reference saturation, warmth and con
 * `--no-autopilot` keeps an automated run's camera where the scene puts it (capture.py uses it); the driver answers
   the original's "did not exit properly" question after a forced stop.
 
-Still open in Q.2: fog (2), night (5), rooms (4), clean-up (6); the opened safehouse and the GIRLS sign (content).
+**Q.2, second part (2026-12-11)** - with a new series of the original from noon into the night
+(`record_daynight.ps1`: the start view at 12:00, then 18:30, 19:30, 21:00 and 23:00 - by 18:30 the hero has gone in
+to Vincenzo and the original's camera looks at the opened safehouse from farther out; scenes `ch01_h*`):
+
+* **Fog:** the original has none. rendererd3d.dll sets 39 render states and no D3DRS_FOG* among them (lighting,
+  ambient, material sources, z, stencil, blend, alpha test, cull, texture factor). Classic drops Reborn's
+  clear-weather haze (`Lighting::clearHaze`) and keeps only the weather's (Reborn's own, G.10); Modern keeps its haze.
+* **The 1.25 is the whole world's:** rooms, lit windows and neon signs come out 1.25 x their texture too (the
+  safehouse floor at noon 152 / 132 / 106 against 120 / 106 / 79, a lit window at 21:00 171 against 117), the menus
+  and splash pictures do not. Classic now scales its whole world light by 1.25 (unlit surfaces and the street lamps'
+  light included) and draws lit windows at full strength (Modern keeps their glow).
+* **Neon signs** (`topgenerator/misc.ini` Type sign / rotatingsign) show their texture's colour by day and night,
+  not lit like a wall (`StaticObject::unlit`).
+* **Which rooms show:** the building pass (0x533af0) sets "interior shown" (+0x97) when the tile is not seen, or when
+  the building is opened for walking (+0x96) and its business passes 0x573ac0 / its vtable +0x38. Chapter 1 opens
+  with the safehouse shown open although the hero stands outside; read as "the player's own business", Reborn now
+  shows the player's own opened businesses open (`GameMode::AppendShownRooms`).
+* **Which buildings are cut:** the original tests a corner of the building's tiles (anchor + size - 1, 0x533f1d),
+  not its centre, against the line 4 m in front of the target - from its view the far corner, so a long building
+  reaching past the line stays whole. Reborn takes the footprint corner farthest along the view. Reborn's own "in
+  the way" rays to the lower screen (for its free camera) now only work when the camera is turned away from the
+  original's view; the rays to your men always. Together they bring back the houses beside the safehouse and the
+  **GIRLS sign** (it hangs on the house east of the safehouse and went with its cut upper floors).
+* **Night:** the original's night is the same daylight formula with the level's colours; with the gain, the lit
+  windows and the cut rule, Classic's night scenes are within +-4 levels of luminance, -3 to +0.5 of contrast and
+  -6 to +4 of p95 (score.py, 18:30 - 23:00). `--no-fog-of-war` keeps Reborn's run from blacking out the street the
+  original's hero has seen (the night scenes use it).
+* Classic's mean luminance error over the nine scenes is 2.4 levels, histogram distance 0.15.
+
+Still open in Q.2:
+* **Shadows:** the original's are hard shapes from its shadow boxes ("outside shadow"), and its trees throw none
+  that shows; Reborn's shadow map draws the geometry, soft, trees included - at 12:00 Classic is 4.5 levels darker and
+  its highlights 19 lower, mostly from the tree's shadow on the sunlit street. Part of the clean-up (6).
+* **Clean-up (6):** MSAA, anisotropic filtering, alpha-to-coverage, a shadow map that does not swim.
+* Content: the men at the safehouse's front windows (the original shows Vincenzo's men behind them); how far the
+  fog of war reaches (the original shows the street around the safehouse at night where Reborn's run is black).
 
 ## Q.3 Modern: nice graphics with the original's mood
 

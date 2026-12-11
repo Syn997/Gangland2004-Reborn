@@ -25,6 +25,9 @@ struct Lighting {
     Vec3 ambient{0.4f, 0.4f, 0.4f};
     Vec3 fogColor{0.6f, 0.7f, 0.8f};
     float fogDensity = 0.0022f;
+    /// Milestone Q.2: the part of fogDensity that is Reborn's clear-weather haze. The original sets no fog at all
+    /// (rendererd3d.dll never touches a D3DRS_FOG* state), so Classic leaves it out and keeps only the weather's.
+    float clearHaze = 0.0022f;
     bool night = false;
     /// The original's darkness (gangland.exe 0x5336d0, kept at TileEngine+0x60): 0 by day, 1 at 18:00 and 2:00,
     /// 2 from 20:00 to 22:00. The lamp posts are lit above 0.4 (each a little earlier or later, see LampLit).

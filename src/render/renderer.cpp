@@ -330,7 +330,7 @@ void Renderer::BuildItems(const RenderSettings& settings) {
             parts[i].part = (Part)i;
             // the original draws interiors without normals, i.e. unlit at their full texture colour
             parts[i].receivesShadows = (Part)i != Part::Interior;
-            parts[i].emissive = (Part)i == Part::Interior ? 1.f : 0.f;
+            parts[i].emissive = (Part)i == Part::Interior || object.unlit ? 1.f : 0.f;
         }
         // the floor plate goes under the lowest floor: a sunken shop (the arms dealer's floor is 1 m below the street)
         // must not be covered by it
@@ -536,7 +536,9 @@ void Renderer::DrawStaticItems(ShaderProgram& program, BlendMode blend, bool nig
         program.Set("uModel", item.world);
         if (!shadowPass) {
             const bool litWindow = item.visibility == Visibility::NightOnly && blend == BlendMode::Opaque;
-            float emissive = litWindow ? kLitWindowGlow : item.emissive;
+            // milestone Q.2: Classic draws a lit window at its full texture colour, as the original (171 / 175 / 160
+            // on screen at 21:00, with the world's gain); Modern lets it glow into the bloom
+            float emissive = litWindow ? (mModernThisFrame ? kLitWindowGlow : 1.f) : item.emissive;
             if (mModernThisFrame) {   // milestone M.2: rooms have their own light instead of the original's full colour
                 const bool room = item.part == Part::Interior;
                 if (room) emissive = 0.f;
@@ -791,7 +793,8 @@ void Renderer::ApplyFrameUniforms(ShaderProgram& p, const Mat4& viewProj, const 
     p.Set("uSunColor", light.sunColor);
     p.Set("uAmbient", light.ambient * ambientScale);
     p.Set("uFogColor", light.fogColor);
-    p.Set("uFogDensity", light.fogDensity);
+    // milestone Q.2: the original draws without fog; Classic only has the weather's (Reborn's own, G.10)
+    p.Set("uFogDensity", mRemasterThisFrame ? light.fogDensity : std::max(0.f, light.fogDensity - light.clearHaze));
     p.Set("uEye", eye);
     p.Set("uUseShadows", useShadows ? 1.f : 0.f);
     p.Set("uSoftShadows", mRemasterThisFrame ? 1.f : 0.f);

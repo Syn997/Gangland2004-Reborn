@@ -23,10 +23,14 @@ constexpr float kRoomMargin = 0.3f;         // a unit in the doorway already cou
 // Reborn: what is in the way of the view. The original only cuts by the line above (its camera is fixed at 30 m);
 // with Reborn's free camera a building beside the target can still cover the lower screen and your men. Rays from
 // the eye to the ground under the lower half of the screen and to every unit of yours find the buildings that
-// stand in the way; those are cut too.
+// stand in the way; those are cut too. (Milestone Q.2: the ground rays only when the camera is turned away from the
+// original's view - there the original's line is all it cuts by, and the rays cut the houses beside the safehouse
+// that the original keeps whole, the GIRLS sign with them.)
 constexpr float kBlockBottom = 1.0f, kBlockTop = 40.f;   // heights of a building's box that can block
 constexpr float kRayAspect = 1.8f;                      // covers wide screens
 constexpr float kDefaultTop = 10.f;                     // a building whose height the renderer did not give
+constexpr float kOriginalYaw = -kPi * 0.5f;             // the original's view (along +X, app.cpp kOriginalStartYaw)
+constexpr float kOriginalYawSlack = 0.2f;               // radians: still the original's view
 
 /// Does the segment from a to b pass through the box (slab test)?
 bool SegmentHitsBox(const Vec3& a, const Vec3& b, const float lo[3], const float hi[3]) {
@@ -174,7 +178,8 @@ int BuildingVisibility::BuildingAt(const Vec3& p) const {
     return -1;
 }
 
-void BuildingVisibility::Update(const RtsCamera& camera, const std::vector<Vec3>& viewers, bool cutAway) {
+void BuildingVisibility::Update(const RtsCamera& camera, const std::vector<Vec3>& viewers, bool cutAway,
+                                const std::vector<int>& shownRooms) {
     std::fill(mViews.begin(), mViews.end(), BuildingView::Closed);
     // a building your units stand in is explored from now on (with the other half of its business)
     for (const Vec3& p : viewers) {
@@ -195,9 +200,16 @@ void BuildingVisibility::Update(const RtsCamera& camera, const std::vector<Vec3>
                                  ? Vec3(camera.target.x - direction.x * kPullTowardsCamera, 0,
                                         camera.target.z - direction.z * kPullTowardsCamera)
                                  : Vec3(eye.x + direction.x * kNearCameraPoint, 0, eye.z + direction.z * kNearCameraPoint);
-            // everything whose centre is on the camera's side of the line through `cut`
+            // everything that lies wholly on the camera's side of the line through `cut`: milestone Q.2, the original
+            // (0x533f1d - 0x533ff9) tests a corner of the building's tiles (its anchor + size - 1), not the centre -
+            // from its view the far one, so a long building reaching past the line stays whole (chapter 1: the
+            // houses beside the safehouse, the GIRLS sign). Reborn takes the corner farthest along the view, whatever
+            // way the camera turns.
             for (size_t i = 0; i < mRooms.size(); ++i) {
-                const Vec3& c = mRooms[i].centre;
+                const Room& r = mRooms[i];
+                const Vec3 c = r.footMaxX > r.footMinX
+                                   ? Vec3(direction.x > 0 ? r.footMaxX : r.footMinX, 0, direction.z > 0 ? r.footMaxZ : r.footMinZ)
+                                   : r.centre;
                 const float side = -(direction.x * (c.x - cut.x) + direction.z * (c.z - cut.z));
                 // explored: cut open, its inside shown; not yet: only cut down to the ground floor and its lid
                 if (side > 0) mViews[i] = mExplored[i] ? BuildingView::Open : BuildingView::CutAway;
@@ -212,12 +224,15 @@ void BuildingVisibility::Update(const RtsCamera& camera, const std::vector<Vec3>
         const Vec3 up = Cross(right, forward);
         const float tanHalf = std::tan(camera.ViewFov() * 0.5f);
         std::vector<Vec3> ends;
-        for (float sy : {-1.f, -0.66f, -0.33f, 0.f})
-            for (float sx : {-1.f, -0.5f, 0.f, 0.5f, 1.f}) {
-                const Vec3 dir = forward + right * (sx * tanHalf * kRayAspect) + up * (sy * tanHalf);
-                if (dir.y >= -0.01f) continue;
-                ends.push_back(eye + dir * (-eye.y / dir.y));   // where it meets the ground
-            }
+        const float turned = std::fabs(std::remainder(camera.yaw - kOriginalYaw, 2.f * kPi));
+        if (turned > kOriginalYawSlack) {
+            for (float sy : {-1.f, -0.66f, -0.33f, 0.f})
+                for (float sx : {-1.f, -0.5f, 0.f, 0.5f, 1.f}) {
+                    const Vec3 dir = forward + right * (sx * tanHalf * kRayAspect) + up * (sy * tanHalf);
+                    if (dir.y >= -0.01f) continue;
+                    ends.push_back(eye + dir * (-eye.y / dir.y));   // where it meets the ground
+                }
+        }
         for (const Vec3& p : viewers) ends.push_back(p + Vec3(0, 1.f, 0));   // a man's chest
         for (size_t i = 0; i < mRooms.size(); ++i) {
             const Room& r = mRooms[i];
@@ -242,6 +257,11 @@ void BuildingVisibility::Update(const RtsCamera& camera, const std::vector<Vec3>
         const int building = BuildingAt(p);
         if (building >= 0) mViews[building] = BuildingView::Open;
     }
+    for (int building : shownRooms)
+        if (building >= 0 && building < (int)mViews.size()) {
+            mViews[building] = BuildingView::Open;
+            mExplored[building] = true;
+        }
     // both halves of a business take the "most open" state of the two (Open > CutAway > Closed)
     for (size_t i = 0; i < mRooms.size(); ++i) {
         const int partner = mRooms[i].partner;

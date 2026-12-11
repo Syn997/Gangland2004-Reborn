@@ -275,6 +275,7 @@ it first when something goes wrong.
 --shot-every S             with --shot: also save numbered frames every S seconds
 --pan R,F[@S]              with --shot: move the camera R m right and F m forward at S s (default 0.5)
 --no-autopilot             with --shot: an automated chapter run keeps its camera and men (no autopilot)
+--no-fog-of-war            the city is not black where your men have not been (comparison captures)
 ```
 
 ## Scenarios

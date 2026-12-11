@@ -306,10 +306,14 @@ Interiors are drawn without lighting; their textures carry the lamp light.
 
 **Per frame, for every building in view** (flags at element `+0x94/+0x96/+0x97`):
 * **Open** when one of the player's units is inside (the player can see the room): exterior, tops and
-  ceiling are hidden, `inside` (with `workzone`/`operate`) and the open door are drawn.
+  ceiling are hidden, `inside` (with `workzone`/`operate`) and the open door are drawn. Also when the building is
+  opened for walking (+0x96) and its business passes 0x573ac0 / its vtable +0x38 - chapter 1's safehouse shows open
+  at the start with the hero outside (Reborn, Q.2: the player's own opened businesses).
 * **Cut away** when it lies between the camera and the point it looks at: the cut line goes through the
   camera target moved 4 m towards the camera, or - for a camera closer than 18 m - through a point 14 m
-  in front of the camera. Buildings whose centre is on the camera's side keep only their ground floor,
+  in front of the camera. Buildings wholly on the camera's side keep only their ground floor (the test takes a corner
+  of the building's tiles, anchor + size - 1, 0x533f1d - from the original's view the far one; Reborn takes the
+  footprint corner farthest along the view),
   closed by `ceiling`, so the street behind stays visible. (The original only cuts explored tiles.)
 * **Closed** otherwise: the full building.
 

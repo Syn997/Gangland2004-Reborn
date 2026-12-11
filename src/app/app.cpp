@@ -297,6 +297,7 @@ GameContext App::Context() {
     ctx.hudScale = mSettings.hudScale;
     ctx.debugOverlay = mDebugOverlay;
     ctx.autopilot = !mOptions.noAutopilot;
+    ctx.fogOfWar = !mOptions.noFogOfWar;
     ctx.buildings = &mBuildingViews;
     return ctx;
 }
@@ -428,7 +429,9 @@ void App::UpdateBuildingViews() {
     const Vec3 direction = Normalize(forward + right * (ndcX * tanHalf * aspect) + up * (ndcY * tanHalf));
     mBuildingViews.SetHeights(mRenderer->BuildingTops());
     mBuildingViews.SetCursor(cursor, eye, direction, (double)SDL_GetTicks64() / 1000.0);
-    mBuildingViews.Update(mCamera, viewers, true);   // the original's cut-away, always
+    std::vector<int> shownRooms;
+    if (mMode) mMode->AppendShownRooms(shownRooms);
+    mBuildingViews.Update(mCamera, viewers, true, shownRooms);   // the original's cut-away, always
     mRenderer->SetBuildingViews(mBuildingViews.Views());
     std::vector<int> ruins;
     if (mMode) mMode->AppendRuins(ruins);

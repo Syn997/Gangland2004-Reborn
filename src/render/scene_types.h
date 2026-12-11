@@ -47,6 +47,7 @@ struct StaticObject {
     Visibility visibility = Visibility::Always;
     int buildingId = -1;               // objects of one building share this id (see Renderer::SetBuildingViews)
     bool generatedTop = false;         // upper floors / roof / window drapes / upper wall signs of a building
+    bool unlit = false;                // milestone Q.2: drawn at its full texture colour (the neon signs, as the original)
     // a lamp post (tile object Type = lightpost): its "light" / "no_light" heads and its "drop_shadow" pool of
     // light switch with the darkness, and it lights the street when lit (gangland.exe 0x5248c0 / 0x524af0)
     bool lamp = false;

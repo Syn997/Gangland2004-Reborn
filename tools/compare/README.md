@@ -8,6 +8,7 @@ repository (by default in `RebornNew/reference/`, next to the repository).
 |---|---|
 | `drive_original.ps1` | Drives the original `gangland.exe` (windowed): start, cursor, clicks, wheel, keys, wait for a screen, save the window. |
 | `record_original.ps1` | Records the scenes in the original with it (about a minute, hands off mouse and keyboard). |
+| `record_daynight.ps1` | Records chapter 1 in the original from noon into the night, waiting on its running clock (about 7 minutes, hands off). |
 | `scenes.ini` | The scenes: the original's picture, Reborn's command line, the measured region. |
 | `capture.py` | Renders the scenes in Reborn (both looks, 1600 x 1200, fixed settings). |
 | `score.py` | Measures them and writes `reference/report.html`. |
@@ -18,6 +19,7 @@ The original must run windowed at 1600 x 1200 (`Renderers\RendererD3D.ini`). On 
 
 ```powershell
 tools\compare\record_original.ps1 -Game G:\gangland\GangLand          # once, or when scenes change
+tools\compare\record_daynight.ps1 -Game G:\gangland\GangLand          # the ch01_h* scenes
 python tools\compare\capture.py --exe build\vs2026\src\Release\GanglandReborn.exe --game G:\gangland\GangLand
 python tools\compare\score.py                                           # table + reference\report.html
 ```

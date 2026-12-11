@@ -89,6 +89,7 @@ public:
     int HeroExperience() const override;
     bool CarriedFamily(std::string& spouseType, std::vector<std::pair<std::string, int>>& children) const override;
     void AppendViewers(std::vector<Vec3>& out) const override;
+    void AppendShownRooms(std::vector<int>& out) const override;
     void AppendRuins(std::vector<int>& out) const override;
     /// Your goods or ammunition were stolen (a rival's THIEF): the skirmish counts it for the Hall of Shame.
     virtual void ResourcesLost(int amount) { (void)amount; }

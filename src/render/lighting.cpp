@@ -57,6 +57,7 @@ Lighting ComputeLighting(const Vec3& sky, float hourIn) {
     // haze: the daylight colour tinted towards a light sky blue
     light.fogColor = Vec3(sky.x * 0.55f, sky.y * 0.62f, sky.z * 0.75f) + Vec3(0.02f, 0.03f, 0.06f);
     light.fogDensity = light.night ? kNightFogDensity : kDayFogDensity;
+    light.clearHaze = light.fogDensity;
     return light;
 }
 

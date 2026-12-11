@@ -66,6 +66,7 @@ struct GameContext {
     const IniFile* restore = nullptr;
     int difficulty = 1;   // 0 easy, 1 normal, 2 hard (from the player's profile)
     float hudScale = 1;   // the player's HUD size (Settings: [Interface] HudScale; ui/hud/hud_layout.h)
+    bool fogOfWar = true;    // --no-fog-of-war (comparison captures: the original's camera saw more than Reborn's run)
     bool autopilot = true;   // automated tests: the chapter autopilot plays (--no-autopilot: comparison captures)
     bool debugOverlay = false;   // F11: Reborn's information bars on top of the original HUD
     /// Milestone P.2: how the buildings are shown this frame (for picking a building under the cursor).
@@ -101,6 +102,8 @@ public:
     /// Where the player's units are: a building one of them stands in is shown open
     /// (game/building_visibility.h).
     virtual void AppendViewers(std::vector<Vec3>& out) const { (void)out; }
+    /// Milestone Q.2: buildings whose rooms the original shows without a man of yours inside (BuildingVisibility).
+    virtual void AppendShownRooms(std::vector<int>& out) const { (void)out; }
     /// Buildings blown up (milestone 9D.9): drawn as burnt-out shells.
     virtual void AppendRuins(std::vector<int>& out) const { (void)out; }
     /// Polish milestone: whether somebody stands in each door (doors[i] valid where has[i]); fills `open`.

@@ -119,6 +119,10 @@ void ApplyObjectType(const TileObjectDef& def, StaticObject& object) {
     } else if (def.type == "additive") {
         object.blend = BlendMode::Additive;
         object.visibility = Visibility::NightOnly;
+    } else if (def.type == "sign" || def.type == "rotatingsign") {
+        // milestone Q.2: the original's neon signs glow at their texture's colour by day and night, not lit like a
+        // wall (the GIRLS sign at noon: median 83 / 50 / 96 on screen, Classic lit like a wall 60 / 44 / 64)
+        object.unlit = true;
     }
 }
 
