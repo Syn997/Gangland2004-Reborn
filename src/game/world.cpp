@@ -20,11 +20,13 @@ namespace reborn {
 namespace {
 
 const char* const kSelectionRingModel = "data/models/general/characters/character_selection/character_selection.mmo";
-// the original's marks on the ground: a dashed ring in the family colour under the selected men
-// (team_color_s.mmo, white texture tinted), corner brackets under the man the mouse points at
-// (character_selection.mmo: layers "own" green, "npc" yellow, "enemy" red)
+// the original's marks on the ground: a ring in the family colour under the selected men (white texture tinted),
+// corner brackets under the man the mouse points at (character_selection.mmo: layers "own" green, "npc" yellow,
+// "enemy" red). Milestone Q.11: the ring is the solid team_color.mmo - gangland.exe 0x4b74d3 .. 0x4b7520 picks
+// team_color_s2 (four arcs) or team_color_s (eight dashes) only for two states of the man (Character+0x1A8,
+// +0x190, not traced yet), the plain ring otherwise; the side-by-side captures show the solid ring
 constexpr float kChairRadius = 0.7f;   // the round wall around a seated man (World::SitDown)
-const char* const kSelectedRingModel = "data/models/general/characters/team_color/team_color_s.mmo";
+const char* const kSelectedRingModel = "data/models/general/characters/team_color/team_color.mmo";
 const Vec3 kPlayerFamilyColour(1.f, 0.12f, 0.08f);
 // sounds of the original's data: the engine going off and the medikit (gangland.exe 0x68cf50, 0x68992c);
 // car_enter.wav is in the data but not named in the exe - Reborn plays it when your man gets in
@@ -90,12 +92,14 @@ void World::Init(const Level& level) {
     GetAudio().SetOcclusion(this, [this](float x, float z, float lx, float lz) { return SoundOcclusion(x, z, lx, lz); });
 }
 
+int World::BuildingTileAt(float x, float z) const {
+    const int tx = (int)std::floor(x / kTileSize), tz = (int)std::floor(z / kTileSize);
+    if (tx < 0 || tz < 0 || tx >= mTilesX || tz >= mTilesZ) return -1;
+    return mBuildingTiles[(size_t)(tz * mTilesX + tx)];
+}
+
 float World::SoundOcclusion(float x, float z, float lx, float lz) const {
-    auto buildingAt = [&](float px, float pz) -> int {
-        const int tx = (int)std::floor(px / kTileSize), tz = (int)std::floor(pz / kTileSize);
-        if (tx < 0 || tz < 0 || tx >= mTilesX || tz >= mTilesZ) return -1;
-        return mBuildingTiles[(size_t)(tz * mTilesX + tx)];
-    };
+    auto buildingAt = [&](float px, float pz) { return BuildingTileAt(px, pz); };
     const int source = buildingAt(x, z), listener = buildingAt(lx, lz);
     const float dx = lx - x, dz = lz - z, length = std::sqrt(dx * dx + dz * dz);
     constexpr float kStep = 0.5f, kWholeBuilding = 4.f;   // metres
@@ -689,12 +693,29 @@ void World::UpdateAgent(Agent& a, float dt) {
             a.yaw += AngleDifference(a.yaw, wantedYaw) * std::min(1.f, dt * 10.f);   // turn smoothly
         }
     } else if (a.team == Team::Civilian && !a.oneShotPlaying && !a.fleeing && !a.stationary && !a.targetId) {
+        // milestone Q.11, window shopping: the original's civilian idle (gangland.exe 0x490560) looks 2 m to -x, +x,
+        // -z and +z (0x50ee60: the tile there); is a building there, he turns to it and leans in to look
+        // (IDLE_WINDOW, 0x5b) instead of standing
+        if ((a.idleState == "idle" || a.idleState == "idle_window") && a.type->HasAnimation("idle_window")) {
+            static const float kLook[4][2] = {{-2.f, 0}, {2.f, 0}, {0, -2.f}, {0, 2.f}};
+            const char* idle = "idle";
+            for (const auto& look : kLook)
+                if (BuildingTileAt(a.position.x + look[0], a.position.z + look[1]) >= 0) {
+                    if (a.idleState != "idle_window") a.yaw = CharacterYawFor(look[0], look[1]);
+                    idle = "idle_window";
+                    break;
+                }
+            a.idleState = idle;
+        }
         a.wanderTimer -= dt;
         if (a.wanderTimer <= 0) {
             a.wanderTimer = mRandom.Range(4, 14);
             if (mRandom.Chance(0.75f)) {
                 const Vec3 target = mNav.RandomWalkable(mRandom, a.position, mTuning.wanderRadius);
-                if (!mNav.RoadAt(target)) MoveTo(a, target, false, kShortWalkNodes);
+                if (!mNav.RoadAt(target)) {
+                    MoveTo(a, target, false, kShortWalkNodes);
+                    if (a.idleState == "idle_window") a.idleState = "idle";   // the next window: turn to it again
+                }
             }
         }
     }
@@ -716,10 +737,27 @@ void World::UpdateAgent(Agent& a, float dt) {
     const bool onCar = OnCar(a.position);
     auto free = [&](const Vec3& p) { return mNav.WalkableAt(p) && (onCar || !OnCar(p)); };
     const Vec3 next = a.position + velocity * dt;
+    const Vec3 before = a.position;
     if (free(next)) a.position = next;
     else if (free(Vec3(next.x, 0, a.position.z))) a.position.x = next.x;
     else if (free(Vec3(a.position.x, 0, next.z))) a.position.z = next.z;
     a.position.y = mNav.HeightAt(a.position);
+    // a car parked on the way after the path was found (or a man standing in a door): walking on the spot for a
+    // second, he looks for a new way to the same place (the walk grid knows the car)
+    const float wanted = Length(Vec3(velocity.x, 0, velocity.z)) * dt;
+    if (a.IsMoving() && !a.Paralyzed() && wanted > 1e-3f && DistanceXZ(before, a.position) < 0.3f * wanted) {
+        a.blockedTime += dt;
+        if (a.blockedTime > 1.f) {
+            a.blockedTime = 0;
+            std::vector<Vec3> around = mNav.FindPath(a.position, a.path.back(), kShortWalkNodes * 4);
+            if (!around.empty()) {
+                a.path = std::move(around);
+                a.pathIndex = 0;
+            }
+        }
+    } else {
+        a.blockedTime = 0;
+    }
     a.speed = Length(Vec3(velocity.x, 0, velocity.z));
 
     UpdateAgentAnimation(a, dt);

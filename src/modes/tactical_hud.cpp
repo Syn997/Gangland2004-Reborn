@@ -690,16 +690,21 @@ void TacticalMode::DrawHealthBars(GameContext& ctx) {
         float x, y;
         if (!ProjectToCanvas(ctx, a.position + Vec3(0, a.type->Height() + 0.35f, 0), x, y)) continue;
         const float fraction = std::clamp(a.health / std::max(1.f, a.maxHealth), 0.f, 1.f);
-        const float w = 34, h = 4;
-        ui.Rect(x - w / 2 - 1, y - 1, w + 2, h + 2, {0, 0, 0, 0.7f});
+        // milestone Q.11: the original's bar is the man's size - it grows with the zoom (measured in chapter 1 at
+        // 4:3: 36 x 6 pixels of 640 at the nearest zoom, 7.2 m; 11 x 1 at the farthest, 22.9 m), pure green in a
+        // black frame
+        const float w = std::max(12.f, 415.f / std::max(1.f, ctx.camera.distance)), h = std::max(2.f, w / 6.f);
+        const float frame = std::max(1.f, w / 24.f);
+        ui.Rect(x - w / 2 - frame, y - frame, w + 2 * frame, h + 2 * frame, {0, 0, 0, 0.85f});
         const UiColor color = a.team == Team::Enemy || a.Muscle() ? UiColor{0.9f, 0.2f, 0.15f, 1}
-                                                                  : UiColor{1.f - fraction, 0.35f + 0.6f * fraction, 0.2f, 1};
+                                                                  : UiColor{1.f - fraction, fraction, 0, 1};
         ui.Rect(x - w / 2, y, w * fraction, h, color);
         // your men's stamina (the original shows it while Q is held): a blue bar below
         // while it is not full - running uses it up, an exhausted man walks
         if (tired) {
-            ui.Rect(x - w / 2 - 1, y + h + 1, w + 2, 4, {0, 0, 0, 0.7f});
-            ui.Rect(x - w / 2, y + h + 2, w * std::clamp(a.stamina, 0.f, 1.f), 2, {0.3f, 0.6f, 1.f, 1});
+            const float sh = std::max(2.f, h * 0.5f);
+            ui.Rect(x - w / 2 - frame, y + h + frame, w + 2 * frame, sh + 2 * frame, {0, 0, 0, 0.85f});
+            ui.Rect(x - w / 2, y + h + 2 * frame, w * std::clamp(a.stamina, 0.f, 1.f), sh, {0.3f, 0.6f, 1.f, 1});
         }
     }
 }

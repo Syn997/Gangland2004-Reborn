@@ -570,14 +570,23 @@ Chapter 1, the original against Reborn at the same moments (tools/compare, 2026-
    Reborn darkens it with the hour.
 3. **Long building shadows at noon.** The original's safehouse throws a big hard shadow over the street at 12:00;
    Reborn's Classic has almost none there.
-4. **Health bar over the head** grows with the zoom in the original, stays small in Reborn.
-5. **Selection ring**: one solid red ring in the original, dotted pieces in Reborn.
-6. **A red marker on the street** at the far zoom in Reborn that the original does not show.
-7. **The info line**: the original says "Ich muss mit ihr reden." at the start, Reborn "Fuehren Sie Vincenzos
-   Befehle aus!".
+4. **Health bar over the head** grows with the zoom in the original, stays small in Reborn. *Done:* the man's size
+   (36 x 6 pixels of 640 at 7.2 m, 11 x 1 at 22.9 m - width 415 / camera distance on the canvas), pure green in a
+   black frame.
+5. **Selection ring**: one solid red ring in the original, dotted pieces in Reborn. *Done:* team_color.mmo (solid);
+   0x4b74d3 picks the dashed team_color_s / team_color_s2 only for two states of the man (+0x190, +0x1A8, open).
+6. **A red marker on the street** at the far zoom in Reborn that the original does not show. *Done:* the map
+   editor's Red_cross.mmo (ground_general.ini [200], the border of a chapter's area) is no longer drawn; the walk
+   grid still reads it.
+7. **The info line**: the original says "Ich muss mit Dir reden." (0x694db0, "I need to talk to you.") at the
+   start, Reborn "Fuehren Sie Vincenzos Befehle aus!". *Done:* the boss calls 1 s after the start (Reborn's guess
+   was 4 s; the original waits at 2 s already).
 8. **Splash screen**: the text wraps a little wider; a stray mouse cursor at the top left in Reborn's captures.
 9. **Window shopping**: civilians next to a shop window lean in and look (IDLE_WINDOW, civilian_male / female,
-   chosen by the civilian's idle 0x490560 when a building is beside him); Reborn's civilians never do.
+   chosen by the civilian's idle 0x490560 when a building is beside him); Reborn's civilians never do. *Done:* a
+   standing civilian with a building tile 2 m to -x / +x / -z / +z (the original's order) turns to it and plays
+   idle_window (0x490560 also checks a building flag, +0x96, not traced). Found on the way: a man whose path a car
+   parked across walked on the spot for ever - after a second without getting anywhere he now finds a new way.
 
 ## Order
 

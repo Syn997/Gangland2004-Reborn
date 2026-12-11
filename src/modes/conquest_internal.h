@@ -21,7 +21,9 @@ inline const char* const kLoseBanner = "data/user_interface/winlose/loselarge.pn
 inline const char* const kSlamSounds[2] = {"data/sound/fx/logo_slam1.wav", "data/sound/fx/logo_slam2.wav"};
 inline constexpr float kWinLoseSeconds = 10.f;
 inline constexpr float kShakeSeconds = 0.4f;   // the slams' camera shake
-inline constexpr float kFirstJobDelay = 4.f;      // seconds after the start until the boss calls
+// seconds after the start until the boss calls - milestone Q.11: the original's chapter 1 shows "I need to talk to
+// you." (0x694db0) 2 s after the start already (side-by-side captures); 4 s left Reborn's info line on the objective
+inline constexpr float kFirstJobDelay = 1.f;
 inline constexpr float kNextJobDelay = 8.f;       // ... and between jobs
 inline constexpr float kGuardRetry = 20.f;        // a job that cannot be played now is tried again later
 inline constexpr float kRingInterval = 2.5f;

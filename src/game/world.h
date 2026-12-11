@@ -144,6 +144,7 @@ struct Agent {
     // movement
     std::vector<Vec3> path;
     size_t pathIndex = 0;
+    float blockedTime = 0;   // seconds walking without getting anywhere (World::UpdateAgent finds a new way)
     bool running = false;           // runs now
     bool wantsRun = false;          // was told to run (he walks while out of breath, then runs on)
     float stamina = 1.f;            // 0..1 (gangland.exe Character+0xB4)
@@ -625,6 +626,7 @@ private:
     int mCopsKilled = 0;                  // the sixth brings the FBI into the papers (0x57cfe0, per station there)
     void UpdateNews();
     std::vector<int16_t> mBuildingTiles;   // Q.6: per 5 m tile, the building on it (-1: none)
+    int BuildingTileAt(float x, float z) const;   // the building on the 5 m tile at x, z (-1: none)
     int mTilesX = 0, mTilesZ = 0;
     float mClock = 0;                         // seconds since Init (speech intervals)
     SpatialGrid mGrid;

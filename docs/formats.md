@@ -251,7 +251,7 @@ buildings outside the business files by their model's name, e.g. `gambling_den_2
 
 | File | What it is |
 |---|---|
-| `models/general/characters/team_color/team_color.mmo`, `team_color_s.mmo`, `team_color_s2.mmo` | one quad (y 0.02) with a white 32 × 32 ring texture: solid, dashed, other dashes; the game tints it with the family colour. Reborn: dashed (`_s`) under the selected men, red for the player |
+| `models/general/characters/team_color/team_color.mmo`, `team_color_s.mmo`, `team_color_s2.mmo` | one quad (y 0.02) with a white 32 × 32 ring texture: solid, dashed, other dashes; the game tints it with the family colour. Reborn: solid (the plain one, as the original under a selected man; Q.11), red for the player |
 | `models/general/characters/character_selection/character_selection.mmo` | three quads (y 0.04), layers `own` (green), `npc` (yellow), `enemy` (red) corner brackets: the man under the mouse |
 | `user_interface/targeticons/*.png` | 32 × 32 cursor icons: attack, talk, hire, marry, bless, mate, entervehicle, steal_car, pickupmoney, placec4 … (what a right click does) |
 | `user_interface/telephoneview/dialogbackgroundnew_bg.png` / `_windows.png` | the talk dialog (512 × 256): slate panel / two windows - left an office backdrop (x 12..192, y 22..208) and a black name strip (y 210..234), right a black text window (x 202..499, y 22..234) |

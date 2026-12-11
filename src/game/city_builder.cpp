@@ -2,6 +2,7 @@
 #include "game/city_builder.h"
 
 #include "core/log.h"
+#include "core/strings.h"
 #include "game/top_generator.h"
 
 #include <algorithm>
@@ -40,6 +41,10 @@ void BuildStreetTile(const FmpTile& tile, const TileCatalog& catalog, std::vecto
     for (const FmpObject& o : tile.objects) {
         const TileObjectDef* def = catalog.Object(o.id);
         if (!def || def->model.empty()) continue;
+        // milestone Q.11: the map editor's red cross (ground_general.ini [200], "Markings") marks the border of a
+        // chapter's area; the original never draws it (side by side in chapter 1) - only the walk grid reads it
+        // (game/nav_grid.cpp)
+        if (ToLower(def->model).find("red_cross") != std::string::npos) continue;
         LevelObject object;
         object.kind = TileCatalog::IsGroundCatalogue(TileCatalog::CatalogueOf(o.id)) ? LevelObjectKind::Ground
                                                                                     : LevelObjectKind::Accessory;
