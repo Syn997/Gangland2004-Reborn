@@ -58,6 +58,8 @@ void WaitIdle() {
     glFinish();
 }
 
+void FinishUndrawnFrame() {}   // OpenGL uploads at once
+
 void ReadFrame(int width, int height, std::vector<uint8_t>& rgba) {
     std::vector<uint8_t> bottomUp((size_t)width * height * 4);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);

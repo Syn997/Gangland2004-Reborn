@@ -42,6 +42,10 @@ void ClearFrame(int width, int height) {
     vk::GetDevice().BeginFrame(width, height);
 }
 
+void FinishUndrawnFrame() {
+    vk::GetDevice().FinishUndrawnFrame();
+}
+
 void WaitIdle() {
     vk::GetDevice().Finish();   // this frame's commands so far too (they are submitted only when it is shown)
 }

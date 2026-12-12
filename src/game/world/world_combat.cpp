@@ -21,8 +21,9 @@
 //
 //  After "Cycles" shots the magazine is empty and the "<state>_RELOAD" animation plays.
 //  Stun weapons (WeaponType HIT_PARALYZE: the Bouncer's fists and bats) also paralyze the victim for 1 s per
-//  hit, sprays for 5 s and poison for 15 s (WeaponDef::ParalyzeSeconds): he stands still under spinning
-//  stars and cannot fight, so a Bouncer keeps a man busy while the others shoot him.
+//  hit, sprays for 5 s and poison for 15 s (0x4ab520): he stands still under spinning stars and cannot fight,
+//  so a Bouncer keeps a man busy while the others shoot him. Reborn balance (T.5, balance.h): shorter sprays and
+//  poison, and no new stun while he is stunned or for as long again after it (at most 3 s).
 //
 //  The secondary attack and stealth (milestone 9D.8, family commands 0x1D / 0x1C, the function bar's F4):
 //      Mario, Sonny, the Bomber   DYNAMITE        Angelo, Romano   GASGRENADE        ninjas   NINJASAI
@@ -39,6 +40,7 @@
 #include "game/characters/character_library.h"
 #include "game/city/level.h"
 #include "game/characters/weapons.h"
+#include "game/world/balance.h"
 #include "game/world/world.h"
 #include "render/renderer.h"
 
@@ -326,7 +328,7 @@ void World::UpdateCombat(Agent& a, float dt) {
     // a man who got into a car: the enemy (and an ordered attack) shoots at the car (polish milestone)
     const bool carTarget = target && target->InVehicle() && (a.team == Team::Enemy || a.orderedAttack) && !a.weapon->IsMelee() &&
                            FindCar(target->vehicleId) && !FindCar(target->vehicleId)->wrecked;
-    if (target && (!target->alive || (target->InVehicle() && !carTarget) || (target->hidden && !a.orderedAttack))) {
+    if (target && (!target->alive || target->removed || (target->InVehicle() && !carTarget) || (target->hidden && !a.orderedAttack))) {
         target = nullptr;
         a.targetId = 0;
         a.orderedAttack = false;
@@ -431,7 +433,10 @@ void World::FireShot(Agent& shooter, Agent& target) {
     shooter.hidden = false;   // 0x4ca5a0: an attack shows him
     shooter.muzzleFlash = kMuzzleFlashSeconds;
     // the weapon's [Sound] File at the shooter (type 1, not started 20 m from the view; 0.1 s apart)
-    if (!weapon.sound.empty()) PlaySoundAt(weapon.sound, shooter.position, SoundKind::Attack);
+    // Reborn balance (T.5): your own men's shots are heard at full volume further off (4 m), so your fire is heard
+    // over the enemy's
+    const float soundReach = GetBalance().reborn && shooter.team == Team::Player ? 4.f : 1.f;
+    if (!weapon.sound.empty()) PlaySoundAt(weapon.sound, shooter.position, SoundKind::Attack, soundReach);
     Say(shooter, speech::kTaunt);
     if (!weapon.IsMelee()) {
         ScareCivilians(shooter.position, kScareRadius);
@@ -452,7 +457,8 @@ void World::FireShot(Agent& shooter, Agent& target) {
     if (target.InVehicle()) {   // the shot hits the car (most of them: it is big)
         if (Car* car = FindCar(target.vehicleId)) {
             const float chance = std::clamp(1.f - AimError(shooter, target) / 6.f, 0.3f, 0.95f);
-            if (mRandom.Chance(chance)) DamageCar(*car, weapon.damage * ShotDamageFactor(shooter), &shooter);
+            if (mRandom.Chance(chance))
+                DamageCar(*car, weapon.damage * ShotDamageFactor(shooter) * GetBalance().DamageFactor(weapon.type.c_str()), &shooter);
         }
         return;
     }
@@ -466,11 +472,19 @@ void World::FireShot(Agent& shooter, Agent& target) {
         victim = AimedShot(shooter, target);
         if (!victim) return;
     }
-    Damage(*victim, weapon.damage * ShotDamageFactor(shooter), &shooter);
-    // stun weapons and sprays paralyze (the original sets miParalyzeUntilTime = now + time, keeps the longer one)
-    if (const float stun = weapon.ParalyzeSeconds(); stun > 0 && victim->alive) {
-        victim->paralyzed = std::max(victim->paralyzed, stun);
-        victim->oneShotPlaying = false;
+    // Reborn balance (T.5): guns hit harder (balance.h)
+    Damage(*victim, weapon.damage * ShotDamageFactor(shooter) * GetBalance().DamageFactor(weapon.type.c_str()), &shooter);
+    // stun weapons and sprays paralyze (the original sets miParalyzeUntilTime = now + time, keeps the longer one,
+    // so every hit starts the time again: a pepper spray keeps a man down for good). Reborn balance (T.5): a hit
+    // while he is stunned, or as long again after it (at most Immunity), does not stun him (balance.h).
+    const BalanceRules& rules = GetBalance();
+    if (const float stun = rules.StunSeconds(weapon.type.c_str()); stun > 0 && victim->alive) {
+        const bool lockedOut = rules.reborn && (victim->Paralyzed() || victim->stunImmune > 0);
+        if (!lockedOut) {
+            victim->paralyzed = std::max(victim->paralyzed, stun);
+            victim->stunLength = victim->paralyzed;
+            victim->oneShotPlaying = false;
+        }
     }
 }
 
@@ -697,6 +711,9 @@ void World::Damage(Agent& victim, float amount, Agent* attacker) {
         if (victim.guarding) armour *= Balancing().fortifyingArmor / 100.f;
     }
     victim.health -= amount * armour * mTuning.damageScale * difficulty;
+    if (const float lost = before - std::max(0.f, victim.health); lost > 0 && mHitNumbers.size() < 64)   // T.5
+        mHitNumbers.push_back({victim.position + Vec3(0, victim.type ? victim.type->Height() : 1.8f, 0), lost, 0,
+                               victim.team, attacker && attacker->team == Team::Player});
     if (victim.carryingMoney > 0) DropMoney(victim);   // hit: the collector lets go of the money (P.5)
     if (attacker && attacker != &victim) victim.lastAttackerId = attacker->id;
     // the attacker learns from it: experience = the damage, at most what the victim had left (0x4aa180)

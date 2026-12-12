@@ -45,6 +45,9 @@ void DeleteTexture(Texture texture);
 void ClearFrame(int width, int height);
 /// Waits until the card has finished everything asked of it (timing).
 void WaitIdle();
+/// A frame that was simulated but not drawn (test runs): what it uploaded goes to the card and its memory is
+/// freed in time (Vulkan keeps upload memory until its frame slot comes round; without this it piled up).
+void FinishUndrawnFrame();
 /// The frame as it is now: width x height RGBA, rows from the top.
 void ReadFrame(int width, int height, std::vector<uint8_t>& rgba);
 /// "<API version> / <card>", for the log.

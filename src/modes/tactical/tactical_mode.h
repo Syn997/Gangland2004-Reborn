@@ -130,6 +130,7 @@ protected:
     /// "Player2" / "Enemy1" -> the agent spawned for that entry (null if unknown or not spawned).
     Agent* UnitByName(const std::string& name);
     void DrawHealthBars(GameContext& ctx);
+    void DrawDamageNumbers(GameContext& ctx);   // T.5, Settings "Damage numbers"
 
     /// Makes one more building walkable inside during play (it is drawn open while your units are in it).
     bool OpenBuildingNow(GameContext& ctx, int buildingId);

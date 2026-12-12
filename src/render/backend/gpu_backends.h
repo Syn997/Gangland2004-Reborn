@@ -32,6 +32,7 @@ std::unique_ptr<UiBatchBackend> MakeUiBatchVk();
     void DeleteTexture(gpu::Texture texture);                                                                    \
     void ClearFrame(int width, int height);                                                                       \
     void WaitIdle();                                                                                              \
+    void FinishUndrawnFrame();                                                                                    \
     void ReadFrame(int width, int height, std::vector<uint8_t>& rgba);                                           \
     std::string Describe();                                                                                       \
     void Present(SDL_Window* window);                                                                             \

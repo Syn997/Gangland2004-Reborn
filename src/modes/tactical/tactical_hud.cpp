@@ -92,6 +92,7 @@ void TacticalMode::DrawCursorAction(GameContext& ctx) {
 void TacticalMode::DrawHud(GameContext& ctx) {
     Ui& ui = ctx.ui;
     DrawHealthBars(ctx);
+    if (ctx.damageNumbers) DrawDamageNumbers(ctx);
     if (mDragging && IsDragBox()) DrawSelectionBox(ctx);
 
     // the original's HUD in the four corners (ui/hud/hud.h)
@@ -707,6 +708,26 @@ void TacticalMode::DrawHealthBars(GameContext& ctx) {
             ui.Rect(x - w / 2 - frame, y + h + frame, w + 2 * frame, sh + 2 * frame, {0, 0, 0, 0.85f});
             ui.Rect(x - w / 2, y + h + 2 * frame, w * std::clamp(a.stamina, 0.f, 1.f), sh, {0.3f, 0.6f, 1.f, 1});
         }
+    }
+}
+
+// Milestone T.5 (Reborn, off by default): each hit's damage rises from the man and fades - white for your hits,
+// red for hits on your men, grey for the rest.
+void TacticalMode::DrawDamageNumbers(GameContext& ctx) {
+    Ui& ui = ctx.ui;
+    const UiFont* font = ui.Font("impact", 19);
+    for (const World::HitNumber& h : mWorld.HitNumbers()) {
+        if (!Seen(h.position)) continue;
+        const float t = h.age / World::kHitNumberSeconds;
+        float x, y;
+        if (!ProjectToCanvas(ctx, h.position + Vec3(0, 0.4f + 1.1f * t, 0), x, y)) continue;
+        const float alpha = std::clamp(1.5f * (1.f - t), 0.f, 1.f);
+        const UiColor color = h.team == Team::Player ? UiColor{1.f, 0.3f, 0.25f, alpha}
+                              : h.byPlayer         ? UiColor{1.f, 0.97f, 0.85f, alpha}
+                                                   : UiColor{0.7f, 0.7f, 0.7f, alpha};
+        const std::string text = std::to_string((int)std::lround(std::max(1.f, h.amount)));
+        ui.TextRaw(font, text, x - ui.TextWidthRaw(font, text) * 0.5f + 1, y + 1, {0, 0, 0, alpha * 0.8f});
+        ui.TextRaw(font, text, x - ui.TextWidthRaw(font, text) * 0.5f, y, color);
     }
 }
 

@@ -13,6 +13,7 @@
 // Changes apply immediately. A new display mode or resolution has to be confirmed within 15 seconds,
 // otherwise it is reverted (in case the screen went black). Settings are written when leaving.
 #include "app/app.h"
+#include "game/world/balance.h"
 
 #include "audio/audio.h"
 #include "core/keys.h"
@@ -205,6 +206,17 @@ void App::DrawSettings() {
         }
         row();
     }
+    // --- gameplay (right column, under the graphics)
+    heading("GAMEPLAY");
+    // milestone T.5: Reborn's fairer rules or the original's (game/world/balance.h)
+    if (mUi->Selector("Balance", mSettings.rebornBalance ? "Reborn" : "Original", x, y, w, rowH)) {
+        mSettings.rebornBalance = !mSettings.rebornBalance;
+        SetRebornBalance(mSettings.rebornBalance);
+    }
+    row();
+    if (mUi->Selector("Damage numbers", OnOff(mSettings.damageNumbers), x, y, w, rowH))
+        mSettings.damageNumbers = !mSettings.damageNumbers;
+    row();
     // --- interface (left column again)
     x = kLeft;
     y = leftY;

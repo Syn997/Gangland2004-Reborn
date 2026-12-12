@@ -1342,6 +1342,17 @@ void Device::PrepareSlot(Slot& slot) {
     vkResetCommandPool(mDevice, slot.pool, 0);
 }
 
+void Device::FinishUndrawnFrame() {
+    if (!mDevice || mLost) return;
+    const Slot& slot = mSlots[mSlot];
+    if (!slot.recordingCommands && !slot.recordingUploads && slot.staging.empty() && slot.deadImages.empty() && slot.deadBuffers.empty() &&
+        slot.deadPools.empty())
+        return;
+    EndRendering();   // a drawn frame that was not shown (tests): finished here, as BeginFrame would
+    Submit(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    Advance();
+}
+
 void Device::Advance() {
     mSlot = (mSlot + 1) % kSlots;
     PrepareSlot(mSlots[mSlot]);

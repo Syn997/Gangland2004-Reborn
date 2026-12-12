@@ -66,11 +66,7 @@ struct WeaponDef {
     float BlastRadius() const { return type == "DYNAMITE" ? 4.f : type == "BAZOOKA" ? 7.f : 6.f; }   // metres
     /// Flight time per metre: thrown 0.2 s (0x4e56e0, at most the fuse, 1.5-2 s), the rocket 0.05 s (0x4e2390).
     float FlightSecondsPerMetre() const { return type == "BAZOOKA" ? 0.05f : 0.2f; }
-    /// Seconds a hit paralyzes the victim (gangland.exe FUN_004ab520, by weapon type): HIT_PARALYZE 1 s
-    /// (refreshed by every further hit), ACIDSPRAY / PEPPERSPRAY 5 s, HIT_POISON 15 s; others 0.
-    float ParalyzeSeconds() const {
-        return type == "HIT_PARALYZE" ? 1.f : (type == "ACIDSPRAY" || type == "PEPPERSPRAY") ? 5.f : type == "HIT_POISON" ? 15.f : 0.f;
-    }
+    // how long a hit stuns: game/world/balance.h (BalanceRules::StunSeconds)
 };
 
 class WeaponLibrary {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // game/world/world.cpp - see world.h
 #include "core/frame_probe.h"
+#include "game/world/balance.h"
 #include "game/world/world.h"
 #include "audio/audio.h"
 #include "core/strings.h"
@@ -129,6 +130,7 @@ void World::Clear() {
     mAgentById.clear();
     mCarById.clear();
     mBlood.clear();
+    mHitNumbers.clear();
     mShots.clear();
     mParticles.Clear();
     mRuinFires.clear();
@@ -442,6 +444,10 @@ bool World::BossSays(int event) {
 
 void World::Update(float dt) {
     for (BloodPool& b : mBlood) b.age += dt;
+    for (HitNumber& h : mHitNumbers) h.age += dt;
+    mHitNumbers.erase(std::remove_if(mHitNumbers.begin(), mHitNumbers.end(),
+                                     [](const HitNumber& h) { return h.age > kHitNumberSeconds; }),
+                      mHitNumbers.end());
     for (Shot& s : mShots) s.age += dt;
     mShots.erase(std::remove_if(mShots.begin(), mShots.end(), [](const Shot& s) { return s.age > 0.25f; }), mShots.end());
     UpdateGas(dt);
@@ -655,7 +661,12 @@ void World::UpdateAgent(Agent& a, float dt) {
         if (const Car* car = FindCar(a.vehicleId)) a.position = car->vehicle.position;
         return;
     }
-    if (a.paralyzed > 0) a.paralyzed = std::max(0.f, a.paralyzed - dt);
+    if (a.stunImmune > 0) a.stunImmune = std::max(0.f, a.stunImmune - dt);
+    if (a.paralyzed > 0) {
+        a.paralyzed = std::max(0.f, a.paralyzed - dt);
+        if (a.paralyzed <= 0)   // T.5: no stun lock (0 in the original); a short stun gives a short immunity
+            a.stunImmune = std::min(GetBalance().stunImmunity, a.stunLength);
+    }
     if (a.pushLeft > 0) {   // thrown back by a blast: slides away, not through walls
         a.pushLeft -= dt;
         const Vec3 to = a.position + a.push * dt;
@@ -783,6 +794,7 @@ void World::UpdateGas(float dt) {
                 const std::string type = ToUpper(a.type->Id());
                 if (type == "THIEF" || type == "ROMANO" || type == "ANGELO") return;   // used to it
                 a.paralyzed = std::max(a.paralyzed, 1.f + mRandom.Range(0.f, 1.f));
+                a.stunLength = a.paralyzed;
                 a.oneShotPlaying = false;
             });
         }

@@ -83,6 +83,8 @@ bool Settings::Load(const std::string& diskPath) {
     rotateSpeed = std::clamp(ini.GetFloat("controls", "rotatespeed", rotateSpeed), 0.f, 1.f);
     invertDrag = ini.GetInt("controls", "invertdrag", invertDrag) != 0;
     invertRotation = ini.GetInt("controls", "invertrotation", invertRotation) != 0;
+    rebornBalance = ToLower(Trim(ini.Get("gameplay", "balance", "reborn"))) != "original";
+    damageNumbers = ini.GetInt("gameplay", "damagenumbers", damageNumbers) != 0;
     LoadKeys(ini);
     return true;
 }
@@ -130,6 +132,9 @@ bool Settings::Save(const std::string& diskPath) const {
         << "InvertRotation = " << (invertRotation ? 1 : 0) << "\n\n";
     SaveKeys(out);
     out << "\n"
+        << "[Gameplay]\n"
+        << "Balance = " << (rebornBalance ? "reborn" : "original") << "\n"
+        << "DamageNumbers = " << (damageNumbers ? 1 : 0) << "\n\n"
         << "[Audio]\n"
         << "Music = " << musicVolume << "\n"
         << "Effects = " << effectsVolume << "\n";

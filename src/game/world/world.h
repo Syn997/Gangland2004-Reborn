@@ -106,6 +106,8 @@ struct Agent {
     bool healInCover = false;            // and he heals once he is there
     float healUntil = 0;                 // healing stops above this many hit points (0: when healthy)
     float paralyzed = 0;                 // seconds left stunned (stun weapons, sprays): no moving, no fighting
+    float stunImmune = 0;                // Reborn balance (T.5): seconds left in which he cannot be stunned again
+    float stunLength = 0;                // how long the last stun was (the immunity after it is no longer)
     int lastAttackerId = 0;              // who hurt him last (a store manager's muscle goes after him)
     int medikits = -1;                   // his own medikits when he has no family stock (-1: not counted yet)
     Vec3 push;                           // a blast throws him back (0x4e1c70: 3 m/s away from it) ...
@@ -499,6 +501,17 @@ public:
     /// (radius - distance) x damage / radius - his own family too, then without counting it against the thrower.
     void Explode(const Vec3& at, const WeaponDef& weapon, Agent* thrower);
 
+    /// Milestone T.5: the damage of each hit of the last 1.2 s, for the HUD's optional damage numbers.
+    struct HitNumber {
+        Vec3 position;      // over the man's head when he was hit
+        float amount = 0;   // hit points he lost
+        float age = 0;
+        Team team = Team::Civilian;   // the victim's
+        bool byPlayer = false;        // your men hit him
+    };
+    static constexpr float kHitNumberSeconds = 1.2f;
+    const std::vector<HitNumber>& HitNumbers() const { return mHitNumbers; }
+
     /// Blood pools left by the dead (drawn by AppendDraws).
     struct BloodPool {
         Vec3 position;
@@ -585,6 +598,7 @@ private:
     std::unordered_map<int, Agent*> mAgentById;   // deque elements keep their address
     std::unordered_map<int, Car*> mCarById;
     std::vector<BloodPool> mBlood;
+    std::vector<HitNumber> mHitNumbers;
     std::vector<Shot> mShots;
     std::vector<Projectile> mProjectiles;
     std::vector<Blast> mBlasts;

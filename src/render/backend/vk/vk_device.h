@@ -130,6 +130,9 @@ public:
     void ReadFrame(int width, int height, std::vector<uint8_t>& rgba);
     void Present(SDL_Window* window);
     void WaitIdle();
+    /// No frame is recorded but uploads were (a test run's undrawn frame): they are submitted and the next slot is
+    /// taken, so their staging memory is freed when this slot comes round again, as after a shown frame.
+    void FinishUndrawnFrame();
     /// What the frame has recorded so far, done on the GPU; the frame goes on (draws next land on top). For the
     /// test runs' frame times, which are to include the GPU's work as OpenGL's glFinish does.
     void Finish();

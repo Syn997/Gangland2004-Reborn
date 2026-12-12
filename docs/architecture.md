@@ -85,7 +85,7 @@ Every module has subfolders by topic; includes always name the full path from `s
 | | `building_visibility`, `building_cost_map` | buildings open / cut away / closed; each room's cost map (walls, doors, defend spots) |
 | `game/navigation/` | `nav_grid` | walkable cells and road tiles from the map, A* and road routing |
 | | `cover_map`, `spatial_grid` | cover cells; neighbour lookup |
-| `game/world/` | `world` | agents and cars that move: orders, wandering, traffic, getting in and out of cars |
+| `game/world/` | `world`, `balance` | agents and cars that move: orders, wandering, traffic, getting in and out of cars; Reborn's balance rules (Settings: Balance) |
 | | `world_combat`, `world_police` | attacks, hits, reloading, cover, wounds, death, civilians fleeing; the police |
 | | `vehicles`, `particles`, `weather`, `speech` | vehicle types and driving; effects; rain and snow; voices |
 | `game/characters/` | `character_library` | character types, morph animations, clothing variants, stats, hand sockets |
@@ -186,6 +186,7 @@ renderer; the mode simulates, takes input and draws the HUD. A scenario's `Type 
 | `movement` | `TacticalMode` | the base: your men, orders, combat, businesses, police |
 | `shootout`, `mission` | `ShootoutMode`, `MissionMode` | `TacticalMode` + a script |
 | `conquest` | `ConquestMode` | `TacticalMode` + families, jobs and rival AI: the campaign, the challenges and skirmish |
+| `balance` | `BalanceMode` | `TacticalMode` with duels of every pair of types, measured into the log (development tool, T.5) |
 
 To add one:
 

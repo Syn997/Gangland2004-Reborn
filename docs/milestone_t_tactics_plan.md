@@ -51,20 +51,107 @@ The management overview the original never had.
 * Speeds 1x / 2x / 3x (keys + / -, a HUD indicator); the simulation steps stay at most 0.1 s (Q.4).
 * Orders can be given while paused (P): the men carry them out when it runs again.
 
-## T.5 Balance (user)
+## T.5 Balance (user) - done (2026-12-12)
 
-* **Stun lock**: the street girl's pepper spray paralyzes for 5 s and each hit starts the 5 s again
-  (formats.md "Stun"; `world_combat.cpp`), so she can keep a man down for good. Reborn balance: after a stun
-  ends the man cannot be stunned again for a short time (start: 3 s), and sprays stop at a shorter time. Same
-  rule for FIST_STUN / bats (1 s) and poison (15 s).
-* **The hero's gun feels weak**: first measure it. Compare his weapons' damage, rate of fire and accuracy
-  with gangland.exe (9D.3's numbers) - a Reborn difference is a bug and gets fixed as such. Then the feel:
-  a hit can be seen and heard (impact flash, a hit flinch on every hit, the shot's sound louder for your own
-  hero), optional damage numbers. Only then, if still weak, a Reborn balance change.
-* A balance pass over every recruit type with a measured table: time to kill each other type 1:1,
-  price vs. strength. Write the table here, fix the outliers.
-* All Reborn balance numbers in one ini (`data/text/reborn/balance.ini`, read through the VFS) so mods can
-  change them.
+One setting switches every rule: Settings, GAMEPLAY, Balance = Reborn (default) | Original. Original is the
+original game's numbers exactly. Reborn's numbers come from `data/text/reborn/balance.ini` (through the VFS, so a mod
+can ship one; `src/game/world/balance.h` lists the keys).
+
+* **The formulas, checked against gangland.exe with Ghidra**: Reborn's were already right.
+  * Aim spread (0x4ab520, BULLET): error = distance x weapon accuracy x the man's Accuracy x 0.0001, then
+    x Sitting% / Fortifying%. The shot lands within +-error sideways and (r - 0.8) x 0.5 x error in height, then
+    flies as a Ballistic object; Reborn's `AimError` / `AimedShot` do the same (body radius 0.4 m).
+  * Damage = weapon damage x the bullet pool factor (dum-dum 1.5, explosive 2) x the shooter's +0xF4 factor
+    (1.0), then armour. For the hero with his handgun at 12 m: +-3.8 m spread (about 1 shot in 10 hits), then
+    about 10 of the handgun's 20 per hit.
+  * The +0xF4 factor is set to 2.0 only by the "Rager" CharacterFunction (vtable 0x66f6c8; until 3,000,000 time
+    units or health <= 10). Nothing in the data or the code makes a Rager: it is unused.
+  * Stun (0x4ab520): HIT_PARALYZE 1 s, sprays 5 s, HIT_POISON 15 s; every hit sets the time again.
+* **Stun lock** (Reborn): a man who is stunned cannot be stunned again, and after the stun ends he cannot be
+  stunned again for as long as it lasted, at most `[Stun] Immunity` (3 s). Sprays stun 3 s, poison 8 s, fists
+  and bats 1 s. A flat 3 s after every stun was tried first; it made the bouncer's 1 s fists far too weak (the
+  chapter 1 autopilot lost the T-gun mission's fight), so short stuns now give short immunity.
+* **Gunfights** (Reborn): guns (WeaponType BULLET) do 2x damage (`[Damage] Guns`). With the original's numbers a
+  1:1 gunfight between hired men took 4 to 9 minutes; every gun-against-gun pair of the table was a draw after
+  60 s (user decision, 2026-12-12).
+* **A hit can be seen and heard**: your own men's shots are heard at full volume up to 4 m away instead of 1 m
+  (Reborn); Settings, Damage numbers shows each hit's damage rising over the man (red on your men, white for
+  your hits).
+* **The balance table**: game mode `balance` (`src/modes/balance_mode.cpp`) fights every pair of types 1:1 at
+  15 places in Little Italy, each place's two men a pair of families of their own, and logs wins, damage per
+  second and the time each would need to kill the other. The table below is Reborn's rules, 12 m apart, the
+  hero with the handgun, 4 rounds of up to 60 s per pair.
+
+Columns: damage per second against all other types (net of healing), the median time it would need to kill
+another type at that rate, how long it lives against the average opponent, and wins / losses / draws over all
+its duels. Sorted by damage x life.
+
+| Type | Price | HP | Damage/s | Median kill (s) | Lives (s) | Won | Lost | Draw |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| SUPERBOUNCER | $50,000 | 900 | 12.77 | 38 | 139 | 152 | 14 | 18 |
+| SUPERNINJA | $45,000 | 540 | 16.65 | 28 | 91 | 159 | 20 | 5 |
+| COLUMBIANBOSS | $4,000 | 600 | 10.72 | 46 | 131 | 115 | 9 | 60 |
+| HOODLUM_LEADER | $1,000 | 600 | 9.07 | 56 | 124 | 87 | 8 | 89 |
+| CHINESEBOSS | $4,000 | 550 | 8.85 | 61 | 126 | 80 | 11 | 93 |
+| HOODLUMLEADER | $1,000 | 600 | 9.32 | 54 | 118 | 97 | 15 | 72 |
+| BOUNCER | $8,000 | 600 | 10.33 | 48 | 94 | 117 | 38 | 29 |
+| FAMILYHENCHMAN | $1,000 | 720 | 6.03 | 79 | 158 | 50 | 12 | 122 |
+| RUSSIANBOSS | $4,000 | 700 | 6.89 | 72 | 138 | 65 | 16 | 103 |
+| STOREMANAGER | $30,000 | 432 | 6.33 | 74 | 139 | 63 | 18 | 103 |
+| JAPANESEBOSS | $4,000 | 650 | 4.89 | 98 | 176 | 38 | 11 | 135 |
+| BLACKWIDOW | $30,000 | 480 | 7.62 | 65 | 108 | 63 | 24 | 97 |
+| LOANSHARK | $5,000 | 600 | 6.02 | 81 | 126 | 49 | 35 | 100 |
+| SNIPER | $40,000 | 360 | 7.85 | 67 | 94 | 78 | 21 | 85 |
+| BLACKBOSS | $4,000 | 350 | 7.37 | 70 | 97 | 61 | 29 | 94 |
+| HENCHMAN | $12,000 | 600 | 5.45 | 89 | 128 | 47 | 19 | 118 |
+| NINJA | $10,000 | 160 | 16.23 | 30 | 37 | 119 | 63 | 2 |
+| SECURITYGUARD | $1,000 | 1500 | 3.79 | 136 | 159 | 17 | 23 | 144 |
+| SICILIANBOSS | $4,000 | 450 | 5.09 | 98 | 108 | 36 | 19 | 129 |
+| BODYGUARD | $25,000 | 780 | 3.21 | 168 | 164 | 18 | 15 | 151 |
+| ANGELO | $1,000 | 840 | 4.70 | 108 | 107 | 28 | 44 | 112 |
+| LAWYER | $1,000 | 960 | 4.33 | 116 | 115 | 26 | 38 | 120 |
+| ROMANO | $1,000 | 750 | 4.66 | 107 | 101 | 28 | 47 | 109 |
+| MARIO | $1,000 | 720 | 4.63 | 101 | 97 | 25 | 47 | 112 |
+| MARIO_1 | $1,000 | 720 | 4.67 | 106 | 95 | 25 | 49 | 110 |
+| HERO | $1,000 | 300 | 4.49 | 124 | 99 | 33 | 25 | 126 |
+| MARIO_2 | $1,000 | 720 | 4.63 | 107 | 95 | 25 | 48 | 111 |
+| NPCBOSS | $4,000 | 300 | 4.83 | 103 | 88 | 37 | 28 | 119 |
+| GUNMAN | $10,000 | 600 | 3.20 | 170 | 127 | 19 | 20 | 145 |
+| SONNY | $1,000 | 600 | 4.57 | 108 | 85 | 25 | 51 | 108 |
+| HERO_2 | $1,000 | 300 | 4.61 | 104 | 67 | 22 | 63 | 99 |
+| HERO_1 | $1,000 | 300 | 4.56 | 110 | 66 | 22 | 60 | 102 |
+| BAZOOKAUNIT | $40,000 | 480 | 3.81 | 130 | 77 | 18 | 59 | 107 |
+| DISTILLER | $4,000 | 300 | 2.91 | 164 | 84 | 9 | 36 | 139 |
+| PROSTITUTE | $2,500 | 160 | 2.73 | 260 | 55 | 6 | 90 | 88 |
+| SEDUCTRESS | $1,000 | 360 | 1.97 | 296 | 75 | 8 | 42 | 134 |
+| DANCER | $2,500 | 160 | 2.48 | 274 | 57 | 6 | 87 | 91 |
+| HOODLUM | $1,000 | 200 | 2.59 | 228 | 51 | 4 | 94 | 86 |
+| INFILTRATOR | $20,000 | 540 | 0.42 | 1929 | 125 | 0 | 25 | 159 |
+| JEWISHBOSS | $4,000 | 400 | 0.43 | 2442 | 84 | 1 | 42 | 141 |
+| BUSINESSMAN | $50,000 | 240 | 0.45 | 1806 | 56 | 0 | 91 | 93 |
+| STREETGIRL | $2,500 | 350 | 0.09 | 4988 | 64 | 0 | 67 | 117 |
+| ASSASSIN | $30,000 | 550 | 0.04 | never | 81 | 0 | 54 | 130 |
+| BLACKPRIEST | $2,500 | 200 | 0.00 | never | 45 | 0 | 95 | 89 |
+| BOMBER | $50,000 | 540 | 0.00 | never | 118 | 0 | 23 | 161 |
+| PRIEST | $2,500 | 200 | 0.00 | never | 44 | 0 | 97 | 87 |
+| THIEF | $20,000 | 240 | 0.00 | never | 151 | 0 | 36 | 148 |
+
+What the table says (prices are the RecruitCost; the hero and the named men are not hired):
+
+* **Fighters fit their price** at the top: Superbouncer and Superninja ($45-50k) win almost everything; the
+  Bouncer ($8,000) is the best buy among the hired men, the Ninja ($10,000) hits as hard as the Superninja but
+  dies in 37 s.
+* **Gunman ($10,000) is weaker than the Henchman ($12,000)**: 3.2 against 5.5 damage a second at the same 600
+  hit points, and below the hero with his handgun. The Bazooka unit ($40,000) does 3.8: 1:1 at 12 m its rocket
+  is slow and it is not made for duels.
+* **Specialists do not fight 1:1** and the table does not measure what they are for: Assassin (the poison runs
+  out), Bomber, Thief, Infiltrator, Businessman, the priests and the street girl (pepper spray: no damage, only
+  the stun) do 0 to 0.5 damage a second.
+* **Cheap muscle of the city** (hoodlum leaders, the family henchman, the foreign bosses at $1,000-4,000) is as
+  strong as hired men costing much more; these are mostly the city's own men (store managers' muscle, bosses).
+
+Open for a later pass, by the user's choice: the Gunman's weapon or price, and the specialists' worth
+measured in their own jobs (a raid, a theft) rather than in a duel.
 
 ## T.6 Driving that is fun (user)
 

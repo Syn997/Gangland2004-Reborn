@@ -10,6 +10,7 @@
 #include "core/strings.h"
 #include "core/vfs.h"
 #include "game/characters/character_library.h"
+#include "game/world/balance.h"
 #include "render/gpu.h"
 #include "render/scene/lighting.h"
 
@@ -361,6 +362,7 @@ GameContext App::Context() {
     ctx.debugOverlay = mDebugOverlay;
     ctx.keyDriving = mSettings.keyDriving;
     ctx.keysTurnMen = mSettings.keysTurnMen;
+    ctx.damageNumbers = mSettings.damageNumbers;
     ctx.autopilot = !mOptions.noAutopilot;
     ctx.fogOfWar = !mOptions.noFogOfWar;
     ctx.buildings = &mBuildingViews;
@@ -447,6 +449,7 @@ bool App::FinishLoading() {
     mWeather.Seed(WeatherSchedule::SeedOf(mLevel.Path()));
     mClock.speed = mScenario.timeSpeed;
 
+    SetRebornBalance(mSettings.rebornBalance);   // milestone T.5 (a balance test scenario may choose for itself)
     mMode = GameModeRegistry::Create(mScenario.type);
     // the game modes start with the original's view unless the scenario or the command line chose one;
     // before Start, so a mission's script can still move the camera
@@ -902,6 +905,7 @@ void App::Frame(float dt, bool draw) {
     const bool saving = !mPendingSaveKind.empty();
     // (a test click needs its frame drawn: the panels react to it while they are drawn)
     if (!draw && !saving && !mClicked && mScreen == Screen::InGame) {
+        gpu::FinishUndrawnFrame();   // Vulkan: this frame's uploads, or their memory piles up over a long test run
         mClicked = false;
         mWheel = 0;
         return;

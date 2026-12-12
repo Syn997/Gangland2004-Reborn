@@ -209,7 +209,7 @@ mod's `scenarios/`):
 [Scenario]
 Name        = Little Italy by night
 Description = Free camera over the first conquest map at 22:00.
-Type        = viewer          ; viewer | gallery | movement | shootout | mission | conquest
+Type        = viewer          ; viewer | gallery | movement | shootout | mission | conquest | balance
 Level       = data/maps/conquest/little_italy/con1/little_italy.ini
 Hour        = 22
 Camera      = 222,150,0.0,0.85,40

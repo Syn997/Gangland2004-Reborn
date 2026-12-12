@@ -45,6 +45,9 @@
 //      InvertDrag = 0
 //      InvertRotation = 0
 //      [Keys]                           the keys of the game, see core/keys.h
+//      [Gameplay]
+//      Balance    = reborn              reborn | original: Reborn's fairer rules (milestone T.5, game/world/balance.h)
+//      DamageNumbers = 0                1: each hit's damage rises over the man (T.5)
 //      [Audio]
 //      Music      = 0.7
 //      Effects    = 1.0
@@ -74,6 +77,8 @@ struct Settings {
     VSyncMode vsync = VSyncMode::On;
     int frameLimit = 0;   // fps, 0 = unlimited
     bool showFps = false;
+    bool damageNumbers = false;   // milestone T.5: each hit's damage rises over the man
+    bool rebornBalance = true;   // milestone T.5: Reborn's balance rules (false: the original's)
     bool cursorOpens = true;   // milestone G.4: the building under the mouse cursor is cut open
     // release polish: one switch for the look - classic (the original's renderer) or modern (the remaster's effects,
     // the modern light, lamp shadows ...); the film grade is the modern look's one option
