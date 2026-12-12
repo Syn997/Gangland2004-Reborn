@@ -9,7 +9,7 @@ clicking, fairer fights, driving that is fun, and mods that can do more than swa
 * Each package is delivered and tested on its own (regression run, the package's own scenario / `[Test]` key).
 * No game content in the repo (texts, pictures, sounds stay in the user's installation).
 
-Free mode / sandbox is **not** part of T: it gets its own milestone, planned after T (see the end).
+Free mode / sandbox is **not** part of T: it is milestone U (milestone_u_sandbox_plan.md), built after T.
 
 Packages marked **(user)** are the user's own wishes (from a review video of the original's flaws); the others
 were added while planning and agreed by the user on 2026-12-12.
@@ -119,6 +119,6 @@ OpenGL and Vulkan.
 ## After T: the sandbox milestone
 
 Skirmish (milestone 10) already gives free play on the multiplayer maps with computer families and an
-"Endless" victory option. The sandbox milestone will plan what goes beyond that: e.g. any district or the whole
-city, start money and men to choose, toggles for police / rivals / economy, and the T.7 trainer built in.
-Planned once T is done.
+"Endless" victory option. Milestone U (milestone_u_sandbox_plan.md) goes beyond that: every district and the
+whole city, start resources, world toggles, rivals and economy, and goals picked at the start.
+Built once T is done.
