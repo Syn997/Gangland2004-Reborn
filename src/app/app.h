@@ -65,7 +65,10 @@ public:
 
 private:
     // --- app.cpp
-    bool CreateWindowAndContext();
+    /// The window and the graphics API: Vulkan unless the settings or --renderer say OpenGL (or openGlOnly).
+    bool CreateWindowAndContext(bool openGlOnly = false);
+    /// The renderer and the 2D layer on the API that runs.
+    bool InitRenderer();
     void LoadSettings();
     void ApplySettings(bool display);
     void SaveSettings();

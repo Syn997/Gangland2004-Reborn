@@ -282,7 +282,7 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
 
     // milestone S.5: ray-traced shadows (the modern look on Vulkan, a card with ray queries): this frame's scene,
     // built before the scene's pass begins
-    mRayThisFrame = false;
+    mRayThisFrame = mRayBounceThisFrame = false;
     if (vulkan && mModernThisFrame && mRayReady && settings.rayTracing && settings.shadows) {
         mRayThisFrame = BuildRayScene(night, camera.target, std::max(60.f, camera.distance * 2.2f) + 40.f);
         ++mRayFrame;
@@ -315,6 +315,8 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
         mTemporalThisFrame = false;
         mRayThisFrame = false;
     }
+    // milestone S.5c: the traced ambient (one ray a pixel) only where the picture is smoothed over time
+    mRayBounceThisFrame = mRayThisFrame && mTemporalThisFrame && settings.rayBounce;
     if (!mTemporalThisFrame) mMotionValid = false;   // a temporal frame after others starts without history
     mRecordMotion = mTemporalThisFrame;
     mSceneWidth = width;
@@ -512,7 +514,7 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
         }
         // milestone S.5c: the traced light (smoothed over time) is occluded already by what its rays meet: no
         // screen-space occlusion on top
-        mPost->Finish(projection, settings.occlusion && !(mRayThisFrame && mTemporalThisFrame), settings.glow, mModernThisFrame ? &modernPost : nullptr);
+        mPost->Finish(projection, settings.occlusion && !mRayBounceThisFrame, settings.glow, mModernThisFrame ? &modernPost : nullptr);
         gKeepAlpha = false;
         width = outWidth;
         height = outHeight;

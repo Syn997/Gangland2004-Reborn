@@ -100,9 +100,9 @@ With your car selected, W A S D drive it yourself (if *Car driving* is set to ke
 ## Status
 
 Everything of the original is playable. The current work is **quality**: matching the original's colours and light
-frame by frame, then a modern renderer: temporal anti-aliasing, Vulkan (`--renderer vulkan`, both looks) and AMD FSR 3,
-NVIDIA DLSS and Intel XeSS on Vulkan are in, and ray-traced shadows, reflections and global illumination on cards that
-can. The Vulkan renderer has been reviewed (faster recording, a lost device handled); next is Vulkan as the default.
+frame by frame, then a modern renderer: temporal anti-aliasing, Vulkan (both looks) and AMD FSR 3, NVIDIA DLSS and
+Intel XeSS on Vulkan are in, and ray-traced shadows, reflections and global illumination on cards that can. Vulkan is
+now the default renderer (OpenGL where a PC cannot run it, or by choice: *Settings → Graphics → Renderer*).
 
 | Done | |
 |---|---|
@@ -115,7 +115,7 @@ can. The Vulkan renderer has been reviewed (faster recording, a lost device hand
 | Every chapter and challenge tested | ✔ |
 | Full HD / 4K, the Modern look, weather, HD textures | ✔ |
 | **Quality pass against the original** ([plan](docs/milestone_q_2026_reborn_plan.md)) | in progress |
-| **The next renderer**: temporal anti-aliasing ✔, Vulkan ✔, FSR 3 ✔, XeSS ✔, DLSS ✔, ray-traced shadows ✔, reflections ✔, global illumination ✔ ([plan](docs/milestone_s_renderer_plan.md)) | in progress |
+| **The next renderer**: temporal anti-aliasing ✔, Vulkan ✔, FSR 3 ✔, XeSS ✔, DLSS ✔, ray-traced shadows ✔, reflections ✔, global illumination ✔, review ✔, Vulkan as the default ✔ ([plan](docs/milestone_s_renderer_plan.md)) | done |
 | Setup program | planned |
 
 Every step is documented in the milestone plans in [`docs/`](docs/): what the original does, what Reborn does, and

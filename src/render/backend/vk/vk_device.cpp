@@ -1248,11 +1248,11 @@ bool Device::Check(VkResult result, const char* what) {
     if (mWindow && (SDL_GetWindowFlags(mWindow) & SDL_WINDOW_SHOWN) && !(SDL_GetWindowFlags(mWindow) & SDL_WINDOW_HIDDEN))
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Gangland Reborn",
                                  "The graphics card stopped responding (Vulkan device lost).\n\n"
-                                 "The game has to quit. Updating the graphics driver, or starting with "
-                                 "--renderer opengl, may help.\n\n"
+                                 "The game has to quit. Updating the graphics driver may help, or choosing "
+                                 "OpenGL under Settings, Graphics, Renderer.\n\n"
                                  "Die Grafikkarte reagiert nicht mehr (Vulkan-Ger\xC3\xA4t verloren).\n\n"
-                                 "Das Spiel muss beendet werden. Ein neuer Grafiktreiber oder der Start mit "
-                                 "--renderer opengl kann helfen.",
+                                 "Das Spiel muss beendet werden. Ein neuer Grafiktreiber kann helfen, oder "
+                                 "OpenGL unter Einstellungen, Grafik, Renderer.",
                                  mWindow);
     SDL_Event quit{};
     quit.type = SDL_QUIT;

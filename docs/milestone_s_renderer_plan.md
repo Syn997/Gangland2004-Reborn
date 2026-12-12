@@ -12,6 +12,32 @@ pixel-identical).
 | S.4 | DLSS, FSR and XeSS on Vulkan (they need what S.2 made: jitter, velocity, depth) | done 2026-12-12 (S.4a FSR 3.1, S.4b XeSS, S.4c DLSS) |
 | S.5 | Ray-traced shadows, then reflections, then global illumination | done 2026-12-12 (S.5a shadows, S.5b reflections, S.5c global illumination) |
 | Review | The Vulkan renderer looked over before it becomes the default: speed, failures, what S.3 - S.5 left | done 2026-12-12 |
+| Default | Vulkan as the default renderer; ray tracing in three levels | done 2026-12-12 |
+
+## Vulkan as the default
+
+* *Settings → Graphics → Renderer (after restart)*: Vulkan or OpenGL, `Renderer = vulkan | opengl` in settings.ini,
+  Vulkan when nothing is set. `--renderer` still wins for a run; automated runs follow the settings too.
+* Where Vulkan 1.3 is missing the window is made again for OpenGL, as before. New: when Vulkan starts but the renderer
+  cannot be made on it (its shaders, its targets), the renderer, the 2D layer, the device and the window go and all of
+  it starts again on OpenGL. The settings screen then says "Vulkan (not available: OpenGL)".
+* **Ray tracing in three levels** (`RayTracing = 0 | 1 | 2`, `--raytracing off | on | full`): Off (shadow maps), On
+  (the sun's and the lamps' shadows and the reflections traced; the default) and Full (also the ambient light, S.5c's
+  global illumination, while the picture is smoothed over time). Full is no longer the default: its one ray a pixel
+  is smoothed only where the history holds, so whatever moves (the men above all) and the first frames after a cut
+  showed a dotted pattern, and at night it costs about 4 ms on an RTX 5080. With On, GTAO shades the corners as
+  without ray tracing.
+* The traced shadows smoothed over time had the same pattern where a shadow moves (a walking man's on the pavement):
+  one ray a pixel took a new point of the sun's disc each frame. Now two rays go to opposite sides of the disc; where
+  they agree, nearly everywhere, that is the answer, and only in a half shadow six more follow. The lamps: two rays,
+  two more where they disagree.
+* The lost-device message now points to the Renderer setting.
+
+**Tested.**
+* The settings screen in English and German at 1600 x 900 and 2560 x 1440: the new row fits.
+* The fallback, forced in a test build: Vulkan starts, the renderer "fails", the game comes up on OpenGL and draws.
+* The gallery's walking man with TAA: his shadow without the dots. A shot without history: the floor clean (it was
+  dotted all over with global illumination).
 
 ## The review of the Vulkan renderer
 

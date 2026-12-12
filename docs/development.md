@@ -133,7 +133,8 @@ Reborn/
 --render-scale <percent>   draw the world smaller and upscale (FSR 1 after Reborn's TAA, or FSR 3)
 --aa temporal|msaa|fsr3|dlss|xess   how the Modern look smooths edges in this run (fsr3 / dlss / xess: Vulkan,
                            with their DLLs next to the exe)
---raytracing on|off        ray-traced shadows, reflections and global illumination in this run (Vulkan, Modern look, a card with ray tracing)
+--raytracing on|off|full   ray-traced shadows and reflections in this run; full: also global illumination (Vulkan,
+                           Modern look, a card with ray tracing)
 --weather clear|fog|rain|snow   force the weather for this run
 --language auto|english    this run in the copy's language or in English
 --list                     list all levels
@@ -142,7 +143,8 @@ Reborn/
 --report-untranslated      list Reborn's own texts that have no translation yet
 --model-info <model.mmo>   layers and materials of a model
 --dump-shaders             write the built-in shaders to shaders/ (edited copies there replace them)
---renderer vulkan          this run on Vulkan 1.3 (milestone S.3; OpenGL where the PC has no Vulkan 1.3)
+--renderer vulkan|opengl   this run's renderer (else settings.ini's Renderer: Vulkan, OpenGL where the PC has no
+                           Vulkan 1.3 or the renderer cannot start on it)
 --vk-shader-test           compile every shader to SPIR-V for the Vulkan renderer and report it (needs no game files)
 --dump-nav out.bmp         with --level/--scenario: save the walkable grid as an image (1 px = 0.625 m)
 --test-path ax,az,bx,bz    with --dump-nav: can somebody walk from a to b?

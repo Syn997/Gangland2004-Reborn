@@ -91,6 +91,7 @@ struct RenderSettings {
     bool temporal = false;           // milestone S.2 (modern looks): temporal anti-aliasing instead of the multisampling
     int upscaler = 0;                // milestone S.4 (with temporal, Vulkan): upscale::Kind - FSR 3, DLSS or XeSS
     bool rayTracing = false;         // milestone S.5 (modern looks, Vulkan with ray queries): ray-traced shadows
+    bool rayBounce = false;          // ... and, smoothed over time, the ambient light traced (global illumination)
     bool occlusion = true;           // ambient occlusion
     bool glow = true;                // bloom
     // milestone G.8: the world drawn at this share of the window's size and upscaled with FSR 1 (remaster only);
@@ -416,6 +417,7 @@ private:
     bool mCountCharacters = false;   // the main pass counts drawn / culled
     // ---- milestone S.2: temporal anti-aliasing
     bool mTemporalThisFrame = false;
+    bool mRayBounceThisFrame = false;   // milestone S.5c: global illumination traced this frame
     bool mRecordMotion = false;      // the main passes of a temporal frame: where things are now is kept for the next
     bool mMotionValid = false;       // the last frame was temporal too: its positions are known
     uint32_t mJitterIndex = 0;

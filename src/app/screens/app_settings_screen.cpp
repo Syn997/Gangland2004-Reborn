@@ -18,6 +18,7 @@
 #include "core/keys.h"
 #include "core/localization.h"
 #include "core/log.h"
+#include "render/gpu.h"
 #include "render/upscale/upscaler.h"
 
 #include <algorithm>
@@ -121,6 +122,12 @@ void App::DrawSettings() {
     x = kRight;
     y = kTop;
     heading("GRAPHICS");
+    {   // Vulkan (the default) or OpenGL; the window and the device are made at start, so from the next one
+        std::string value = mSettings.vulkan ? "Vulkan" : "OpenGL";
+        if (mSettings.vulkan && gpu::ActiveApi() != gpu::Api::Vulkan) value += Tr(" (not available: OpenGL)");
+        if (mUi->Selector("Renderer (after restart)", value, x, y, w, rowH)) mSettings.vulkan = !mSettings.vulkan;
+        row();
+    }
     // release polish: the look is one switch - Classic (the original's renderer) or Modern (everything Reborn adds);
     // the modern look needs OpenGL 4.5, older cards keep the classic one
     const bool canModern = mRenderer->RemasterSupported();
@@ -154,10 +161,12 @@ void App::DrawSettings() {
             }
         }
         row();
-        // milestone S.5: the sun's and the lamps' shadows traced (Vulkan, a card with ray tracing)
+        // milestone S.5: the sun's and the lamps' shadows and the reflections traced (Vulkan, a card with ray tracing);
+        // Full: the ambient light too (global illumination)
         if (mRenderer->RayTracingSupported()) {
-            if (mUi->Selector("Ray tracing", OnOff(mSettings.rayTracing), x, y, w, rowH)) {
-                mSettings.rayTracing = !mSettings.rayTracing;
+            const char* value = mSettings.rayTracing == 0 ? "Off" : mSettings.rayTracing == 1 ? "On" : "Full";
+            if (int step = mUi->Selector("Ray tracing", value, x, y, w, rowH)) {
+                mSettings.rayTracing = (mSettings.rayTracing + (step > 0 ? 1 : 2)) % 3;
                 ApplyLook();
             }
             row();

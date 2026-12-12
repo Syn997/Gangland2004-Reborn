@@ -34,15 +34,17 @@ constexpr size_t kMaxNameInput = ProfileStore::kMaxNameLength;
 
 // ------------------------------------------------------------------------------------------ setup
 
-bool App::CreateWindowAndContext() {
+bool App::CreateWindowAndContext(bool openGlOnly) {
     const bool test = mOptions.AutomatedTest();
     const int width = test ? mOptions.width : mSettings.resolution.width;
     const int height = test ? mOptions.height : mSettings.resolution.height;
-    // milestone S.3: --renderer vulkan (both looks; OpenGL where the PC has no Vulkan 1.3)
+    // Vulkan by default (both looks); OpenGL where the settings ask for it or the PC has no Vulkan 1.3
     const std::string renderer = ToLower(mOptions.renderer);
-    if (!renderer.empty() && renderer != "vulkan" && renderer != "opengl")
-        LogWarn("--renderer %s: unknown, OpenGL (choices: opengl, vulkan)", mOptions.renderer.c_str());
-    if (renderer == "vulkan") {
+    bool vulkan = mSettings.vulkan;
+    if (renderer == "vulkan" || renderer == "opengl") vulkan = renderer == "vulkan";
+    else if (!renderer.empty())
+        LogWarn("--renderer %s: unknown (choices: opengl, vulkan)", mOptions.renderer.c_str());
+    if (vulkan && !openGlOnly) {
         Uint32 flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
         if (test) flags |= SDL_WINDOW_HIDDEN;
         mWindow = SDL_CreateWindow(kWindowTitle, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
@@ -114,7 +116,10 @@ void App::LoadSettings() {
         mSettings.upscaler = aa == "fsr3" ? 1 : aa == "dlss" ? 2 : aa == "xess" ? 3 : 0;
     }
     if (mOptions.renderScale >= 0) mSettings.renderScale = mOptions.renderScale;
-    if (!mOptions.rayTracing.empty()) mSettings.rayTracing = ToLower(mOptions.rayTracing) != "off" && mOptions.rayTracing != "0";
+    if (!mOptions.rayTracing.empty()) {   // off | on | full
+        const std::string rt = ToLower(mOptions.rayTracing);
+        mSettings.rayTracing = rt == "off" || rt == "0" ? 0 : rt == "full" || rt == "2" ? 2 : 1;
+    }
     // the language of the copy (or English); --language wins for this run
     GetLocalization().Select(mOptions.language.empty() ? mSettings.language : mOptions.language);
     GetLocalization().ReportMissing(mOptions.reportUntranslated);
@@ -135,7 +140,8 @@ void App::ApplyLook() {
     mRenderSettings.smoothEdges = mRenderSettings.occlusion = mRenderSettings.glow = true;
     mRenderSettings.temporal = mSettings.temporalAa;   // milestone S.2
     mRenderSettings.upscaler = mSettings.temporalAa ? mSettings.upscaler : 0;   // milestone S.4
-    mRenderSettings.rayTracing = mSettings.rayTracing;   // milestone S.5
+    mRenderSettings.rayTracing = mSettings.rayTracing > 0;   // milestone S.5
+    mRenderSettings.rayBounce = mSettings.rayTracing > 1;     // S.5c: global illumination
     mRenderSettings.lightShadows = true;
 }
 
@@ -169,12 +175,21 @@ bool App::Init(const AppOptions& options, const ModManager& mods) {
     mUi = std::make_unique<Ui>();
     // sharp text: TrueType fonts dropped into Reborn/fonts come before the system's (ui/ui.h)
     mUi->SetFontFolders({(fs::u8path(mOptions.rebornRoot) / "fonts").u8string()});
-    const bool rendererReady =
-        gpu::ActiveApi() == gpu::Api::Vulkan
-            ? mRenderer->InitVulkan()   // milestone S.3b: the same renderer, its programs and targets on Vulkan
-            : mRenderer->Init(mGlVersion, (fs::u8path(mOptions.rebornRoot) / "shaders").u8string(),
-                              (fs::u8path(mOptions.rebornRoot) / "cache").u8string(), mOptions.dumpShaders);
-    if (!rendererReady || !mUi->Init()) return false;
+    if (!InitRenderer()) {
+        if (gpu::ActiveApi() != gpu::Api::Vulkan) return false;
+        // Vulkan started but the renderer could not be made on it: everything again on OpenGL
+        LogWarn("the renderer could not start on Vulkan: OpenGL instead");
+        mUi.reset();
+        mRenderer.reset();
+        gpu::Shutdown();
+        SDL_DestroyWindow(mWindow);
+        mWindow = nullptr;
+        if (!CreateWindowAndContext(true)) return false;
+        mRenderer = std::make_unique<Renderer>();
+        mUi = std::make_unique<Ui>();
+        mUi->SetFontFolders({(fs::u8path(mOptions.rebornRoot) / "fonts").u8string()});
+        if (!InitRenderer()) return false;
+    }
     // milestone M.1: the HD textures made on this PC (UpscaleTextures.bat), if any
     mTexturePack = std::make_unique<TexturePack>();
     if (!mTexturePack->Open(TexturePackFolder(mOptions.rebornRoot))) mTexturePack.reset();
@@ -198,6 +213,15 @@ bool App::Init(const AppOptions& options, const ModManager& mods) {
         mScreen = Screen::Intro;   // the original's logos first (skipped with a key or a click)
     if (mScreen != Screen::Loading && mScreen != Screen::Intro) GetAudio().PlayMusic(kMenuMusic);
     return true;
+}
+
+bool App::InitRenderer() {
+    const bool ready =
+        gpu::ActiveApi() == gpu::Api::Vulkan
+            ? mRenderer->InitVulkan()   // milestone S.3b: the same renderer, its programs and targets on Vulkan
+            : mRenderer->Init(mGlVersion, (fs::u8path(mOptions.rebornRoot) / "shaders").u8string(),
+                              (fs::u8path(mOptions.rebornRoot) / "cache").u8string(), mOptions.dumpShaders);
+    return ready && mUi->Init();
 }
 
 void App::HandleStartupOptions() {

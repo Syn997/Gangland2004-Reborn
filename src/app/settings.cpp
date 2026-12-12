@@ -62,7 +62,8 @@ bool Settings::Load(const std::string& diskPath) {
         temporalAa = smooth != "multisample";
         upscaler = smooth == "fsr3" ? 1 : smooth == "dlss" ? 2 : smooth == "xess" ? 3 : 0;
     }
-    rayTracing = ini.GetInt("graphics", "raytracing", rayTracing) != 0;
+    vulkan = ToLower(Trim(ini.Get("graphics", "renderer", "vulkan"))) != "opengl";
+    rayTracing = std::clamp(ini.GetInt("graphics", "raytracing", rayTracing), 0, 2);
     weather = std::clamp(ini.GetInt("graphics", "weather", weather), 0, 2);
     hdTextures = ini.GetInt("graphics", "hdtextures", hdTextures) != 0;
     smoothCharacters = ini.GetInt("graphics", "smoothcharacters", smoothCharacters) != 0;
@@ -108,7 +109,8 @@ bool Settings::Save(const std::string& diskPath) const {
         << "SmoothEdges = "
         << (!temporalAa ? "multisample" : upscaler == 1 ? "fsr3" : upscaler == 2 ? "dlss" : upscaler == 3 ? "xess" : "temporal")
         << "\n"
-        << "RayTracing = " << (rayTracing ? 1 : 0) << "\n"
+        << "Renderer = " << (vulkan ? "vulkan" : "opengl") << "\n"
+        << "RayTracing = " << rayTracing << "\n"
         << "Weather = " << weather << "\n"
         << "HdTextures = " << (hdTextures ? 1 : 0) << "\n"
         << "SmoothCharacters = " << (smoothCharacters ? 1 : 0) << "\n"

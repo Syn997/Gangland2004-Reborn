@@ -43,6 +43,7 @@ bool UploadMorphFrames(MorphMesh& mesh, const std::vector<float>& frames) { REBO
 void ReleaseMorphMesh(MorphMesh& mesh) { REBORN_GPU_CALL(ReleaseMorphMesh(mesh)); }
 void Shutdown() {
     if (gApi == Api::Vulkan) gpu_vk::Shutdown();
+    gApi = Api::OpenGL;   // (a window made for OpenGL may follow: the fallback when the renderer fails on Vulkan)
 }
 
 #undef REBORN_GPU_CALL

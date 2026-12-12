@@ -20,8 +20,11 @@
 //      FilmLook   = 0                   modern only: a film grade (ACES, warm lights, cool shadows, vignette)
 //      SmoothEdges = temporal           modern only: temporal (TAA, milestone S.2) | multisample (4x MSAA)
 //                                       | fsr3 | dlss | xess (Vulkan, milestone S.4: when the maker's library is there)
-//      RayTracing = 1                   modern on Vulkan with a ray tracing card: the sun's and the lamps' shadows traced
-//                                       (milestone S.5); 0 = shadow maps
+//      Renderer   = vulkan              vulkan | opengl (from the next start; Vulkan falls back to OpenGL where the PC
+//                                       cannot run it)
+//      RayTracing = 1                   modern on Vulkan with a ray tracing card: 1 = the sun's and the lamps' shadows
+//                                       and the reflections traced (milestone S.5); 2 = also the ambient light (global
+//                                       illumination, with smooth edges over time); 0 = shadow maps
 //      CursorOpens = 1                  the building under the mouse cursor is cut open (Reborn)
 //      HdTextures = 1                   the HD texture pack made by UpscaleTextures.bat (milestone M.1)
 //      SmoothCharacters = 1             rounder people: their meshes with four times the triangles (character_smooth.h)
@@ -78,7 +81,9 @@ struct Settings {
     bool filmLook = false;
     bool temporalAa = true;   // milestone S.2: the modern look smooths edges over time (false: 4x multisampling)
     int upscaler = 0;         // milestone S.4, with temporalAa: upscale::Kind (0 Reborn's TAA, 1 FSR 3, 2 DLSS, 3 XeSS)
-    bool rayTracing = true;   // milestone S.5: ray-traced shadows where the card can (modern look, Vulkan)
+    bool vulkan = true;       // the renderer: Vulkan (falls back to OpenGL), else OpenGL; used from the next start
+    int rayTracing = 1;       // milestone S.5 (modern look, Vulkan, a card that can): 0 off, 1 shadows and reflections,
+                              // 2 also global illumination
     int weather = 1;       // milestone G.10: 0 off, 1 morning fog and rain, 2 winter (G.11: snow instead of rain)
     bool hdTextures = true;   // milestone M.1: the HD texture pack (Reborn/textures/hd) when it has been made
     bool smoothCharacters = true;   // rounder people (game/characters/character_smooth.h); used from the next start

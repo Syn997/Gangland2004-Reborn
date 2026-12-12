@@ -65,9 +65,22 @@ vec3 RayCone(vec3 dir, float radius, vec2 u) {
 float RaySun(vec3 normal, vec3 toSun) {
     vec3 origin = vWorld + normal * (0.015 + 0.0006 * length(vWorld - uEye));
     int count = max(1, int(uRaySamples + 0.5));
-    if (count == 1) return RayVisible(origin, RayCone(toSun, uSunSize, RayRandom(0)), 2000.0, kRayShadow);
     float turn = RayRandom(0).x;
     float lit = 0.0;
+    if (count == 1) {
+        // smoothed over time: two rays to opposite sides of the disc (turned per pixel and frame); where they agree, as
+        // nearly everywhere, that is the answer. In a half shadow six more: one ray alone left a dotted pattern where
+        // the history cannot smooth it (a walking man's shadow, his own side turned from the sun)
+        lit = RayVisible(origin, RayCone(toSun, uSunSize, vec2(0.6, turn)), 2000.0, kRayShadow);
+        float other = RayVisible(origin, RayCone(toSun, uSunSize, vec2(0.6, fract(turn + 0.5))), 2000.0, kRayShadow);
+        if (lit == other) return lit;
+        lit += other;
+        for (int i = 0; i < 6; ++i) {
+            vec2 u = vec2((float(i) + 0.5) / 6.0, fract(float(i) * 0.381966 + turn + 0.25));
+            lit += RayVisible(origin, RayCone(toSun, uSunSize, u), 2000.0, kRayShadow);
+        }
+        return lit / 8.0;
+    }
     for (int i = 0; i < count; ++i) {
         vec2 u = vec2((float(i) + 0.5) / float(count), fract(float(i) * 0.381966 + turn));   // golden angle steps
         lit += RayVisible(origin, RayCone(toSun, uSunSize, u), 2000.0, kRayShadow);
@@ -171,18 +184,23 @@ vec3 RayIndirect(vec3 normal, vec3 sky) {
 // a lamp of radius 12 cm seen from this point (its own switched head is left out: kRayLamps). The ray ends half a
 // metre short of it: the light sits inside its fitting (a post's crossbar, a wall lamp's bracket), which would
 // otherwise hide it from part of its own pool
-// (one ray while the picture is smoothed over time, else four)
+// (while the picture is smoothed over time two rays to opposite points of it, two more where they disagree; else four)
+float RayLampRay(vec3 origin, vec3 lamp, vec2 u) {
+    float z = 1.0 - 2.0 * u.x, r = sqrt(max(0.0, 1.0 - z * z)), a = 6.2831853 * u.y;
+    vec3 to = lamp + vec3(r * cos(a), z, r * sin(a)) * 0.12 - origin;
+    float len = length(to);
+    return RayVisible(origin, to / max(len, 1e-4), max(len - 0.5, 0.0), kRayWorld | kRayMen);
+}
 float RayLamp(vec3 normal, vec3 lamp, float d) {
     vec3 origin = vWorld + normal * (0.02 + 0.003 * d);
-    int count = uRaySamples > 1.5 ? 4 : 1;
-    float lit = 0.0;
-    for (int i = 0; i < count; ++i) {
-        vec2 u = RayRandom(5 + i);
-        float z = 1.0 - 2.0 * u.x, r = sqrt(max(0.0, 1.0 - z * z)), a = 6.2831853 * u.y;
-        vec3 to = lamp + vec3(r * cos(a), z, r * sin(a)) * 0.12 - origin;
-        float len = length(to);
-        lit += RayVisible(origin, to / max(len, 1e-4), max(len - 0.5, 0.0), kRayWorld | kRayMen);
+    if (uRaySamples > 1.5) {
+        float lit = 0.0;
+        for (int i = 0; i < 4; ++i) lit += RayLampRay(origin, lamp, RayRandom(5 + i));
+        return lit * 0.25;
     }
-    return lit / float(count);
+    vec2 u = RayRandom(5);
+    float lit = RayLampRay(origin, lamp, u), other = RayLampRay(origin, lamp, vec2(1.0 - u.x, fract(u.y + 0.5)));
+    if (lit == other) return lit;
+    return (lit + other + RayLampRay(origin, lamp, RayRandom(6)) + RayLampRay(origin, lamp, RayRandom(7))) * 0.25;
 }
 #endif

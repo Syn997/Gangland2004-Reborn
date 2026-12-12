@@ -334,7 +334,7 @@ void Renderer::ApplyFrameUniforms(ShaderProgram& p, const Mat4& viewProj, const 
     // milestone S.5: the traced shadows - other points of the sun each frame (smoothed over time: one ray a pixel)
     p.Set("uRayFrame", (float)(mRayFrame % 1024u));
     p.Set("uRaySamples", mTemporalThisFrame ? 1.f : 8.f);
-    p.Set("uRayBounce", mTemporalThisFrame ? 1.f : 0.f);   // S.5c: one ray a pixel needs the smoothing over time
+    p.Set("uRayBounce", mRayBounceThisFrame ? 1.f : 0.f);   // S.5c: one ray a pixel needs the smoothing over time
     p.Set("uSunSize", kRaySunSize);
 }
 
