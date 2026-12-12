@@ -91,6 +91,7 @@ vec3 BumpNormal(vec3 n, vec2 uv) {
     return normalize(tbn * normalize(vec3(-gx * bump, -gy * bump, 1.0)));
 }
 float Outdoors();
+vec3 RayLampsAt(vec3 p, vec3 n);
 #include "world/raytrace.glsl"
 vec3 TileLights(vec3 n, vec3 v, vec3 albedo, float rough, inout vec3 spec) {
     vec3 sum = vec3(0.0);
@@ -132,6 +133,26 @@ vec3 TileLights(vec3 n, vec3 v, vec3 albedo, float rough, inout vec3 spec) {
         vec3 radiance = c.rgb * edge * min(pow(1.0 / (lo.w + hi.w * d * d), 2.2), 4.0);
         sum += radiance * max(dot(n, l), 0.0);
         spec += radiance * Specular(n, v, l, rough, vec3(uMaterial.y));
+    }
+    return sum;
+}
+// milestone S.5c: the light of this pixel's tile's street lamps on a point a ray met (near: the lamps that reach it
+// are mostly the same), without their shadows; the rooms' lamps are left to the rooms
+vec3 RayLampsAt(vec3 p, vec3 n) {
+    vec3 sum = vec3(0.0);
+    ivec2 tile = ivec2(gl_FragCoord.xy / uTileInfo.x);
+    int t = tile.y * int(uTileInfo.y) + tile.x;
+    int offset = int(texelFetch(uTileList, t * 2).r), count = int(texelFetch(uTileList, t * 2 + 1).r);
+    for (int k = 0; k < count; ++k) {
+        int i = int(texelFetch(uTileList, offset + k).r) * 4;
+        vec4 a = texelFetch(uLightList, i), c = texelFetch(uLightList, i + 1);
+        if (mod(c.w, 2.0) > 0.5) continue;   // boxed: a room's
+        vec4 lo = texelFetch(uLightList, i + 2), hi = texelFetch(uLightList, i + 3);
+        vec3 toLight = a.xyz - p;
+        float d = length(toLight);
+        if (d > a.w) continue;
+        float edge = 1.0 - smoothstep(0.7, 1.0, d / a.w);
+        sum += c.rgb * edge * min(pow(1.0 / (lo.w + hi.w * d * d), 2.2), 4.0) * max(dot(n, toLight / max(d, 1e-3)), 0.0);
     }
     return sum;
 }
@@ -361,6 +382,9 @@ void main() {
             // in linear light the original's 50 / 50 of sky and sun gives pale shadows: less sky, more sun keeps its contrast
             vec3 sky = amb * uSkyTint, ground = amb * 0.34;
             light = mix(ground, sky, n.y * 0.5 + 0.5);
+#ifdef RAYTRACED
+            if (uRayBounce > 0.5 && uEmissive < 0.5) light = RayIndirect(normal, sky);   // milestone S.5c: traced
+#endif
             float nl = max(dot(n, -uSunDirection), 0.0);
 #ifdef RAYTRACED
             float sunShadow = uUseShadows > 0.5 && nl > 0.0 ? RaySun(normal, -uSunDirection) : 1.0;   // milestone S.5
@@ -407,7 +431,7 @@ void main() {
                 if (above < 0.02) r = normalize(r + normal * (0.02 - above));
                 vec3 origin = vWorld + normal * (0.02 + 0.0005 * length(vWorld - uEye));
                 vec3 glow;
-                vec4 seen = RayReflect(origin, RayCone(r, mirrorRough * mirrorRough * 0.5, RayRandom(9)), 400.0, glow);
+                vec4 seen = RayReflect(origin, RayCone(r, mirrorRough * mirrorRough * 0.5, RayRandom(9)), 400.0, 0xFFu, glow);
                 float amount = clamp(reflectivity, 0.0, 0.9);
                 if (seen.a > 0.0) {
                     color = mix(color, seen.rgb, amount);

@@ -509,7 +509,9 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
             modernPost.medium[3] = 1.f;
             modernPost.exposure = kModernExposure;
         }
-        mPost->Finish(projection, settings.occlusion, settings.glow, mModernThisFrame ? &modernPost : nullptr);
+        // milestone S.5c: the traced light (smoothed over time) is occluded already by what its rays meet: no
+        // screen-space occlusion on top
+        mPost->Finish(projection, settings.occlusion && !(mRayThisFrame && mTemporalThisFrame), settings.glow, mModernThisFrame ? &modernPost : nullptr);
         gKeepAlpha = false;
         width = outWidth;
         height = outHeight;

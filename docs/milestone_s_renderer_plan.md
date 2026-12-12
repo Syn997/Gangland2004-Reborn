@@ -10,7 +10,7 @@ pixel-identical).
 | S.2 | Motion vectors and temporal anti-aliasing on OpenGL | done 2026-12-11 |
 | S.3 | A Vulkan backend for Modern, next to the OpenGL one (the same GLSL, compiled to SPIR-V) | S.3a (device, frames, menus) and S.3b (the world, both looks) done 2026-12-12 |
 | S.4 | DLSS, FSR and XeSS on Vulkan (they need what S.2 made: jitter, velocity, depth) | done 2026-12-12 (S.4a FSR 3.1, S.4b XeSS, S.4c DLSS) |
-| S.5 | Ray-traced shadows, then reflections, then global illumination | S.5a (shadows), S.5b (reflections) done 2026-12-12; global illumination next |
+| S.5 | Ray-traced shadows, then reflections, then global illumination | done 2026-12-12 (S.5a shadows, S.5b reflections, S.5c global illumination) |
 
 ## S.5 - ray tracing on Vulkan
 
@@ -18,7 +18,7 @@ pixel-identical).
 |---|---|---|
 | S.5a | The sun's and the lamps' shadows by ray queries | done 2026-12-12 |
 | S.5b | Reflections (wet streets, puddles, car paint, glass) in place of the screen-space ones | done 2026-12-12 |
-| S.5c | Global illumination (light bouncing off the street and the walls) | |
+| S.5c | Global illumination (light bouncing off the street and the walls) | done 2026-12-12 |
 
 **S.5a - shadows.** On a card with `VK_KHR_ray_query` (and acceleration structures, buffer addresses, an array of
 textures indexed per hit) the device is made with them; otherwise, or if that fails, it is made as before and the
@@ -69,6 +69,26 @@ and puddles along their ripples, the water.
 * Drawing per frame at 1440p (take a car): 10.6 ms at the 95th percentile instead of 22.3 with shadow maps and SSR.
 * Multisampled (one ray, no temporal smoothing): a faint grain in the wet street.
 * `--raytracing off`: pixel-identical to S.4; OpenGL pixel-identical; the regression run.
+
+**S.5c - global illumination.** While the picture is smoothed over time (TAA or an upscaler), the outdoor ambient
+light (the sky above, a fixed share of it from the ground below) is traced instead: one ray a pixel a frame, spread
+as a surface takes light in (cosine-weighted). Where it meets something within 60 m that surface gives back its light
+as a reflection ray sees it - its texture lit by the sky, the sun (with its shadow ray), the street lamps of the
+pixel's tile (`RayLampsAt`, without their shadows), and lit windows and glows; where it leaves, the sky's light.
+* So the shade under trees, awnings and in narrow streets darkens where the sky is hidden, the walls facing a sunlit
+  street or a lamp's pool take its light, the corners get their contact shadow. The screen-space occlusion (GTAO) is
+  left out then: the rays occlude already. The reflections now see the lamps' pools too.
+* Multisampled (no temporal smoothing) one ray leaves a pattern: there the ambient stays as before, with GTAO.
+* Rooms keep their own ambient light.
+
+**Tested (S.5c)** (RTX 5080, 1440p, TAA):
+* Little Italy by day: the open streets and roofs unchanged, the shade under the trees and the buildings' shadow sides
+  darker and grounded, contact shadows at the walls' feet; no noise with TAA or DLSS. At night the shops' steps and
+  walls and the phone booths beside the lamps lit by the pavement's light.
+* Drawing per frame at the 95th percentile: 7.5 ms instead of 5.8 (day), 6.7 instead of 6.4 (night), 4.5 instead of
+  4.4 (crowded city).
+* Multisampled: as S.5b (3 pixels differ by one step); `--raytracing off`: pixel-identical to S.4; OpenGL
+  pixel-identical; the regression run.
 
 ## S.4 - the GPU makers' upscalers on Vulkan
 

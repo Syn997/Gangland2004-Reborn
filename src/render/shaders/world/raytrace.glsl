@@ -12,6 +12,7 @@ layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Ray
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RayIndices { uint i[]; };
 uniform float uRayFrame;     // counts the frames: each frame's rays take other points of the sun and the lamps
 uniform float uRaySamples;   // rays per pixel for the sun (1 while the picture is smoothed over time)
+uniform float uRayBounce;    // milestone S.5c: 1 = the ambient light traced (RayIndirect)
 uniform float uSunSize;      // the sun's disc as seen: its radius in radians (the softness of the edges)
 const uint kRayWorld = 1u, kRayLamps = 2u, kRayMen = 4u, kRayGlass = 8u;   // the instance masks (vk::RayScene)
 const uint kRayShadow = kRayWorld | kRayLamps | kRayMen;   // what casts the sun's shadow
@@ -95,9 +96,9 @@ vec3 RayGlow(rayQueryEXT q) {
     return ToLinear(tex.rgb) * tex.a * 1.6;
 }
 
-vec4 RayReflect(vec3 origin, vec3 dir, float far, out vec3 glow) {
+vec4 RayReflect(vec3 origin, vec3 dir, float far, uint mask, out vec3 glow) {
     rayQueryEXT q;
-    rayQueryInitializeEXT(q, uRayScene, gl_RayFlagsNoneEXT, 0xFFu, origin, 0.0, dir, far);
+    rayQueryInitializeEXT(q, uRayScene, gl_RayFlagsNoneEXT, mask, origin, 0.0, dir, far);
     // the glows met on the way, kept until the nearest surface is known (they come in no order)
     vec4 glows[4] = vec4[](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
     int glowCount = 0;
@@ -147,7 +148,24 @@ vec4 RayReflect(vec3 origin, vec3 dir, float far, out vec3 glow) {
     if (nl > 0.0)
         light += ToLinear(uSunColor) * uLightScale * 1.6 * uOutdoorLight * nl *
                  RayVisible(hit + n * 0.03, -uSunDirection, 2000.0, kRayShadow);
+    light += RayLampsAt(hit, n);   // milestone S.5c: the street lamps' light on it too
     return vec4(albedo * light, 1.0);
+}
+
+// milestone S.5c: the light that comes to this point from all around (one bounce): rays spread as the surface takes
+// light in (cosine-weighted about its normal); what one meets gives back its light as a reflection ray sees it (the
+// sun with its shadow, the street lamps, the sky, the glows), what leaves within 60 m brings the sky's. One ray per
+// pixel a frame: only while the picture is smoothed over time (uRayBounce), which averages them
+vec3 RayIndirect(vec3 normal, vec3 sky) {
+    vec3 origin = vWorld + normal * (0.02 + 0.0005 * length(vWorld - uEye));
+    vec3 t = normalize(cross(abs(normal.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), normal));
+    vec3 b = cross(normal, t);
+    vec2 u = RayRandom(13);
+    float r = sqrt(u.x), a = 6.2831853 * u.y;
+    vec3 dir = normalize((t * cos(a) + b * sin(a)) * r + normal * sqrt(max(0.0, 1.0 - u.x)));
+    vec3 glow;
+    vec4 seen = RayReflect(origin, dir, 60.0, 0xFFu, glow);
+    return (seen.a > 0.0 ? seen.rgb : sky) + glow;
 }
 
 // a lamp of radius 12 cm seen from this point (its own switched head is left out: kRayLamps). The ray ends half a
