@@ -74,7 +74,7 @@ Every module has subfolders by topic; includes always name the full path from `s
 | `render/assets/` | `texture_cache`, `model_cache` | DDS → texture, MMO → vertex buffers, cached by path |
 | | `texture_pack`, `texture_tools` | the HD texture pack; mipmaps and compression |
 | `render/post/` | `post_process` | ambient occlusion, bloom, the modern look's reflections, light in the air, tone curve, temporal anti-aliasing, FSR 1 |
-| `render/upscale/` | `upscaler`, `fsr3_upscaler`, `dlss_upscaler`, `xess_upscaler`, `vk_requirements` | an upscaler of a GPU maker in place of the TAA on Vulkan (composite, depth and velocity in, the window's picture out); each DLL is loaded from the exe's folder; what they need from the Vulkan instance and device as it is made |
+| `render/upscale/` | `upscaler`, `fsr3_upscaler`, `dlss_upscaler`, `xess_upscaler`, `upscalers_unavailable`, `vk_requirements` | an upscaler of a GPU maker in place of the TAA on Vulkan (composite, depth and velocity in, the window's picture out); each DLL is loaded from the exe's folder (Windows only; elsewhere none is offered); what they need from the Vulkan instance and device as it is made |
 | `audio/` | `audio` | OGG music stream, WAV/OGG effects, software mixer |
 | `ui/` | `ui`, `font_table` | 2D quads, MMF text, buttons and lists on the 1024×768 canvas |
 | `game/city/` | `level` | a level ini + its tile map |
@@ -242,7 +242,6 @@ Known, and to be fixed rather than copied:
 
 * `game/world` draws into the concrete `Renderer` (`World::AppendDraws`, `StampTrails`, `AppendPortrait`), and `character_library` and `vehicles` make GPU resources while loading. The simulation therefore cannot run without a renderer.
 * A few OpenGL calls remain in `renderer.cpp` behind `if (!vulkan)`, and the OpenGL context is made in `app/app.cpp`.
-* Nothing checks these rules or the no-warnings rule automatically: there is no build on push and no warnings-as-errors.
 
 What is planned next is in the milestone plans in this folder ([T](milestone_t_tactics_plan.md),
 [U](milestone_u_sandbox_plan.md), [V](milestone_v_characters_plan.md)).
