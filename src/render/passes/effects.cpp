@@ -3,6 +3,7 @@
 #include "render/renderer_internal.h"
 
 #include "core/log.h"
+#include "render/backend/vk/vk_device.h"
 #include "render/shaders/shader_sources.h"
 
 #include <algorithm>
@@ -17,7 +18,7 @@ using namespace renderer_detail;
 
 void Renderer::DrawSprites(const Mat4& viewProj, const Vec3& eye) {
     if (sprites.empty()) return;
-    if (!mSpriteVao) {
+    if (!mSpriteVao && !OnVulkan()) {
         glGenVertexArrays(1, &mSpriteVao);
         glGenBuffers(1, &mSpriteBuffer);
         glBindVertexArray(mSpriteVao);
@@ -34,9 +35,11 @@ void Renderer::DrawSprites(const Mat4& viewProj, const Vec3& eye) {
     mSpriteProgram.Set("uViewProj", viewProj);
     mSpriteProgram.Set("uTexture", 0);
     mSpriteProgram.Set("uLinear", mModernThisFrame ? 1.f : 0.f);   // milestone M.2: linear light
-    glBindVertexArray(mSpriteVao);
-    glBindBuffer(GL_ARRAY_BUFFER, mSpriteBuffer);
-    glActiveTexture(GL_TEXTURE0);
+    if (!OnVulkan()) {
+        glBindVertexArray(mSpriteVao);
+        glBindBuffer(GL_ARRAY_BUFFER, mSpriteBuffer);
+    }
+    gfx::ActiveTexture(0);
     // milestone G.9: the blended ones (smoke) first, farthest first, lit by the day; then the additive ones. One draw
     // per run of the same texture.
     std::vector<const SpriteDraw*> order;
@@ -54,9 +57,8 @@ void Renderer::DrawSprites(const Mat4& viewProj, const Vec3& eye) {
     auto flush = [&](const std::string& texture) {
         if (v.empty()) return;
         const Texture* t = mTextures->Get(texture);
-        glBindTexture(GL_TEXTURE_2D, t ? t->id : 0);
-        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(v.size() * sizeof(float)), v.data(), GL_STREAM_DRAW);
-        glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(v.size() / 9));
+        gfx::BindTexture2D(t ? t->id : 0);
+        gfx::DrawSpriteVertices(v);
         ++mDrawCalls;
         v.clear();
     };
@@ -103,7 +105,14 @@ void Renderer::DrawSprites(const Mat4& viewProj, const Vec3& eye) {
 void Renderer::RenderRainMap() {
     mRainMapValid = true;
     if (mSceneLo.x > mSceneHi.x) return;
-    if (!mRainMapFramebuffer) {
+    if (OnVulkan() && !mRainMapTexture) {   // milestone S.3b: a depth target read as heights
+        mRainMapTexture = vk::GetDevice().CreateDepthTarget(kRainMapSize, kRainMapSize, false);
+        if (!mRainMapTexture) {
+            LogWarn("rain map: not available; rain falls everywhere");
+            return;
+        }
+    }
+    if (!OnVulkan() && !mRainMapFramebuffer) {
         glGenTextures(1, &mRainMapTexture);
         glBindTexture(GL_TEXTURE_2D, mRainMapTexture);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, kRainMapSize, kRainMapSize, 0, GL_DEPTH_COMPONENT, GL_FLOAT,
@@ -149,13 +158,21 @@ void Renderer::RenderRainMap() {
     mRainArea[2] = 1.f / hx;
     mRainArea[3] = 1.f / hz;
 
-    glBindFramebuffer(GL_FRAMEBUFFER, mRainMapFramebuffer);
-    glViewport(0, 0, kRainMapSize, kRainMapSize);
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
-    glDisable(GL_CULL_FACE);
-    glClear(GL_DEPTH_BUFFER_BIT);
-    glActiveTexture(GL_TEXTURE0);
+    if (OnVulkan()) {
+        vk::GetDevice().BeginDepthPass(mRainMapTexture);
+        gfx::EnableDepthTest(true);
+        gfx::DepthMask(true);
+        gfx::EnableBlend(false);
+        gfx::ActiveTexture(0);
+    } else {
+        glBindFramebuffer(GL_FRAMEBUFFER, mRainMapFramebuffer);
+        glViewport(0, 0, kRainMapSize, kRainMapSize);
+        glEnable(GL_DEPTH_TEST);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_CULL_FACE);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        glActiveTexture(GL_TEXTURE0);
+    }
     // every building closed, as the roofs really are (a cut-away is only how it is shown)
     std::vector<BuildingView> views;
     views.swap(mBuildingViews);
@@ -163,7 +180,7 @@ void Renderer::RenderRainMap() {
     mOpenAll = false;
     mCull = false;
     mShadowProgram.Use();
-    mShadowProgram.Set("uViewProj", viewProj);
+    mShadowProgram.Set("uViewProj", OnVulkan() ? VulkanDepth(viewProj) : viewProj);
     mShadowProgram.Set("uTexture", 0);
     const size_t calls = mDrawCalls;
     DrawStaticItems(mShadowProgram, BlendMode::Opaque, false, true);
@@ -173,7 +190,8 @@ void Renderer::RenderRainMap() {
     mBuildingViews.swap(views);
     mOpenAll = openAll;
     mCull = cull;
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (OnVulkan()) vk::GetDevice().EndDepthPass();
+    else glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
 void Renderer::DrawRain(const Mat4& viewProj, const RtsCamera& camera, const Lighting& light, float time) {
@@ -197,7 +215,7 @@ void Renderer::DrawRain(const Mat4& viewProj, const RtsCamera& camera, const Lig
     mRainProgram.Set("uExploredScale", mExplorationOn ? mExploredScaleX : 0.f, mExplorationOn ? mExploredScaleZ : 0.f, 0.f, 0.f);
     // the drops take the light of the day (and a little of the lamps' glow at night)
     const Vec3 c = mSpriteLight * 0.85f + Vec3(0.08f, 0.08f, 0.1f);
-    glBindVertexArray(mRainVao);
+    if (!OnVulkan()) glBindVertexArray(mRainVao);
     SetBlendState(BlendMode::Alpha);
     if (light.snow > 0.01f) {   // milestone G.11: flakes, slow and swaying
         const int flakes = std::min(20000, (int)(light.snow * 11000.f * area));
@@ -205,22 +223,22 @@ void Renderer::DrawRain(const Mat4& viewProj, const RtsCamera& camera, const Lig
         mRainProgram.Set("uBox", half, 25.f, 1.1f, 0.07f);
         mRainProgram.Set("uMode", 2);
         mRainProgram.Set("uColor", white.x, white.y, white.z, 0.8f);
-        glDrawArrays(GL_TRIANGLES, 0, flakes * 6);
+        gfx::DrawGenerated((uint32_t)flakes * 6);
         ++mDrawCalls;
     }
     if (light.rain <= 0.01f) {
-        glBindVertexArray(0);
+        gfx::UnbindModel();
         return;
     }
     mRainProgram.Set("uBox", half, 30.f, 9.f, 0.9f);
     mRainProgram.Set("uMode", 0);
     mRainProgram.Set("uColor", c.x, c.y, c.z, 0.28f + 0.14f * light.rain);
-    glDrawArrays(GL_TRIANGLES, 0, streaks * 6);
+    gfx::DrawGenerated((uint32_t)streaks * 6);
     mRainProgram.Set("uMode", 1);
     mRainProgram.Set("uColor", c.x, c.y, c.z, 0.35f);
-    glDrawArrays(GL_TRIANGLES, 0, splashes * 6);
+    gfx::DrawGenerated((uint32_t)splashes * 6);
     mDrawCalls += 2;
-    glBindVertexArray(0);
+    gfx::UnbindModel();
 }
 
 // ---------------------------------------------------------------------------------------- snow tracks
@@ -269,6 +287,12 @@ void Renderer::StampTrailLine(const Vec3& from, const Vec3& to, float halfWidth,
 void Renderer::UpdateTrails(const Lighting& light, float time) {
     mTrailsWanted = light.snowCover > 0.05f && mRainMapOn;
     if (!mTrailsWanted) return;
+    if (mTrails.empty() && OnVulkan()) {
+        mTrails.assign((size_t)kTrailSize * kTrailSize, 0);
+        mTrailTexture = gpu::CreateTexture(gpu::PixelFormat::R8, kTrailSize, kTrailSize, mTrails.data());
+        mTrailFadeAt = time + 1.f;
+        mTrailsUploaded = true;
+    }
     if (mTrails.empty()) {
         mTrails.assign((size_t)kTrailSize * kTrailSize, 0);
         glGenTextures(1, &mTrailTexture);
@@ -293,6 +317,20 @@ void Renderer::UpdateTrails(const Lighting& light, float time) {
             for (uint8_t& t : mTrails) t = (uint8_t)std::max(0, (int)t - fade);
             all = true;
         }
+    }
+    if (OnVulkan()) {
+        vk::Device& device = vk::GetDevice();
+        if (all) {
+            device.UpdateTextureRegion(mTrailTexture, vk::TextureFormat::R8, 0, 0, kTrailSize, kTrailSize, mTrails.data(),
+                                       kTrailSize);
+        } else if (mTrailDirty[2] >= mTrailDirty[0]) {
+            const int x0 = mTrailDirty[0], y0 = mTrailDirty[1], w = mTrailDirty[2] - x0 + 1, h = mTrailDirty[3] - y0 + 1;
+            device.UpdateTextureRegion(mTrailTexture, vk::TextureFormat::R8, x0, y0, w, h,
+                                       mTrails.data() + (size_t)y0 * kTrailSize + x0, kTrailSize);
+        }
+        mTrailDirty[0] = mTrailDirty[1] = kTrailSize;
+        mTrailDirty[2] = mTrailDirty[3] = -1;
+        return;
     }
     glBindTexture(GL_TEXTURE_2D, mTrailTexture);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);

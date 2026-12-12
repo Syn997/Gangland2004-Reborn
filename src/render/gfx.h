@@ -17,6 +17,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 namespace reborn {
 
@@ -45,6 +46,12 @@ void BindCrowd(const MorphMesh& mesh, uint32_t glBuffer, size_t firstByte, int s
 /// `count` indices from `first` of the bound mesh; instanced: `instances` times.
 void DrawElements(uint32_t count, uint32_t first);
 void DrawElementsInstanced(uint32_t count, uint32_t first, uint32_t instances);
+
+// ---- vertices made each frame
+/// Sprites' triangles, 9 floats a vertex (position, uv, colour; OpenGL: into the bound VAO's array buffer).
+void DrawSpriteVertices(const std::vector<float>& vertices);
+/// Triangles the vertex shader makes from gl_VertexID (rain, full-screen passes).
+void DrawGenerated(uint32_t vertexCount);
 
 /// Blending of see-through (alpha) or additive surfaces: source alpha, one minus it or one; `keepAlpha` leaves
 /// the target's alpha alone (the modern look keeps its reflections there).

@@ -4,6 +4,8 @@
 #pragma once
 
 #include "render/renderer.h"
+#include "render/gfx.h"
+#include "render/gpu.h"
 
 #include <algorithm>
 #include <cmath>
@@ -37,9 +39,19 @@ constexpr float kOutsideDarkening = 0.65f;  // the street while your men are ins
 extern bool gKeepAlpha;
 
 inline void SetBlendState(BlendMode blend) {
-    const GLenum dst = blend == BlendMode::Additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA;
-    if (gKeepAlpha) glBlendFuncSeparate(GL_SRC_ALPHA, dst, GL_ZERO, GL_ONE);
-    else glBlendFunc(GL_SRC_ALPHA, dst);
+    gfx::SetBlendFunc(blend == BlendMode::Additive, gKeepAlpha);
+}
+
+/// Milestone S.3b: this run draws with Vulkan.
+inline bool OnVulkan() {
+    return gpu::ActiveApi() == gpu::Api::Vulkan;
+}
+
+/// Vulkan's depth runs 0..1 where OpenGL's runs -1..1: z' = (z + w) / 2 (the same depth values land in the buffer).
+inline Mat4 VulkanDepth(const Mat4& m) {
+    Mat4 out = m;
+    for (int column = 0; column < 4; ++column) out.m[column * 4 + 2] = 0.5f * (m.m[column * 4 + 2] + m.m[column * 4 + 3]);
+    return out;
 }
 
 inline Vec3 ToLinear(const Vec3& c) {

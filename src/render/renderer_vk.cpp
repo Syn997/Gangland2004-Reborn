@@ -3,8 +3,8 @@
 //  render/renderer_vk.cpp - The world on Vulkan (milestone S.3b; members of Renderer, see renderer.h)
 // =====================================================================================================
 //  The same passes as Renderer::Draw, through render/gfx.h, into the device's scene pass. So far the original
-//  look's city, cars and people (opaque, see-through and additive) with the sun's shadows; no sprites, rain or
-//  remaster yet
+//  look's city, cars and people (opaque, see-through and additive) with the sun's shadows, smoke and sparks,
+//  rain and snow; no remaster yet
 //  (the steps in docs/milestone_s_renderer_plan.md).
 // =====================================================================================================
 #include "render/renderer.h"
@@ -22,16 +22,6 @@ namespace reborn {
 
 using namespace renderer_detail;
 
-namespace {
-
-// Vulkan's depth runs 0..1 where OpenGL's runs -1..1: z' = (z + w) / 2 (the same depth values land in the buffer)
-Mat4 VulkanDepth(const Mat4& m) {
-    Mat4 out = m;
-    for (int column = 0; column < 4; ++column) out.m[column * 4 + 2] = 0.5f * (m.m[column * 4 + 2] + m.m[column * 4 + 3]);
-    return out;
-}
-
-}  // namespace
 
 bool Renderer::InitVulkan() {
     mTextures = std::make_unique<TextureCache>();
@@ -50,8 +40,11 @@ bool Renderer::InitVulkan() {
         mStaticShadowTexture = vk::GetDevice().CreateDepthTarget(kShadowMapSize, kShadowMapSize);
     }
     if (!mShadowTexture) LogWarn("shadow map: not available; shadows disabled");
+    if (!mSpriteProgram.Build("sprite", shaders::kSpriteVertex, shaders::kSpriteFragment)) return false;
+    mRainReady = mRainProgram.Build("rain", shaders::kRainVertex, shaders::kRainFragment);
+    if (!mRainReady) LogWarn("rain: its shaders did not build; no falling rain");
     mAnisotropyMax = 8.f;   // the device takes at most what the card can (Device::TextureSampler)
-    LogInfo("Renderer: %s, original look (the world without effects so far)",
+    LogInfo("Renderer: %s, original look",
             vk::GetDevice().Describe().c_str());
     return true;
 }
@@ -69,12 +62,19 @@ void Renderer::DrawVulkan(const RtsCamera& camera, int width, int height, const 
     mLightShadowsThisFrame = mCoverageThisFrame = false;
     mMotionValid = false;
     gKeepAlpha = false;
-    mRainMapOn = false;
     mTextures->SetMipmaps(true);
     mTextures->SetAnisotropy(mAnisotropyMax);
     mSceneWidth = width;
     mSceneHeight = height;
     mLodBias = 0.f;
+    // smoke takes the light of the day (ambient and half the sun), never brighter than its own colour
+    mSpriteLight = Vec3(std::min(1.f, light.ambient.x + light.sunColor.x * 0.5f),
+                        std::min(1.f, light.ambient.y + light.sunColor.y * 0.5f),
+                        std::min(1.f, light.ambient.z + light.sunColor.z * 0.5f));
+    // the rain map once per level when the weather first needs it, the snow's tracks (as Draw)
+    if ((light.rain > 0 || light.wetness > 0 || light.snowCover > 0) && !mRainMapValid) RenderRainMap();
+    mRainMapOn = mRainMapValid && mRainMapTexture;
+    UpdateTrails(light, settings.time);
 
     // 1. the sun's shadow map, fitted around what the camera looks at (as Draw)
     Mat4 shadowViewProj = Mat4::Identity();
@@ -106,10 +106,10 @@ void Renderer::DrawVulkan(const RtsCamera& camera, int width, int height, const 
     gfx::EnableBlend(false);
     gfx::ActiveTexture(1);
     gfx::BindTexture2D(useShadows ? mShadowTexture : 0);
-    for (int unit : {4, 5}) {   // the rain map, the trails: not yet
-        gfx::ActiveTexture(unit);
-        gfx::BindTexture2D(0);
-    }
+    gfx::ActiveTexture(4);
+    gfx::BindTexture2D(mRainMapOn ? mRainMapTexture : 0);
+    gfx::ActiveTexture(5);
+    gfx::BindTexture2D(mTrailsUploaded ? mTrailTexture : 0);
     gfx::ActiveTexture(2);
     gfx::BindTexture2D(mExplorationOn ? mExploredTexture : 0);
     gfx::ActiveTexture(0);
@@ -154,6 +154,8 @@ void Renderer::DrawVulkan(const RtsCamera& camera, int width, int height, const 
     world.Set("uBlendMode", 2.f);
     DrawStaticItems(world, BlendMode::Additive, night, false);
     DrawDynamics(world, BlendMode::Additive, false);
+    DrawSprites(deviceViewProj, camera.Eye());   // tracers and sparks, still additive and without depth writes
+    DrawRain(deviceViewProj, camera, light, settings.time);
     gfx::DepthMask(true);
     gfx::EnableBlend(false);
     mCull = false;

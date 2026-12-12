@@ -30,6 +30,8 @@ enum class VertexLayout {
     Model,   // MmoVertex: position 0, normal 1, uv 2 in one buffer
     Morph,   // a man on his own (character.vert): key frame A's position / normal 0 / 1, uv 2, key frame B's 3 / 4
     Crowd,   // men in a batch (crowd_common.glsl): uv 2, per instance 5 ... 10 (vec4 each)
+    Sprite,  // smoke and sparks, the 2D-in-3D quads (sprite.vert): position 0, uv 1, colour 2 - 9 floats
+    None,    // made in the shader from gl_VertexID (rain, full-screen passes)
 };
 
 class Draws {
@@ -57,6 +59,10 @@ public:
         mState.biasConstant = units;
     }
     void DrawIndexed(uint32_t indexCount, uint32_t firstIndex, uint32_t instances = 1);
+    /// Vertices from memory (copied into the frame's): glBufferData + glDrawArrays.
+    void DrawVertices(VertexLayout layout, const void* data, size_t bytes, uint32_t vertexCount);
+    /// glDrawArrays without vertex attributes: the shader makes the vertices from gl_VertexID.
+    void DrawGenerated(uint32_t vertexCount);
 
     /// A new frame or pass: nothing of the last one's command buffer is assumed bound.
     void Reset();
@@ -73,6 +79,8 @@ private:
         float biasSlope = 0.f, biasConstant = 0.f;
     };
     VkPipeline Pipeline(Program& program);
+    /// The pipeline, the uniforms, the descriptor set and the vertex streams for a draw; false: nothing to draw.
+    bool Prepare();
 
     static constexpr int kUnits = 16;
     int mUnit = 0;

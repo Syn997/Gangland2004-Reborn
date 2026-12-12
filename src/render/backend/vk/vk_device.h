@@ -77,7 +77,8 @@ public:
     VkFormat PassColorFormat() const { return mDepthPass ? VK_FORMAT_UNDEFINED : FrameFormat(); }
 
     // ---- depth targets (the sun's shadow map): texture ids, read with a compare sampler as sampler2DShadow
-    uint32_t CreateDepthTarget(int width, int height);
+    /// compare: read as sampler2DShadow (the shadow maps); else as the depth itself, nearest (the rain map's heights).
+    uint32_t CreateDepthTarget(int width, int height, bool compare = true);
     bool IsDepthTarget(uint32_t id) const {
         auto it = mTextures.find(id);
         return it != mTextures.end() && it->second.depth;
@@ -108,6 +109,9 @@ public:
     // ---- textures (ids as gpu::Texture; 0 = none, read as opaque black like OpenGL's texture 0)
     uint32_t CreateTexture(TextureFormat format, int width, int height, const void* pixels);
     void UpdateTexture(uint32_t id, TextureFormat format, int width, int height, const void* pixels);
+    /// New pixels for part of a texture (Rgba8 or R8, mip 0): w x h from x, y; `pixels` rows are rowPixels apart.
+    void UpdateTextureRegion(uint32_t id, TextureFormat format, int x, int y, int w, int h, const void* pixels,
+                             int rowPixels);
     void DeleteTexture(uint32_t id);
     VkImageView TextureView(uint32_t id) const;
     VkSampler LinearClampSampler() const { return mSampler; }
@@ -145,6 +149,7 @@ private:
         VkImageView view = VK_NULL_HANDLE;
         int width = 0, height = 0;
         bool depth = false;                                // a depth target (CreateDepthTarget)
+        bool compare = false;                              // ... read with the compare sampler
         VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;   // a depth target's, as last recorded
     };
     struct HostBuffer {

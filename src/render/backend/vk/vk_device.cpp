@@ -614,7 +614,7 @@ void Device::SetSampling(uint32_t id, const Sampling& sampling) {
 }
 
 VkSampler Device::TextureSampler(uint32_t id) {
-    if (auto target = mTextures.find(id); target != mTextures.end() && target->second.depth) return CompareSampler();
+    if (auto target = mTextures.find(id); target != mTextures.end() && target->second.compare) return CompareSampler();
     auto it = mSamplingOf.find(id);
     if (it == mSamplingOf.end()) return mSampler;   // the 2D layer's pictures: linear, clamped
     const Sampling& s = it->second;
@@ -732,6 +732,31 @@ void Device::UpdateTexture(uint32_t id, TextureFormat format, int width, int hei
     it->second = image;
 }
 
+void Device::UpdateTextureRegion(uint32_t id, TextureFormat format, int x, int y, int w, int h, const void* pixels,
+                                 int rowPixels) {
+    auto it = mTextures.find(id);
+    if (!mDevice || it == mTextures.end() || w <= 0 || h <= 0 || !pixels) return;
+    const size_t pixel = format == TextureFormat::R8 ? 1 : 4;
+    const size_t row = (size_t)w * pixel, bytes = row * h;
+    HostBuffer staging;
+    if (!CreateHostBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, staging)) return;
+    for (int r = 0; r < h; ++r)
+        std::memcpy(staging.mapped + r * row, (const uint8_t*)pixels + (size_t)r * rowPixels * pixel, row);
+    mSlots[mSlot].staging.push_back(staging);
+    VkCommandBuffer cmd = UploadCommands();
+    // the frames before may still read it: their reads come before in the queue, which the barrier waits for
+    ImageBarrier(cmd, it->second.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, 0, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    VkBufferImageCopy region{};
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageOffset = {x, y, 0};
+    region.imageExtent = {(uint32_t)w, (uint32_t)h, 1};
+    vkCmdCopyBufferToImage(cmd, staging.buffer, it->second.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    ImageBarrier(cmd, it->second.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT,
+                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+}
+
 void Device::DeleteTexture(uint32_t id) {
     auto it = mTextures.find(id);
     if (it == mTextures.end()) return;
@@ -839,14 +864,20 @@ VkSampler Device::CompareSampler() {
     return mShadowSampler;
 }
 
-uint32_t Device::CreateDepthTarget(int width, int height) {
+uint32_t Device::CreateDepthTarget(int width, int height, bool compare) {
     if (!mDevice) return 0;
     Image image = MakeDepthImage(width, height, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                                                     VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     if (!image.image) return 0;
     image.depth = true;
+    image.compare = compare;
     const uint32_t id = mNextTexture++;
     mTextures[id] = image;
+    if (!compare) {   // the heights as they are: nearest, clamped
+        Sampling nearest;
+        nearest.nearest = true;
+        mSamplingOf[id] = nearest;
+    }
     return id;
 }
 

@@ -102,6 +102,21 @@ void DrawElementsInstanced(uint32_t count, uint32_t first, uint32_t instances) {
                                 (const void*)(uintptr_t)(first * sizeof(uint32_t)), (GLsizei)instances);
 }
 
+void DrawSpriteVertices(const std::vector<float>& vertices) {
+    if (Vulkan()) {
+        vk::GetDraws().DrawVertices(vk::VertexLayout::Sprite, vertices.data(), vertices.size() * sizeof(float),
+                                    (uint32_t)(vertices.size() / 9));
+        return;
+    }
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(vertices.size() * sizeof(float)), vertices.data(), GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(vertices.size() / 9));
+}
+
+void DrawGenerated(uint32_t vertexCount) {
+    if (Vulkan()) vk::GetDraws().DrawGenerated(vertexCount);
+    else glDrawArrays(GL_TRIANGLES, 0, (GLsizei)vertexCount);
+}
+
 void SetBlendFunc(bool additive, bool keepAlpha) {
     if (Vulkan()) {
         vk::GetDraws().SetBlendFunc(additive, keepAlpha);

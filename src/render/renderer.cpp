@@ -28,7 +28,8 @@ bool gKeepAlpha = false;
 
 Renderer::~Renderer() {
     if (gpu::ActiveApi() == gpu::Api::Vulkan) {   // the device's textures (the device frees what is left when it goes)
-        for (GLuint texture : {mShadowTexture, mStaticShadowTexture, mExploredTexture}) gpu::DeleteTexture(texture);
+        for (GLuint texture : {mShadowTexture, mStaticShadowTexture, mExploredTexture, mRainMapTexture, mTrailTexture})
+            gpu::DeleteTexture(texture);
         return;
     }
     if (mInstanceBuffer) glDeleteBuffers(1, &mInstanceBuffer);

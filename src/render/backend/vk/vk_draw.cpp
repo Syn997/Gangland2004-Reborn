@@ -149,6 +149,13 @@ VkPipeline Draws::Pipeline(Program& program) {
                       {2, 1, VK_FORMAT_R32G32_SFLOAT, 0},    {3, 2, VK_FORMAT_R32G32B32_SFLOAT, 0},
                       {4, 2, VK_FORMAT_R32G32B32_SFLOAT, 12}};
         break;
+    case VertexLayout::Sprite:
+        bindings = {{0, 36, VK_VERTEX_INPUT_RATE_VERTEX}};
+        attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0}, {1, 0, VK_FORMAT_R32G32_SFLOAT, 12},
+                      {2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 20}};
+        break;
+    case VertexLayout::None:
+        break;
     case VertexLayout::Crowd:
         bindings = {{0, kUvStride, VK_VERTEX_INPUT_RATE_VERTEX},
                     {1, kInstanceVec4s * 16, VK_VERTEX_INPUT_RATE_INSTANCE}};
@@ -225,27 +232,60 @@ VkPipeline Draws::Pipeline(Program& program) {
 }
 
 void Draws::DrawIndexed(uint32_t indexCount, uint32_t firstIndex, uint32_t instances) {
+    if (indexCount == 0 || instances == 0 || !mIndices || !Prepare()) return;
+    VkCommandBuffer cmd = GetDevice().Commands();
+    if (mIndices != mBoundIndices) {
+        vkCmdBindIndexBuffer(cmd, mIndices, 0, VK_INDEX_TYPE_UINT32);
+        mBoundIndices = mIndices;
+    }
+    vkCmdDrawIndexed(cmd, indexCount, instances, firstIndex, 0, 0);
+}
+
+void Draws::DrawVertices(VertexLayout layout, const void* data, size_t bytes, uint32_t vertexCount) {
+    if (vertexCount == 0 || bytes == 0) return;
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceSize offset = 0;
+    void* memory = GetDevice().AllocateVertices(bytes, buffer, offset);
+    if (!memory) return;
+    std::memcpy(memory, data, bytes);
+    mLayout = layout;
+    mStreams[0] = buffer;
+    mOffsets[0] = offset;
+    mStreamCount = 1;
+    mIndices = VK_NULL_HANDLE;
+    if (Prepare()) vkCmdDraw(GetDevice().Commands(), vertexCount, 1, 0, 0);
+}
+
+void Draws::DrawGenerated(uint32_t vertexCount) {
+    if (vertexCount == 0) return;
+    mLayout = VertexLayout::None;
+    mStreamCount = 0;
+    mIndices = VK_NULL_HANDLE;
+    if (Prepare()) vkCmdDraw(GetDevice().Commands(), vertexCount, 1, 0, 0);
+}
+
+bool Draws::Prepare() {
     Device& device = GetDevice();
     Program* program = Program::Current();
-    if (!device.Ready() || !device.InFrame() || !program || indexCount == 0 || instances == 0 || !mIndices) return;
+    if (!device.Ready() || !device.InFrame() || !program) return false;
     for (uint32_t i = 0; i < mStreamCount; ++i)
-        if (!mStreams[i]) return;
+        if (!mStreams[i]) return false;
     VkPipeline pipeline = Pipeline(*program);
-    if (!pipeline) return;
+    if (!pipeline) return false;
 
     // the uniform block: copied when it changed (or into this frame's memory the first time in a frame)
     BlockCopy& copy = mBlocks[program];
     const std::vector<uint8_t>& block = program->Block();
     if (!block.empty() && (program->Changed() || copy.frame != device.FrameSerial() || !copy.buffer)) {
         void* memory = device.AllocateUniforms(block.size(), copy.buffer, copy.offset);
-        if (!memory) return;
+        if (!memory) return false;
         std::memcpy(memory, block.data(), block.size());
         copy.frame = device.FrameSerial();
         program->Copied();
     }
 
     VkDescriptorSet set = device.AllocateDescriptorSet(program->SetLayout());
-    if (!set) return;
+    if (!set) return false;
     const auto& slots = program->Textures();
     std::vector<VkWriteDescriptorSet> writes;
     std::vector<VkDescriptorImageInfo> images(slots.size());
@@ -315,18 +355,14 @@ void Draws::DrawIndexed(uint32_t indexCount, uint32_t firstIndex, uint32_t insta
     bool same = true;
     for (uint32_t i = 0; i < mStreamCount; ++i)
         same &= mStreams[i] == mBoundStreams[i] && mOffsets[i] == mBoundOffsets[i];
-    if (!same) {
+    if (!same && mStreamCount > 0) {
         vkCmdBindVertexBuffers(cmd, 0, mStreamCount, mStreams, mOffsets);
         for (uint32_t i = 0; i < 3; ++i) {
             mBoundStreams[i] = i < mStreamCount ? mStreams[i] : VK_NULL_HANDLE;
             mBoundOffsets[i] = i < mStreamCount ? mOffsets[i] : 0;
         }
     }
-    if (mIndices != mBoundIndices) {
-        vkCmdBindIndexBuffer(cmd, mIndices, 0, VK_INDEX_TYPE_UINT32);
-        mBoundIndices = mIndices;
-    }
-    vkCmdDrawIndexed(cmd, indexCount, instances, firstIndex, 0, 0);
+    return true;
 }
 
 }  // namespace reborn::vk
