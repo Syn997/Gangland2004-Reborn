@@ -358,7 +358,7 @@ void App::DrawHallOfFame(const std::string& map, float x, float y, float w, floa
             }
             std::string value = std::to_string(worst[0].value);
             if (stat == hof::kFastestDeath) {
-                char clock[16];
+                char clock[32];
                 std::snprintf(clock, sizeof(clock), "%d:%02d", worst[0].value / 60, worst[0].value % 60);
                 value = clock;
             } else if (stat == hof::kResourcesLost) {

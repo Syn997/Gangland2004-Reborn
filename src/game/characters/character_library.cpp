@@ -265,7 +265,7 @@ std::string CharacterType::SkinTexturePath(int material, int variant, bool poor)
         const std::string prefix = poor ? base + "_poor" : base;
         const int count = poor ? mNumPoorTextures : mNumTextures;
         if (variant >= 0 && count > 0) {
-            char suffix[16];
+            char suffix[32];
             std::snprintf(suffix, sizeof(suffix), "_%02d_", variant % count);
             const std::string candidate = prefix + suffix + ".dds";
             if (GetVfs().Exists(candidate)) return candidate;

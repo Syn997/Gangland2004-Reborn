@@ -76,7 +76,7 @@ public:
     void DrawHud(GameContext& ctx) override;
 
     std::string HelpLine() const override;
-    bool CameraControlsEnabled() const override { return !Modal(); }
+    bool CameraControlsEnabled() const override { return TacticalMode::CameraControlsEnabled() && !Modal(); }
 
     /// Milestone 10.5: a skirmish's statistics for the Hall of Fame (conquest_rules.cpp).
     bool GameStatistics(hof::GameRecord& out) const override;

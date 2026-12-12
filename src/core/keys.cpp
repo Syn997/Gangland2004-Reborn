@@ -26,9 +26,10 @@ const KeyActionInfo kInfo[kCount] = {
     {"Telephone", "Telephone", KeyGroup::General, SDLK_t},
     {"Details", "Boss details", KeyGroup::General, SDLK_g},
     {"Pause", "Pause", KeyGroup::General, SDLK_p},
-    {"LastAction", "Go to the last event", KeyGroup::General, SDLK_m},
+    {"LastAction", "Go to the last event", KeyGroup::General, SDLK_BACKSPACE},   // the original's M (now the map's)
     {"House", "Go to the safehouse", KeyGroup::General, SDLK_h},
     {"HoldFire", "Hold fire", KeyGroup::General, SDLK_F5},
+    {"CityMap", "City map", KeyGroup::General, SDLK_m},
     {"MoveWorld", "Drag the world (hold)", KeyGroup::General, SDLK_SPACE},
     {"RotateWorld", "Turn the world (hold)", KeyGroup::General, SDLK_LALT},
     {"ForceAttack", "Force attack (hold)", KeyGroup::General, SDLK_LCTRL},
@@ -112,6 +113,9 @@ void LoadKeys(const IniFile& ini) {
         if (ToLower(name) == "none") gKeys[i] = SDLK_UNKNOWN;
         else if (SDL_Keycode key = SDL_GetKeyFromName(name.c_str()); key != SDLK_UNKNOWN) gKeys[i] = key;
     }
+    // settings saved before the city map (T.1) have the last event on M: it moves to its new default
+    if (ini.Get("keys", "citymap", "").empty() && gKeys[(int)KeyAction::LastAction] == SDLK_m)
+        gKeys[(int)KeyAction::LastAction] = kInfo[(int)KeyAction::LastAction].defaultKey;
 }
 
 void SaveKeys(std::ostream& out) {

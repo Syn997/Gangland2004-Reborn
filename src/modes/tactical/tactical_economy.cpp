@@ -702,7 +702,7 @@ void TacticalMode::DrawSafehouseRow(GameContext& ctx, Business& b, float x, floa
         std::string help;
         bool on;
     };
-    char clock[16];
+    char clock[32];
     std::snprintf(clock, sizeof clock, " [%02d:%02d]", (int)wait / 60, (int)wait % 60);
     const Icon icons[4] = {
         {"lock_door", OriginalText(b.locked ? text::kHelpUnlockDoor : text::kHelpLockDoor), b.locked},

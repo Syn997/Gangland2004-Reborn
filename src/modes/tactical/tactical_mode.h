@@ -64,6 +64,7 @@
 #include "game/families/leaders.h"
 #include "game/world/world.h"
 #include "hud/hud.h"
+#include "hud/city_map.h"
 #include "hud/minimap.h"
 
 #include <array>
@@ -82,6 +83,8 @@ public:
     void DrawHud(GameContext& ctx) override;
     std::string HelpLine() const override;
     bool OwnsHud() const override { return true; }
+    /// The city map takes the mouse and the keys while it is open (subclasses: this and their own conditions).
+    bool CameraControlsEnabled() const override { return !mCityMapOpen; }
 
     // saved games: player units, enemies, allies and the player's cars (civilians and traffic are
     // spawned fresh), opened buildings; see game/campaign/save_game.h
@@ -549,6 +552,20 @@ private:
     /// False where your men have never been (with the fog of war on): nothing there is shown.
     bool Seen(const Vec3& position) const;
     void UpdateMinimap(GameContext& ctx);
+
+    // T.1: the map of the whole city (M), tactical_city_map.cpp; the game runs on behind it
+    CityMap mCityMap;
+    bool mCityMapOpen = false;
+    bool mCityMapFitted = false;      // the view was fitted to the screen once (it is kept between openings)
+    int mCityMapPressX = 0, mCityMapPressY = 0, mCityMapLastX = 0, mCityMapLastY = 0;   // window pixels
+    bool mCityMapPressed = false, mCityMapDragged = false;
+    CityMap::Rect mCityMapScreen;     // the visible canvas (canvas units) of the last drawing
+    float mCityMapWindowW = 1, mCityMapWindowH = 1;
+    void ToggleCityMap(GameContext& ctx);
+    /// Events while the map is open (all of them except Pause end here).
+    bool CityMapEvent(GameContext& ctx, const SDL_Event& e);
+    void DrawCityMap(GameContext& ctx);
+    void CityMapCanvas(int windowX, int windowY, float& x, float& y) const;
     /// Like the original: while the selected man is inside an opened building, the world outside it darkens.
     void UpdateInteriorFocus(GameContext& ctx, float dt);
     float mInteriorDarkness = 0;

@@ -14,16 +14,22 @@ Free mode / sandbox is **not** part of T: it is milestone U (milestone_u_sandbox
 Packages marked **(user)** are the user's own wishes (from a review video of the original's flaws); the others
 were added while planning and agreed by the user on 2026-12-12.
 
-## T.1 The city map (user)
+## T.1 The city map (user) - done (2026-12-12)
 
 A full-screen map of the whole city on **M** (the original's M, "camera to the last event", moves to
-Backspace; both rebindable in Keys and mouse).
+Backspace; both rebindable in Keys and mouse; settings saved before keep their M for the map, the last event
+moves to Backspace).
 
-* The districts, streets and buildings drawn from the tile map (the minimap's data, scaled up); zoom and pan.
-* Markers: your safehouses and businesses, rivals' businesses (only those your men have seen - fog of war),
-  free businesses, shops (arms dealer ...), police stations, your men and cars, minimap alerts.
-* Hover a building: name, owner, income, the men guarding it. Click: the camera goes there (map closes).
-* The game runs on behind the map (P still pauses).
+* The districts, streets and buildings drawn from the tile map (the minimap's data, scaled up; obstacles smaller
+  than 6 m² such as lamps left out); zoom with the wheel at the mouse, drag to move.
+* Markers: your safehouses and businesses (green; extorted by you: a green frame), rivals' businesses in their
+  family's colour (only those in parts your men have seen - fog of war), free businesses (grey, seen ones),
+  arms dealers and police stations (always), your men and cars, the minimap's alerts (pulsing frames), the
+  camera (a cross).
+* Hover a building: name, owner, who extorts it, the takings of yours, how many of your men are there. Click: the
+  camera goes there (map closes). Guards come with T.2.
+* The game runs on behind the map (P still pauses); the HUD is not drawn while it is open.
+* Code: `hud/city_map` (picture and view), `modes/tactical/tactical_city_map.cpp` (markers, input).
 
 ## T.2 Orders over the map: guards and standing orders (user)
 

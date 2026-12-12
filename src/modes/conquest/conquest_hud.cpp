@@ -127,7 +127,7 @@ void ConquestMode::DrawTimer(GameContext& ctx) {
     if (!mTimer.on) return;
     const float elapsed = mGameTime - mTimer.startedAt;
     const int seconds = (int)std::max(0.f, mTimer.countUp ? elapsed : mTimer.seconds - elapsed);
-    char text[16];
+    char text[32];
     std::snprintf(text, sizeof text, "%d:%02d", seconds / 60, seconds % 60);
     const bool hurry = !mTimer.countUp && seconds < 30;
     ctx.ui.Rect(512 - 60, 80, 120, 36, {0, 0, 0, 0.6f});

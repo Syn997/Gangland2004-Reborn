@@ -68,7 +68,10 @@ if(MSVC)
     target_compile_options(GanglandReborn PRIVATE /W4 /permissive- /utf-8 $<$<BOOL:${REBORN_WARNINGS_AS_ERRORS}>:/WX>)
     target_compile_definitions(GanglandReborn PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
 else()
-    target_compile_options(GanglandReborn PRIVATE -Wall -Wextra $<$<BOOL:${REBORN_WARNINGS_AS_ERRORS}>:-Werror>)
+    # -Wextra's missing-field-initializers flags `VkXxxCreateInfo info{VK_STRUCTURE_TYPE_...}`: the rest zero-filled on
+    # purpose, the way the code is written throughout (MSVC does not warn about it)
+    target_compile_options(GanglandReborn PRIVATE -Wall -Wextra -Wno-missing-field-initializers
+                           $<$<BOOL:${REBORN_WARNINGS_AS_ERRORS}>:-Werror>)
 endif()
 
 if(WIN32)

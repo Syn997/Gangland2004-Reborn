@@ -859,6 +859,7 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
 
 bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
     if (!PlayerInputEnabled()) return false;
+    if (mCityMapOpen) return CityMapEvent(ctx, e);
     switch (e.type) {
     case SDL_MOUSEBUTTONDOWN:
         if (OverEconomyPanel(ctx, e.button.x, e.button.y)) return false;   // the panel's buttons get it
@@ -954,6 +955,10 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
         }
         if (KeyIs(KeyAction::Telephone, key)) {   // General_Telephone
             HudPhoneClicked();
+            return true;
+        }
+        if (KeyIs(KeyAction::CityMap, key)) {   // T.1
+            ToggleCityMap(ctx);
             return true;
         }
         if (KeyIs(KeyAction::LastAction, key)) {   // General_MoveToLastAction

@@ -1035,7 +1035,7 @@ void App::SaveScreenshot(const std::string& path) {
 /// "out.bmp" -> "out_007.bmp" for --shot-every sequences.
 std::string App::SequenceFramePath(int index) const {
     const fs::path shot = fs::u8path(mOptions.shotPath);
-    char suffix[16];
+    char suffix[32];
     std::snprintf(suffix, sizeof(suffix), "_%03d", index);
     return (shot.parent_path() / (shot.stem().u8string() + suffix + shot.extension().u8string())).u8string();
 }

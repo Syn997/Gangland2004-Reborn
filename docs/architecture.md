@@ -101,7 +101,7 @@ Every module has subfolders by topic; includes always name the full path from `s
 | | `original_api`, `original_runtime` | the original's script functions (`charactercmd`, `game`, `world`, `family` ...), bound to the world, the economy and the families |
 | | `mission_script` | Reborn's own missions as Lua coroutines, through the `MissionHost` interface |
 | | `mod_scripts`, `mod_event` | the mods' `scripts/*.lua`, run in every game; the game events they hear |
-| `hud/` | `hud`, `hud_layout`, `minimap`, `npc_dialog`, `splash_screen` | the in-game interface |
+| `hud/` | `hud`, `hud_layout`, `minimap`, `city_map`, `npc_dialog`, `splash_screen` | the in-game interface; the map of the whole city (M) |
 | `app/` | `app` | window, frame loop, loading (also from a save), input, screen navigation |
 | | `settings` | `Settings` (settings.ini), display modes, VSync, frame limiter |
 | | `game_mode` | the `GameMode` interface, `GameContext`, and the self-registering registry |
@@ -116,7 +116,7 @@ Every module has subfolders by topic; includes always name the full path from `s
 | | `shootout_mode` | tactical mode + a cinematic script (camera keys, captions, orders, slow motion) |
 | | `mission_mode` | tactical mode + a mission script: splash screens, boss dialogs, objectives, timer, marker, win / lose |
 | | `view_helpers` | world ⇄ window ⇄ UI canvas conversions |
-| `modes/tactical/` | `tactical_mode` (+ `_hud`, `_economy`, `_police`, `_bombs`, `_dynasty`, `_specials`, `_test`, `_internal`) | select, move, drive, fight; the base for the scripted modes |
+| `modes/tactical/` | `tactical_mode` (+ `_hud`, `_economy`, `_police`, `_bombs`, `_dynasty`, `_specials`, `_city_map`, `_test`, `_internal`) | select, move, drive, fight; the base for the scripted modes |
 | `modes/conquest/` | `conquest_mode` (+ `_ai`, `_boss`, `_hud`, `_rules`, `_test`, `_internal`) | the campaign and free mode: families, jobs, rival AI |
 
 ## A frame

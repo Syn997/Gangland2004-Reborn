@@ -638,7 +638,7 @@ bool Ui::Slider(const std::string& label, float& value, float x, float y, float 
     Rect(barX, barY, barW, 6, {1, 1, 1, 0.18f});
     Rect(barX, barY, barW * value, 6, {0.95f, 0.55f, 0.15f, 1});
     Rect(barX + barW * value - 5, barY - 7, 10, 20, {1, 0.85f, 0.45f, 1});
-    char percent[16];
+    char percent[32];
     std::snprintf(percent, sizeof(percent), "%d%%", (int)std::lround(value * 100));
     Text(font, percent, x + w - 58, textY, {1, 0.82f, 0.38f, 1});
 

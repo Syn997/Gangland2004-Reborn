@@ -126,7 +126,7 @@ public:
     std::string HelpLine() const override {
         return mModal.kind != Modal::None ? "Click or Space to continue" : TacticalMode::HelpLine();
     }
-    bool CameraControlsEnabled() const override { return mModal.kind == Modal::None; }
+    bool CameraControlsEnabled() const override { return TacticalMode::CameraControlsEnabled() && mModal.kind == Modal::None; }
     bool OwnsMusic() const override { return !mMusic.empty(); }
 
     // ======================================================================================== saving

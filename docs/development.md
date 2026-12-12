@@ -115,7 +115,8 @@ Reborn/
     │   ├── assets/         texture / model caches, HD texture pack
     │   ├── post/           occlusion, bloom, reflections, temporal anti-aliasing, FSR 1
     │   └── upscale/        the GPU makers' upscalers on Vulkan (FSR 3, DLSS, XeSS), loaded at run time
-    ├── ui/                 2D drawing, fonts and widgets on a 1024x768 canvas; the original's HUD, minimap and dialogs
+    ├── ui/                 2D drawing, fonts and widgets on a 1024x768 canvas
+    ├── hud/                the in-game interface: the original's HUD, minimap and dialogs; the city map
     ├── audio/              music streaming, sound effects, the rain sound
     ├── script/             Lua 5.0 host, the original's script API, Reborn's missions, the mods' scripts
     ├── formats/            binary decoders (MMO, DDS, FMP, VTA, MMF) - no engine dependencies

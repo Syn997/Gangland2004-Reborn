@@ -91,6 +91,11 @@ void TacticalMode::DrawCursorAction(GameContext& ctx) {
 
 void TacticalMode::DrawHud(GameContext& ctx) {
     Ui& ui = ctx.ui;
+    if (mCityMapOpen && !PlayerInputEnabled()) mCityMapOpen = false;   // a cut scene or a dialog of the script
+    if (mCityMapOpen) {   // T.1: the map covers the screen, the HUD under it is not drawn (its buttons not pressed)
+        DrawCityMap(ctx);
+        return;
+    }
     DrawHealthBars(ctx);
     if (ctx.damageNumbers) DrawDamageNumbers(ctx);
     if (mDragging && IsDragBox()) DrawSelectionBox(ctx);
@@ -361,6 +366,7 @@ void TacticalMode::UpdateMinimap(GameContext& ctx) {
             for (int z = z0; z < z1; ++z)
                 for (int x = x0; x < x1; ++x) shades[(size_t)z * nav.CellsX() + x] = 0;
         }
+        mCityMap.SetCity(nav.CellsX(), nav.CellsZ(), NavGrid::kCellSize, shades);   // T.1: the same city, whole
         mMinimap.SetMap(nav.CellsX(), nav.CellsZ(), NavGrid::kCellSize, std::move(shades));
         if (!mRestoredFog.empty()) {   // a saved game: what was explored before
             mMinimap.LoadFog(mRestoredFog);

@@ -30,6 +30,7 @@ enum class KeyAction {
     ScrollUp, ScrollDown, ScrollLeft, ScrollRight,
     RotateClockwise, RotateCounterClockwise,
     BulletType, Telephone, Details, Pause, LastAction, House, HoldFire,
+    CityMap,       // T.1: the map of the whole city (M; the original's M, LastAction, moved to Backspace)
     MoveWorld,     // held: the mouse drags the world; a tap centres the view on the selection
     RotateWorld,   // held: the mouse turns the view
     ForceAttack,   // held: a right click attacks whatever is under it (also a bomb thrown at the ground)
