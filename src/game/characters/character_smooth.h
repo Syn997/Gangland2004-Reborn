@@ -11,8 +11,9 @@
 //  The surface is a Loop subdivision surface that passes through the model's own vertices: a plain
 //  Loop step pulls every vertex towards its neighbours (a six-sided arm gets a sixth thinner), so the
 //  step runs on control points moved outwards until the model's vertices land where the file has them.
-//  Edges with one triangle or more than two (open borders, two-sided flaps) stay creases; triangles of
-//  fixed materials (the hand sockets, character_library.h) are neither split nor moved.
+//  Edges with one triangle or more than two (open borders, two-sided flaps) and edges where the model
+//  has a sharp angle (a briefcase, a brim) stay creases; triangles of fixed materials (the hand sockets,
+//  character_library.h) are neither split nor moved.
 //
 //  The model's vertices keep their indices; the new ones (one per edge and pair of texture
 //  coordinates) follow them. With `subdivide` off it gives the model as it is, with the same normals.
@@ -58,7 +59,8 @@ private:
         float self = 1, other = 0;
         uint32_t firstNeighbour = 0, neighbours = 0;   // in mNeighbours
     };
-    /// The new point on an edge a-b: between two triangles 3/8 (a + b) + 1/8 (c + d), else the middle.
+    /// The new point on an edge a-b: on a smooth one 3/8 (a + b) + 1/8 (c + d) (c, d: the third corners of its
+    /// two triangles), on a crease the middle.
     struct EdgeRule {
         uint32_t a = 0, b = 0, c = 0, d = 0;
         bool smooth = false;

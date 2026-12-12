@@ -65,6 +65,7 @@ bool Settings::Load(const std::string& diskPath) {
     rayTracing = ini.GetInt("graphics", "raytracing", rayTracing) != 0;
     weather = std::clamp(ini.GetInt("graphics", "weather", weather), 0, 2);
     hdTextures = ini.GetInt("graphics", "hdtextures", hdTextures) != 0;
+    smoothCharacters = ini.GetInt("graphics", "smoothcharacters", smoothCharacters) != 0;
     {
         const std::string scale = ToLower(ini.Get("graphics", "renderscale", "auto"));
         renderScale = scale == "auto" ? 0 : std::clamp(std::atoi(scale.c_str()), 33, 100);
@@ -110,6 +111,7 @@ bool Settings::Save(const std::string& diskPath) const {
         << "RayTracing = " << (rayTracing ? 1 : 0) << "\n"
         << "Weather = " << weather << "\n"
         << "HdTextures = " << (hdTextures ? 1 : 0) << "\n"
+        << "SmoothCharacters = " << (smoothCharacters ? 1 : 0) << "\n"
         << "CursorOpens = " << (cursorOpens ? 1 : 0) << "\n"
         << "RenderScale = " << (renderScale > 0 ? std::to_string(renderScale) : std::string("auto")) << "\n\n"
         << "[Interface]\n"

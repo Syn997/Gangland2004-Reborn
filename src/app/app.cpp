@@ -185,6 +185,7 @@ bool App::Init(const AppOptions& options, const ModManager& mods) {
         SDL_ShowCursor(SDL_DISABLE);   // the game's own cursor is drawn instead
     }
     ApplySettings(mSettings.displayMode != DisplayMode::Windowed);
+    GetCharacters().SetSmoothModels(mSettings.smoothCharacters);   // rounder people (character_smooth.h)
     GetCharacters().Init();
     CollectScenarios(mods);
     mProfiles.Open((fs::u8path(mOptions.rebornRoot) / "savefiles").u8string());

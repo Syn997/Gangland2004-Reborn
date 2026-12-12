@@ -349,6 +349,7 @@ const std::vector<std::pair<const char*, const char*>>& RebornGerman() {
         {"HUD size", "HUD-Gr\xF6\xDF" "e"},
         {"Sharp text", "Scharfe Schrift"},
         {"HD textures", "HD-Texturen"},
+        {"Smooth characters (after restart)", "Runde Figuren (nach Neustart)"},
         {"Modern", "Modern"},
         {"Classic", "Klassisch"},
         {"Film look", "Filmlook"},

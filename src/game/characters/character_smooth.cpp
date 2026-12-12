@@ -18,10 +18,17 @@ namespace {
 /// them. The step keeps at least 0.44 of any shape of the mesh, so each round leaves at most 0.56 of the error.
 constexpr int kFitRounds = 6;
 
+/// Two triangles that meet at more than this angle keep their edge: a briefcase, a hat's brim or a shoe's sole
+/// stays as sharp as the model has it, and a limb with five or more sides becomes round. (A sharp edge rounded would
+/// also be one the fit below overshoots: a thin box grows far beyond its corners.)
+const float kSharpCosine = std::cos(80.f * 3.14159265f / 180.f);
+
 struct BuildEdge {
     uint32_t a = 0, b = 0;            // stored positions, a < b
     uint32_t opposite[2] = {0, 0};    // the third corner of its first two triangles
+    float normal[2][3] = {};          // and their normals in the rest pose
     int faces = 0;
+    bool sharp = false;               // open, shared by more than two triangles, or a sharp angle
 };
 
 }  // namespace
@@ -54,6 +61,14 @@ bool MeshSmoother::Build(const MmoLayer& rest, const CloneMap& clones, const std
     std::vector<BuildEdge> edges;
     for (const MmoFace& f : rest.faces) {
         if (!splits(f)) continue;
+        const float* p0 = rest.vertices[f.index[0]].pos;
+        const float* p1 = rest.vertices[f.index[1]].pos;
+        const float* p2 = rest.vertices[f.index[2]].pos;
+        const float e1[3] = {p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]};
+        const float e2[3] = {p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]};
+        float normal[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
+        const float length = std::sqrt(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+        for (float& n : normal) n = length > 1e-12f ? n / length : 0.f;
         for (int k = 0; k < 3; ++k) {
             const uint32_t a = mPositionOf[f.index[k]], b = mPositionOf[f.index[(k + 1) % 3]];
             const uint32_t third = mPositionOf[f.index[(k + 2) % 3]];
@@ -61,23 +76,33 @@ bool MeshSmoother::Build(const MmoLayer& rest, const CloneMap& clones, const std
             auto it = edgeOf.find(key);
             if (it == edgeOf.end()) {
                 it = edgeOf.emplace(key, (uint32_t)edges.size()).first;
-                edges.push_back({key.first, key.second, {third, third}, 0});
+                BuildEdge edge;
+                edge.a = key.first;
+                edge.b = key.second;
+                edges.push_back(edge);
             }
             BuildEdge& e = edges[it->second];
-            if (e.faces < 2) e.opposite[e.faces] = third;
+            if (e.faces < 2) {
+                e.opposite[e.faces] = third;
+                std::copy_n(normal, 3, e.normal[e.faces]);
+            }
             ++e.faces;
         }
     }
     mEdges.reserve(edges.size());
-    for (const BuildEdge& e : edges) mEdges.push_back({e.a, e.b, e.opposite[0], e.opposite[1], e.faces == 2});
+    for (BuildEdge& e : edges) {
+        const float cosine = e.normal[0][0] * e.normal[1][0] + e.normal[0][1] * e.normal[1][1] + e.normal[0][2] * e.normal[1][2];
+        e.sharp = e.faces != 2 || cosine < kSharpCosine;
+        mEdges.push_back({e.a, e.b, e.opposite[0], e.opposite[1], !e.sharp});
+    }
 
-    // --- where the control points go: inside a surface towards the ring around them, on a crease (two sharp
-    //     edges) along it, anything else stays
+    // --- where the control points go: inside a surface (or at the end of a single sharp edge) towards the ring
+    //     around them, on a crease (two sharp edges) along it, a corner of three or more stays
     std::vector<std::vector<uint32_t>> ring(mUnique), sharp(mUnique);
     for (const BuildEdge& e : edges) {
         ring[e.a].push_back(e.b);
         ring[e.b].push_back(e.a);
-        if (e.faces != 2) {
+        if (e.sharp) {
             sharp[e.a].push_back(e.b);
             sharp[e.b].push_back(e.a);
         }
@@ -85,7 +110,7 @@ bool MeshSmoother::Build(const MmoLayer& rest, const CloneMap& clones, const std
     for (size_t u = 0; u < mUnique; ++u) {
         VertexRule& rule = mVertexRules[u];
         const std::vector<uint32_t>* neighbours = nullptr;
-        if (sharp[u].empty() && ring[u].size() >= 3) {
+        if (sharp[u].size() < 2 && ring[u].size() >= 3) {
             const float n = (float)ring[u].size();
             rule.other = ring[u].size() == 3 ? 3.f / 16.f : 3.f / (8.f * n);   // Warren's weights
             rule.self = 1.f - n * rule.other;

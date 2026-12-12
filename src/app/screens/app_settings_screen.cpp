@@ -174,6 +174,10 @@ void App::DrawSettings() {
         mRenderer->Textures().SetHd(mSettings.hdTextures);
     }
     row();
+    // rounder people (game/characters/character_smooth.h): the meshes are made when a type loads, so from the next start
+    if (mUi->Selector("Smooth characters (after restart)", OnOff(mSettings.smoothCharacters), x, y, w, rowH))
+        mSettings.smoothCharacters = !mSettings.smoothCharacters;
+    row();
     if (mUi->Selector("Open building under cursor", OnOff(mSettings.cursorOpens), x, y, w, rowH))
         mSettings.cursorOpens = !mSettings.cursorOpens;
     row();

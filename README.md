@@ -56,6 +56,8 @@ SHA-256 (PowerShell: `Get-FileHash GanglandReborn.exe`) with the one listed on t
   snow.
 * **Today's screens.** Full HD, 1440p and 4K, sharp text, keys you can change.
 * **HD textures** made on your PC from your own copy (`UpscaleTextures.bat`).
+* **Rounder people.** The original's figures have a few hundred corners each; Reborn draws them with four times the
+  triangles, made from the game's own models and animations when they load (Settings - Graphics - Smooth characters).
 * **Mods.** A mod in `Reborn/mods/<Name>/` can replace or add any game file without touching your installation
   ([how](docs/modding.md)).
 
