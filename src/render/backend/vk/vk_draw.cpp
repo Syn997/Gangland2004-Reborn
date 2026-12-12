@@ -105,7 +105,8 @@ void Draws::Release() {
 
 VkPipeline Draws::Pipeline(Program& program) {
     Device& device = GetDevice();
-    const VkFormat depthFormat = device.PassDepthFormat();
+    const Device::PassFormats& pass = device.Pass();
+    const VkFormat depthFormat = pass.depth;
     const bool depth = depthFormat != VK_FORMAT_UNDEFINED;
     // the key: the program, the state, the vertex layout and the pass's formats
     std::string key = program.Name();
@@ -117,8 +118,12 @@ VkPipeline Draws::Pipeline(Program& program) {
     key += char('0' + (depth && mState.depthTest && mState.depthWrite));
     key += char('0' + depth);
     key += char('0' + (int)mLayout);
-    const VkFormat colorFormat = device.PassColorFormat();
-    key += char('0' + (colorFormat != VK_FORMAT_UNDEFINED));
+    key += char('0' + pass.colorCount);
+    for (uint32_t i = 0; i < pass.colorCount; ++i) key += "c" + std::to_string((int)pass.color[i]);
+    key += "d" + std::to_string((int)depthFormat) + "s" + std::to_string((int)pass.samples);
+    key += char('0' + mState.alphaToCoverage);
+    key += char('0' + mState.colorMask1);
+    key += char('0' + pass.flipped);
     if (mState.depthBias) key += "b" + std::to_string(mState.biasSlope) + "," + std::to_string(mState.biasConstant);
     key += '|';
     key += std::to_string((uintptr_t)&program);
@@ -178,13 +183,15 @@ VkPipeline Draws::Pipeline(Program& program) {
     VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
     raster.polygonMode = VK_POLYGON_MODE_FILL;
     raster.cullMode = VK_CULL_MODE_NONE;   // as the renderer's OpenGL state: the original data mixes winding orders
-    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    // gl_FrontFacing as on OpenGL (the lit shader turns the normal of a back face round)
+    raster.frontFace = pass.flipped ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
     raster.lineWidth = 1.f;
     raster.depthBiasEnable = mState.depthBias;
     raster.depthBiasSlopeFactor = mState.biasSlope;
     raster.depthBiasConstantFactor = mState.biasConstant;
     VkPipelineMultisampleStateCreateInfo multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
-    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    multisample.rasterizationSamples = pass.samples;
+    multisample.alphaToCoverageEnable = mState.alphaToCoverage && pass.samples > VK_SAMPLE_COUNT_1_BIT;
     VkPipelineDepthStencilStateCreateInfo depthState{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
     depthState.depthTestEnable = depth && mState.depthTest;
     depthState.depthWriteEnable = depth && mState.depthTest && mState.depthWrite;   // OpenGL writes only when testing
@@ -198,16 +205,18 @@ VkPipeline Draws::Pipeline(Program& program) {
     blend.dstAlphaBlendFactor = mState.keepAlpha ? VK_BLEND_FACTOR_ONE : blend.dstColorBlendFactor;
     blend.alphaBlendOp = VK_BLEND_OP_ADD;
     blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendAttachmentState blends[2] = {blend, blend};   // OpenGL's blending is the same for both
+    if (!mState.colorMask1) blends[1].colorWriteMask = 0;
     VkPipelineColorBlendStateCreateInfo blending{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-    blending.attachmentCount = colorFormat != VK_FORMAT_UNDEFINED ? 1 : 0;
-    blending.pAttachments = &blend;
+    blending.attachmentCount = pass.colorCount;
+    blending.pAttachments = blends;
     const VkDynamicState dynamicStates[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
     dynamic.dynamicStateCount = 2;
     dynamic.pDynamicStates = dynamicStates;
     VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
-    rendering.colorAttachmentCount = colorFormat != VK_FORMAT_UNDEFINED ? 1 : 0;
-    rendering.pColorAttachmentFormats = &colorFormat;
+    rendering.colorAttachmentCount = pass.colorCount;
+    rendering.pColorAttachmentFormats = pass.color;
     rendering.depthAttachmentFormat = depthFormat;
     VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
     info.pNext = &rendering;
@@ -329,8 +338,11 @@ bool Draws::Prepare() {
             w.pTexelBufferView = &texelViews[i];
             writes.push_back(w);
             continue;
-        } else {
-            continue;   // light lists and point shadows: left unbound until their steps (partially bound)
+        } else {   // samplerCubeArrayShadow: the lamps' shadow cubes, when bound
+            const uint32_t texture = slot.unit >= 0 && slot.unit < kUnits ? mUnits[slot.unit] : 0;
+            if (!device.IsDepthTarget(texture)) continue;   // nothing bound: left out (partially bound)
+            image.imageView = device.TextureView(texture);
+            image.sampler = device.TextureSampler(texture);
         }
         VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         w.dstSet = set;

@@ -38,7 +38,7 @@ bool App::CreateWindowAndContext() {
     const bool test = mOptions.AutomatedTest();
     const int width = test ? mOptions.width : mSettings.resolution.width;
     const int height = test ? mOptions.height : mSettings.resolution.height;
-    // milestone S.3: --renderer vulkan (so far the menus; the world still needs OpenGL)
+    // milestone S.3: --renderer vulkan (both looks; OpenGL where the PC has no Vulkan 1.3)
     const std::string renderer = ToLower(mOptions.renderer);
     if (!renderer.empty() && renderer != "vulkan" && renderer != "opengl")
         LogWarn("--renderer %s: unknown, OpenGL (choices: opengl, vulkan)", mOptions.renderer.c_str());
@@ -164,7 +164,7 @@ bool App::Init(const AppOptions& options, const ModManager& mods) {
     mUi->SetFontFolders({(fs::u8path(mOptions.rebornRoot) / "fonts").u8string()});
     const bool rendererReady =
         gpu::ActiveApi() == gpu::Api::Vulkan
-            ? mRenderer->InitVulkan()   // milestone S.3b: the world in the original look, without some of it so far
+            ? mRenderer->InitVulkan()   // milestone S.3b: the same renderer, its programs and targets on Vulkan
             : mRenderer->Init(mGlVersion, (fs::u8path(mOptions.rebornRoot) / "shaders").u8string(),
                               (fs::u8path(mOptions.rebornRoot) / "cache").u8string(), mOptions.dumpShaders);
     if (!rendererReady || !mUi->Init()) return false;

@@ -314,6 +314,7 @@ void Renderer::ApplyFrameUniforms(ShaderProgram& p, const Mat4& viewProj, const 
     p.Set("uTime", time);
     p.Set("uEmissive", 0.f);
     p.Set("uCoverage", mCoverageThisFrame ? 1.f : 0.f);
+    if (OnVulkan()) p.Set("uSampleCount", (float)mSceneSamples);   // gl_NumSamples on OpenGL
     p.Set("uAlphaRef", kOpaqueAlphaRef);
     p.Set("uBlendMode", 0.f);
     p.Set("uWater", 0.f);

@@ -52,6 +52,10 @@ public:
     void EnableBlend(bool on) { mState.blend = on; }
     void EnableDepthTest(bool on) { mState.depthTest = on; }
     void DepthMask(bool write) { mState.depthWrite = write; }
+    /// GL_SAMPLE_ALPHA_TO_COVERAGE (multisampled cut-outs).
+    void AlphaToCoverage(bool on) { mState.alphaToCoverage = on; }
+    /// glColorMaski(1, ...): whether the second colour target (the velocity) is written.
+    void ColorMask1(bool write) { mState.colorMask1 = write; }
     /// glPolygonOffset(factor, units) while on (the shadow maps).
     void PolygonOffset(bool on, float factor, float units) {
         mState.depthBias = on;
@@ -76,6 +80,7 @@ private:
         bool blend = false, additive = false, keepAlpha = false;
         bool depthTest = false, depthWrite = true;
         bool depthBias = false;
+        bool alphaToCoverage = false, colorMask1 = true;
         float biasSlope = 0.f, biasConstant = 0.f;
     };
     VkPipeline Pipeline(Program& program);

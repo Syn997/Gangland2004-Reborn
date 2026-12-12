@@ -6,6 +6,7 @@
 #include "core/log.h"
 #include "core/strings.h"
 #include "formats/mmo_model.h"
+#include "render/backend/vk/vk_device.h"
 #include "render/gpu.h"
 #include "render/post/post_process.h"
 #include "render/shaders/shader_sources.h"
@@ -30,6 +31,13 @@ Renderer::~Renderer() {
     if (gpu::ActiveApi() == gpu::Api::Vulkan) {   // the device's textures (the device frees what is left when it goes)
         for (GLuint texture : {mShadowTexture, mStaticShadowTexture, mExploredTexture, mRainMapTexture, mTrailTexture})
             gpu::DeleteTexture(texture);
+        gpu::DeleteTexture(mPortraitDepth);
+        gpu::DeleteTexture(mPointShadowTexture);
+        for (uint32_t buffer : {mLightTbo, mTileTbo})
+            if (buffer) vk::GetDevice().DeleteBuffer(buffer);
+        mPost.reset();   // its targets while the device is there
+        for (auto& entry : mPortraitTextures) gpu::DeleteTexture(entry.second);
+        for (auto& entry : mModelViewTextures) gpu::DeleteTexture(entry.second);
         return;
     }
     if (mInstanceBuffer) glDeleteBuffers(1, &mInstanceBuffer);
@@ -217,10 +225,7 @@ bool Renderer::InView(const Vec3& centre, float radius) const {
 
 void Renderer::Draw(const RtsCamera& camera, int width, int height, const RenderSettings& settings,
                     const Lighting& light) {
-    if (gpu::ActiveApi() == gpu::Api::Vulkan) {
-        DrawVulkan(camera, width, height, settings, light);
-        return;
-    }
+    const bool vulkan = OnVulkan();
     if (settings.showHelperLayers != mItemsShowHelpers) BuildItems(settings);
     mOpenAll = settings.openAllBuildings;
     mDrawCalls = 0;
@@ -251,7 +256,7 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
 
     // 1. shadow map, fitted around what the camera looks at
     Mat4 shadowViewProj = Mat4::Identity();
-    const bool useShadows = settings.shadows && mShadowFramebuffer;
+    const bool useShadows = settings.shadows && (vulkan ? mShadowTexture != 0 : mShadowFramebuffer != 0);
     mShadowsThisFrame = useShadows;
     if (useShadows) {
         // milestone G.6: the box steps (128 shadow texels at a time, its size in 10 m steps) and the sun follows in
@@ -269,7 +274,8 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
         mViewProj = camera.Projection((float)width / (float)std::max(1, height)) * camera.View();
         mSunDirection = Normalize(light.sunDirection);
         mShadowCulling = true;
-        RenderShadowMap(shadowViewProj, night);
+        if (vulkan) RenderShadowMapVulkan(shadowViewProj, night);
+        else RenderShadowMap(shadowViewProj, night);
         mShadowCulling = false;
         mShadowDrawCalls = mDrawCalls;
     }
@@ -292,8 +298,10 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
         height = outHeight;
     }
     if (!mRemasterThisFrame) {
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glViewport(0, 0, width, height);
+        if (!vulkan) {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glViewport(0, 0, width, height);
+        }
         mModernThisFrame = gKeepAlpha = false;
         mTemporalThisFrame = false;
     }
@@ -305,28 +313,36 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     mLodBias = mRemasterThisFrame && width < outWidth ? std::log2((float)width / (float)outWidth) : 0.f;
     // the background only shows through gaps between models (and past the edge of the map): a dark shade of the fog,
     // not the light sky blue that looked like holes in the buildings
+    float background[4];
     if (mModernThisFrame) {   // linear light; alpha 0: the background mirrors nothing
         const Vec3 c = ToLinear(light.fogColor * 0.3f) * kLightScale;
-        glClearColor(c.x, c.y, c.z, 0);
+        background[0] = c.x, background[1] = c.y, background[2] = c.z, background[3] = 0.f;
     } else {
-        glClearColor(light.fogColor.x * 0.3f, light.fogColor.y * 0.3f, light.fogColor.z * 0.3f, 1);
+        background[0] = light.fogColor.x * 0.3f, background[1] = light.fogColor.y * 0.3f;
+        background[2] = light.fogColor.z * 0.3f, background[3] = 1.f;
     }
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    if (mTemporalThisFrame) {   // the velocity: nothing moved where nothing is drawn
-        const float still[4] = {0.f, 0.f, 0.f, 0.f};
-        glClearBufferfv(GL_COLOR, 1, still);
+    if (vulkan) {   // milestone S.3b: the frame's scene (cleared as it begins) or the remaster's (cleared in it)
+        if (mRemasterThisFrame) vk::GetDevice().ClearAttachments(background, true, true);   // the velocity to 0
+        else vk::GetDevice().BeginScenePass(background, settings.smoothEdges ? PostProcess::kSamples : 1);
+    } else {
+        glClearColor(background[0], background[1], background[2], background[3]);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        if (mTemporalThisFrame) {   // the velocity: nothing moved where nothing is drawn
+            const float still[4] = {0.f, 0.f, 0.f, 0.f};
+            glClearBufferfv(GL_COLOR, 1, still);
+        }
     }
-    glEnable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);   // the original data mixes winding orders; draw both sides
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, mShadowTexture);
-    glActiveTexture(GL_TEXTURE2);
-    glBindTexture(GL_TEXTURE_2D, mExplorationOn ? mExploredTexture : 0);
-    glActiveTexture(GL_TEXTURE4);
-    glBindTexture(GL_TEXTURE_2D, mRainMapOn ? mRainMapTexture : 0);
-    glActiveTexture(GL_TEXTURE5);
-    glBindTexture(GL_TEXTURE_2D, mTrailsUploaded ? mTrailTexture : 0);
-    glActiveTexture(GL_TEXTURE0);
+    gfx::EnableDepthTest(true);
+    if (!vulkan) glDisable(GL_CULL_FACE);   // the original data mixes winding orders; draw both sides
+    gfx::ActiveTexture(1);
+    gfx::BindTexture2D(vulkan && !useShadows ? 0 : mShadowTexture);
+    gfx::ActiveTexture(2);
+    gfx::BindTexture2D(mExplorationOn ? mExploredTexture : 0);
+    gfx::ActiveTexture(4);
+    gfx::BindTexture2D(mRainMapOn ? mRainMapTexture : 0);
+    gfx::ActiveTexture(5);
+    gfx::BindTexture2D(mTrailsUploaded ? mTrailTexture : 0);
+    gfx::ActiveTexture(0);
 
     Mat4 projection = camera.Projection((float)width / (float)std::max(1, height));
     const Mat4 steadyViewProj = projection * camera.View();   // without the jitter (the velocity, the next frame)
@@ -350,6 +366,7 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
         }
     }
     const Mat4 viewProj = projection * camera.View();
+    const Mat4 deviceViewProj = vulkan ? VulkanDepth(viewProj) : viewProj;   // what the shaders project with
     const Mat4 prevViewProj = mMotionValid ? mPrevViewProj : steadyViewProj;
     // the haze is measured from where an orbiting camera of the same zoom would be, so the original's high eye
     // (RtsCamera::fixedHeight) does not fog the picture more
@@ -367,23 +384,23 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
         BuildModernLights(viewProj, width, height, camera.target, std::max(40.f, camera.EyeDistance() * 1.5f), night,
                           modernPost);
         RenderPointShadows(night);   // milestone M.5 (binds the scene again)
-        glActiveTexture(GL_TEXTURE8);
-        glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, mPointShadowTexture);
-        glActiveTexture(GL_TEXTURE0);
+        gfx::ActiveTexture(8);
+        gfx::BindTextureCubeArray(mPointShadowTexture);
+        gfx::ActiveTexture(0);
     }
     ShaderProgram& characterProgram = mModernThisFrame ? mCharacterModern : mCharacterProgram;
     ShaderProgram& crowdProgram = mModernThisFrame ? mCrowdModern : mCrowdProgram;
     ShaderProgram& worldProgram = mModernThisFrame ? mWorldModern : mWorldProgram;
     // milestone Q.2: alpha-to-coverage for the cut-outs when the picture is multisampled (not in Modern: its opaque
     // alpha carries the reflections)
-    GLint samples = 0;
-    glGetIntegerv(GL_SAMPLES, &samples);
+    const int samples = gfx::Samples();
+    mSceneSamples = samples;
     // Classic: alpha-to-coverage; Modern writes the same coverage as a sample mask (its alpha carries the reflections)
     mCoverageThisFrame = samples > 1;
-    if (mCoverageThisFrame && !mModernThisFrame) glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    if (mCoverageThisFrame && !mModernThisFrame) gfx::AlphaToCoverage(true);
     for (ShaderProgram* program : {&characterProgram, &crowdProgram}) {
         if (program == &crowdProgram && !mInstancing) continue;
-        ApplyFrameUniforms(*program, viewProj, shadowViewProj, eye, light, useShadows, settings.time,
+        ApplyFrameUniforms(*program, deviceViewProj, shadowViewProj, eye, light, useShadows, settings.time,
                            kCharacterAmbientBoost);
         program->Set("uRainState", mRainTop, mRainRange, 0.f, light.rain);   // the men are not wet streets
         program->Set("uSnow", 0.f, light.snow, 0.f, 0.f);                      // ... nor snowy ones
@@ -399,7 +416,7 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     DrawCharacters(characterProgram, crowdProgram, false);
     mCountCharacters = false;
 
-    ApplyFrameUniforms(worldProgram, viewProj, shadowViewProj, eye, light, useShadows, settings.time, 1.f);
+    ApplyFrameUniforms(worldProgram, deviceViewProj, shadowViewProj, eye, light, useShadows, settings.time, 1.f);
     ApplyLights(worldProgram, true);
     if (mModernThisFrame) {
         ApplyModernUniforms(worldProgram, light, night);
@@ -408,7 +425,7 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     }
     DrawStaticItems(worldProgram, BlendMode::Opaque, night, false);
     DrawDynamics(worldProgram, BlendMode::Opaque, false);
-    glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    gfx::AlphaToCoverage(false);
     mCoverageThisFrame = false;
     worldProgram.Set("uCoverage", 0.f);
     characterProgram.Use();
@@ -421,9 +438,9 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
 
     // 3. blended: no depth writes so overlapping transparent surfaces do not cut each other (milestone S.2: and no
     // velocity - a pane of glass keeps the motion of what is behind it)
-    if (mTemporalThisFrame) glColorMaski(1, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-    glEnable(GL_BLEND);
-    glDepthMask(GL_FALSE);
+    if (mTemporalThisFrame) gfx::ColorMask1(false);
+    gfx::EnableBlend(true);
+    gfx::DepthMask(false);
     worldProgram.Set("uAlphaRef", kBlendedAlphaRef);
     worldProgram.Set("uBlendMode", 1.f);
     SetBlendState(BlendMode::Alpha);
@@ -437,13 +454,13 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     DrawStaticItems(worldProgram, BlendMode::Additive, night, false);
     DrawDynamics(worldProgram, BlendMode::Additive, false);
 
-    DrawSprites(viewProj, camera.Eye());   // tracers and sparks, still additive and without depth writes
-    DrawRain(viewProj, camera, light, settings.time);   // milestone G.10
+    DrawSprites(deviceViewProj, camera.Eye());   // tracers and sparks, still additive and without depth writes
+    DrawRain(deviceViewProj, camera, light, settings.time);   // milestone G.10
 
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
-    glBindVertexArray(0);
-    if (mTemporalThisFrame) glColorMaski(1, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    gfx::DepthMask(true);
+    gfx::EnableBlend(false);
+    gfx::UnbindModel();
+    if (mTemporalThisFrame) gfx::ColorMask1(true);
     // milestone S.2: where everything is now is where it was for the next frame
     if (mRecordMotion) {
         mPrevMotion.swap(mNextMotion);
@@ -480,7 +497,9 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
         gKeepAlpha = false;
         width = outWidth;
         height = outHeight;
-        glViewport(0, 0, width, height);
+        if (!vulkan) glViewport(0, 0, width, height);
+    } else if (vulkan) {
+        vk::GetDevice().EndScenePass();   // the interface is drawn on top without depth
     }
 
     // 5. the HUD's portraits (into their own pictures), then back to the window
@@ -488,12 +507,12 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     mLodBias = 0.f;
     if (!portraits.empty()) {
         RenderPortraits();
-        glViewport(0, 0, width, height);
+        if (!vulkan) glViewport(0, 0, width, height);
     }
     if (!modelViews.empty()) {   // the weapon shop's models (milestone G.5)
         mLodBias = 0.f;   // the pictures are drawn at their own size
         RenderModelViews();
-        glViewport(0, 0, width, height);
+        if (!vulkan) glViewport(0, 0, width, height);
     }
 }
 

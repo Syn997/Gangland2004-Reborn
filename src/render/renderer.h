@@ -230,6 +230,10 @@ private:
     void DrawCharacterList(ShaderProgram& program, const std::vector<CharacterDraw>& list, bool shadowPass);
     void DrawCrowd(ShaderProgram& program, const std::vector<const CharacterDraw*>& list, bool shadowPass);
     void RenderPortraits();
+    void BeginPictures();
+    void BeginPicture(GLuint texture);
+    void EndPicture();
+    void EndPictures();
     void DrawSprites(const Mat4& viewProj, const Vec3& eye);
     /// Milestone G.10: the rain map (see the top), and the rain itself.
     void RenderRainMap();
@@ -277,7 +281,6 @@ public:
     int PointShadowsDrawn() const { return mPointShadowsDrawn; }
 private:
     /// Draw on Vulkan (renderer_vk.cpp).
-    void DrawVulkan(const RtsCamera& camera, int width, int height, const RenderSettings& settings, const Lighting& light);
     void RenderShadowMapVulkan(const Mat4& shadowViewProj, bool night);
     int mPointShadowsDrawn = 0;
     std::vector<ModernLight> mRoomLights;   // a grid of lamps under each room's ceiling (MakeRoomLights)
@@ -329,6 +332,8 @@ private:
     bool mItemsShowHelpers = false;
     bool mOpenAll = false;            // RenderSettings::openAllBuildings of the current frame
     bool mShadowsThisFrame = false;
+    int mSceneSamples = 1;
+    bool mPointShadowsCleared = false;   // Vulkan: the shadow cubes cleared once before they are read   // the scene's samples this frame (lit.frag's uSampleCount on Vulkan)
 
     ShaderProgram mWorldProgram, mCharacterProgram, mShadowProgram, mCharacterShadowProgram, mSpriteProgram;
     ShaderProgram mCrowdProgram, mCrowdShadowProgram;   // milestone G.3

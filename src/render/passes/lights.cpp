@@ -3,6 +3,7 @@
 #include "render/renderer_internal.h"
 
 #include "core/log.h"
+#include "render/backend/vk/vk_device.h"
 
 #include <algorithm>
 #include <cmath>
@@ -213,6 +214,21 @@ void Renderer::BuildModernLights(const Mat4& viewProj, int width, int height, co
         mTileData[t * 2 + 1] = (uint32_t)tiles[t].size();
         mTileData.insert(mTileData.end(), tiles[t].begin(), tiles[t].end());
     }
+    if (OnVulkan()) {   // milestone S.3b: this frame's lists as texel buffers (the last ones go once the frame is done)
+        vk::Device& device = vk::GetDevice();
+        for (GLuint buffer : {mLightTbo, mTileTbo})
+            if (buffer) device.DeleteBuffer(buffer);
+        mLightTbo = device.CreateBuffer(VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT, mModernLightData.data(),
+                                        mModernLightData.size() * sizeof(float), VK_FORMAT_R32G32B32A32_SFLOAT);
+        mTileTbo = device.CreateBuffer(VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT, mTileData.data(),
+                                       mTileData.size() * sizeof(uint32_t), VK_FORMAT_R32_UINT);
+        gfx::ActiveTexture(6);
+        gfx::BindTexelBuffer(mLightTbo);
+        gfx::ActiveTexture(7);
+        gfx::BindTexelBuffer(mTileTbo);
+        gfx::ActiveTexture(0);
+        return;
+    }
     glBindBuffer(GL_TEXTURE_BUFFER, mLightTbo);
     glBufferData(GL_TEXTURE_BUFFER, (GLsizeiptr)(mModernLightData.size() * sizeof(float)), mModernLightData.data(), GL_STREAM_DRAW);
     glBindBuffer(GL_TEXTURE_BUFFER, mTileTbo);
@@ -252,6 +268,18 @@ int Renderer::AssignShadowSlot(const ModernLight& light) {
 // light / its reach as depth; the city (without the lamp posts themselves), cars and people.
 void Renderer::RenderPointShadows(bool night) {
     mPointShadowsDrawn = 0;
+    const bool vulkan = OnVulkan();
+    if (vulkan && mPointShadowTexture && !mPointShadowsCleared) {   // every cube readable before it is drawn
+        for (int layer = 0; layer < 6 * kPointShadowSlots; ++layer) {
+            vk::Device::TargetPass pass;
+            pass.depth = mPointShadowTexture;
+            pass.depthLayer = layer;
+            pass.clearDepth = true;
+            vk::GetDevice().BeginTargetPass(pass);
+        }
+        mPointShadowsCleared = true;
+        mPost->BindScene();
+    }
     if (!mLightShadowsThisFrame) return;
     ++mFrameNumber;
     int order[kPointShadowSlots], count = 0;
@@ -264,15 +292,16 @@ void Renderer::RenderPointShadows(bool night) {
         return sa.drawnFrame < sb.drawnFrame;
     });
     int budget = kPointShadowsPerFrame;
-    glBindFramebuffer(GL_FRAMEBUFFER, mPointShadowFbo);
-    glViewport(0, 0, kPointShadowSize, kPointShadowSize);
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(1.5f, 2.f);
-    glActiveTexture(GL_TEXTURE0);
+    if (!vulkan) {
+        glBindFramebuffer(GL_FRAMEBUFFER, mPointShadowFbo);
+        glViewport(0, 0, kPointShadowSize, kPointShadowSize);
+        glDisable(GL_CULL_FACE);
+    }
+    gfx::EnableDepthTest(true);
+    gfx::DepthMask(true);
+    gfx::EnableBlend(false);
+    gfx::PolygonOffset(true, 1.5f, 2.f);
+    gfx::ActiveTexture(0);
     static const Vec3 kAxis[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
     static const Vec3 kUp[6] = {{0, -1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {0, -1, 0}};
     const bool cull = mCull, shadowCulling = mShadowCulling, counting = mCountCharacters;
@@ -286,14 +315,23 @@ void Renderer::RenderPointShadows(bool night) {
         --budget;
         const Mat4 projection = Mat4::Perspective(kPi * 0.5f, 1.f, 0.05f, s.range);
         for (int face = 0; face < 6; ++face) {
-            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, mPointShadowTexture, 0, order[k] * 6 + face);
-            glClear(GL_DEPTH_BUFFER_BIT);
+            if (vulkan) {
+                vk::Device::TargetPass pass;
+                pass.depth = mPointShadowTexture;
+                pass.depthLayer = order[k] * 6 + face;
+                pass.clearDepth = true;
+                vk::GetDevice().BeginTargetPass(pass);
+            } else {
+                glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, mPointShadowTexture, 0, order[k] * 6 + face);
+                glClear(GL_DEPTH_BUFFER_BIT);
+            }
             const Mat4 viewProj = projection * Mat4::LookAt(s.position, s.position + kAxis[face], kUp[face]);
+            const Mat4 deviceViewProj = vulkan ? VulkanDepth(viewProj) : viewProj;   // the depth is the shader's
             mCullViewProj = viewProj;
             for (ShaderProgram* p : {&mPointShadowProgram, &mCharacterPointShadowProgram, &mCrowdPointShadowProgram}) {
                 if (p == &mCrowdPointShadowProgram && !mInstancing) continue;
                 p->Use();
-                p->Set("uViewProj", viewProj);
+                p->Set("uViewProj", deviceViewProj);
                 p->Set("uTexture", 0);
                 p->Set("uLightPosition", s.position.x, s.position.y, s.position.z, s.range);
             }
@@ -311,7 +349,7 @@ void Renderer::RenderPointShadows(bool night) {
     mShadowCulling = shadowCulling;
     mCountCharacters = counting;
     mCullViewProj = cullViewProj;
-    glDisable(GL_POLYGON_OFFSET_FILL);
+    gfx::PolygonOffset(false, 0.f, 0.f);
     mPost->BindScene();
 }
 

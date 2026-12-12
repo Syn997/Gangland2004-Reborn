@@ -16,6 +16,11 @@
 //                  into a picture of that size, FSR 1's EASU upscales it to the window size and RCAS sharpens it
 //                  onto the window; the UI is drawn after it at the full size
 //
+//  Milestone S.3b, on Vulkan: the same passes into targets of the device (render/backend/vk/vk_device.h); the
+//  texture fields hold the device's ids and a framebuffer field the id of the colour target it draws into. The
+//  multisampled scene resolves as its pass ends; the last pass draws into a picture of the window's size that is
+//  copied onto the frame.
+//
 //  The original's colours are kept: no tone curve, no colour grade - only the occlusion darkens and the
 //  bloom adds. The HUD portraits and the shop's models are drawn without it.
 //
@@ -82,6 +87,7 @@ public:
 private:
     void Release();
     bool MakeTargets(int width, int height);
+    bool MakeTargetsVulkan(int width, int height);
     void Fullscreen(ShaderProgram& program, GLuint framebuffer, int width, int height);
 
     ShaderProgram mSsao, mBright, mBlur, mComposite, mEasu, mRcas;
@@ -99,12 +105,13 @@ private:
 public:
     bool CanModern() const { return mCanModern; }
     /// Binds the scene buffer again (after drawing elsewhere in the middle of the scene: the lamps' shadows).
-    void BindScene() const { glBindFramebuffer(GL_FRAMEBUFFER, mSceneFbo); glViewport(0, 0, mWidth, mHeight); }
+    void BindScene() const;
 private:
     bool mCanUpscale = false;
     int mOutWidth = 0, mOutHeight = 0;
     GLuint mLowFbo = 0, mLowColor = 0;    // the composite at the scene's size (upscaled from)
     GLuint mUpFbo = 0, mUpColor = 0;      // EASU's result at the window's size (sharpened from)
+    GLuint mWindowColor = 0;              // Vulkan: the last pass, copied onto the frame (as OpenGL's framebuffer 0)
     bool mUpscaleReady = false;
     bool Upscaling() const { return mUpscaleReady && (mOutWidth != mWidth || mOutHeight != mHeight); }
     void MakeUpscaleTargets();

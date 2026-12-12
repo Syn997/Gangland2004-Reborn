@@ -8,7 +8,7 @@ pixel-identical).
 |---|---|---|
 | S.1 | The code sorted for it: subfolders per topic, shaders as GLSL files, only `render/` talks to the graphics API (`render/gpu.h`, `render/ui_batch.h`), the renderer split into its passes (`render/passes/`) | done 2026-12-11 |
 | S.2 | Motion vectors and temporal anti-aliasing on OpenGL | done 2026-12-11 |
-| S.3 | A Vulkan backend for Modern, next to the OpenGL one (the same GLSL, compiled to SPIR-V) | S.3a (device, frames, menus) done 2026-12-12; S.3b (the world) under way: the city on Vulkan |
+| S.3 | A Vulkan backend for Modern, next to the OpenGL one (the same GLSL, compiled to SPIR-V) | S.3a (device, frames, menus) and S.3b (the world, both looks) done 2026-12-12 |
 | S.4 | DLSS, FSR and XeSS on Vulkan (they need what S.2 made: jitter, velocity, depth) | |
 | S.5 | Ray-traced shadows, then reflections, then global illumination | |
 
@@ -29,11 +29,33 @@ each draw. One renderer keeps every later feature (S.4 upscalers, S.5 ray tracin
 | b5 | People (morph meshes, the crowd's frame buffers as texel buffers, the instances; a man on his own where the card cannot) | OpenGL pixel-identical; Vulkan vs OpenGL Classic | done |
 | b6 | The sun's shadows (depth targets, polygon offset, the city's map kept between frames); the lamps' shadow cubes belong to Modern and move to b8 | OpenGL pixel-identical; Vulkan vs OpenGL Classic | done |
 | b7 | Sprites, rain, the rain map and the snow's tracks | OpenGL pixel-identical; Vulkan vs OpenGL Classic | done |
-| b8 | Modern: the lamps' shadow cubes, the tiles' light lists; its post: occlusion, light in the air, composite, TAA (velocity, colour masks), FSR 1 | Vulkan Modern close to OpenGL Modern | |
-| b9 | Portraits and the shop's model pictures | | |
+| b8 | Modern: the lamps' shadow cubes, the tiles' light lists; its post: occlusion, light in the air, composite, TAA (velocity, colour masks), FSR 1; Classic's 4x multisampling | OpenGL pixel-identical; Vulkan Modern vs OpenGL Modern | done |
+| b9 | Portraits and the shop's model pictures | Vulkan vs OpenGL | done |
 
-Until b9, a Vulkan run draws what is done and leaves the rest out (the HUD's 3D portraits are missing,
-the Modern look stays greyed out); OpenGL is unchanged.
+**One frame for both.** `Renderer::Draw` draws on both APIs; what differs is in a few branches (the device's
+passes where OpenGL binds framebuffers, matrices with Vulkan's depth range) and in `renderer_vk.cpp` (the
+programs and targets at the start, the sun's shadow map).
+
+**Targets** (`render/backend/vk/vk_targets.cpp`). Colour and depth targets of any format, multisampled ones
+resolved as their pass ends, a depth cube array drawn one face at a time (the lamps' shadows). A target pass
+draws into up to two colour targets and a depth target; the frame's pass (or its scene) goes on where it was
+afterwards. Its viewport is not flipped: rows come out as OpenGL's render to texture, so the post passes read them
+with the same texture coordinates, and `gl_FragCoord` counts from the bottom as on OpenGL (the tiles' light lists,
+FSR). What faces the camera turns round with the flip, so a pipeline knows whether its pass is flipped
+(`gl_FrontFacing`, which turns the normals of the two-sided data). The post's last pass draws into a picture of
+the window's size that is copied onto the frame (the interface is drawn after it).
+
+**Light lists.** The tiles' lists are new texel buffers each frame (the last frame's are deleted once it is done).
+
+**Tested** (1920 x 1080, mean difference per pixel of 255, Vulkan vs OpenGL): Modern by day with TAA 2.3 (the
+history of the first frames), Cinematic at night with rain and 4x multisampling 0.39, Render scale 67 % (FSR 1)
+2.1 / 0.45, the restaurant shootout in Modern 0.34, a skirmish's HUD in Modern at 2560 x 1440 0.36, the HUD's
+portrait 0.005. Classic with 4x multisampling on Vulkan too. OpenGL pixel-identical in every case (day, Modern TAA,
+night film MSAA rain, menu, men in Classic and Modern, the shootout, the skirmish's HUD).
+
+**Left for later.** Vulkan spends more of the processor per draw than OpenGL (a descriptor set each draw): Modern's
+~9000 draws (the lamps' shadow cubes) take ~16 ms to record against ~6 ms; pipelines are made when first needed
+(a hitch of 80 - 160 ms in the first frames; a pipeline cache on disk would keep them).
 
 ## S.3a - Vulkan: the device, the frames, the menus
 

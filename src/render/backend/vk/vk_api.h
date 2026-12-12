@@ -48,7 +48,7 @@
     X(vkCmdCopyImageToBuffer) X(vkCmdCopyBuffer) X(vkCmdBlitImage) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) \
     X(vkCmdBindVertexBuffers) X(vkCmdDraw) X(vkCmdSetViewport) X(vkCmdSetScissor) \
     X(vkCmdBindIndexBuffer) X(vkCmdDrawIndexed) X(vkCmdClearDepthStencilImage) \
-    X(vkCreateBufferView) X(vkDestroyBufferView) X(vkCmdCopyImage)
+    X(vkCreateBufferView) X(vkDestroyBufferView) X(vkCmdCopyImage) X(vkCmdClearAttachments)
 
 namespace reborn::vk {
 

@@ -4,6 +4,7 @@
 
 #include "render/assets/model_cache.h"
 #include "render/backend/gl/gl_api.h"
+#include "render/backend/vk/vk_device.h"
 #include "render/backend/vk/vk_draw.h"
 #include "render/gpu.h"
 #include "render/scene/scene_types.h"
@@ -26,6 +27,11 @@ void ActiveTexture(int unit) {
 void BindTexture2D(uint32_t texture) {
     if (Vulkan()) vk::GetDraws().BindTexture(texture);
     else glBindTexture(GL_TEXTURE_2D, texture);
+}
+
+void BindTextureCubeArray(uint32_t texture) {
+    if (Vulkan()) vk::GetDraws().BindTexture(texture);   // the sampler's kind decides how it is read
+    else glBindTexture(GL_TEXTURE_CUBE_MAP_ARRAY, texture);
 }
 
 void BindModel(const GpuModel& model) {
@@ -155,6 +161,27 @@ void PolygonOffset(bool on, float factor, float units) {
 void DepthMask(bool write) {
     if (Vulkan()) vk::GetDraws().DepthMask(write);
     else glDepthMask(write ? GL_TRUE : GL_FALSE);
+}
+
+int Samples() {
+    if (Vulkan()) return vk::GetDevice().Pass().samples;
+    GLint samples = 0;
+    glGetIntegerv(GL_SAMPLES, &samples);
+    return samples;
+}
+
+void AlphaToCoverage(bool on) {
+    if (Vulkan()) vk::GetDraws().AlphaToCoverage(on);
+    else if (on) glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    else glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+}
+
+void ColorMask1(bool write) {
+    if (Vulkan()) vk::GetDraws().ColorMask1(write);
+    else {
+        const GLboolean w = write ? GL_TRUE : GL_FALSE;
+        glColorMaski(1, w, w, w, w);
+    }
 }
 
 }  // namespace reborn::gfx

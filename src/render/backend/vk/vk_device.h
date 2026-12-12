@@ -66,29 +66,57 @@ public:
     int FrameHeight() const { return mTargetHeight; }
     VkFormat FrameFormat() const { return VK_FORMAT_R8G8B8A8_UNORM; }
     VkFormat DepthFormat() const { return VK_FORMAT_D32_SFLOAT; }
-    /// The 3D scene: from here the frame's draws also test and write the depth buffer (cleared to 1, the far end),
-    /// the colour cleared to clearColor;
-    /// EndScenePass goes back to drawing without one (the interface on top).
-    void BeginScenePass(const float clearColor[4]);
+    /// The 3D scene on the frame (the original look): from here the frame's draws also test and write a depth
+    /// buffer (cleared to 1, the far end), the colour cleared to clearColor; `samples` > 1: multisampled, resolved
+    /// into the frame. EndScenePass goes back to drawing without depth (the interface on top).
+    void BeginScenePass(const float clearColor[4], int samples = 1);
     void EndScenePass();
-    /// The depth format of the pass being recorded (VK_FORMAT_UNDEFINED outside the scene pass).
-    VkFormat PassDepthFormat() const { return mScenePass || mDepthPass ? DepthFormat() : VK_FORMAT_UNDEFINED; }
-    /// The colour format of the pass being recorded (VK_FORMAT_UNDEFINED in a depth pass: no colour).
-    VkFormat PassColorFormat() const { return mDepthPass ? VK_FORMAT_UNDEFINED : FrameFormat(); }
 
-    // ---- depth targets (the sun's shadow map): texture ids, read with a compare sampler as sampler2DShadow
+    // ---- render targets (vk_targets.cpp): texture ids drawn into by a target pass, then read like textures. A
+    // target pass draws y up with rows as OpenGL's render to texture (row 0 = the bottom of the picture).
+    uint32_t CreateColorTarget(int width, int height, VkFormat format, int samples = 1, bool nearest = false);
     /// compare: read as sampler2DShadow (the shadow maps); else as the depth itself, nearest (the rain map's heights).
-    uint32_t CreateDepthTarget(int width, int height, bool compare = true);
+    uint32_t CreateDepthTarget(int width, int height, bool compare = true, int samples = 1);
+    /// `cubes` depth cubes read as samplerCubeArrayShadow; drawn one face (layer cube * 6 + face) at a time.
+    uint32_t CreateDepthCubeArray(int size, int cubes);
     bool IsDepthTarget(uint32_t id) const {
         auto it = mTextures.find(id);
         return it != mTextures.end() && it->second.depth;
     }
-    /// Draws into the target, depth only, y up with rows as OpenGL's textures (row 0 = the bottom of the picture):
-    /// cleared to 1 or, with copyFrom, starting from that target's depth (copyFrom = target: what it holds). Ends
-    /// the frame's pass until EndDepthPass.
+    struct TargetPass {
+        uint32_t color[2] = {0, 0};     // up to two colour targets (0: none)
+        uint32_t resolve[2] = {0, 0};   // multisampled colour: the single-sample targets it resolves into
+        uint32_t depth = 0;
+        uint32_t depthResolve = 0;      // multisampled depth: resolved into this (sample 0, as OpenGL's blit)
+        int depthLayer = -1;            // a layer of a depth cube array
+        bool clearColor = false, clearDepth = false;
+        float clear[4] = {0, 0, 0, 0};  // colour 0's (colour 1 is cleared to 0)
+    };
+    /// Ends the frame's pass (or another target pass) and draws into the targets until EndTargetPass.
+    void BeginTargetPass(const TargetPass& pass);
+    /// The targets can now be read; back to the frame (drawn on where it was).
+    void EndTargetPass();
+    bool InTargetPass() const { return mInTargetPass; }
+    /// As glClear inside the pass being drawn: colour 0 to `color`, the others to 0, depth to 1.
+    void ClearAttachments(const float color[4], bool clearColor, bool clearDepth);
+    /// A colour target onto the frame (stretched to it), turned right side up.
+    void BlitToFrame(uint32_t color);
+    /// Depth only into a depth target: cleared to 1 or, with copyFrom, starting from that target's depth
+    /// (copyFrom = target: what it holds). EndDepthPass = EndTargetPass.
     void BeginDepthPass(uint32_t target, uint32_t copyFrom = 0);
-    /// Back to the frame (drawn on where it was); the target can now be read.
-    void EndDepthPass();
+    void EndDepthPass() { EndTargetPass(); }
+
+    /// What the pass being recorded draws into (the pipelines are made for it).
+    struct PassFormats {
+        uint32_t colorCount = 1;
+        VkFormat color[2] = {VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_UNDEFINED};
+        VkFormat depth = VK_FORMAT_UNDEFINED;
+        VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
+        // the frame's viewport is flipped (row 0 its top) and a target's is not: what faces the camera turns the
+        // other way round in the target's coordinates
+        bool flipped = true;
+    };
+    const PassFormats& Pass() const { return mPassFormats; }
     /// Counts the passes begun: what a command buffer had bound is not assumed past a new one.
     uint64_t PassSerial() const { return mPassSerial; }
     /// Counts the frames begun: per-frame memory from an older one is not reused.
@@ -136,6 +164,8 @@ public:
     VkDevice Handle() const { return mDevice; }
     /// The card reads DXT (BC1-3) itself (else the cache decodes them, as on OpenGL without S3TC).
     bool HasBc() const { return mHasBc; }
+    /// Cube map arrays can be read (the lamps' shadows).
+    bool HasCubeArrays() const { return mHasCubeArrays; }
 
 private:
     struct DeviceBuffer {
@@ -150,6 +180,10 @@ private:
         int width = 0, height = 0;
         bool depth = false;                                // a depth target (CreateDepthTarget)
         bool compare = false;                              // ... read with the compare sampler
+        VkFormat format = VK_FORMAT_UNDEFINED;
+        VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
+        uint32_t layers = 1;
+        std::vector<VkImageView> layerViews;               // one per layer (cube arrays: drawn a face at a time)
         VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;   // a depth target's, as last recorded
     };
     struct HostBuffer {
@@ -183,7 +217,13 @@ private:
     uint32_t MemoryType(uint32_t bits, VkMemoryPropertyFlags flags) const;
     Image MakeTexture(TextureFormat format, int width, int height, const void* pixels);
     Image MakeImage(TextureFormat format, const std::vector<TextureLevel>& levels);
-    Image MakeDepthImage(int width, int height, VkImageUsageFlags usage);
+    /// An image to draw into (vk_targets.cpp): 2D or a cube array, its views.
+    Image MakeTargetImage(int width, int height, VkFormat format, bool depth, int samples, int layers, bool cube,
+                          VkImageUsageFlags usage);
+    /// Moves the image (all its layers) to `to`, waiting for what used it as it was.
+    void Transition(Image& image, VkImageLayout to);
+    void Hold(Image& image);
+    void FinishTargetPass();
     void DestroyBuffer(DeviceBuffer& buffer);
     VkCommandBuffer UploadCommands();
     void BeginCommands();
@@ -208,7 +248,7 @@ private:
     VkQueue mQueue = VK_NULL_HANDLE;
     uint32_t mQueueFamily = 0;
     std::string mDescription;
-    bool mHasBc = false;
+    bool mHasBc = false, mHasCubeArrays = false;
 
     VkSwapchainKHR mSwapchain = VK_NULL_HANDLE;
     VkFormat mSwapchainFormat = VK_FORMAT_UNDEFINED;
@@ -221,10 +261,15 @@ private:
 
     Image mTarget, mDepth;
     bool mScenePass = false, mDepthCleared = false, mColorClearPending = false;
-    bool mDepthPass = false;
-    uint32_t mDepthTarget = 0;
     VkSampler CompareSampler();
-    void DepthLayout(Image& image, VkImageLayout to);
+    // target passes
+    bool mInTargetPass = false;
+    TargetPass mTargetPass;
+    PassFormats mPassFormats;
+    int mPassWidth = 0, mPassHeight = 0;
+    // the frame's scene multisampled (the original look's smooth edges), resolved into mTarget
+    Image mMsaaColor, mMsaaDepth;
+    int mSceneSamples = 1;
     float mClearColor[4] = {0.f, 0.f, 0.f, 1.f};
     uint64_t mPassSerial = 0, mFrameSerial = 0;
     Image mShadowDummy;

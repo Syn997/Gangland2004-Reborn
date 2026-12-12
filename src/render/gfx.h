@@ -29,6 +29,8 @@ namespace gfx {
 
 void ActiveTexture(int unit);
 void BindTexture2D(uint32_t texture);
+/// A cube map array on the active unit (the lamps' shadows; Vulkan: a depth cube array of the device).
+void BindTextureCubeArray(uint32_t texture);
 void BindModel(const GpuModel& model);
 void UnbindModel();
 void DrawBatch(const reborn::DrawBatch& batch);
@@ -59,6 +61,12 @@ void SetBlendFunc(bool additive, bool keepAlpha);
 void EnableBlend(bool on);
 void EnableDepthTest(bool on);
 void DepthMask(bool write);
+/// The samples of what is drawn into (1 = none).
+int Samples();
+/// Cut-outs' alpha as the samples they cover (multisampled targets).
+void AlphaToCoverage(bool on);
+/// Writes to the second colour target (the velocity) on or off.
+void ColorMask1(bool write);
 /// Pushes depth away by factor x the slope + units x the depth's resolution (glPolygonOffset) while on.
 void PolygonOffset(bool on, float factor, float units);
 

@@ -3,6 +3,9 @@
 #include "render/post/post_process.h"
 
 #include "core/log.h"
+#include "render/backend/vk/vk_device.h"
+#include "render/gfx.h"
+#include "render/gpu.h"
 #include "render/shaders/shader_sources.h"
 
 #include <algorithm>
@@ -23,7 +26,7 @@ constexpr float kTaaSharpenStops = 0.5f; // milestone S.2: RCAS after the tempor
 GLuint MakeTexture(GLenum internalFormat, GLenum format, GLenum type, int width, int height, GLenum filter) {
     GLuint texture = 0;
     glGenTextures(1, &texture);
-    glBindTexture(GL_TEXTURE_2D, texture);
+    gfx::BindTexture2D(texture);
     glTexImage2D(GL_TEXTURE_2D, 0, (GLint)internalFormat, width, height, 0, format, type, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (GLint)filter);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLint)filter);
@@ -41,6 +44,23 @@ GLuint MakeFramebuffer(GLuint color, GLuint depth, GLenum target) {
     const GLenum buffer = color ? GL_COLOR_ATTACHMENT0 : GL_NONE;
     glDrawBuffers(1, &buffer);
     return fbo;
+}
+
+bool OnVulkan() {
+    return gpu::ActiveApi() == gpu::Api::Vulkan;
+}
+
+// Vulkan: a colour target cleared once, so that it can be read before it is first drawn into
+GLuint VkTarget(VkFormat format, int width, int height, bool nearest = false) {
+    vk::Device& device = vk::GetDevice();
+    const GLuint id = device.CreateColorTarget(width, height, format, 1, nearest);
+    if (!id) return 0;
+    vk::Device::TargetPass clear;
+    clear.color[0] = id;
+    clear.clearColor = true;
+    device.BeginTargetPass(clear);
+    device.EndTargetPass();
+    return id;
 }
 
 }  // namespace
@@ -68,11 +88,23 @@ bool PostProcess::Init() {
     // milestone S.2: without it the modern look keeps the 4x multisampling
     mCanTemporal = mCanModern && mCanUpscale && mTaa.Build("post taa", shaders::kFullscreenVertex, shaders::kTaaFragment);
     if (mCanModern && !mCanTemporal) LogWarn("temporal anti-aliasing did not build; 4x multisampling");
-    glGenVertexArrays(1, &mEmptyVao);   // the full-screen triangle comes from gl_VertexID
+    if (!OnVulkan()) glGenVertexArrays(1, &mEmptyVao);   // the full-screen triangle comes from gl_VertexID
     return true;
 }
 
 void PostProcess::Release() {
+    if (OnVulkan()) {   // the framebuffer fields name colour targets (deleted with the textures)
+        for (GLuint* fbo : {&mSceneFbo, &mResolveFbo, &mAoFbo, &mBloomFbo[0], &mBloomFbo[1], &mLowFbo, &mUpFbo,
+                            &mVolumeFbo, &mVelocityFbo, &mTaaInputFbo, &mHistoryFbo[0], &mHistoryFbo[1]})
+            *fbo = 0;
+        for (GLuint* t : {&mSceneColor, &mSceneDepth, &mResolveColor, &mResolveDepth, &mAoTexture, &mBloomTexture[0],
+                          &mBloomTexture[1], &mLowColor, &mUpColor, &mVolumeTexture, &mSceneVelocity,
+                          &mVelocityTexture, &mTaaInput, &mHistory[0], &mHistory[1], &mWindowColor})
+            if (*t) gpu::DeleteTexture(*t), *t = 0;
+        mWidth = mHeight = 0;
+        mHistoryValid = false;
+        return;
+    }
     for (GLuint* fbo : {&mSceneFbo, &mResolveFbo, &mAoFbo, &mBloomFbo[0], &mBloomFbo[1], &mLowFbo, &mUpFbo, &mVolumeFbo,
                         &mVelocityFbo, &mTaaInputFbo, &mHistoryFbo[0], &mHistoryFbo[1]})
         if (*fbo) glDeleteFramebuffers(1, fbo), *fbo = 0;
@@ -84,10 +116,48 @@ void PostProcess::Release() {
     mHistoryValid = false;
 }
 
+bool PostProcess::MakeTargetsVulkan(int width, int height) {
+    vk::Device& device = vk::GetDevice();
+    constexpr VkFormat kHdr = VK_FORMAT_R16G16B16A16_SFLOAT, kVelocity = VK_FORMAT_R16G16_SFLOAT;
+    const int halfW = std::max(1, width / 2), halfH = std::max(1, height / 2);
+    bool complete = true;
+    if (mSamples > 1) {   // drawn into, resolved as the scene's pass ends
+        mSceneColor = device.CreateColorTarget(width, height, kHdr, mSamples);
+        mSceneDepth = device.CreateDepthTarget(width, height, false, mSamples);
+        complete &= mSceneColor && mSceneDepth;
+        if (mTemporal) complete &= (mSceneVelocity = device.CreateColorTarget(width, height, kVelocity, mSamples)) != 0;
+    }
+    mResolveColor = mResolveFbo = VkTarget(kHdr, width, height);
+    mResolveDepth = device.CreateDepthTarget(width, height, false);
+    complete &= mResolveColor && mResolveDepth;
+    if (mTemporal) {
+        mVelocityTexture = mVelocityFbo = VkTarget(kVelocity, width, height, true);
+        mTaaInput = mTaaInputFbo = VkTarget(kHdr, width, height);
+        complete &= mVelocityTexture && mTaaInput;
+        for (int i = 0; i < 2; ++i) complete &= (mHistory[i] = mHistoryFbo[i] = VkTarget(kHdr, width, height)) != 0;
+    }
+    complete &= (mAoTexture = mAoFbo = VkTarget(VK_FORMAT_R8_UNORM, halfW, halfH)) != 0;
+    complete &= (mVolumeTexture = mVolumeFbo = VkTarget(kHdr, halfW, halfH)) != 0;
+    for (int i = 0; i < 2; ++i)
+        complete &= (mBloomTexture[i] = mBloomFbo[i] = VkTarget(kHdr, std::max(1, width / 4), std::max(1, height / 4))) != 0;
+    mSceneFbo = mSceneColor ? mSceneColor : mResolveColor;   // a scene to draw into
+    return complete;
+}
+
 bool PostProcess::MakeTargets(int width, int height) {
     Release();
     mWidth = width;
     mHeight = height;
+    if (OnVulkan()) {
+        if (!MakeTargetsVulkan(width, height)) {
+            LogWarn("remastered look: the scene targets could not be made (%d x %d); original look", width, height);
+            Release();
+            return false;
+        }
+        LogInfo("remastered look: scene targets %d x %d, %s", width, height,
+                mTemporal ? "temporal anti-aliasing" : (mSamples > 1 ? "4x multisampled" : "no smoothing"));
+        return true;
+    }
     // the scene: multisampled colour (16-bit float) and depth
     glGenTextures(1, &mSceneColor);
     glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, mSceneColor);
@@ -139,7 +209,7 @@ bool PostProcess::MakeTargets(int width, int height) {
         mBloomFbo[i] = MakeFramebuffer(mBloomTexture[i], 0, GL_TEXTURE_2D);
         complete &= glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     }
-    glBindTexture(GL_TEXTURE_2D, 0);
+    gfx::BindTexture2D(0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (!complete) {
         LogWarn("remastered look: the scene buffers could not be made (%d x %d); original look", width, height);
@@ -152,6 +222,21 @@ bool PostProcess::MakeTargets(int width, int height) {
 }
 
 void PostProcess::MakeUpscaleTargets() {
+    if (OnVulkan()) {
+        for (GLuint* t : {&mLowColor, &mUpColor, &mWindowColor})
+            if (*t) gpu::DeleteTexture(*t), *t = 0;
+        mLowFbo = mUpFbo = 0;
+        mUpscaleReady = false;
+        // the last pass reads gl_FragCoord as OpenGL does (row 0 at the bottom): a target, not the frame
+        mWindowColor = VkTarget(VK_FORMAT_R8G8B8A8_UNORM, mOutWidth, mOutHeight);
+        if (!mCanUpscale || (mOutWidth == mWidth && mOutHeight == mHeight)) return;
+        if (!mTemporal) mLowColor = mLowFbo = VkTarget(VK_FORMAT_R16G16B16A16_SFLOAT, mWidth, mHeight);
+        mUpColor = mUpFbo = VkTarget(VK_FORMAT_R16G16B16A16_SFLOAT, mOutWidth, mOutHeight, true);
+        mUpscaleReady = mUpColor && (mTemporal || mLowColor);
+        if (mUpscaleReady) LogInfo("FSR 1: the world at %d x %d, upscaled to %d x %d", mWidth, mHeight, mOutWidth, mOutHeight);
+        else LogWarn("FSR 1: the upscaling targets could not be made; drawn at the window's size");
+        return;
+    }
     for (GLuint* fbo : {&mLowFbo, &mUpFbo})
         if (*fbo) glDeleteFramebuffers(1, fbo), *fbo = 0;
     for (GLuint* t : {&mLowColor, &mUpColor})
@@ -168,7 +253,7 @@ void PostProcess::MakeUpscaleTargets() {
     mUpColor = MakeTexture(GL_RGBA16F, GL_RGBA, GL_FLOAT, mOutWidth, mOutHeight, GL_NEAREST);
     mUpFbo = MakeFramebuffer(mUpColor, 0, GL_TEXTURE_2D);
     complete &= glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-    glBindTexture(GL_TEXTURE_2D, 0);
+    gfx::BindTexture2D(0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (!complete) {
         LogWarn("FSR 1: the upscaling buffers could not be made; drawn at the window's size");
@@ -201,12 +286,42 @@ bool PostProcess::Begin(int width, int height, int samples, int outWidth, int ou
         mOutHeight = outHeight;
         MakeUpscaleTargets();
     }
-    glBindFramebuffer(GL_FRAMEBUFFER, mSceneFbo);
-    glViewport(0, 0, width, height);
+    BindScene();
     return true;
 }
 
+void PostProcess::BindScene() const {
+    if (!OnVulkan()) {
+        glBindFramebuffer(GL_FRAMEBUFFER, mSceneFbo);
+        glViewport(0, 0, mWidth, mHeight);
+        return;
+    }
+    // drawn on where it was (cleared by the renderer); multisampled: resolved into the single-sample targets
+    vk::Device::TargetPass pass;
+    if (mSamples > 1) {
+        pass.color[0] = mSceneColor;
+        pass.resolve[0] = mResolveColor;
+        pass.depth = mSceneDepth;
+        pass.depthResolve = mResolveDepth;
+        if (mTemporal) pass.color[1] = mSceneVelocity, pass.resolve[1] = mVelocityTexture;
+    } else {
+        pass.color[0] = mResolveColor;
+        pass.depth = mResolveDepth;
+        if (mTemporal) pass.color[1] = mVelocityTexture;
+    }
+    vk::GetDevice().BeginTargetPass(pass);
+}
+
 void PostProcess::Fullscreen(ShaderProgram& program, GLuint framebuffer, int width, int height) {
+    if (OnVulkan()) {   // into the colour target, or (0) the window's picture
+        vk::Device::TargetPass pass;
+        pass.color[0] = framebuffer ? framebuffer : mWindowColor;
+        pass.clearColor = true;   // all of it is drawn
+        vk::GetDevice().BeginTargetPass(pass);
+        program.Use();
+        gfx::DrawGenerated(3);
+        return;
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     glViewport(0, 0, width, height);
     program.Use();
@@ -216,7 +331,9 @@ void PostProcess::Fullscreen(ShaderProgram& program, GLuint framebuffer, int wid
 void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow, const ModernPost* modern) {
     if (modern && !mCanModern) modern = nullptr;
     if (!mSceneFbo) return;
-    // 1. resolve the multisampled scene
+    const bool vulkan = OnVulkan();
+    // 1. resolve the multisampled scene (Vulkan: done as its pass ends)
+    if (!vulkan) {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, mSceneFbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, mResolveFbo);
     glBlitFramebuffer(0, 0, mWidth, mHeight, 0, 0, mWidth, mHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -227,18 +344,19 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow, cons
         glBlitFramebuffer(0, 0, mWidth, mHeight, 0, 0, mWidth, mHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         glReadBuffer(GL_COLOR_ATTACHMENT0);
     }
+    }
 
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_BLEND);
-    glDepthMask(GL_FALSE);
-    glBindVertexArray(mEmptyVao);
+    gfx::EnableDepthTest(false);
+    gfx::EnableBlend(false);
+    gfx::DepthMask(false);
+    if (!vulkan) glBindVertexArray(mEmptyVao);
     const int halfW = std::max(1, mWidth / 2), halfH = std::max(1, mHeight / 2);
     const int quarterW = std::max(1, mWidth / 4), quarterH = std::max(1, mHeight / 4);
 
     // 2. ambient occlusion from the depth (switched off: none, a white picture)
-    glActiveTexture(GL_TEXTURE0);
+    gfx::ActiveTexture(0);
     if (occlusion && modern) {   // Q.3: GTAO
-        glBindTexture(GL_TEXTURE_2D, mResolveDepth);
+        gfx::BindTexture2D(mResolveDepth);
         mGtao.Use();
         mGtao.Set("uDepth", 0);
         mGtao.Set("uProjection", projection.m[0], projection.m[5], projection.m[10], projection.m[14]);
@@ -246,13 +364,19 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow, cons
         mGtao.Set("uSize", (float)halfW, (float)halfH, (float)mWidth, (float)mHeight);
         Fullscreen(mGtao, mAoFbo, halfW, halfH);
     } else if (occlusion) {
-        glBindTexture(GL_TEXTURE_2D, mResolveDepth);
+        gfx::BindTexture2D(mResolveDepth);
         mSsao.Use();
         mSsao.Set("uDepth", 0);
         mSsao.Set("uProjection", projection.m[0], projection.m[5], projection.m[10], projection.m[14]);
         mSsao.Set("uRadius", kAoRadius);
         mSsao.Set("uStrength", kAoStrength);
         Fullscreen(mSsao, mAoFbo, halfW, halfH);
+    } else if (vulkan) {
+        vk::Device::TargetPass white;
+        white.color[0] = mAoTexture;
+        white.clearColor = true;
+        white.clear[0] = white.clear[1] = white.clear[2] = white.clear[3] = 1.f;
+        vk::GetDevice().BeginTargetPass(white);
     } else {
         glBindFramebuffer(GL_FRAMEBUFFER, mAoFbo);
         glClearColor(1, 1, 1, 1);
@@ -260,7 +384,7 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow, cons
     }
 
     // 3. bloom: the bright parts at a quarter size, blurred across and down, twice
-    glBindTexture(GL_TEXTURE_2D, mResolveColor);
+    gfx::BindTexture2D(mResolveColor);
     if (glow) {
     mBright.Use();
     mBright.Set("uScene", 0);
@@ -271,7 +395,7 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow, cons
     mBlur.Set("uSource", 0);
     for (int pass = 0; pass < 4; ++pass) {
         const bool across = pass % 2 == 0;
-        glBindTexture(GL_TEXTURE_2D, mBloomTexture[pass % 2]);
+        gfx::BindTexture2D(mBloomTexture[pass % 2]);
         mBlur.Set("uStep", across ? 1.f / quarterW : 0.f, across ? 0.f : 1.f / quarterH, 0.f, 0.f);
         Fullscreen(mBlur, mBloomFbo[(pass + 1) % 2], quarterW, quarterH);
     }
@@ -280,10 +404,10 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow, cons
     // 3b. milestone M.2: the light in the air (modern looks, when there is haze to light)
     const bool air = modern && (modern->medium[0] > 0.f || modern->medium[1] > 0.f) && modern->medium[3] > 0.f;
     if (air) {
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, mResolveDepth);
-        glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, modern->shadowMap);
+        gfx::ActiveTexture(0);
+        gfx::BindTexture2D(mResolveDepth);
+        gfx::ActiveTexture(1);
+        gfx::BindTexture2D(modern->shadowMap);
         mVolume.Use();
         mVolume.Set("uDepth", 0);
         mVolume.Set("uShadowMap", 1);
@@ -300,18 +424,18 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow, cons
             mVolume.SetArray4("uLightColor", modern->lightColor, modern->lightCount);
         }
         Fullscreen(mVolume, mVolumeFbo, halfW, halfH);
-        glBindTexture(GL_TEXTURE_2D, 0);
+        gfx::BindTexture2D(0);
     }
 
     // 4. composite onto the window
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, mResolveColor);
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, mAoTexture);
-    glActiveTexture(GL_TEXTURE2);
-    glBindTexture(GL_TEXTURE_2D, mBloomTexture[0]);
-    glActiveTexture(GL_TEXTURE3);
-    glBindTexture(GL_TEXTURE_2D, mResolveDepth);
+    gfx::ActiveTexture(0);
+    gfx::BindTexture2D(mResolveColor);
+    gfx::ActiveTexture(1);
+    gfx::BindTexture2D(mAoTexture);
+    gfx::ActiveTexture(2);
+    gfx::BindTexture2D(mBloomTexture[0]);
+    gfx::ActiveTexture(3);
+    gfx::BindTexture2D(mResolveDepth);
     ShaderProgram& composite = modern ? mCompositeModern : mComposite;
     composite.Use();
     composite.Set("uScene", 0);
@@ -321,8 +445,8 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow, cons
     composite.Set("uBloomStrength", glow ? (modern ? 0.35f : kBloomStrength) : 0.f);
     composite.Set("uAoTexel", 1.f / halfW, 1.f / halfH, 0.f, 0.f);
     if (modern) {
-        glActiveTexture(GL_TEXTURE4);
-        glBindTexture(GL_TEXTURE_2D, mVolumeTexture);
+        gfx::ActiveTexture(4);
+        gfx::BindTexture2D(mVolumeTexture);
         composite.Set("uVolume", 4);
         composite.Set("uVolumeOn", air ? 1.f : 0.f);
         composite.Set("uViewProj", modern->viewProj);
@@ -339,14 +463,14 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow, cons
     if (mTemporal) {
         // 4b. milestone S.2: the new frame into the history, then sharpened onto the window (or upscaled first)
         const int next = 1 - mHistoryIndex;
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, mTaaInput);
-        glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, mHistory[mHistoryIndex]);
-        glActiveTexture(GL_TEXTURE2);
-        glBindTexture(GL_TEXTURE_2D, mVelocityTexture);
-        glActiveTexture(GL_TEXTURE3);
-        glBindTexture(GL_TEXTURE_2D, mResolveDepth);
+        gfx::ActiveTexture(0);
+        gfx::BindTexture2D(mTaaInput);
+        gfx::ActiveTexture(1);
+        gfx::BindTexture2D(mHistory[mHistoryIndex]);
+        gfx::ActiveTexture(2);
+        gfx::BindTexture2D(mVelocityTexture);
+        gfx::ActiveTexture(3);
+        gfx::BindTexture2D(mResolveDepth);
         mTaa.Use();
         mTaa.Set("uCurrent", 0);
         mTaa.Set("uHistory", 1);
@@ -359,8 +483,8 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow, cons
         mHistoryValid = true;
         picture = mHistory[next];
         if (!upscale) {
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, picture);
+            gfx::ActiveTexture(0);
+            gfx::BindTexture2D(picture);
             mRcas.Use();
             mRcas.Set("uInput", 0);
             mRcas.Set("uSharpness", std::exp2(-kTaaSharpenStops));
@@ -371,8 +495,8 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow, cons
         // 5. FSR 1 (milestone G.8): EASU to the window's size, RCAS sharpens onto the window. Constants as
         // FsrEasuCon(viewport = input = scene size, output = window size) and FsrRcasCon(0.5 stops)
         const float inW = (float)mWidth, inH = (float)mHeight, outW = (float)mOutWidth, outH = (float)mOutHeight;
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, picture);
+        gfx::ActiveTexture(0);
+        gfx::BindTexture2D(picture);
         mEasu.Use();
         mEasu.Set("uInput", 0);
         mEasu.Set("uCon0", inW / outW, inH / outH, 0.5f * inW / outW - 0.5f, 0.5f * inH / outH - 0.5f);
@@ -380,20 +504,21 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow, cons
         mEasu.Set("uCon2", -1.f / inW, 2.f / inH, 1.f / inW, 2.f / inH);
         mEasu.Set("uCon3", 0.f, 4.f / inH, 0.f, 0.f);
         Fullscreen(mEasu, mUpFbo, mOutWidth, mOutHeight);
-        glBindTexture(GL_TEXTURE_2D, mUpColor);
+        gfx::BindTexture2D(mUpColor);
         mRcas.Use();
         mRcas.Set("uInput", 0);
         mRcas.Set("uSharpness", std::exp2(-0.5f));   // a little softer than AMD's 0.2 stops: the original's
                                                       // textures are already crisp
         Fullscreen(mRcas, 0, mOutWidth, mOutHeight);
     }
-    for (GLenum unit : {GL_TEXTURE4, GL_TEXTURE3, GL_TEXTURE2, GL_TEXTURE1, GL_TEXTURE0}) {
-        glActiveTexture(unit);
-        glBindTexture(GL_TEXTURE_2D, 0);
+    for (int unit : {4, 3, 2, 1, 0}) {
+        gfx::ActiveTexture(unit);
+        gfx::BindTexture2D(0);
     }
-    glBindVertexArray(0);
-    glDepthMask(GL_TRUE);
-    glEnable(GL_DEPTH_TEST);
+    if (vulkan) vk::GetDevice().BlitToFrame(mWindowColor);   // then back to the frame (the interface on top)
+    else glBindVertexArray(0);
+    gfx::DepthMask(true);
+    gfx::EnableDepthTest(true);
 }
 
 }  // namespace reborn

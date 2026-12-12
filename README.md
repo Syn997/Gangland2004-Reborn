@@ -98,7 +98,8 @@ With your car selected, W A S D drive it yourself (if *Car driving* is set to ke
 ## Status
 
 Everything of the original is playable. The current work is **quality**: matching the original's colours and light
-frame by frame, then a modern renderer: temporal anti-aliasing is in; next are Vulkan, DLSS / FSR / XeSS and ray tracing.
+frame by frame, then a modern renderer: temporal anti-aliasing and Vulkan (`--renderer vulkan`, both looks) are in; next are DLSS / FSR / XeSS
+and ray tracing.
 
 | Done | |
 |---|---|
