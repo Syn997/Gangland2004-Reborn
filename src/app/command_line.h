@@ -16,6 +16,8 @@
 //      --fullscreen             borderless fullscreen for this run
 //      --list                   print all levels and exit
 //      --lua-test               load every original Lua script and exit
+//      --skeleton-test [TYPE]   recover the skeleton of one or every character type, print the errors, exit
+//      --export-character TYPE out.glb [--embed-textures]   the type with its skeleton and clips as glTF, exit
 //      --dump-nav <out.bmp>     with --level or --scenario: save the walk grid as an image and exit
 //                               (white = pavement, grey = road, black = blocked; 1 pixel = 1 m)
 //      --list-buildings         with --level or --scenario: print every building (id, name, position)
@@ -74,6 +76,10 @@ struct AppOptions {
     std::string testPath;         // --test-path ax,az,bx,bz (with --dump-nav): is b reachable from a?
     bool checkDoors = false;      // --check-doors: door layers of every interior model
     std::string modelInfo;        // --model-info <model.mmo>: its layers, heights and materials
+    bool skeletonTest = false;    // --skeleton-test [TYPE]: recovered skeletons of one or every type (milestone V.1)
+    std::string skeletonType;
+    std::string exportCharacter, exportPath;   // --export-character TYPE out.glb (milestone V.3)
+    bool embedTextures = false;                // --embed-textures: the textures inside the .glb
     // milestone M.1: --upscale-textures [--upscaler <realesrgan-ncnn-vulkan>] [--upscale-model <name>] [--upscale-limit N]
     bool upscaleTextures = false;
     std::string upscaler, upscaleModel = "realesrgan-x4plus";

@@ -154,6 +154,13 @@ across modules: nothing checks it for you yet.
 --locale-test              the game copy's language file: texts, file moves, a few examples in both languages
 --report-untranslated      list Reborn's own texts that have no translation yet
 --model-info <model.mmo>   layers and materials of a model
+--skeleton-test [TYPE]     recover the skeleton (bones, weights) of one or every character type from its vertex
+                           animation, print the errors and store it in cache/skins/ (milestone V.1); exit code 2
+                           when a type misses rms <= 5 mm / worst <= 30 mm
+--export-character TYPE out.glb  write the character type as glTF 2.0 for Blender (milestone V.3): mesh in its
+                           rest pose, the recovered skeleton and weights, every state as an animation, plus
+                           out_front.png / out_side.png; the textures go next to it as .png
+--embed-textures           with --export-character: put the textures into the .glb instead
 --dump-shaders             write the built-in shaders to shaders/ (edited copies there replace them)
 --renderer vulkan|opengl   this run's renderer (else settings.ini's Renderer: Vulkan, OpenGL where the PC has no
                            Vulkan 1.3 or the renderer cannot start on it)

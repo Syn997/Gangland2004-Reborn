@@ -14,11 +14,13 @@
 // =====================================================================================================
 #include "app/app.h"
 #include "app/command_line.h"
+#include "app/tools/character_export.h"
 #include "app/tools/dev_tools.h"
 #include "app/tools/texture_upscale.h"
 #include "core/log.h"
 #include "core/mod_manager.h"
 #include "core/vfs.h"
+#include "game/characters/character_skin.h"
 #include "game/city/level.h"
 #include "render/backend/vk/spirv_compiler.h"
 #include "script/lua_vm.h"
@@ -104,7 +106,10 @@ int main(int argc, char** argv) {
     mods.Discover((fs::u8path(options.rebornRoot) / "mods").u8string());
     mods.MountAll();
 
+    SetCharacterSkinCacheFolder((fs::u8path(options.rebornRoot) / "cache" / "skins").u8string());   // milestone V
     if (options.luaTest) return LuaSelfTest() == 0 ? 0 : 2;
+    if (options.skeletonTest) return SkeletonTest(options.skeletonType);
+    if (!options.exportCharacter.empty()) return ExportCharacter(options);
     if (!options.dumpNavPath.empty()) return DumpNavGrid(options);
     if (options.upscaleTextures) return UpscaleTextures(options);
     if (options.listBuildings) return ListBuildings(options);

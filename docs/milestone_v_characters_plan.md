@@ -58,6 +58,8 @@ in the same pose plays all 93 clips at once.
 
 ## V.0 Facts to settle first (half a day, no engine code)
 
+**Done 2026-12-12** - answers under "Findings" (measured with V.1's `--skeleton-test`, which prints them per type).
+
 Write the answers into this file under "Findings".
 
 1. **The rest pose**: is the `.mmo`'s pose a T / A pose or a frame of an animation? Check HERO, GUNMAN, LAWYER,
@@ -74,6 +76,10 @@ Write the answers into this file under "Findings".
    replaced model either, or note what it needs.
 
 ## V.1 The decomposition (`src/formats/skin_decomposition.{h,cpp}`, no engine dependencies)
+
+**Done 2026-12-12**, with three changes to the plan below (why: "Findings", V.1): the rest pose is solved too, the
+sockets get bones of their own only where their triangle is rigid, and up to 64 bones. 70 of 74 types meet the
+acceptance; the 4 that do not (3 rigs) are 33 - 38 mm off in their worst frame, at RMS <= 2.4 mm.
 
 ```cpp
 struct SkinBone   { int parent = -1; float restPosition[3]; };               // joint, model space
@@ -117,6 +123,12 @@ error are listed in "Findings" with what part of them it is (coat tail, hair ...
 
 ## V.2 The cache and the skinned path on the CPU (still the original mesh)
 
+**Done 2026-12-12.** `GetCharacterSkin` / `CharacterType::Skin()` (computed or read from `cache/skins/<TYPE>.skin`
+next to the exe), `CharacterLibrary::GetSkinned(id)` (the twin whose key frames are baked from the skin; its
+weapon sockets are skinned too), `[Gallery] Skinned = 1`, `Weapons = 1`, `Animation = walk, run, shoot, attack, die`
+(a list; a word that is no state picks the first state starting with it; `rest` = the rest pose) and
+`scenarios/15_skin_test.ini`. Tested: see "Findings", V.2.
+
 * `game/characters/character_skin.{h,cpp}`: `const RecoveredSkin* CharacterType::Skin()` computes on first
   use and stores `Reborn/cache/skins/<type>.skin` (a version number, a hash of the `.mmo`, `.mmc` and every
   clip's size and first bytes; a stale or broken file is rebuilt). Nothing is computed for types that do not
@@ -130,6 +142,12 @@ error are listed in "Findings" with what part of them it is (coat tail, hair ...
   hands as before.
 
 ## V.3 Export for modellers (`--export-character TYPE out.glb`)
+
+**Done 2026-12-12.** `GanglandReborn.exe --game <folder> --export-character HERO out/hero.glb [--embed-textures]`
+(`src/app/tools/character_export.cpp`). Without `--embed-textures` the textures (clothing variant 0) are written
+as `<texture>.png` next to the file and referenced by name. A socket that stretches (V.0) gets an extra joint
+`hand_r` / `hand_l` fitted rigidly per frame under its socket's bone, so every type has both hand joints.
+Tested: see "Findings", V.3.
 
 A glTF 2.0 binary written by a small writer of our own (`src/app/tools/character_export.cpp`; JSON + one
 buffer, no library): the original mesh in its rest pose with its texture **referenced by name, not embedded
@@ -217,4 +235,121 @@ Reborn/mods/<Mod>/characters/<TYPE>/
 
 ## Findings
 
-(V.0's answers and V.1's error table go here.)
+### V.0 (2026-12-12)
+
+Measured over the clips each type's character.ini plays (`--skeleton-test`, the log has a block per type). The
+plan's "93 clips, 1784 key frames" for HERO counted every `.vta` in the folder; the character.ini plays 39 of
+them with 740 key frames (HERO_1 39 / 696, HERO_2 37 / 666, SONNY 37 / 711). The decomposition uses the played ones.
+
+1. **The rest pose is a T or A pose, never a frame of an animation.** The nearest key frame of any clip is 200 -
+   500 mm RMS away for every type. The hand sockets in the rest pose: 35 types at 72 - 82 % of the height and
+   47 - 61 % of it out from the middle (a T pose, arms level: HERO, SONNY, ROMANO, ANGELO, the bosses, COP,
+   STREETCOP, BOUNCER ...), the others at 50 - 69 % and 31 - 45 % out (an A pose: GUNMAN, HENCHMAN, LAWYER,
+   CIVILIAN_FEMALE, CIVILIAN_MALE, FBI_AGENT ...). Several stand with the legs spread wide (feet up to 0.5 m out,
+   0.1 m up: HENCHMAN, HOODLUM, NINJA, BAZOOKAUNIT, NPCBOSS). Good for modelling (V.5): the pose tools expect.
+2. **Clips that do not fit: none.** Every clip any character.ini names has the clone map's position count (the
+   loader's "does not match" never fires for the 74 types; `--skeleton-test` lists them as "clip does not match").
+3. **Shared rigs: hardly.** 13 groups of ids play the same clip files, but 12 of them are the same model under two
+   or three ids (HERO / MARIO, COP / CHIEFOFPOLICE, STREETCOP / FAKECOP / TEST_GUY, BOUNCER / LOANSHARK,
+   DANCER / PROSTITUTE ...). Only NINJA and SUPERNINJA put the same clips on two meshes (ninja.mmo / ninja_elite.mmo,
+   281 positions each). hero_0 / hero_1 / hero_2 have their own clip folders and position counts (469 / 465 / 505),
+   ANGELO plays romanno's clips and ROMANO angelo's. So: one skin per type (cached per id; the duplicates cost 1 s).
+4. **The hand sockets are not all rigid.** Of 129 socket triangles (74 types; a few have one or none), 61 keep their
+   shape within 4.5 mm (edges change 0.07 - 4.5 mm; a rigid transform of their own fits them within 2.7 mm, HERO
+   2.1 / 2.7 mm) - not the hoped-for 1 mm, but far below what a weapon shows. The other 68 stretch by 6 - 66 mm
+   (LAWYER 35 / 66 mm, GUNMAN 42 / 25 mm): their corners follow different parts of the hand. A weapon built from
+   such a triangle (`HandTransform`) turns a little with the stretch in the original too. Consequence: a rigid
+   socket gets a bone of its own (`hand_r` / `hand_l` in V.3); a stretching one is skinned like any position (the
+   game keeps using the triangle's positions, so the weapon moves exactly as before).
+5. **Shadow models are not needed.** Reborn never reads `shadowfile` (72 of 74 types name one: a shared
+   shadow.mmo / shadow_woman.mmo or their own `*_shadow.mmo`). Both looks, Classic and Modern, draw the characters'
+   own meshes into the sun's shadow map (render/passes/shadows.cpp, renderer_vk.cpp: `mCharacterShadowProgram`,
+   the crowd variant; the point lights the same) and ray tracing uses the morphed mesh. A replaced model therefore
+   casts its shadow through the same path, nothing else is needed for Classic.
+
+### V.1 (2026-12-12)
+
+`--skeleton-test` over all 74 types (Release build): **all RMS <= 3.3 mm (median 1.4 mm), 70
+types with the worst vertex <= 30 mm**, 24 - 63 bones, 0.1 - 1.9 s a type, 35 s for all. HERO: 469 positions x 740
+key frames, 52 bones, RMS 0.83 mm, worst 22.9 mm, 1.4 s. Deterministic (two runs write identical cache files).
+
+What it took beyond the plan's steps:
+
+* **The rest pose is solved too.** Some positions of a model's rest pose are not where the animations' rig had
+  them: BAZOOKAUNIT's #170 sits 9 cm off, LOANSHARK (the bouncer's clips on its own mesh) up to 14 cm, GUNMAN's coat
+  tail 6 cm. With the model's rest pose these were 100 - 270 mm off in every frame of every clip, whatever the
+  bones. Each round now also solves each position's rest location from its bones (3 x 3 least squares over the
+  frames, pulled 1 % towards the model's), so `RecoveredSkin::rest` is the pose to skin. 0 - 177 positions a type
+  move by more than 1 cm (SUPERBOUNCER's whole mesh is a little off), the most 15 cm.
+* **Weights among the bones that fit, not the nearest.** Candidates by rest-pose distance let positions stick to
+  wrong bones (worst vertices of 100 - 200 mm); the 10 bones whose motion alone predicts the position best (ranked
+  on 200 frames) are tried, every subset of up to 4 solved exactly (non-negative, sum 1).
+* **Steps 1 - 3 on every 4th frame, then all of step 2 and 3 again on all frames.** Weights fitted to every 4th
+  frame were up to 105 mm off in the frames between (HERO) - the key frames are 2 - 5 frame numbers apart and the
+  poses change a lot between them.
+* **Bones added for the worst vertex too**, not only for the RMS (target RMS 4 mm and worst 25 mm on the solved
+  frames), up to **64 bones** (48 left GUNMAN, COP, NINJA, BOMBER, STREETGIRL at 34 - 38 mm). The best state of all
+  rounds and splits is kept (a round can make things worse: STOREMANAGER ended at 15 mm RMS without that).
+* The hierarchy (step 4) and everything else as planned.
+
+The ten worst types (worst vertex in its worst key frame; RMS over every position and key frame):
+
+| type | RMS mm | worst mm | bones | where | clip of the worst frame |
+|---|---|---|---|---|---|
+| HERO_2 (= MARIO_2) | 1.77 | 37.8 | 63 | left shoulder | shootmachinegun: the whole clip 6.6 mm RMS - its 3 key frames do not fit the other clips' weights (made with a different skin?) |
+| STOREMANAGER | 2.32 | 33.0 | 55 | belly / apron front | die (33.0), run (30.4: coat tail) |
+| HENCHMAN | 1.52 | 32.8 | 44 | left foot (toes) | run |
+| NINJA (= SUPERNINJA) | 2.08 | 26.9 | 63 | left foot | - |
+| CONSTRUCTION_WORKER | 2.43 | 24.9 | 29 | belly / coat front | - |
+| NPCBOSS | 1.99 | 24.9 | 49 | right lower leg | - |
+| HOODLUM | 1.16 | 24.8 | 27 | right foot | - |
+| STREETGIRL | 0.47 | 24.8 | 59 | left foot | - |
+| INFILTRATOR | 2.22 | 24.7 | 38 | coat front, left thigh | - |
+| SONNY | 0.98 | 24.7 | 26 | right forearm | - |
+
+(Ids that share a model - MARIO_2, SUPERNINJA, CONSTRUCTIONWORKER, ... - are listed once. Every other type: worst
+<= 24.4 mm.)
+
+The four failing types (3 rigs) are off by 33 - 38 mm only in single key frames of single clips (toes in a run, a
+coat in a fall, HERO_2's machine gun clip), RMS <= 2.4 mm. By the plan's rule they stay on their original model for
+V.4 unless the user accepts them; V.2's side-by-side test is where to judge whether 3 - 4 cm on a toe in one frame
+is visible at all.
+
+### V.2 (2026-12-12)
+
+* **Cache.** First start of scenario 15 computes the five skins in 5.0 s in all (HERO 2.0 s, GUNMAN 1.1 s, LAWYER
+  0.9 s, CIVILIAN_FEMALE 0.7 s, BOUNCER 0.5 s; the load screen waits), later starts read them ("Skin HERO: from the
+  cache"). A file is 0.1 - 1.4 MB (all 74: 19 MB); it holds a version, the hash of the model, clone map and every
+  clip (size and first 4 KB) and is rebuilt when any differs or it does not read back whole. Scenario 07 (the plain
+  gallery) computes nothing.
+* **Side by side** (`scenarios/15_skin_test.ini`, 2560x1440, Vulkan and OpenGL, captures with `--shot-from S-0.3
+  --shot-every 0.0334`, at the play camera (17 m) and close (8 m, `--cam 208.1,146,0,0.35,8` and two more)): walk,
+  run, shoot2handgun (HERO with two pistols, GUNMAN), the lawyer's briefcase blow, die (HERO falling flat, GUNMAN on
+  his knees, CIVILIAN_FEMALE, BOUNCER): **no difference visible between any pair at either distance**; the pistols
+  sit in the same place in both hands of both twins, the lawyer's briefcase (part of his mesh) swings the same.
+  Vulkan and OpenGL draw the same. The rest pose (`Animation = rest`): the twin stands in the recovered rest pose,
+  indistinguishable from the model's T / A pose.
+* What the side by side cannot show: the largest errors are single key frames of single clips (V.1's table:
+  feet in a run, HERO_2's machine gun clip), none of the five test types is among the four that miss 30 mm.
+
+### V.3 (2026-12-12)
+
+* **Export.** HERO: 635 vertices, 922 triangles, 52 joints (`hand_r` / `hand_l` are the rigid socket bones), 41
+  animations, 2.2 MB with the texture embedded, about 2 s. GUNMAN 337 / 434 / 43 joints (41 bones + 2 socket
+  joints) / 20 animations; CIVILIAN_FEMALE 349 / 446 / 32 (30 + 2) / 10; BOUNCER 526 / 740 / 28 / 10; LAWYER 38
+  joints (2 extra) / 8 animations. The model space is kept: metres, Y up, the figure looks down -Z; the rest pose
+  is the model's own T / A pose (V.0).
+* **Self-check in the exporter.** The joints are rebuilt from the file's own quaternions / translations, the rest
+  mesh is skinned with them and compared with the original key frames of every clip: HERO rms 0.83 mm / worst
+  22.87 mm, GUNMAN 1.62 / 22.33, CIVILIAN_FEMALE 1.73 / 24.31, BOUNCER 0.91 / 17.28, LAWYER 1.30 / 24.44 - the
+  skin's own errors (V.1), so writing the file loses nothing.
+* **Blender 5.1** (4.x was not at hand; the glTF importer is the same add-on), File - Import - glTF 2.0, run
+  headless and checked by script: one armature with all joints, the mesh with one vertex group per joint and an
+  Armature modifier, one action per character.ini state, the texture (embedded, or the `.png` next to the file for
+  GUNMAN, CIVILIAN_FEMALE, BOUNCER). The mesh Blender deforms for HERO's walk at keys 0, 4, 9 and 14 matches an
+  independent skinning of the file after the glTF specification (numpy) within 0.001 mm. Rendered in Blender:
+  walk, run, shoot2handgun and die look like the game.
+* **Pictures.** `<out>_front.png` / `<out>_side.png`, 1024x1024, orthographic, textured, transparent background,
+  the rest pose (checked: HERO, GUNMAN, CIVILIAN_FEMALE, BOUNCER).
+* **Open for the user**: the rest pose is exported as it is (T or A pose, feet spread up to 0.5 m for some types)
+  - whether V.4 / V.5 want a chosen clip frame as model pose instead (Risks) is the user's call at this point.

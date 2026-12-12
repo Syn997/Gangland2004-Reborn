@@ -30,6 +30,15 @@ AppOptions ParseCommandLine(int argc, char** argv) {
         else if (arg == "--list-buildings") o.listBuildings = true;
         else if (arg == "--check-doors") o.checkDoors = true;
         else if (arg == "--model-info") o.modelInfo = value();
+        else if (arg == "--export-character") {
+            o.exportCharacter = value();
+            o.exportPath = value();
+        }
+        else if (arg == "--embed-textures") o.embedTextures = true;
+        else if (arg == "--skeleton-test") {
+            o.skeletonTest = true;
+            if (i + 1 < argc && argv[i + 1][0] != '-') o.skeletonType = argv[++i];
+        }
         else if (arg == "--test-path") o.testPath = value();
         else if (arg == "--shot-every") o.shotEvery = (float)std::atof(value().c_str());
         else if (arg == "--shot-from") o.shotFrom = (float)std::atof(value().c_str());

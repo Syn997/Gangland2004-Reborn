@@ -47,6 +47,7 @@ namespace reborn {
 
 class IniFile;
 class MeshSmoother;
+struct CharacterSkin;
 class TextureCache;
 struct MmoModel;
 
@@ -120,7 +121,9 @@ public:
     CharacterType(const CharacterType&) = delete;
     CharacterType& operator=(const CharacterType&) = delete;
 
-    bool Load(const std::string& id, const std::string& displayName, const std::string& directory);
+    /// `skinned` (milestone V.2): every key frame is replaced by the type's recovered skin (character_skin.h) played on
+    /// the same mesh - the gallery's side-by-side test of the skin; false if the skin cannot be made.
+    bool Load(const std::string& id, const std::string& displayName, const std::string& directory, bool skinned = false);
 
     const std::string& Id() const { return mId; }
     const std::string& Name() const { return mName; }
@@ -133,6 +136,11 @@ public:
     /// The state, or idle / walk / any as fallbacks (null only if the type has no animations).
     const CharacterAnimation* Animation(const std::string& state) const;
     std::vector<std::string> AnimationNames() const;
+    /// The model's rest pose as a one-frame animation (the recovered skin's rest pose when skinned).
+    const CharacterAnimation* RestPose() const { return mRestPose.gpu.keyTimes.empty() ? nullptr : &mRestPose; }
+    bool Skinned() const { return mSkinned; }
+    /// The type's recovered skeleton (computed on first use and cached; null if it cannot be made).
+    const CharacterSkin* Skin() const;
 
     /// Textures per material for a clothing variant (cached). `poor` = the poor clothing set.
     const std::vector<const Texture*>& SkinTextures(int variant, bool poor, TextureCache& textures);
@@ -149,7 +157,8 @@ private:
     std::string SkinTexturePath(int material, int variant, bool poor) const;
     void LoadStats();
     void FindSockets(const MmoModel& model);
-    bool LoadAnimations(const IniFile& ini, const std::string& animPath, const MeshSmoother& smoother);
+    bool LoadAnimations(const IniFile& ini, const std::string& animPath, const MeshSmoother& smoother,
+                        const std::vector<float>& restPositions, const CharacterSkin* skin);
 
     std::string mId, mName, mDirectory;
     int mNumTextures = 1, mNumPoorTextures = 0;
@@ -158,6 +167,8 @@ private:
     std::vector<std::string> mMaterialTextures;   // as stored in the model
     std::vector<bool> mMaterialHidden;            // sockets and untextured helpers
     std::map<std::string, CharacterAnimation> mAnimations;
+    CharacterAnimation mRestPose;
+    bool mSkinned = false;
     std::map<int, std::vector<const Texture*>> mSkins;   // key: variant * 2 + poor
     CharacterStats mStats;
     std::string mDefaultWeapon;
@@ -177,7 +188,12 @@ public:
     bool Init();
     /// Loads on first use, e.g. "CIVILIAN_FEMALE", "HERO". Case-insensitive. Null if unknown/broken.
     CharacterType* Get(const std::string& id);
+    /// Milestone V.2: the type's mesh played by its recovered skin instead of its vertex animation (a separate type
+    /// object; the gallery's Skinned test). Null if unknown or the skin cannot be made.
+    CharacterType* GetSkinned(const std::string& id);
     std::vector<std::string> Ids() const;
+    /// The folder (with character.ini) and the display name of a type id. False if unknown.
+    bool Find(const std::string& id, std::string& name, std::string& directory) const;
     /// Frees all GPU data (call before the GL context goes away).
     void Clear();
     /// Rounder meshes (character_smooth.h; settings.ini [Graphics] SmoothCharacters). Types that are loaded
@@ -190,7 +206,7 @@ private:
         std::string name, directory;
     };
     std::map<std::string, IndexEntry> mIndex;
-    std::map<std::string, std::unique_ptr<CharacterType>> mTypes;   // null entry = failed to load
+    std::map<std::string, std::unique_ptr<CharacterType>> mTypes;   // null entry = failed to load; "<ID>#SKINNED" = GetSkinned
     bool mSmoothModels = true;
 };
 
