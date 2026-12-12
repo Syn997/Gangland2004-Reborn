@@ -7,6 +7,8 @@
 //  dispatch is recorded into the frame's command buffer. FidelityFX moves the images to what it needs and back to
 //  the states it is told they are in.
 // =====================================================================================================
+#ifdef _WIN32   // the vendor's library is a Windows DLL; other systems: upscalers_unavailable.cpp
+
 #include "render/backend/vk/vk_api.h"   // first: the Vulkan declarations without prototypes
 
 #include "render/upscale/upscaler.h"
@@ -218,3 +220,5 @@ std::unique_ptr<Upscaler> CreateFsr3() {
 }
 
 }  // namespace reborn::upscale
+
+#endif  // _WIN32

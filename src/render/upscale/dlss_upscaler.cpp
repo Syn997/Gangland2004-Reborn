@@ -13,6 +13,8 @@
 //  the four images tagged in the layouts they are in, then the evaluation into the frame's command buffer. The
 //  device binds everything again after it (BeginExternal).
 // =====================================================================================================
+#ifdef _WIN32   // the vendor's library is a Windows DLL; other systems: upscalers_unavailable.cpp
+
 #include "render/backend/vk/vk_api.h"   // first: the Vulkan declarations without prototypes
 
 #include "render/upscale/upscaler.h"
@@ -357,3 +359,5 @@ std::unique_ptr<Upscaler> CreateDlss() {
 }
 
 }  // namespace reborn::upscale
+
+#endif  // _WIN32

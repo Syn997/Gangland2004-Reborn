@@ -286,12 +286,15 @@ void Renderer::RenderPointShadows(bool night) {
     int order[kPointShadowSlots], count = 0;
     for (int i = 0; i < kPointShadowSlots; ++i)
         if (mShadowSlots[i].used) order[count++] = i;
-    // new ones first, then those drawn longest ago
-    std::sort(order, order + count, [this](int a, int b) {
+    // new ones first, then those drawn longest ago (an insertion sort: std::sort on this small array makes gcc
+    // warn about reads past its end that cannot happen)
+    auto before = [this](int a, int b) {
         const ShadowSlot &sa = mShadowSlots[a], &sb = mShadowSlots[b];
         if (sa.dirty != sb.dirty) return sa.dirty;
         return sa.drawnFrame < sb.drawnFrame;
-    });
+    };
+    for (int i = 1; i < count; ++i)
+        for (int k = i; k > 0 && before(order[k], order[k - 1]); --k) std::swap(order[k], order[k - 1]);
     int budget = kPointShadowsPerFrame;
     if (!vulkan) {
         glBindFramebuffer(GL_FRAMEBUFFER, mPointShadowFbo);
