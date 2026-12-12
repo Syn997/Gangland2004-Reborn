@@ -14,6 +14,7 @@
 // =====================================================================================================
 #include "app/app.h"
 #include "app/command_line.h"
+#include "app/tools/character_export.h"
 #include "app/tools/dev_tools.h"
 #include "app/tools/texture_upscale.h"
 #include "core/log.h"
@@ -108,6 +109,7 @@ int main(int argc, char** argv) {
     SetCharacterSkinCacheFolder((fs::u8path(options.rebornRoot) / "cache" / "skins").u8string());   // milestone V
     if (options.luaTest) return LuaSelfTest() == 0 ? 0 : 2;
     if (options.skeletonTest) return SkeletonTest(options.skeletonType);
+    if (!options.exportCharacter.empty()) return ExportCharacter(options);
     if (!options.dumpNavPath.empty()) return DumpNavGrid(options);
     if (options.upscaleTextures) return UpscaleTextures(options);
     if (options.listBuildings) return ListBuildings(options);

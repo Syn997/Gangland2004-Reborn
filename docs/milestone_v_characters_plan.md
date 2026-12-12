@@ -143,6 +143,12 @@ weapon sockets are skinned too), `[Gallery] Skinned = 1`, `Weapons = 1`, `Animat
 
 ## V.3 Export for modellers (`--export-character TYPE out.glb`)
 
+**Done 2026-12-12.** `GanglandReborn.exe --game <folder> --export-character HERO out/hero.glb [--embed-textures]`
+(`src/app/tools/character_export.cpp`). Without `--embed-textures` the textures (clothing variant 0) are written
+as `<texture>.png` next to the file and referenced by name. A socket that stretches (V.0) gets an extra joint
+`hand_r` / `hand_l` fitted rigidly per frame under its socket's bone, so every type has both hand joints.
+Tested: see "Findings", V.3.
+
 A glTF 2.0 binary written by a small writer of our own (`src/app/tools/character_export.cpp`; JSON + one
 buffer, no library): the original mesh in its rest pose with its texture **referenced by name, not embedded
 unless `--embed-textures`**, the skeleton (joints named `bone_00` ... and `hand_r` / `hand_l` for the socket
@@ -326,3 +332,24 @@ is visible at all.
 * What the side by side cannot show: the largest errors are single key frames of single clips (V.1's table:
   feet in a run, HERO_2's machine gun clip), none of the five test types is among the four that miss 30 mm.
 
+### V.3 (2026-12-12)
+
+* **Export.** HERO: 635 vertices, 922 triangles, 52 joints (`hand_r` / `hand_l` are the rigid socket bones), 41
+  animations, 2.2 MB with the texture embedded, about 2 s. GUNMAN 337 / 434 / 43 joints (41 bones + 2 socket
+  joints) / 20 animations; CIVILIAN_FEMALE 349 / 446 / 32 (30 + 2) / 10; BOUNCER 526 / 740 / 28 / 10; LAWYER 38
+  joints (2 extra) / 8 animations. The model space is kept: metres, Y up, the figure looks down -Z; the rest pose
+  is the model's own T / A pose (V.0).
+* **Self-check in the exporter.** The joints are rebuilt from the file's own quaternions / translations, the rest
+  mesh is skinned with them and compared with the original key frames of every clip: HERO rms 0.83 mm / worst
+  22.87 mm, GUNMAN 1.62 / 22.33, CIVILIAN_FEMALE 1.73 / 24.31, BOUNCER 0.91 / 17.28, LAWYER 1.30 / 24.44 - the
+  skin's own errors (V.1), so writing the file loses nothing.
+* **Blender 5.1** (4.x was not at hand; the glTF importer is the same add-on), File - Import - glTF 2.0, run
+  headless and checked by script: one armature with all joints, the mesh with one vertex group per joint and an
+  Armature modifier, one action per character.ini state, the texture (embedded, or the `.png` next to the file for
+  GUNMAN, CIVILIAN_FEMALE, BOUNCER). The mesh Blender deforms for HERO's walk at keys 0, 4, 9 and 14 matches an
+  independent skinning of the file after the glTF specification (numpy) within 0.001 mm. Rendered in Blender:
+  walk, run, shoot2handgun and die look like the game.
+* **Pictures.** `<out>_front.png` / `<out>_side.png`, 1024x1024, orthographic, textured, transparent background,
+  the rest pose (checked: HERO, GUNMAN, CIVILIAN_FEMALE, BOUNCER).
+* **Open for the user**: the rest pose is exported as it is (T or A pose, feet spread up to 0.5 m for some types)
+  - whether V.4 / V.5 want a chosen clip frame as model pose instead (Risks) is the user's call at this point.

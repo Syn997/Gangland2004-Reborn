@@ -32,6 +32,7 @@ struct CharacterSkinSource {
     struct Clip {
         std::string file;                  // as character.ini names it, with the anim path
         std::vector<std::string> states;   // the character.ini sections that play it
+        std::vector<float> stateFps;       // and their fps (frame numbers per second)
         float fps = 25;                    // of its first state
         VtaAnimation vta;
         size_t firstFrame = 0;             // in Frames()

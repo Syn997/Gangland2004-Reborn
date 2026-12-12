@@ -114,6 +114,7 @@ bool LoadCharacterSkinSource(const std::string& idIn, CharacterSkinSource& out) 
         auto known = std::find_if(out.clips.begin(), out.clips.end(), [&](const CharacterSkinSource::Clip& c) { return c.file == file; });
         if (known != out.clips.end()) {
             known->states.push_back(s.name);
+            known->stateFps.push_back(s.GetFloat("fps", 25.f));
             continue;
         }
         if (std::find_if(out.mismatched.begin(), out.mismatched.end(),
@@ -123,6 +124,7 @@ bool LoadCharacterSkinSource(const std::string& idIn, CharacterSkinSource& out) 
         clip.file = file;
         clip.states.push_back(s.name);
         clip.fps = s.GetFloat("fps", 25.f);
+        clip.stateFps.push_back(clip.fps);
         if (!GetVfs().Read(file, bytes) || !clip.vta.Parse(bytes.data(), bytes.size())) continue;
         bool fits = true;
         size_t count = 0;

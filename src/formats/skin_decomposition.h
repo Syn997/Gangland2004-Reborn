@@ -77,6 +77,9 @@ bool DecomposeSkin(const float* rest, size_t positions, const std::vector<const 
 /// Skins `rest` (positions x 3, normally skin.rest) with the skin's pose of key frame `frame`, into `out`.
 void ApplySkin(const RecoveredSkin& skin, const float* rest, size_t positions, size_t frame, float* out);
 
+/// The rigid transform that best moves `rest` onto `target` (both positions x 3; only `indices` are used): Kabsch.
+SkinPose FitRigidPose(const float* rest, const float* target, const uint32_t* indices, size_t count);
+
 /// 3 x 4 matrix (row-major rotation | translation) of a pose.
 void SkinPoseMatrix(const SkinPose& pose, float out[12]);
 

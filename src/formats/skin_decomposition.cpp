@@ -212,6 +212,8 @@ bool SolveLinear(double* a, double* b, int n) {
     return true;
 }
 
+SkinPose PoseOf(const Rigid& x);   // rotation as a quaternion (below)
+
 struct Influence {
     int bone[kInfluences] = {0, 0, 0, 0};
     double weight[kInfluences] = {1, 0, 0, 0};
@@ -946,42 +948,7 @@ private:
         }
         out.poses.resize(frames * B);
         for (size_t f = 0; f < frames; ++f)
-            for (size_t b = 0; b < B; ++b) {
-                const Rigid& x = mXAll[f * B + b];
-                SkinPose& pose = out.poses[f * B + b];
-                // rotation matrix to quaternion (Shepperd)
-                const double* m = x.r;
-                const double trace = m[0] + m[4] + m[8];
-                double q[4];
-                if (trace > 0) {
-                    const double s = std::sqrt(trace + 1.0) * 2;
-                    q[3] = 0.25 * s;
-                    q[0] = (m[7] - m[5]) / s;
-                    q[1] = (m[2] - m[6]) / s;
-                    q[2] = (m[3] - m[1]) / s;
-                } else if (m[0] > m[4] && m[0] > m[8]) {
-                    const double s = std::sqrt(1.0 + m[0] - m[4] - m[8]) * 2;
-                    q[3] = (m[7] - m[5]) / s;
-                    q[0] = 0.25 * s;
-                    q[1] = (m[1] + m[3]) / s;
-                    q[2] = (m[2] + m[6]) / s;
-                } else if (m[4] > m[8]) {
-                    const double s = std::sqrt(1.0 + m[4] - m[0] - m[8]) * 2;
-                    q[3] = (m[2] - m[6]) / s;
-                    q[0] = (m[1] + m[3]) / s;
-                    q[1] = 0.25 * s;
-                    q[2] = (m[5] + m[7]) / s;
-                } else {
-                    const double s = std::sqrt(1.0 + m[8] - m[0] - m[4]) * 2;
-                    q[3] = (m[3] - m[1]) / s;
-                    q[0] = (m[2] + m[6]) / s;
-                    q[1] = (m[5] + m[7]) / s;
-                    q[2] = 0.25 * s;
-                }
-                const double l = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-                for (int k = 0; k < 4; ++k) pose.rotation[k] = (float)(q[k] / l);
-                for (int k = 0; k < 3; ++k) pose.translation[k] = (float)x.t[k];
-            }
+            for (size_t b = 0; b < B; ++b) out.poses[f * B + b] = PoseOf(mXAll[f * B + b]);
         for (int g = 0; g < mGroups; ++g) out.groupBone.push_back(g);
 
         // the error as the decoded skin plays it (quaternions in floats), not as the solver had it
@@ -1031,6 +998,47 @@ private:
 };
 
 }  // namespace
+
+namespace {
+
+SkinPose PoseOf(const Rigid& x) {
+    SkinPose pose;
+    const double* m = x.r;
+    const double trace = m[0] + m[4] + m[8];
+    double q[4];
+    if (trace > 0) {   // rotation matrix to quaternion (Shepperd)
+        const double s = std::sqrt(trace + 1.0) * 2;
+        q[3] = 0.25 * s, q[0] = (m[7] - m[5]) / s, q[1] = (m[2] - m[6]) / s, q[2] = (m[3] - m[1]) / s;
+    } else if (m[0] > m[4] && m[0] > m[8]) {
+        const double s = std::sqrt(1.0 + m[0] - m[4] - m[8]) * 2;
+        q[3] = (m[7] - m[5]) / s, q[0] = 0.25 * s, q[1] = (m[1] + m[3]) / s, q[2] = (m[2] + m[6]) / s;
+    } else if (m[4] > m[8]) {
+        const double s = std::sqrt(1.0 + m[4] - m[0] - m[8]) * 2;
+        q[3] = (m[2] - m[6]) / s, q[0] = (m[1] + m[3]) / s, q[1] = 0.25 * s, q[2] = (m[5] + m[7]) / s;
+    } else {
+        const double s = std::sqrt(1.0 + m[8] - m[0] - m[4]) * 2;
+        q[3] = (m[3] - m[1]) / s, q[0] = (m[2] + m[6]) / s, q[1] = (m[5] + m[7]) / s, q[2] = 0.25 * s;
+    }
+    const double l = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    for (int k = 0; k < 4; ++k) pose.rotation[k] = (float)(q[k] / l);
+    for (int k = 0; k < 3; ++k) pose.translation[k] = (float)x.t[k];
+    return pose;
+}
+
+}  // namespace
+
+SkinPose FitRigidPose(const float* rest, const float* target, const uint32_t* indices, size_t count) {
+    RigidFit fit;
+    double q[3];
+    for (size_t k = 0; k < count; ++k) {
+        const float* v = target + (size_t)indices[k] * 3;
+        q[0] = v[0], q[1] = v[1], q[2] = v[2];
+        fit.Add(rest + (size_t)indices[k] * 3, q, 1.0);
+    }
+    Rigid x;
+    fit.Solve(x);
+    return PoseOf(x);
+}
 
 void SkinPoseMatrix(const SkinPose& pose, float m[12]) {
     const float x = pose.rotation[0], y = pose.rotation[1], z = pose.rotation[2], w = pose.rotation[3];
