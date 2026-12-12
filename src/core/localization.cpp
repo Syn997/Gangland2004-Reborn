@@ -342,7 +342,7 @@ const std::vector<std::pair<const char*, const char*>>& RebornGerman() {
         {"GRAPHICS", "GRAFIK"},
         {"Look", "Darstellung"},
         {"Weather", "Wetter"},
-        {"Render scale (FSR)", "Aufl\xF6sung 3D (FSR)"},
+        {"Render scale", "Aufl\xF6sung 3D"},
         {"Auto", "Automatisch"},
         {"Original", "Original"},
         {"Open building under cursor", "Geb\xE4ude unter Maus \xF6" "ffnen"},

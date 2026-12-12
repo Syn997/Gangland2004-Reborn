@@ -19,6 +19,7 @@ release puts this folder next to `GanglandReborn.exe`).
 | glslang | 16.7.0 | turning the GLSL shaders into SPIR-V for Vulkan | BSD-3-Clause, BSD-2-Clause, MIT, Apache-2.0 and GPL-3.0 with the Bison exception (per file, listed in its notice) | `glslang.txt` |
 | AMD FidelityFX Super Resolution 1.0 | 1.0 | upscaling in the Modern look (a GLSL port in `src/render/shaders/post/fsr_*.frag`) | MIT | `fsr1.txt` |
 | AMD FidelityFX SDK (FSR 3.1) | 1.1.4 | FSR 3 on Vulkan: `amd_fidelityfx_vk.dll`, built from its source (`tools/build_fsr3.ps1`), next to the exe; its API headers in `src/third_party/ffx_api/` | MIT | `fidelityfx-sdk.txt` |
+| Intel XeSS SDK: API headers | 3 (headers of commit de0fb9c) | XeSS on Vulkan: the declarations Reborn calls `libxess.dll` with (the DLL is not shipped) | MIT | `xess-headers.txt` |
 
 Reborn's changes to Lua 5.0 are listed in `src/third_party/lua-5.0/REBORN_PATCHES.md`. SDL2 was trimmed (no tests,
 docs or IDE projects) and is otherwise unchanged.

@@ -169,14 +169,15 @@ void App::DrawSettings() {
     if (mUi->Selector("Open building under cursor", OnOff(mSettings.cursorOpens), x, y, w, rowH))
         mSettings.cursorOpens = !mSettings.cursorOpens;
     row();
-    // milestone G.8: the world drawn smaller and upscaled with AMD FSR 1 (for slower cards at 4K; modern look)
+    // milestone G.8: the world drawn smaller and upscaled with AMD FSR 1 (for slower cards at 4K; modern look) - or
+    // with the upscaler chosen under Smooth edges (milestone S.4)
     if (modern && mRenderer->UpscalingSupported()) {
         static const int kScales[] = {0, 100, 77, 67, 59, 50};
         int index = 0;
         for (int i = 0; i < 6; ++i)
             if (kScales[i] == mSettings.renderScale) index = i;
         const std::string value = mSettings.renderScale == 0 ? Tr("Auto") : std::to_string(mSettings.renderScale) + "%";
-        if (int step = mUi->Selector("Render scale (FSR)", value, x, y, w, rowH)) {
+        if (int step = mUi->Selector("Render scale", value, x, y, w, rowH)) {
             index = (index + (step > 0 ? 1 : 5)) % 6;
             mSettings.renderScale = kScales[index];
             mRenderSettings.renderScale = mSettings.renderScale > 0 ? mSettings.renderScale / 100.f : mAutoRenderScale;

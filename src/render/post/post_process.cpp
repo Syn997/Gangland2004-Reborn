@@ -375,7 +375,19 @@ bool PostProcess::UpscaleExternal(const Mat4& projection) {
     frame.reset = !mHistoryValid;
     if (!mUpscaler->Dispatch(frame)) return false;
     mHistoryValid = true;
-    vk::GetDevice().BlitToFrame(mUpscaledColor);
+    if (mUpscaler->Sharpens()) {
+        vk::GetDevice().BlitToFrame(mUpscaledColor);
+        return true;
+    }
+    // XeSS does not sharpen: FSR 1's RCAS as after Reborn's TAA, onto the window's picture
+    gfx::ActiveTexture(0);
+    gfx::BindTexture2D(mUpscaledColor);
+    mRcas.Use();
+    mRcas.Set("uInput", 0);
+    mRcas.Set("uSharpness", std::exp2(-kTaaSharpenStops));
+    Fullscreen(mRcas, 0, mOutWidth, mOutHeight);
+    gfx::BindTexture2D(0);
+    vk::GetDevice().BlitToFrame(mWindowColor);
     return true;
 }
 

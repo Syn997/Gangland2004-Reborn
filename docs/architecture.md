@@ -64,7 +64,7 @@ CMake picks up every `.cpp` / `.h` below a module's folder.
 | `render/assets/` | `texture_cache`, `model_cache` | DDS → GL texture, MMO → vertex buffers, cached by path |
 | | `texture_pack`, `texture_tools` | the HD texture pack; mipmaps and compression |
 | `render/post/` | `post_process` | ambient occlusion, bloom, the modern looks' reflections, light in the air, tone curve, temporal anti-aliasing, FSR 1 |
-| `render/upscale/` | `upscaler`, `fsr3_upscaler` | milestone S.4: an upscaler of a GPU maker in place of the TAA on Vulkan (composite, depth and velocity in, the window's picture out); FSR 3.1 through the FidelityFX API, its DLL loaded from the exe's folder |
+| `render/upscale/` | `upscaler`, `fsr3_upscaler`, `xess_upscaler`, `vk_requirements` | milestone S.4: an upscaler of a GPU maker in place of the TAA on Vulkan (composite, depth and velocity in, the window's picture out); FSR 3.1 through the FidelityFX API, XeSS through Intel's API, each DLL loaded from the exe's folder; what XeSS needs switched on as the Vulkan device is made |
 | `ui/` | `ui`, `font_table` | 2D quads, MMF text, buttons and lists on the 1024×768 canvas |
 | `ui/hud/` | `hud`, `hud_layout`, `minimap`, `npc_dialog`, `splash_screen` | the in-game interface |
 | `audio/` | `audio` | OGG music stream, WAV/OGG effects, software mixer |

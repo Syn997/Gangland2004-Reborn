@@ -19,6 +19,7 @@ bool Available(Kind kind) {
     if (gpu::ActiveApi() != gpu::Api::Vulkan) return false;
     switch (kind) {
     case Kind::Fsr3: return Fsr3Available();
+    case Kind::Xess: return XessAvailable();
     default: return false;
     }
 }
@@ -27,6 +28,7 @@ std::unique_ptr<Upscaler> Create(Kind kind) {
     if (!Available(kind)) return nullptr;
     switch (kind) {
     case Kind::Fsr3: return CreateFsr3();
+    case Kind::Xess: return CreateXess();
     default: return nullptr;
     }
 }

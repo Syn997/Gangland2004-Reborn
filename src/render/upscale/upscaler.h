@@ -16,6 +16,9 @@
 //
 //      FSR 3.1     amd_fidelityfx_vk.dll   AMD FidelityFX API; built from the MIT-licensed SDK 1.1.4
 //                                          (tools/build_fsr3.ps1) and shipped with Reborn
+//      XeSS        libxess.dll             Intel's (binary only): used when the player put it there, not shipped;
+//                                          it needs extensions and features switched on as the device is made
+//                                          (render/upscale/vk_requirements.h)
 //
 //  The pictures' rows are OpenGL's (row 0 at the bottom); an upscaler sees the world upside down, which changes
 //  nothing for it as long as the jitter and the motion are given in the same rows.
@@ -47,6 +50,8 @@ class Upscaler {
 public:
     virtual ~Upscaler() = default;
     virtual Kind GetKind() const = 0;
+    /// It sharpens its picture itself (else Reborn's RCAS does, as after its TAA).
+    virtual bool Sharpens() const { return true; }
     /// Ready for this render and output size (made again when they change).
     virtual bool Prepare(int renderWidth, int renderHeight, int outWidth, int outHeight) = 0;
     /// How many jitter positions the camera cycles through at this ratio.
@@ -63,5 +68,7 @@ std::unique_ptr<Upscaler> Create(Kind kind);
 // the implementations (one file each)
 std::unique_ptr<Upscaler> CreateFsr3();
 bool Fsr3Available();
+std::unique_ptr<Upscaler> CreateXess();
+bool XessAvailable();
 
 }  // namespace reborn::upscale

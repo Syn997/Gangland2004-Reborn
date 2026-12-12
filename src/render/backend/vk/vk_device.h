@@ -230,7 +230,7 @@ private:
 
     bool CreateInstance(SDL_Window* window);
     bool PickPhysicalDevice();
-    bool CreateDevice();
+    bool CreateDevice(bool withUpscalers = true);   // false: without what the upscalers asked for
     bool CreateSwapchain(SDL_Window* window);
     void DestroySwapchain();
     void CreateTarget(int width, int height);

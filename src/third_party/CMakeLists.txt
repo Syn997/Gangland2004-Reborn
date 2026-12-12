@@ -122,3 +122,9 @@ add_library(reborn::vulkan_headers ALIAS reborn_vulkan_headers)
 add_library(reborn_ffx_api INTERFACE)
 target_include_directories(reborn_ffx_api SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/ffx_api/include)
 add_library(reborn::ffx_api ALIAS reborn_ffx_api)
+
+# ------------------------------------------------------------------------------------ Intel XeSS (headers)
+# milestone S.4: XeSS super resolution; Intel's libxess.dll is not shipped, it is loaded at run time when it is there
+add_library(reborn_xess INTERFACE)
+target_include_directories(reborn_xess SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/xess/include)
+add_library(reborn::xess ALIAS reborn_xess)

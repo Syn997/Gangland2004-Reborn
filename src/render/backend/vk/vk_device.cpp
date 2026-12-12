@@ -3,6 +3,7 @@
 #include "render/backend/vk/vk_device.h"
 
 #include "core/log.h"
+#include "render/upscale/vk_requirements.h"
 
 #include <SDL.h>
 #include <SDL_vulkan.h>
@@ -125,10 +126,13 @@ bool Device::CreateInstance(SDL_Window* window) {
             if (std::strcmp(layer.layerName, "VK_LAYER_KHRONOS_validation") == 0) layers.push_back("VK_LAYER_KHRONOS_validation");
         LogInfo("Vulkan: validation %s", layers.empty() ? "requested but not installed" : "on");
     }
+    // milestone S.4: what an upscaler whose library is there needs of the instance (XeSS)
+    uint32_t apiVersion = VK_API_VERSION_1_3;
+    upscale::AddInstanceRequirements(extensions, apiVersion);
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = "Gangland Reborn";
     app.pEngineName = "Gangland Reborn";
-    app.apiVersion = VK_API_VERSION_1_3;
+    app.apiVersion = apiVersion;
     VkInstanceCreateInfo info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     info.pApplicationInfo = &app;
     info.enabledExtensionCount = (uint32_t)extensions.size();
@@ -201,7 +205,7 @@ bool Device::PickPhysicalDevice() {
     return true;
 }
 
-bool Device::CreateDevice() {
+bool Device::CreateDevice(bool withUpscalers) {
     const float priority = 1.f;
     VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     queue.queueFamilyIndex = mQueueFamily;
@@ -246,14 +250,22 @@ bool Device::CreateDevice() {
         features13.subgroupSizeControl = has13.subgroupSizeControl;
         features13.computeFullSubgroups = has13.computeFullSubgroups;
     }
-    const char* extensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    std::vector<const char*> extensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    void* chain = &features;
+    // milestone S.4: what an upscaler whose library is there needs of the device (XeSS: extensions, features)
+    if (withUpscalers) upscale::AddDeviceRequirements(mInstance, mPhysical, extensions, chain);
     VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
-    info.pNext = &features;
+    info.pNext = chain;
     info.queueCreateInfoCount = 1;
     info.pQueueCreateInfos = &queue;
-    info.enabledExtensionCount = 1;
-    info.ppEnabledExtensionNames = extensions;
+    info.enabledExtensionCount = (uint32_t)extensions.size();
+    info.ppEnabledExtensionNames = extensions.data();
     if (vkCreateDevice(mPhysical, &info, nullptr, &mDevice) != VK_SUCCESS) {
+        if (withUpscalers) {
+            LogWarn("Vulkan: the device could not be made with what the upscalers asked for; trying without");
+            upscale::DeviceRequirementsRefused();
+            return CreateDevice(false);
+        }
         LogWarn("Vulkan: vkCreateDevice failed");
         return false;
     }

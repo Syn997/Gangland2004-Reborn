@@ -9,7 +9,7 @@ pixel-identical).
 | S.1 | The code sorted for it: subfolders per topic, shaders as GLSL files, only `render/` talks to the graphics API (`render/gpu.h`, `render/ui_batch.h`), the renderer split into its passes (`render/passes/`) | done 2026-12-11 |
 | S.2 | Motion vectors and temporal anti-aliasing on OpenGL | done 2026-12-11 |
 | S.3 | A Vulkan backend for Modern, next to the OpenGL one (the same GLSL, compiled to SPIR-V) | S.3a (device, frames, menus) and S.3b (the world, both looks) done 2026-12-12 |
-| S.4 | DLSS, FSR and XeSS on Vulkan (they need what S.2 made: jitter, velocity, depth) | S.4a (FSR 3.1) done 2026-12-12; S.4b XeSS and S.4c DLSS next |
+| S.4 | DLSS, FSR and XeSS on Vulkan (they need what S.2 made: jitter, velocity, depth) | S.4a (FSR 3.1) and S.4b (XeSS) done 2026-12-12; S.4c DLSS next |
 | S.5 | Ray-traced shadows, then reflections, then global illumination | |
 
 ## S.4 - the GPU makers' upscalers on Vulkan
@@ -22,7 +22,7 @@ from the exe's folder; without it the choice is not offered, and if it fails Reb
 | Step | What | Library | Status |
 |---|---|---|---|
 | S.4a | AMD FSR 3.1 | `amd_fidelityfx_vk.dll`, built from the MIT source of the FidelityFX SDK 1.1.4 (`tools/build_fsr3.ps1`); shipped with the release | done 2026-12-12 |
-| S.4b | Intel XeSS | `libxess.dll` (Intel's, binary only; headers MIT): used when the player puts it next to the exe, never shipped | |
+| S.4b | Intel XeSS | `libxess.dll` (Intel's, binary only; headers MIT): used when the player puts it next to the exe, never shipped | done 2026-12-12 |
 | S.4c | NVIDIA DLSS through Streamline | the `sl.*` DLLs and `nvngx_dlss.dll` (NVIDIA's, binary only; Streamline's headers MIT): the same | |
 
 Reborn is GPL-3.0: it ships only what is built from open source. XeSS and DLSS come as closed DLLs, so Reborn can use
@@ -47,8 +47,9 @@ storage bit) to `GENERAL`, which is what FidelityFX is told they are in and leav
 * The device switches on what FidelityFX's shaders assume when the card has it (16-bit types, subgroup size control,
   storage images without format).
 
-**Settings.** *Settings → Graphics → Smooth edges* now cycles Temporal, FSR 3 (Vulkan, when the DLL is there),
-Multisample; `SmoothEdges = fsr3` in settings.ini, `--aa fsr3` for a run. The render scale works with it as with FSR 1.
+**Settings.** *Settings → Graphics → Smooth edges* now cycles Temporal, FSR 3 and XeSS (Vulkan, each when its DLL is
+there), Multisample; `SmoothEdges = fsr3 | xess` in settings.ini, `--aa fsr3 | xess` for a run. The render scale
+(*Render scale*, no longer labelled FSR) works with them as with FSR 1.
 
 **Tested** (RTX 5080, Vulkan; the automated runs draw 30 frames before the shot with `--shot-every`, so the history
 fills - with only the last two frames drawn, as the plain `--seconds` run does, no temporal method can show detail):
@@ -61,6 +62,27 @@ fills - with only the last two frames drawn, as the plain `--seconds` run does, 
 * The regression run: Lua 167 / 0, missions 1, 2_1, 3_3, the first T-gun job to its end, mission 7.
 * `tools/build_fsr3.ps1` from a clean checkout (VS 2026 here; the release runs it with VS 2022). The SDK's shader
   compiler writes about 150 characters deep, so its work folder must be short (`build\ffx` in the repository).
+
+**S.4b - XeSS.** `render/upscale/xess_upscaler.cpp`. XeSS needs extensions and features that only the instance
+and device being made can switch on (`VK_EXT_mutable_descriptor_type`, storage writes without format, and 8-bit
+integers and dot products where the card has them). So `libxess.dll` is loaded as the instance is made, and
+`vk::Device` asks `render/upscale/vk_requirements.h` for what to add: XeSS's instance extensions, then its device
+extensions and its features patched into the device's feature chain. If the device cannot be made with them, it is
+made again without, and XeSS is not offered.
+* The context is made for the window's size and the preset whose ratio matches the render scale: 100 % AA, 77 %
+  Ultra Quality Plus (1.3), 67 % Ultra Quality (1.5), 59 % Quality (1.7), 50 % Balanced (2.0).
+* The inputs as for FSR 3 (`XESS_INIT_FLAG_LDR_INPUT_COLOR`: the composite is tone mapped); the motion scale is set
+  every frame (`xessSetVelocityScale(-width, -height)`); jitter phases 8 x the area ratio, as Intel's guide asks.
+* XeSS does no synchronisation of its own; the device's layout changes are full barriers (all stages).
+* It does not sharpen: Reborn's RCAS follows, as after its own TAA.
+
+**Tested (S.4b)** (RTX 5080, XeSS 2.0.2 through its DP4a path):
+* Little Italy, 67 %, still: as sharp as Reborn's TAA + EASU + RCAS (edge measure 9.1 against 8.5); each jitter sign
+  flipped makes it softer (5.5), the motion's sign flipped smears while gliding (3.5 against 7.1).
+* FSR 3 with XeSS's extensions on the device: bit-identical to before. Without `libxess.dll`: the device is made as
+  before and a settings.ini asking for XeSS gets Reborn's TAA.
+* The settings menu cycles Temporal, FSR 3, XeSS, Multisample. OpenGL pixel-identical apart from the render scale's
+  label.
 
 ## S.3b - Vulkan: the city (plan)
 

@@ -38,8 +38,9 @@ SDK 1.1.4 (git, CMake and Visual Studio 2022 or later):
 powershell -ExecutionPolicy Bypass -File tools\build_fsr3.ps1 -Out <the exe's folder>
 ```
 
-The release does this by itself. Intel XeSS and NVIDIA DLSS come only as closed DLLs of their makers: Reborn will use
-them when they are put next to the exe, and does not ship them.
+The release does this by itself. Intel XeSS and NVIDIA DLSS come only as closed DLLs of their makers: Reborn uses
+them when they are put next to the exe, and does not ship them. For XeSS that is `libxess.dll` from Intel's XeSS SDK
+(github.com/intel/xess, `bin/`).
 
 ### Windows - MinGW / llvm-mingw
 
@@ -103,7 +104,7 @@ Reborn/
     │   ├── scene/          what the game hands over, camera, lighting
     │   ├── assets/         texture / model caches, HD texture pack
     │   ├── post/           occlusion, bloom, reflections, temporal anti-aliasing, FSR 1
-    │   └── upscale/        the GPU makers' upscalers on Vulkan (FSR 3), loaded at run time
+    │   └── upscale/        the GPU makers' upscalers on Vulkan (FSR 3, XeSS), loaded at run time
     ├── ui/                 2D drawing, fonts and widgets on a 1024x768 canvas; the original's HUD, minimap and dialogs
     ├── audio/              music streaming, sound effects, the rain sound
     ├── script/             Lua 5.0 host and the original's script API
@@ -128,7 +129,8 @@ Reborn/
 --size WxH, --fullscreen   window size / borderless fullscreen for this run (settings.ini is the default)
 --look classic|modern|film   the look for this run (film = modern with the film look)
 --render-scale <percent>   draw the world smaller and upscale (FSR 1 after Reborn's TAA, or FSR 3)
---aa temporal|msaa|fsr3    how the Modern look smooths edges in this run (fsr3: Vulkan, with amd_fidelityfx_vk.dll)
+--aa temporal|msaa|fsr3|xess   how the Modern look smooths edges in this run (fsr3 / xess: Vulkan, with
+                           amd_fidelityfx_vk.dll / libxess.dll next to the exe)
 --weather clear|fog|rain|snow   force the weather for this run
 --language auto|english    this run in the copy's language or in English
 --list                     list all levels
