@@ -1,5 +1,6 @@
 # Builds every push and pull request on Windows (MSVC) and Linux (gcc) with every warning an error, and checks the
 # module rules of docs/architecture.md (tools/check_includes.py). Nothing is published: release.yml does that.
+# The compiler's errors and warnings are also shown as annotations of the run (tools/ci_annotate.py).
 name: Build
 
 on:
@@ -15,26 +16,28 @@ jobs:
   includes:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Module rules
         run: python3 tools/check_includes.py
 
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
       - name: Build
+        shell: bash
         run: |
           cmake --preset ninja-release -DREBORN_WARNINGS_AS_ERRORS=ON
-          cmake --build --preset ninja-release
+          set -o pipefail
+          cmake --build --preset ninja-release 2>&1 | tee build.log || { python tools/ci_annotate.py build.log; exit 1; }
 
   linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Tools and SDL2
         run: |
           sudo apt-get update
@@ -42,4 +45,5 @@ jobs:
       - name: Build
         run: |
           cmake --preset linux-release -DREBORN_WARNINGS_AS_ERRORS=ON -DREBORN_USE_SYSTEM_SDL2=ON
-          cmake --build --preset linux-release
+          set -o pipefail
+          cmake --build --preset linux-release 2>&1 | tee build.log || { python3 tools/ci_annotate.py build.log; exit 1; }
