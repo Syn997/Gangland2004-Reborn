@@ -1,0 +1,220 @@
+# Milestone V - new character models (plan, 2026-12-12)
+
+The original's people have 300 - 850 vertices and one small texture each. Reborn already draws them rounder
+(`game/characters/character_smooth.h`, setting SmoothCharacters), but that adds no detail: faces, hands and
+clothes stay as coarse as the 2004 models. V makes it possible to **replace a character's model by a detailed
+one that plays all of the original's animations**, and delivers the tools to make such models.
+
+Ground rules as for Q and T:
+
+* The original stays the default and untouched; a replacement model is a **mod** (docs/modding.md) and can be
+  switched off (Settings - Graphics - "Character models: Original / Replaced").
+* **No game content in the repository or a release**: skeletons are computed on the player's PC from their own
+  copy and cached in `Reborn/cache/`; exports of the original's models are a developer / modder tool and never
+  committed. Models made from the original's art are the modder's business, not the repo's.
+* Each package is delivered and tested on its own, warning-free, on Vulkan (the default) and OpenGL.
+* Say "Ghidra" where the original's code was looked at; nothing in V needs it so far.
+
+Order: V is independent of T and U. It touches the character loader and the two character shaders, nothing in
+the game rules. **Do V.0 - V.3 first; V.4 onwards only after the user has seen V.3's result.**
+
+## Why a skeleton has to be recovered
+
+Characters are vertex animated (docs/formats.md "VTA vertex animation"): every key frame stores the position of
+every vertex of *that* model. There are no bones in the files. A different mesh therefore cannot play them.
+
+What the data holds (measured 2026-12-12 from animation.lfm / models.lfm):
+
+| | |
+|---|---|
+| character folders with animations | 71 |
+| clips (`.vta`) | 1651 |
+| key frames in all | 31 645 (19 a clip on average) |
+| stored positions a model | 84 - 615 (the clone map's count; model vertices 300 - 850) |
+| HERO (hero_0) | 93 clips, 1784 key frames, 469 stored positions |
+
+The animations were clearly made with a skeleton and baked: a first, crude test (rigid parts only, no blending,
+Python, every 10th frame) already reproduces them closely:
+
+| model | parts | RMS error | 95 % of vertices below | worst vertex |
+|---|---|---|---|---|
+| hero_0 | 24 | 12.6 mm | 24.5 mm | 43.9 mm |
+| hero_0 | 32 | 11.1 mm | 21.7 mm | 43.6 mm |
+| gunman | 24 | 12.5 mm | 27.9 mm | 48.7 mm |
+| lawyer (long coat) | 32 | 16.4 mm | 33.6 mm | 75.8 mm |
+| civilian_female | 32 | 10.8 mm | 20.1 mm | 64.8 mm |
+
+(The men are 1.8 - 1.96 m tall.) With blended weights the usual gain is a factor 3 - 5, so the target below is
+realistic. Coats, skirts and hair are the hard parts; they get extra bones.
+
+## The idea in one paragraph
+
+From a model's clone map and all its clips, compute **bones** (one rigid transform per bone and key frame) and
+**weights** (each stored position follows up to 4 bones) so that skinning the rest pose reproduces every key
+frame. This is "smooth skinning decomposition with rigid bones" (Le & Deng, SIGGRAPH Asia 2012; read the paper,
+the method is public). A new mesh that stands in the same rest pose gets its weights **copied from the nearest
+surface of the original mesh**, so nobody has to rig or animate anything: any detailed mesh of the same figure
+in the same pose plays all 93 clips at once.
+
+## V.0 Facts to settle first (half a day, no engine code)
+
+Write the answers into this file under "Findings".
+
+1. **The rest pose**: is the `.mmo`'s pose a T / A pose or a frame of an animation? Check HERO, GUNMAN, LAWYER,
+   CIVILIAN_FEMALE with `--model-info` and a gallery shot of the bare `.mmo` (a scenario key or a quick debug
+   draw). Decomposition does not care, but V.5's modelling does (a T / A pose is what tools expect).
+2. **Clips that do not fit**: the loader already skips clips whose position count differs from the clone map
+   (`animation ... does not match`). List them for all 74 types (log of scenario 07_gallery).
+3. **What shares a skeleton**: hero_0 / hero_1 / hero_2 and the bosses have the same clips on different
+   meshes? Compare clip lists and position counts. Shared rigs would be a bonus, not a requirement.
+4. **The hand sockets** (material `socket`, two free triangles, character_library.h): confirm each follows one
+   hand rigidly (error of a single rigid transform over all frames below 1 mm).
+5. **Shadow models** (`*_shadow.mmo` + their own `.vta`, formats.md "Character shadows"): unused by Reborn's
+   Modern look (the men cast into the shadow map / are ray traced). Confirm Classic does not need them for a
+   replaced model either, or note what it needs.
+
+## V.1 The decomposition (`src/formats/skin_decomposition.{h,cpp}`, no engine dependencies)
+
+```cpp
+struct SkinBone   { int parent = -1; float restPosition[3]; };               // joint, model space
+struct SkinPose   { float rotation[4]; float translation[3]; };              // of one bone in one key frame
+struct RecoveredSkin {
+    std::vector<SkinBone> bones;
+    std::vector<uint8_t>  boneIndex;      // stored positions x 4
+    std::vector<float>    boneWeight;     // stored positions x 4, sum 1
+    std::vector<SkinPose> poses;          // key frames x bones (in the order the clips were given)
+    float rmsError = 0, maxError = 0;     // metres, over every position and key frame
+};
+bool DecomposeSkin(const float* rest, size_t positions, const std::vector<const float*>& keyFrames,
+                   const SkinOptions& options, RecoveredSkin& out);
+```
+
+Input: the **stored** positions (the clone map's, not the model's vertices) of the rest pose and of every key
+frame of every clip of the type. Steps:
+
+1. **Start**: k-means over the positions' paths (each position's coordinates through a sample of ~200 frames,
+   relative to the rest pose) into `options.bones` clusters (start 24); fit a rigid transform per cluster and
+   frame (Kabsch with the SVD of a 3 x 3 matrix; write a small Jacobi SVD, no library).
+2. **Alternate** up to 20 rounds or until the error drops less than 1 % a round:
+   * weights: per position a non-negative least squares over its 4 best bones, weights sum to 1;
+   * bones: per bone and frame the weighted rigid fit of the residual (the paper's section 4.2);
+   * a bone with fewer than 4 positions is moved to the region with the largest error.
+3. **More bones where needed**: while the RMS error is above `options.targetRms` (default 4 mm) and there are
+   fewer than `options.maxBones` (48): split the bone with the largest summed error, run step 2 again.
+4. **Hierarchy** (needed for the export and for sane editing, not for playback): bones are neighbours when
+   positions share weight between them; build the minimum spanning tree over "how rigidly the joint holds"
+   (for two bones the point that moves least differently under both through all frames - a 3 x 3 linear least
+   squares - and its residual), root = the bone containing the model's centre at hip height. The joint point is
+   the child's `restPosition`.
+5. The sockets' positions are forced onto a single bone each (weight 1) so weapons do not wobble.
+
+Must be deterministic (fixed seeds) and fast: HERO (469 x 1784 frames) in under 3 s in a Release build;
+frames can be subsampled for steps 1 - 3 (every 4th) and all frames solved once at the end.
+
+**Accept** (`--skeleton-test [TYPE]`, a new command line test next to `--lua-test`; prints a table for one or
+all types, needs no window): every type RMS <= 5 mm and worst vertex <= 30 mm; the ten types with the worst
+error are listed in "Findings" with what part of them it is (coat tail, hair ...).
+
+## V.2 The cache and the skinned path on the CPU (still the original mesh)
+
+* `game/characters/character_skin.{h,cpp}`: `const RecoveredSkin* CharacterType::Skin()` computes on first
+  use and stores `Reborn/cache/skins/<type>.skin` (a version number, a hash of the `.mmo`, `.mmc` and every
+  clip's size and first bytes; a stale or broken file is rebuilt). Nothing is computed for types that do not
+  need it (V.3's test, V.4's replaced models).
+* A test mode that proves the whole chain without new art: `[Gallery] Skinned = 1` (gallery_mode.cpp) draws
+  each type twice side by side - the original vertex animation and the **same mesh driven by the recovered
+  skin**, baked into ordinary morph frames by the loader (so the renderer is untouched in this package).
+* **Accept**: scenario `scenarios/15_skin_test.ini` (gallery, HERO, GUNMAN, LAWYER, CIVILIAN_FEMALE, BOUNCER,
+  walk / run / a shooting clip / die); captures with `--shot-from 2 --shot-every 0.0334` show no visible
+  difference between the pairs at the play camera and none worth naming in the close-up; weapons sit in the
+  hands as before.
+
+## V.3 Export for modellers (`--export-character TYPE out.glb`)
+
+A glTF 2.0 binary written by a small writer of our own (`src/app/tools/character_export.cpp`; JSON + one
+buffer, no library): the original mesh in its rest pose with its texture **referenced by name, not embedded
+unless `--embed-textures`**, the skeleton (joints named `bone_00` ... and `hand_r` / `hand_l` for the socket
+bones), the weights, and every clip as a glTF animation named after its character.ini state. Plus
+`out_front.png` / `out_side.png`: the rest pose rendered from the front and the side (the input pictures for
+V.5).
+
+* **Accept**: the file opens in Blender 4.x (File - Import - glTF) with the armature, and the clips play there
+  looking like the game. This is the point where the user looks at the result and decides on V.4 - V.6.
+
+## V.4 Replaced models in the game
+
+**The mod's files** (docs/modding.md gets a section):
+
+```
+Reborn/mods/<Mod>/characters/<TYPE>/
+    model.glb            the new mesh in the original's rest pose; with or without a skin
+    character.ini        optional: [Model] Scale, TextureVariants = 4, PoorVariants = 2, Sockets = keep
+    skin_00.png ...      one albedo per clothing variant (as NumTextures / NumPoorTextures of the original:
+                         skin_NN.png, skin_poor_NN.png); optional normal_NN.png, later
+```
+
+* **Reading glTF**: `cgltf` (one header, MIT) into `src/third_party/cgltf/`, its licence into `src/licenses/`
+  and the README's list. Only meshes, skins and materials' base colour texture names are read.
+* **Weights**: a `model.glb` that carries joints named as V.3 exported them is used as it is. One without a
+  skin gets its weights **from the original**: for each new vertex the closest point on the original rest mesh
+  (a triangle and barycentric coordinates; brute force is fine, done once and cached), weights = the corners'
+  weights blended, the 4 largest kept and normalised. Vertices farther than 5 cm from the original's surface
+  are logged (a count and the worst) so the modder sees a pose that does not match.
+* **Sockets**: the original's socket triangles are kept and skinned on the CPU (6 vertices), so
+  `CharacterType::HandTransform` works unchanged.
+* **Animation data**: per type one buffer `key frames x bones x 12 floats` (3 x 4 matrices, bone-to-model times
+  the inverse rest matrix); `CharacterAnimation` gets the same `firstFrame / keyTimes` as today. The two key
+  frames around a moment are blended per bone on the GPU (a matrix lerp is enough between neighbouring key
+  frames 1/25 s apart; renormalise the normal).
+* **Renderer** (the only package that touches it; coordinate with whoever works there): `MorphMesh` gets
+  `skinned`, a buffer of `{position, normal, uv, 4 indices, 4 weights}` and the bone buffer as a texel buffer
+  (as `frameTexture` today). New vertex shaders `character_skinned.vert`, `crowd_skinned.vert` and their
+  shadow / point-shadow twins next to the existing ones (`src/render/shaders/world`, `.../shadow`), sharing
+  the fragment shaders. Same instancing as the crowd path (per man: bone frame A, B, lerp, the crossfade
+  pair). Motion vectors: the previous frame's pose the same way as `mPrevCharacters` does for morphs. Ray
+  tracing (`mRayManGeometry`, renderer_vk.cpp): the skinned positions written per man as today's morphed ones,
+  or by a compute pass; whichever the existing morph path does, do the same.
+* **Level of detail**: a replaced model above ~8000 triangles is drawn as the original (smoothed) mesh when
+  it covers fewer than ~120 pixels in height; the switch is per man and uses the same animation times. The
+  crowded-city scenario (14) must not get slower by more than 10 % with one replaced type everywhere.
+* **Portraits** (`PortraitDraw`) and the Classic look draw replaced models too.
+* **Accept**: a stand-in replacement made *without any art*: the original HERO mesh subdivided twice (the
+  code of character_smooth.h run offline through V.3's export, or Blender's subdivision modifier) dropped in
+  as `model.glb` **without a skin**, texture = the original's. It must look like the smoothed HERO in every
+  clip, hold weapons right, cast shadows, show in the portrait, work in ray tracing and on OpenGL; setting
+  "Character models" switches between both without restart of the level's logic (types reload).
+
+## V.5 Making the models (a guide and one real example, the user's decision how far)
+
+`docs/character_models.md`, a how-to for modders, with both roads:
+
+* **By hand / artist**: import V.3's `.glb` into Blender, model over it, weights by Data Transfer from the
+  original (or none at all - V.4 copies them), export `.glb`.
+* **Generated**: V.3's front / side pictures (optionally redrawn at high resolution first) into an
+  image-to-3D tool; the result scaled and posed onto the original in Blender (it must overlap the original's
+  rest pose: that is the one manual step), decimated to 5 - 15 k triangles, exported without a skin. Tools
+  and their licences are the modder's choice; the guide names none as required.
+* One example made and judged with the user: HERO. Shown close up and at the play camera next to the
+  original, in the walk, a shooting clip and the death. **The user decides after this example** whether the
+  remaining ~70 figures are worth doing, by whom, and in what order (suggested: the four bosses and the
+  hero's family, then the gang's men, then townsfolk; townsfolk share few meshes, so each is its own job).
+
+## V.6 Later, only if V.5 convinces
+
+* Normal and roughness maps for replaced models (lit.frag has no per-character normal map yet).
+* Blending between clips on bones instead of the crossfade of positions; looking at a target with the head
+  bone; ragdoll-like deaths. None of these is needed for the goal of V.
+
+## Risks and how they are handled
+
+| Risk | Handling |
+|---|---|
+| Loose parts (coat tails, skirts, hair, the briefcase) do not fit rigid bones | extra bones where the error is (V.1 step 3); the acceptance numbers are per type, and a type that fails stays on its original model |
+| The rest pose is an awkward pose for modelling | V.0 item 1; if so, V.3 also exports a chosen clip frame as "model pose" and V.4 accepts models in that pose (weights are copied in that pose instead) |
+| Weight copying smears near armpits / between the legs | nearest point is searched only among triangles whose normal faces the new vertex's normal within 90 degrees; V.4's log shows outliers |
+| Memory | bones are tiny (HERO: 1784 frames x 32 bones x 48 bytes = 2.7 MB, against 60 MB of smoothed morph frames); a detailed mesh is stored once |
+| The renderer is being worked on by someone else | V.0 - V.3 touch no renderer file; V.4's renderer part is agreed with that session first |
+
+## Findings
+
+(V.0's answers and V.1's error table go here.)
