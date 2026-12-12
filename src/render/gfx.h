@@ -52,6 +52,8 @@ void SetBlendFunc(bool additive, bool keepAlpha);
 void EnableBlend(bool on);
 void EnableDepthTest(bool on);
 void DepthMask(bool write);
+/// Pushes depth away by factor x the slope + units x the depth's resolution (glPolygonOffset) while on.
+void PolygonOffset(bool on, float factor, float units);
 
 }  // namespace gfx
 }  // namespace reborn

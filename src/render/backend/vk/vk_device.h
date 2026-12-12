@@ -72,7 +72,22 @@ public:
     void BeginScenePass(const float clearColor[4]);
     void EndScenePass();
     /// The depth format of the pass being recorded (VK_FORMAT_UNDEFINED outside the scene pass).
-    VkFormat PassDepthFormat() const { return mScenePass ? DepthFormat() : VK_FORMAT_UNDEFINED; }
+    VkFormat PassDepthFormat() const { return mScenePass || mDepthPass ? DepthFormat() : VK_FORMAT_UNDEFINED; }
+    /// The colour format of the pass being recorded (VK_FORMAT_UNDEFINED in a depth pass: no colour).
+    VkFormat PassColorFormat() const { return mDepthPass ? VK_FORMAT_UNDEFINED : FrameFormat(); }
+
+    // ---- depth targets (the sun's shadow map): texture ids, read with a compare sampler as sampler2DShadow
+    uint32_t CreateDepthTarget(int width, int height);
+    bool IsDepthTarget(uint32_t id) const {
+        auto it = mTextures.find(id);
+        return it != mTextures.end() && it->second.depth;
+    }
+    /// Draws into the target, depth only, y up with rows as OpenGL's textures (row 0 = the bottom of the picture):
+    /// cleared to 1 or, with copyFrom, starting from that target's depth (copyFrom = target: what it holds). Ends
+    /// the frame's pass until EndDepthPass.
+    void BeginDepthPass(uint32_t target, uint32_t copyFrom = 0);
+    /// Back to the frame (drawn on where it was); the target can now be read.
+    void EndDepthPass();
     /// Counts the passes begun: what a command buffer had bound is not assumed past a new one.
     uint64_t PassSerial() const { return mPassSerial; }
     /// Counts the frames begun: per-frame memory from an older one is not reused.
@@ -129,6 +144,8 @@ private:
         VkDeviceMemory memory = VK_NULL_HANDLE;
         VkImageView view = VK_NULL_HANDLE;
         int width = 0, height = 0;
+        bool depth = false;                                // a depth target (CreateDepthTarget)
+        VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;   // a depth target's, as last recorded
     };
     struct HostBuffer {
         VkBuffer buffer = VK_NULL_HANDLE;
@@ -199,6 +216,10 @@ private:
 
     Image mTarget, mDepth;
     bool mScenePass = false, mDepthCleared = false, mColorClearPending = false;
+    bool mDepthPass = false;
+    uint32_t mDepthTarget = 0;
+    VkSampler CompareSampler();
+    void DepthLayout(Image& image, VkImageLayout to);
     float mClearColor[4] = {0.f, 0.f, 0.f, 1.f};
     uint64_t mPassSerial = 0, mFrameSerial = 0;
     Image mShadowDummy;

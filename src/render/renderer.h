@@ -278,6 +278,7 @@ public:
 private:
     /// Draw on Vulkan (renderer_vk.cpp).
     void DrawVulkan(const RtsCamera& camera, int width, int height, const RenderSettings& settings, const Lighting& light);
+    void RenderShadowMapVulkan(const Mat4& shadowViewProj, bool night);
     int mPointShadowsDrawn = 0;
     std::vector<ModernLight> mRoomLights;   // a grid of lamps under each room's ceiling (MakeRoomLights)
     struct RoomBox {

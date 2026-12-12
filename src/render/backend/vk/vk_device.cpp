@@ -614,6 +614,7 @@ void Device::SetSampling(uint32_t id, const Sampling& sampling) {
 }
 
 VkSampler Device::TextureSampler(uint32_t id) {
+    if (auto target = mTextures.find(id); target != mTextures.end() && target->second.depth) return CompareSampler();
     auto it = mSamplingOf.find(id);
     if (it == mSamplingOf.end()) return mSampler;   // the 2D layer's pictures: linear, clamped
     const Sampling& s = it->second;
@@ -821,6 +822,13 @@ void Device::ShadowDummy(VkImageView& view, VkSampler& sampler) {
         ImageBarrier(cmd, mShadowDummy.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                      VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                      VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+    }
+    view = mShadowDummy.view;
+    sampler = CompareSampler();
+}
+
+VkSampler Device::CompareSampler() {
+    if (!mShadowSampler) {   // as OpenGL's GL_COMPARE_REF_TO_TEXTURE / GL_LEQUAL, linear: four taps compared
         VkSamplerCreateInfo info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
         info.magFilter = info.minFilter = VK_FILTER_LINEAR;
         info.addressModeU = info.addressModeV = info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
@@ -828,8 +836,110 @@ void Device::ShadowDummy(VkImageView& view, VkSampler& sampler) {
         info.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
         vkCreateSampler(mDevice, &info, nullptr, &mShadowSampler);
     }
-    view = mShadowDummy.view;
-    sampler = mShadowSampler;
+    return mShadowSampler;
+}
+
+uint32_t Device::CreateDepthTarget(int width, int height) {
+    if (!mDevice) return 0;
+    Image image = MakeDepthImage(width, height, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                                                    VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    if (!image.image) return 0;
+    image.depth = true;
+    const uint32_t id = mNextTexture++;
+    mTextures[id] = image;
+    return id;
+}
+
+void Device::DepthLayout(Image& image, VkImageLayout to) {
+    if (image.layout == to) return;
+    auto use = [](VkImageLayout layout, VkPipelineStageFlags2& stage, VkAccessFlags2& access) {
+        switch (layout) {
+        case VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL:
+            stage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+            access = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            break;
+        case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
+            stage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+            access = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+            break;
+        case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
+            stage = VK_PIPELINE_STAGE_2_COPY_BIT;
+            access = VK_ACCESS_2_TRANSFER_READ_BIT;
+            break;
+        case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
+            stage = VK_PIPELINE_STAGE_2_COPY_BIT;
+            access = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+            break;
+        default:
+            stage = VK_PIPELINE_STAGE_2_NONE;
+            access = 0;
+        }
+    };
+    VkPipelineStageFlags2 srcStage, dstStage;
+    VkAccessFlags2 srcAccess, dstAccess;
+    use(image.layout, srcStage, srcAccess);
+    use(to, dstStage, dstAccess);
+    ImageBarrier(Commands(), image.image, image.layout, to, srcStage, srcAccess, dstStage, dstAccess,
+                 VK_IMAGE_ASPECT_DEPTH_BIT);
+    image.layout = to;
+}
+
+void Device::BeginDepthPass(uint32_t target, uint32_t copyFrom) {
+    auto it = mTextures.find(target);
+    if (!mDevice || !mSlots[mSlot].recordingCommands || it == mTextures.end() || !it->second.depth || mDepthPass) return;
+    EndRendering();
+    Image& image = it->second;
+    auto from = mTextures.find(copyFrom);
+    // copyFrom == target: go on drawing into what it holds
+    const bool keep = copyFrom == target && image.layout != VK_IMAGE_LAYOUT_UNDEFINED;
+    const bool copy = !keep && copyFrom && from != mTextures.end() && from->second.depth &&
+                      from->second.layout != VK_IMAGE_LAYOUT_UNDEFINED;
+    if (copy) {
+        DepthLayout(from->second, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        image.layout = VK_IMAGE_LAYOUT_UNDEFINED;   // all of it is overwritten
+        DepthLayout(image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        VkImageCopy region{};
+        region.srcSubresource = region.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+        region.extent = {(uint32_t)std::min(image.width, from->second.width),
+                         (uint32_t)std::min(image.height, from->second.height), 1};
+        vkCmdCopyImage(Commands(), from->second.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image.image,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        DepthLayout(from->second, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    } else if (!keep) {
+        image.layout = VK_IMAGE_LAYOUT_UNDEFINED;   // cleared below
+    }
+    DepthLayout(image, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+    VkRenderingAttachmentInfo depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    depth.imageView = image.view;
+    depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+    depth.loadOp = copy || keep ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
+    depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    depth.clearValue.depthStencil = {1.f, 0};
+    VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
+    info.renderArea = {{0, 0}, {(uint32_t)image.width, (uint32_t)image.height}};
+    info.layerCount = 1;
+    info.pDepthAttachment = &depth;
+    VkCommandBuffer cmd = Commands();
+    vkCmdBeginRendering(cmd, &info);
+    ++mPassSerial;
+    // not flipped: NDC y -1 lands in row 0, which a texture read finds at v = 0 - as OpenGL's render to texture
+    VkViewport viewport{0.f, 0.f, (float)image.width, (float)image.height, 0.f, 1.f};
+    vkCmdSetViewport(cmd, 0, 1, &viewport);
+    VkRect2D scissor{{0, 0}, {(uint32_t)image.width, (uint32_t)image.height}};
+    vkCmdSetScissor(cmd, 0, 1, &scissor);
+    mRendering = true;
+    mDepthPass = true;
+    mDepthTarget = target;
+}
+
+void Device::EndDepthPass() {
+    if (!mDepthPass) return;
+    EndRendering();
+    mDepthPass = false;
+    auto it = mTextures.find(mDepthTarget);
+    if (it != mTextures.end()) DepthLayout(it->second, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    mDepthTarget = 0;
+    BeginRendering(false);
 }
 
 void Device::BeginCommands() {
@@ -950,7 +1060,7 @@ void Device::BeginFrame(int width, int height) {
     }
     BeginCommands();
     ++mFrameSerial;
-    mScenePass = false;
+    mScenePass = mDepthPass = false;
     ImageBarrier(Commands(), mTarget.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                  VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT);

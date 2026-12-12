@@ -124,6 +124,19 @@ void EnableDepthTest(bool on) {
     else glDisable(GL_DEPTH_TEST);
 }
 
+void PolygonOffset(bool on, float factor, float units) {
+    if (Vulkan()) {
+        vk::GetDraws().PolygonOffset(on, factor, units);
+        return;
+    }
+    if (on) {
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(factor, units);
+    } else {
+        glDisable(GL_POLYGON_OFFSET_FILL);
+    }
+}
+
 void DepthMask(bool write) {
     if (Vulkan()) vk::GetDraws().DepthMask(write);
     else glDepthMask(write ? GL_TRUE : GL_FALSE);

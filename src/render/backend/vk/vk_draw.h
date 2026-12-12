@@ -50,6 +50,12 @@ public:
     void EnableBlend(bool on) { mState.blend = on; }
     void EnableDepthTest(bool on) { mState.depthTest = on; }
     void DepthMask(bool write) { mState.depthWrite = write; }
+    /// glPolygonOffset(factor, units) while on (the shadow maps).
+    void PolygonOffset(bool on, float factor, float units) {
+        mState.depthBias = on;
+        mState.biasSlope = factor;
+        mState.biasConstant = units;
+    }
     void DrawIndexed(uint32_t indexCount, uint32_t firstIndex, uint32_t instances = 1);
 
     /// A new frame or pass: nothing of the last one's command buffer is assumed bound.
@@ -63,6 +69,8 @@ private:
     struct State {
         bool blend = false, additive = false, keepAlpha = false;
         bool depthTest = false, depthWrite = true;
+        bool depthBias = false;
+        float biasSlope = 0.f, biasConstant = 0.f;
     };
     VkPipeline Pipeline(Program& program);
 

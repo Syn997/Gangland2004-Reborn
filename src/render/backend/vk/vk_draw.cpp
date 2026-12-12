@@ -107,7 +107,7 @@ VkPipeline Draws::Pipeline(Program& program) {
     Device& device = GetDevice();
     const VkFormat depthFormat = device.PassDepthFormat();
     const bool depth = depthFormat != VK_FORMAT_UNDEFINED;
-    // the key: the program, the state and the pass's formats (one vertex layout so far: the models')
+    // the key: the program, the state, the vertex layout and the pass's formats
     std::string key = program.Name();
     key += '|';
     key += char('0' + mState.blend);
@@ -117,6 +117,9 @@ VkPipeline Draws::Pipeline(Program& program) {
     key += char('0' + (depth && mState.depthTest && mState.depthWrite));
     key += char('0' + depth);
     key += char('0' + (int)mLayout);
+    const VkFormat colorFormat = device.PassColorFormat();
+    key += char('0' + (colorFormat != VK_FORMAT_UNDEFINED));
+    if (mState.depthBias) key += "b" + std::to_string(mState.biasSlope) + "," + std::to_string(mState.biasConstant);
     key += '|';
     key += std::to_string((uintptr_t)&program);
     auto found = mPipelines.find(key);
@@ -170,6 +173,9 @@ VkPipeline Draws::Pipeline(Program& program) {
     raster.cullMode = VK_CULL_MODE_NONE;   // as the renderer's OpenGL state: the original data mixes winding orders
     raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     raster.lineWidth = 1.f;
+    raster.depthBiasEnable = mState.depthBias;
+    raster.depthBiasSlopeFactor = mState.biasSlope;
+    raster.depthBiasConstantFactor = mState.biasConstant;
     VkPipelineMultisampleStateCreateInfo multisample{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
     multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
     VkPipelineDepthStencilStateCreateInfo depthState{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
@@ -186,15 +192,14 @@ VkPipeline Draws::Pipeline(Program& program) {
     blend.alphaBlendOp = VK_BLEND_OP_ADD;
     blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     VkPipelineColorBlendStateCreateInfo blending{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-    blending.attachmentCount = 1;
+    blending.attachmentCount = colorFormat != VK_FORMAT_UNDEFINED ? 1 : 0;
     blending.pAttachments = &blend;
     const VkDynamicState dynamicStates[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
     dynamic.dynamicStateCount = 2;
     dynamic.pDynamicStates = dynamicStates;
-    const VkFormat colorFormat = device.FrameFormat();
     VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
-    rendering.colorAttachmentCount = 1;
+    rendering.colorAttachmentCount = colorFormat != VK_FORMAT_UNDEFINED ? 1 : 0;
     rendering.pColorAttachmentFormats = &colorFormat;
     rendering.depthAttachmentFormat = depthFormat;
     VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
@@ -265,7 +270,13 @@ void Draws::DrawIndexed(uint32_t indexCount, uint32_t firstIndex, uint32_t insta
             image.imageView = device.TextureView(texture);   // none: black, as OpenGL's texture 0
             image.sampler = device.TextureSampler(texture);
         } else if (slot.glType == kGlSampler2DShadow) {
-            device.ShadowDummy(image.imageView, image.sampler);   // shadows come in step b6
+            const uint32_t texture = slot.unit >= 0 && slot.unit < kUnits ? mUnits[slot.unit] : 0;
+            if (device.IsDepthTarget(texture)) {   // the sun's map
+                image.imageView = device.TextureView(texture);
+                image.sampler = device.TextureSampler(texture);
+            } else {   // none bound: everything lit, as an empty map
+                device.ShadowDummy(image.imageView, image.sampler);
+            }
         } else if (slot.type == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER) {
             const uint32_t buffer = slot.unit >= 0 && slot.unit < kUnits ? mTexelUnits[slot.unit] : 0;
             texelViews[i] = device.BufferView(buffer);
