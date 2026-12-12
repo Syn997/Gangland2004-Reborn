@@ -18,11 +18,15 @@ release puts this folder next to `GanglandReborn.exe`).
 | stb_image, stb_vorbis, stb_truetype, stb_dxt, stb_image_write | 2.x / 1.x / 1.28 / 1.13 / 1.19 | pictures, OGG music and sounds, sharp text from the system's fonts, the HD texture tool | MIT or public domain (Unlicense), either | `stb.txt` |
 | glslang | 16.7.0 | turning the GLSL shaders into SPIR-V for Vulkan | BSD-3-Clause, BSD-2-Clause, MIT, Apache-2.0 and GPL-3.0 with the Bison exception (per file, listed in its notice) | `glslang.txt` |
 | AMD FidelityFX Super Resolution 1.0 | 1.0 | upscaling in the Modern look (a GLSL port in `src/render/shaders/post/fsr_*.frag`) | MIT | `fsr1.txt` |
+| AMD FidelityFX SDK (FSR 3.1) | 1.1.4 | FSR 3 on Vulkan: `amd_fidelityfx_vk.dll`, built from its source (`tools/build_fsr3.ps1`), next to the exe; its API headers in `src/third_party/ffx_api/` | MIT | `fidelityfx-sdk.txt` |
 
 Reborn's changes to Lua 5.0 are listed in `src/third_party/lua-5.0/REBORN_PATCHES.md`. SDL2 was trimmed (no tests,
 docs or IDE projects) and is otherwise unchanged.
 
 **Not part of Reborn, not shipped:**
+
+* **Intel XeSS** (`libxess.dll`) and **NVIDIA DLSS** (`nvngx_dlss.dll`, Streamline's `sl.*.dll`): closed libraries
+  of the GPU makers. Reborn uses them when the player puts them next to `GanglandReborn.exe`, and never ships them.
 
 * **Real-ESRGAN** (`realesrgan-ncnn-vulkan`, BSD-3-Clause, by Xintao Wang). `UpscaleTextures.bat` downloads it from
   its official GitHub release onto the player's PC when the player asks for HD textures. Reborn only starts it.

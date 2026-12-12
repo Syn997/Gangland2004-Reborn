@@ -292,6 +292,7 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     // milestone S.2: the modern looks smooth their edges over time instead of with 4x multisampling (when it can)
     mTemporalThisFrame = mModernThisFrame && settings.temporal && mPost->CanTemporal();
     const int sceneSamples = mTemporalThisFrame ? 1 : settings.smoothEdges ? PostProcess::kSamples : 1;
+    if (mRemasterThisFrame) mPost->SetUpscaler((upscale::Kind)settings.upscaler);   // milestone S.4
     if (mRemasterThisFrame && !mPost->Begin(width, height, sceneSamples, outWidth, outHeight, mTemporalThisFrame)) {
         mRemasterThisFrame = false;
         width = outWidth;
@@ -349,7 +350,8 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     if (mTemporalThisFrame) {
         // milestone S.2: this frame's sub-pixel offset, Halton 2 / 3 (8 positions spread evenly over the pixel), added
         // to clip x / y in proportion to w - the whole picture moves by it, depth is unchanged
-        mJitterIndex = mJitterIndex % 8 + 1;
+        // (milestone S.4: as many positions as the upscaler wants at this ratio)
+        mJitterIndex = mJitterIndex % (uint32_t)mPost->JitterPhases(width, outWidth) + 1;
         auto halton = [](uint32_t i, uint32_t base) {
             float f = 1.f, r = 0.f;
             for (; i > 0; i /= base) {
@@ -364,6 +366,7 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
             projection.m[column * 4 + 0] += dx * projection.m[column * 4 + 3];
             projection.m[column * 4 + 1] += dy * projection.m[column * 4 + 3];
         }
+        mPost->SetJitter(dx * (float)width * 0.5f, dy * (float)height * 0.5f);   // in pixels, rows as the NDC's y
     }
     const Mat4 viewProj = projection * camera.View();
     const Mat4 deviceViewProj = vulkan ? VulkanDepth(viewProj) : viewProj;   // what the shaders project with

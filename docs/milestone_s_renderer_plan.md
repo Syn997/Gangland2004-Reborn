@@ -9,8 +9,58 @@ pixel-identical).
 | S.1 | The code sorted for it: subfolders per topic, shaders as GLSL files, only `render/` talks to the graphics API (`render/gpu.h`, `render/ui_batch.h`), the renderer split into its passes (`render/passes/`) | done 2026-12-11 |
 | S.2 | Motion vectors and temporal anti-aliasing on OpenGL | done 2026-12-11 |
 | S.3 | A Vulkan backend for Modern, next to the OpenGL one (the same GLSL, compiled to SPIR-V) | S.3a (device, frames, menus) and S.3b (the world, both looks) done 2026-12-12 |
-| S.4 | DLSS, FSR and XeSS on Vulkan (they need what S.2 made: jitter, velocity, depth) | |
+| S.4 | DLSS, FSR and XeSS on Vulkan (they need what S.2 made: jitter, velocity, depth) | S.4a (FSR 3.1) done 2026-12-12; S.4b XeSS and S.4c DLSS next |
 | S.5 | Ray-traced shadows, then reflections, then global illumination | |
+
+## S.4 - the GPU makers' upscalers on Vulkan
+
+**The plan.** One small interface (`render/upscale/upscaler.h`) and one class per upscaler. It takes the place of
+Reborn's TAA / EASU / RCAS: the composite (tone mapped), the depth and the velocity at the scene's size go in, the
+smoothed picture at the window's size comes out and is copied onto the frame. Each one's library is loaded at run time
+from the exe's folder; without it the choice is not offered, and if it fails Reborn's TAA does the frame.
+
+| Step | What | Library | Status |
+|---|---|---|---|
+| S.4a | AMD FSR 3.1 | `amd_fidelityfx_vk.dll`, built from the MIT source of the FidelityFX SDK 1.1.4 (`tools/build_fsr3.ps1`); shipped with the release | done 2026-12-12 |
+| S.4b | Intel XeSS | `libxess.dll` (Intel's, binary only; headers MIT): used when the player puts it next to the exe, never shipped | |
+| S.4c | NVIDIA DLSS through Streamline | the `sl.*` DLLs and `nvngx_dlss.dll` (NVIDIA's, binary only; Streamline's headers MIT): the same | |
+
+Reborn is GPL-3.0: it ships only what is built from open source. XeSS and DLSS come as closed DLLs, so Reborn can use
+them when they are there but does not carry them.
+
+**S.4a - FSR 3.1.** `render/upscale/fsr3_upscaler.cpp` loads the DLL with `SDL_LoadObject` and takes the FidelityFX
+API's five functions (`ffxCreateContext` ...). The context is made on Reborn's device for the scene and window sizes
+(again when either changes, after `vkDeviceWaitIdle`). Each frame `Device::BeginExternal` ends the pass that runs and
+hands over the frame's command buffer; the inputs are moved to `SHADER_READ_ONLY`, the output (RGBA16F with the
+storage bit) to `GENERAL`, which is what FidelityFX is told they are in and leaves them in.
+* Jitter: the camera's offset in pixels, `(halton2 - 0.5, halton3 - 0.5)`, with as many positions as FSR asks for at
+  the ratio (`ffxQueryDescUpscaleGetJitterPhaseCount`: 8 at 100 %, 18 at 67 %). The device's targets keep OpenGL's
+  rows (row 0 at the bottom), which FSR reads as rows going down; jitter and motion are both in those rows, so neither
+  is flipped.
+* Motion: Reborn's velocity is (now - then) in UV; FSR wants (then - now) in pixels: `motionVectorScale = -size`.
+* Depth: 0 near, 1 far, finite. Near, far and the vertical field of view are read back from the projection.
+* Colour: the composite after the tone curve (`FFX_UPSCALE_ENABLE_NON_LINEAR_COLORSPACE`); FSR's own RCAS at 0.6,
+  as crisp as Reborn's TAA + RCAS.
+* FidelityFX asks for `vkGetBufferMemoryRequirements2KHR`; the device is Vulkan 1.3 and has it in its core as
+  `vkGetBufferMemoryRequirements2`, the extension is not switched on. The procedure lookup Reborn hands over falls
+  back to the core name for `...KHR` names.
+* The device switches on what FidelityFX's shaders assume when the card has it (16-bit types, subgroup size control,
+  storage images without format).
+
+**Settings.** *Settings → Graphics → Smooth edges* now cycles Temporal, FSR 3 (Vulkan, when the DLL is there),
+Multisample; `SmoothEdges = fsr3` in settings.ini, `--aa fsr3` for a run. The render scale works with it as with FSR 1.
+
+**Tested** (RTX 5080, Vulkan; the automated runs draw 30 frames before the shot with `--shot-every`, so the history
+fills - with only the last two frames drawn, as the plain `--seconds` run does, no temporal method can show detail):
+* Little Italy by day, 67 %: about as sharp as TAA + EASU + RCAS. Gliding at 6 m/s: clean; with the motion's sign
+  flipped it smears (so the sign is right); with each jitter sign flipped the still picture gets softer.
+* 100 % (FSR 3 as anti-aliasing only), the night with rain and the film look at 1440p, the restaurant shootout at
+  67 % in 1440p (tracers, smoke, muzzle flashes): no artefacts.
+* Without the DLL or on OpenGL the choice is not offered; a settings.ini asking for it falls back to Reborn's TAA.
+* OpenGL pixel-identical to the build before (day classic, day modern TAA, night film MSAA rain, settings).
+* The regression run: Lua 167 / 0, missions 1, 2_1, 3_3, the first T-gun job to its end, mission 7.
+* `tools/build_fsr3.ps1` from a clean checkout (VS 2026 here; the release runs it with VS 2022). The SDK's shader
+  compiler writes about 150 characters deep, so its work folder must be short (`build\ffx` in the repository).
 
 ## S.3b - Vulkan: the city (plan)
 

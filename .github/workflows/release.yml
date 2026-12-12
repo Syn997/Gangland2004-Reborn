@@ -1,6 +1,6 @@
 # Builds the Windows release and publishes it on GitHub when a version tag is pushed:
 #     git tag v0.4.0 && git push origin v0.4.0
-# The zip holds a "Reborn" folder (exe, scenarios, mods, licenses, UpscaleTextures.bat, README.txt); its SHA-256 is
+# The zip holds a "Reborn" folder (exe, amd_fidelityfx_vk.dll, scenarios, mods, licenses, UpscaleTextures.bat, README.txt); its SHA-256 is
 # listed on the release. "Run workflow" by hand builds the same zip as a download of the run, without a release.
 name: Release
 
@@ -34,6 +34,8 @@ jobs:
           $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "dev-$($env:GITHUB_SHA.Substring(0,7))" }
           cmake --install build/ninja-release --prefix stage/Reborn
           Copy-Item dist/UpscaleTextures.bat, dist/README.txt stage/Reborn/
+          # milestone S.4: AMD FSR 3.1 for Vulkan, built from the MIT source of the FidelityFX SDK
+          ./tools/build_fsr3.ps1 -Out stage/Reborn
           $zip = "GanglandReborn-$version-win64.zip"
           Compress-Archive -Path stage/Reborn -DestinationPath $zip
           $exeHash = (Get-FileHash stage/Reborn/GanglandReborn.exe -Algorithm SHA256).Hash

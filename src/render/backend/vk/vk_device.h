@@ -74,7 +74,9 @@ public:
 
     // ---- render targets (vk_targets.cpp): texture ids drawn into by a target pass, then read like textures. A
     // target pass draws y up with rows as OpenGL's render to texture (row 0 = the bottom of the picture).
-    uint32_t CreateColorTarget(int width, int height, VkFormat format, int samples = 1, bool nearest = false);
+    /// storage: also written by compute shaders (an upscaler's output, milestone S.4).
+    uint32_t CreateColorTarget(int width, int height, VkFormat format, int samples = 1, bool nearest = false,
+                               bool storage = false);
     /// compare: read as sampler2DShadow (the shadow maps); else as the depth itself, nearest (the rain map's heights).
     uint32_t CreateDepthTarget(int width, int height, bool compare = true, int samples = 1);
     /// `cubes` depth cubes read as samplerCubeArrayShadow; drawn one face (layer cube * 6 + face) at a time.
@@ -162,6 +164,26 @@ public:
     uint32_t MaxTexelBufferElements() const { return mProperties.limits.maxTexelBufferElements; }
 
     VkDevice Handle() const { return mDevice; }
+    VkInstance InstanceHandle() const { return mInstance; }
+    VkPhysicalDevice PhysicalHandle() const { return mPhysical; }
+    VkQueue Queue() const { return mQueue; }
+    uint32_t QueueFamily() const { return mQueueFamily; }
+
+    // ---- work others record into the frame (milestone S.4: the upscalers)
+    struct ImageInfo {
+        VkImage image = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE;
+        VkFormat format = VK_FORMAT_UNDEFINED;
+        int width = 0, height = 0;
+        VkImageUsageFlags usage = 0;
+        VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    };
+    bool GetImage(uint32_t id, ImageInfo& out) const;
+    /// The frame's command buffer outside any pass (the pass being drawn is finished).
+    VkCommandBuffer BeginExternal();
+    /// Moves a target to `layout` (waiting for what used it); SetLayout: others moved it there.
+    void TransitionTexture(uint32_t id, VkImageLayout layout);
+    void SetLayout(uint32_t id, VkImageLayout layout);
     /// The card reads DXT (BC1-3) itself (else the cache decodes them, as on OpenGL without S3TC).
     bool HasBc() const { return mHasBc; }
     /// Cube map arrays can be read (the lamps' shadows).
@@ -185,6 +207,7 @@ private:
         uint32_t layers = 1;
         std::vector<VkImageView> layerViews;               // one per layer (cube arrays: drawn a face at a time)
         VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;   // a depth target's, as last recorded
+        VkImageUsageFlags usage = 0;
     };
     struct HostBuffer {
         VkBuffer buffer = VK_NULL_HANDLE;

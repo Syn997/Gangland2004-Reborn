@@ -98,8 +98,8 @@ With your car selected, W A S D drive it yourself (if *Car driving* is set to ke
 ## Status
 
 Everything of the original is playable. The current work is **quality**: matching the original's colours and light
-frame by frame, then a modern renderer: temporal anti-aliasing and Vulkan (`--renderer vulkan`, both looks) are in; next are DLSS / FSR / XeSS
-and ray tracing.
+frame by frame, then a modern renderer: temporal anti-aliasing, Vulkan (`--renderer vulkan`, both looks) and AMD FSR 3
+on Vulkan are in; next are XeSS, DLSS and ray tracing.
 
 | Done | |
 |---|---|
@@ -112,7 +112,7 @@ and ray tracing.
 | Every chapter and challenge tested | ✔ |
 | Full HD / 4K, the Modern look, weather, HD textures | ✔ |
 | **Quality pass against the original** ([plan](docs/milestone_q_2026_reborn_plan.md)) | in progress |
-| **The next renderer**: temporal anti-aliasing ✔, then Vulkan, DLSS / FSR / XeSS, ray tracing ([plan](docs/milestone_s_renderer_plan.md)) | in progress |
+| **The next renderer**: temporal anti-aliasing ✔, Vulkan ✔, FSR 3 ✔, then XeSS / DLSS, ray tracing ([plan](docs/milestone_s_renderer_plan.md)) | in progress |
 | Setup program | planned |
 
 Every step is documented in the milestone plans in [`docs/`](docs/): what the original does, what Reborn does, and
@@ -164,5 +164,6 @@ This project contains **no** game files: no archives, executable, scripts, model
 of the original. Reborn loads them from your own installation, and you are responsible for obtaining your copy
 lawfully.
 
-Reborn uses SDL2 (zlib), Lua 5.0 (MIT), stb (MIT / public domain) and AMD FSR 1 (MIT). All license texts are in
+Reborn uses SDL2 (zlib), Lua 5.0 (MIT), stb (MIT / public domain), glslang (BSD / MIT / Apache-2.0), AMD FSR 1 and
+the AMD FidelityFX SDK (MIT). All license texts are in
 [`src/licenses/`](src/licenses/README.md) and ship with every release.

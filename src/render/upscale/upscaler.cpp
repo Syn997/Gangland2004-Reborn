@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// render/upscale/upscaler.cpp - see upscaler.h
+#include "render/upscale/upscaler.h"
+
+#include "render/gpu.h"
+
+namespace reborn::upscale {
+
+const char* Name(Kind kind) {
+    switch (kind) {
+    case Kind::Fsr3: return "FSR 3";
+    case Kind::Dlss: return "DLSS";
+    case Kind::Xess: return "XeSS";
+    default: return "TAA";
+    }
+}
+
+bool Available(Kind kind) {
+    if (gpu::ActiveApi() != gpu::Api::Vulkan) return false;
+    switch (kind) {
+    case Kind::Fsr3: return Fsr3Available();
+    default: return false;
+    }
+}
+
+std::unique_ptr<Upscaler> Create(Kind kind) {
+    if (!Available(kind)) return nullptr;
+    switch (kind) {
+    case Kind::Fsr3: return CreateFsr3();
+    default: return nullptr;
+    }
+}
+
+}  // namespace reborn::upscale

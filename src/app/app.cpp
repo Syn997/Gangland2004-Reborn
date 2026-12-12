@@ -108,7 +108,11 @@ void App::LoadSettings() {
         mSettings.modernLook = look != "classic" && look != "original";
         if (look == "cinematic" || look == "film") mSettings.filmLook = true;
     }
-    if (!mOptions.antiAliasing.empty()) mSettings.temporalAa = ToLower(mOptions.antiAliasing) != "msaa";
+    if (!mOptions.antiAliasing.empty()) {   // temporal | msaa | fsr3 | dlss | xess
+        const std::string aa = ToLower(mOptions.antiAliasing);
+        mSettings.temporalAa = aa != "msaa";
+        mSettings.upscaler = aa == "fsr3" ? 1 : aa == "dlss" ? 2 : aa == "xess" ? 3 : 0;
+    }
     if (mOptions.renderScale >= 0) mSettings.renderScale = mOptions.renderScale;
     // the language of the copy (or English); --language wins for this run
     GetLocalization().Select(mOptions.language.empty() ? mSettings.language : mOptions.language);
@@ -129,6 +133,7 @@ void App::ApplyLook() {
     mRenderSettings.modern = modern ? (mSettings.filmLook ? 2 : 1) : 0;
     mRenderSettings.smoothEdges = mRenderSettings.occlusion = mRenderSettings.glow = true;
     mRenderSettings.temporal = mSettings.temporalAa;   // milestone S.2
+    mRenderSettings.upscaler = mSettings.temporalAa ? mSettings.upscaler : 0;   // milestone S.4
     mRenderSettings.lightShadows = true;
 }
 

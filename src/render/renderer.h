@@ -88,6 +88,7 @@ struct RenderSettings {
     // milestone G.7: its effects one by one (performance on weaker cards)
     bool smoothEdges = true;         // 4x multisampling
     bool temporal = false;           // milestone S.2 (modern looks): temporal anti-aliasing instead of the multisampling
+    int upscaler = 0;                // milestone S.4 (with temporal, Vulkan): upscale::Kind - FSR 3, DLSS or XeSS
     bool occlusion = true;           // ambient occlusion
     bool glow = true;                // bloom
     // milestone G.8: the world drawn at this share of the window's size and upscaled with FSR 1 (remaster only);

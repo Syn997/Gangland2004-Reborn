@@ -36,12 +36,20 @@
 //  shaders). The camera is jittered by less than a pixel every frame (Renderer::Draw); after the composite
 //      taa         the new picture blended into the history of the earlier ones (shaders/post/taa.frag)
 //      rcas        sharpened onto the window (FSR 1's RCAS) - or EASU upscales the result first (Render scale)
+//
+//  Milestone S.4, on Vulkan: an upscaler of a GPU maker (render/upscale/upscaler.h: FSR 3, DLSS, XeSS) can take the
+//  place of taa / easu / rcas: it gets the composite, the depth and the velocity at the scene's size and writes the
+//  smoothed picture at the window's size, which is copied onto the frame. If it fails, Reborn's TAA does the frame.
 // =====================================================================================================
 #pragma once
 
 #include "core/math_types.h"
 #include "render/backend/gl/gl_api.h"
 #include "render/shader_program.h"
+#include "render/upscale/upscaler.h"
+
+#include <chrono>
+#include <memory>
 
 namespace reborn {
 
@@ -84,6 +92,14 @@ public:
 
     static constexpr int kSamples = 4;
 
+    /// Milestone S.4: the upscaler that replaces Reborn's TAA (Vulkan, temporal frames); Kind::None = Reborn's own.
+    /// Made when the kind changes; one that cannot be made leaves Reborn's TAA.
+    void SetUpscaler(upscale::Kind kind);
+    /// How many jitter positions the camera should cycle through (8 for Reborn's TAA).
+    int JitterPhases(int renderWidth, int outWidth) const;
+    /// This frame's camera offset in pixels of the scene (as Renderer::Draw moved the projection).
+    void SetJitter(float x, float y) { mJitterX = x, mJitterY = y; }
+
 private:
     void Release();
     bool MakeTargets(int width, int height);
@@ -112,6 +128,14 @@ private:
     GLuint mLowFbo = 0, mLowColor = 0;    // the composite at the scene's size (upscaled from)
     GLuint mUpFbo = 0, mUpColor = 0;      // EASU's result at the window's size (sharpened from)
     GLuint mWindowColor = 0;              // Vulkan: the last pass, copied onto the frame (as OpenGL's framebuffer 0)
+    // milestone S.4
+    upscale::Kind mUpscalerKind = upscale::Kind::None;
+    std::unique_ptr<upscale::Upscaler> mUpscaler;
+    GLuint mUpscaledColor = 0;            // its output at the window's size (a storage image)
+    bool mUpscalerReady = false;
+    float mJitterX = 0.f, mJitterY = 0.f;
+    std::chrono::steady_clock::time_point mLastFinish{};
+    bool UpscaleExternal(const Mat4& projection);
     bool mUpscaleReady = false;
     bool Upscaling() const { return mUpscaleReady && (mOutWidth != mWidth || mOutHeight != mHeight); }
     void MakeUpscaleTargets();

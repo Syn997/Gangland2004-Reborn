@@ -87,7 +87,7 @@ struct AppOptions {
     bool vkShaderTest = false;  // --vk-shader-test: every shader compiled to SPIR-V for Vulkan (milestone S.3)
     bool dumpShaders = false;   // --dump-shaders: write the built-in GLSL into shaders/ (to edit; milestone G.6)
     std::string look;           // --look classic|modern|film: this run only
-    std::string antiAliasing;   // --aa temporal|msaa: this run only (milestone S.2)
+    std::string antiAliasing;   // --aa temporal|msaa|fsr3|dlss|xess: this run only (milestones S.2, S.4)
     int renderScale = -1;       // --render-scale percent (0 = auto): this run only (milestone G.8)
     std::string weather;        // --weather clear|fog|rain (milestone G.10)
     std::string testMouse;   // --mouse x,y: the cursor rests there (window pixels) during the test, no click

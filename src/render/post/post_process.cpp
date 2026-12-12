@@ -51,9 +51,9 @@ bool OnVulkan() {
 }
 
 // Vulkan: a colour target cleared once, so that it can be read before it is first drawn into
-GLuint VkTarget(VkFormat format, int width, int height, bool nearest = false) {
+GLuint VkTarget(VkFormat format, int width, int height, bool nearest = false, bool storage = false) {
     vk::Device& device = vk::GetDevice();
-    const GLuint id = device.CreateColorTarget(width, height, format, 1, nearest);
+    const GLuint id = device.CreateColorTarget(width, height, format, 1, nearest, storage);
     if (!id) return 0;
     vk::Device::TargetPass clear;
     clear.color[0] = id;
@@ -99,8 +99,9 @@ void PostProcess::Release() {
             *fbo = 0;
         for (GLuint* t : {&mSceneColor, &mSceneDepth, &mResolveColor, &mResolveDepth, &mAoTexture, &mBloomTexture[0],
                           &mBloomTexture[1], &mLowColor, &mUpColor, &mVolumeTexture, &mSceneVelocity,
-                          &mVelocityTexture, &mTaaInput, &mHistory[0], &mHistory[1], &mWindowColor})
+                          &mVelocityTexture, &mTaaInput, &mHistory[0], &mHistory[1], &mWindowColor, &mUpscaledColor})
             if (*t) gpu::DeleteTexture(*t), *t = 0;
+        mUpscalerReady = false;
         mWidth = mHeight = 0;
         mHistoryValid = false;
         return;
@@ -223,12 +224,17 @@ bool PostProcess::MakeTargets(int width, int height) {
 
 void PostProcess::MakeUpscaleTargets() {
     if (OnVulkan()) {
-        for (GLuint* t : {&mLowColor, &mUpColor, &mWindowColor})
+        for (GLuint* t : {&mLowColor, &mUpColor, &mWindowColor, &mUpscaledColor})
             if (*t) gpu::DeleteTexture(*t), *t = 0;
         mLowFbo = mUpFbo = 0;
-        mUpscaleReady = false;
+        mUpscaleReady = mUpscalerReady = false;
         // the last pass reads gl_FragCoord as OpenGL does (row 0 at the bottom): a target, not the frame
         mWindowColor = VkTarget(VK_FORMAT_R8G8B8A8_UNORM, mOutWidth, mOutHeight);
+        if (mUpscaler && mTemporal) {   // milestone S.4: also at the window's own size (it smooths the edges)
+            mUpscaledColor = VkTarget(VK_FORMAT_R16G16B16A16_SFLOAT, mOutWidth, mOutHeight, false, true);
+            mUpscalerReady = mUpscaledColor && mUpscaler->Prepare(mWidth, mHeight, mOutWidth, mOutHeight);
+            mHistoryValid = false;
+        }
         if (!mCanUpscale || (mOutWidth == mWidth && mOutHeight == mHeight)) return;
         if (!mTemporal) mLowColor = mLowFbo = VkTarget(VK_FORMAT_R16G16B16A16_SFLOAT, mWidth, mHeight);
         mUpColor = mUpFbo = VkTarget(VK_FORMAT_R16G16B16A16_SFLOAT, mOutWidth, mOutHeight, true);
@@ -326,6 +332,51 @@ void PostProcess::Fullscreen(ShaderProgram& program, GLuint framebuffer, int wid
     glViewport(0, 0, width, height);
     program.Use();
     glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+void PostProcess::SetUpscaler(upscale::Kind kind) {
+    if (!OnVulkan()) kind = upscale::Kind::None;
+    if (kind == mUpscalerKind) return;
+    mUpscalerKind = kind;
+    mUpscaler.reset();
+    if (kind != upscale::Kind::None) {
+        mUpscaler = upscale::Create(kind);
+        if (!mUpscaler) LogWarn("%s could not be started; Reborn's temporal anti-aliasing instead", upscale::Name(kind));
+    }
+    mOutWidth = mOutHeight = 0;   // its targets are made by the next Begin
+}
+
+int PostProcess::JitterPhases(int renderWidth, int outWidth) const {
+    if (mUpscaler && mTemporal) return std::max(1, mUpscaler->JitterPhases(renderWidth, outWidth));
+    return 8;
+}
+
+// milestone S.4: the composite (in mTaaInput), the depth and the velocity to the upscaler, its picture onto the frame
+bool PostProcess::UpscaleExternal(const Mat4& projection) {
+    upscale::Frame frame;
+    frame.color = mTaaInput;
+    frame.depth = mResolveDepth;
+    frame.velocity = mVelocityTexture;
+    frame.output = mUpscaledColor;
+    frame.renderWidth = mWidth, frame.renderHeight = mHeight;
+    frame.outWidth = mOutWidth, frame.outHeight = mOutHeight;
+    frame.jitterX = mJitterX, frame.jitterY = mJitterY;
+    frame.sharpness = 0.6f;   // its RCAS: as crisp as Reborn's TAA + RCAS
+    // the velocity is (now - then) in UV; the upscalers want (then - now) in pixels
+    frame.motionScaleX = -(float)mWidth, frame.motionScaleY = -(float)mHeight;
+    // OpenGL's projection: m10 = (f + n) / (n - f), m14 = 2fn / (n - f), m5 = 1 / tan(fovY / 2)
+    frame.cameraNear = projection.m[14] / (projection.m[10] - 1.f);
+    frame.cameraFar = projection.m[14] / (projection.m[10] + 1.f);
+    frame.fovY = 2.f * std::atan(1.f / projection.m[5]);
+    const auto now = std::chrono::steady_clock::now();
+    const float ms = std::chrono::duration<float, std::milli>(now - mLastFinish).count();
+    frame.frameMs = (ms > 0.f && ms < 200.f) ? ms : 16.7f;
+    mLastFinish = now;
+    frame.reset = !mHistoryValid;
+    if (!mUpscaler->Dispatch(frame)) return false;
+    mHistoryValid = true;
+    vk::GetDevice().BlitToFrame(mUpscaledColor);
+    return true;
 }
 
 void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow, const ModernPost* modern) {
@@ -460,6 +511,15 @@ void PostProcess::Finish(const Mat4& projection, bool occlusion, bool glow, cons
     const bool upscale = Upscaling();
     Fullscreen(composite, mTemporal ? mTaaInputFbo : upscale ? mLowFbo : 0, mWidth, mHeight);
     GLuint picture = mLowColor;   // what EASU upscales
+    if (mTemporal && mUpscalerReady && UpscaleExternal(projection)) {   // milestone S.4
+        for (int unit : {4, 3, 2, 1, 0}) {
+            gfx::ActiveTexture(unit);
+            gfx::BindTexture2D(0);
+        }
+        gfx::DepthMask(true);
+        gfx::EnableDepthTest(true);
+        return;
+    }
     if (mTemporal) {
         // 4b. milestone S.2: the new frame into the history, then sharpened onto the window (or upscaled first)
         const int next = 1 - mHistoryIndex;

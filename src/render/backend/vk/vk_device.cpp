@@ -213,6 +213,8 @@ bool Device::CreateDevice() {
     // a program's textures that a draw does not use need not be bound (as an unused unit on OpenGL)
     VkPhysicalDeviceVulkan12Features features12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     features12.descriptorBindingPartiallyBound = VK_TRUE;
+    VkPhysicalDeviceVulkan11Features features11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
+    features12.pNext = &features11;
     features13.pNext = &features12;
     VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     features.pNext = &features13;
@@ -224,6 +226,26 @@ bool Device::CreateDevice() {
     features.features.imageCubeArray = available.features.imageCubeArray;   // the lamps' shadows (Modern)
     mHasCubeArrays = available.features.imageCubeArray == VK_TRUE;
     mHasBc = available.features.textureCompressionBC == VK_TRUE;
+    // milestone S.4: what the upscalers' compute shaders use where the card has it (FSR 3 picks 16-bit and wave64
+    // variants by what the card offers, and expects them switched on)
+    {
+        VkPhysicalDeviceVulkan13Features has13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+        VkPhysicalDeviceVulkan12Features has12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+        VkPhysicalDeviceVulkan11Features has11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
+        has13.pNext = &has12;
+        has12.pNext = &has11;
+        VkPhysicalDeviceFeatures2 has{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        has.pNext = &has13;
+        vkGetPhysicalDeviceFeatures2(mPhysical, &has);
+        features.features.shaderInt16 = available.features.shaderInt16;
+        features.features.shaderStorageImageWriteWithoutFormat = available.features.shaderStorageImageWriteWithoutFormat;
+        features.features.shaderStorageImageReadWithoutFormat = available.features.shaderStorageImageReadWithoutFormat;
+        features11.storageBuffer16BitAccess = has11.storageBuffer16BitAccess;
+        features12.shaderFloat16 = has12.shaderFloat16;
+        features12.shaderSubgroupExtendedTypes = has12.shaderSubgroupExtendedTypes;
+        features13.subgroupSizeControl = has13.subgroupSizeControl;
+        features13.computeFullSubgroups = has13.computeFullSubgroups;
+    }
     const char* extensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     info.pNext = &features;

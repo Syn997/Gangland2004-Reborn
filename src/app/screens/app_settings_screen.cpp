@@ -18,6 +18,7 @@
 #include "core/keys.h"
 #include "core/localization.h"
 #include "core/log.h"
+#include "render/upscale/upscaler.h"
 
 #include <algorithm>
 #include <cmath>
@@ -135,9 +136,22 @@ void App::DrawSettings() {
             ApplyLook();
         }
         row();
-        if (mUi->Selector("Smooth edges", mSettings.temporalAa ? "Temporal" : "Multisample", x, y, w, rowH)) {
-            mSettings.temporalAa = !mSettings.temporalAa;
-            ApplyLook();
+        // milestone S.4: Reborn's TAA, the GPU makers' upscalers whose library is there (Vulkan), 4x multisampling
+        {
+            int choices[5], count = 0, current = 0;   // -1 multisample, else upscale::Kind
+            for (int kind : {0, 1, 2, 3})
+                if (kind == 0 || upscale::Available((upscale::Kind)kind)) choices[count++] = kind;
+            choices[count++] = -1;
+            const int now = mSettings.temporalAa ? mSettings.upscaler : -1;
+            for (int i = 0; i < count; ++i)
+                if (choices[i] == now) current = i;
+            const char* value = now < 0 ? "Multisample" : now == 0 ? "Temporal" : upscale::Name((upscale::Kind)now);
+            if (int step = mUi->Selector("Smooth edges", value, x, y, w, rowH)) {
+                const int next = choices[(current + (step > 0 ? 1 : count - 1)) % count];
+                mSettings.temporalAa = next >= 0;
+                mSettings.upscaler = std::max(0, next);
+                ApplyLook();
+            }
         }
         row();
     }

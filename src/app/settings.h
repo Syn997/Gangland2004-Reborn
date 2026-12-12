@@ -19,6 +19,7 @@
 //                                       glow, real-time light, lit rooms, lamp shadows, light in the air, reflections
 //      FilmLook   = 0                   modern only: a film grade (ACES, warm lights, cool shadows, vignette)
 //      SmoothEdges = temporal           modern only: temporal (TAA, milestone S.2) | multisample (4x MSAA)
+//                                       | fsr3 | dlss | xess (Vulkan, milestone S.4: when the maker's library is there)
 //      CursorOpens = 1                  the building under the mouse cursor is cut open (Reborn)
 //      HdTextures = 1                   the HD texture pack made by UpscaleTextures.bat (milestone M.1)
 //      Weather    = 1                   morning fog and rain (milestone G.10, Reborn's own); 2 = winter, snow (G.11)
@@ -73,6 +74,7 @@ struct Settings {
     bool modernLook = true;
     bool filmLook = false;
     bool temporalAa = true;   // milestone S.2: the modern look smooths edges over time (false: 4x multisampling)
+    int upscaler = 0;         // milestone S.4, with temporalAa: upscale::Kind (0 Reborn's TAA, 1 FSR 3, 2 DLSS, 3 XeSS)
     int weather = 1;       // milestone G.10: 0 off, 1 morning fog and rain, 2 winter (G.11: snow instead of rain)
     bool hdTextures = true;   // milestone M.1: the HD texture pack (Reborn/textures/hd) when it has been made
     int renderScale = 0;   // milestone G.8: percent of the window the world is drawn at (FSR 1 upscales); 0 = auto

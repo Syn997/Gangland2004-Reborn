@@ -29,6 +29,18 @@ cmake --build build --config Release
 
 The exe is in `build\vs2026\src\Release\` (with a preset) or `build\src\Release\` (without).
 
+### FSR 3 (Vulkan, optional)
+
+The FSR 3 choice needs `amd_fidelityfx_vk.dll` next to the exe. It is built from the MIT source of AMD's FidelityFX
+SDK 1.1.4 (git, CMake and Visual Studio 2022 or later):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\build_fsr3.ps1 -Out <the exe's folder>
+```
+
+The release does this by itself. Intel XeSS and NVIDIA DLSS come only as closed DLLs of their makers: Reborn will use
+them when they are put next to the exe, and does not ship them.
+
 ### Windows - MinGW / llvm-mingw
 
 ```sh
@@ -90,7 +102,8 @@ Reborn/
     │   ├── shaders/        the GLSL files (world, shadow, post, effects), built into the exe
     │   ├── scene/          what the game hands over, camera, lighting
     │   ├── assets/         texture / model caches, HD texture pack
-    │   └── post/           occlusion, bloom, reflections, FSR
+    │   ├── post/           occlusion, bloom, reflections, temporal anti-aliasing, FSR 1
+    │   └── upscale/        the GPU makers' upscalers on Vulkan (FSR 3), loaded at run time
     ├── ui/                 2D drawing, fonts and widgets on a 1024x768 canvas; the original's HUD, minimap and dialogs
     ├── audio/              music streaming, sound effects, the rain sound
     ├── script/             Lua 5.0 host and the original's script API
@@ -114,7 +127,8 @@ Reborn/
 --difficulty easy|normal|hard   override the profile's difficulty (tests)
 --size WxH, --fullscreen   window size / borderless fullscreen for this run (settings.ini is the default)
 --look classic|modern|film   the look for this run (film = modern with the film look)
---render-scale <percent>   draw the world smaller and upscale with FSR 1
+--render-scale <percent>   draw the world smaller and upscale (FSR 1 after Reborn's TAA, or FSR 3)
+--aa temporal|msaa|fsr3    how the Modern look smooths edges in this run (fsr3: Vulkan, with amd_fidelityfx_vk.dll)
 --weather clear|fog|rain|snow   force the weather for this run
 --language auto|english    this run in the copy's language or in English
 --list                     list all levels
@@ -134,7 +148,9 @@ Reborn/
                            automated test: render off-screen, save a screenshot, exit
 --screen skirmish:M:B:L,L   with --shot: start skirmish map M (0 = first of the list) as boss B (0 Mario, 1 Sonny,
                            2 Romano, 3 Angelo) with these computer levels (0 none, 1 weak ... 4 hard)
---shot-every S             with --shot: also save numbered frames every S seconds
+--shot-every S             with --shot: also save numbered frames every S seconds (also: draw every frame, so a
+                           temporal method has its history - a plain --shot draws only the last two)
+--pan-speed R,F            with --shot: the camera glides R / F metres per second (motion tests)
 --pan R,F[@S]              with --shot: move the camera R m right and F m forward at S s (default 0.5)
 --no-autopilot             with --shot: an automated chapter run keeps its camera and men (no autopilot)
 --no-fog-of-war            the city is not black where your men have not been (comparison captures)
@@ -185,7 +201,8 @@ New game modes are a single `.cpp` file in `src/modes/` that registers itself; s
 ## Releases
 
 Push a version tag (`git tag v0.4.0 && git push origin v0.4.0`): `.github/workflows/release.yml` builds the Windows
-zip (the `Reborn` folder with the exe, `scenarios/`, `mods/`, `licenses/` and the files in `dist/`) and publishes it
+zip (the `Reborn` folder with the exe, `amd_fidelityfx_vk.dll` built by `tools/build_fsr3.ps1`, `scenarios/`, `mods/`,
+`licenses/` and the files in `dist/`) and publishes it
 with its SHA-256 hashes. The project page in `site/` goes to GitHub Pages on every push that changes it
 (`.github/workflows/pages.yml`); the icon and the page's desk picture are drawn by `tools/icon/make_icon.py` and
 `tools/site/make_hero.py`.

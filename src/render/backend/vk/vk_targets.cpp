@@ -79,6 +79,7 @@ Device::Image Device::MakeTargetImage(int width, int height, VkFormat format, bo
     out.format = format;
     out.samples = info.samples;
     out.layers = info.arrayLayers;
+    out.usage = usage;
     return out;
 }
 
@@ -99,10 +100,11 @@ void Device::Hold(Image& image) {
                 image.layers, attachment, attachment);
 }
 
-uint32_t Device::CreateColorTarget(int width, int height, VkFormat format, int samples, bool nearest) {
+uint32_t Device::CreateColorTarget(int width, int height, VkFormat format, int samples, bool nearest, bool storage) {
     if (!mDevice) return 0;
     VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     if (samples <= 1) usage |= VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if (storage && samples <= 1) usage |= VK_IMAGE_USAGE_STORAGE_BIT;
     Image image = MakeTargetImage(width, height, format, false, samples, 1, false, usage);
     if (!image.image) return 0;
     const uint32_t id = mNextTexture++;
@@ -350,6 +352,40 @@ void Device::BlitToFrame(uint32_t color) {
             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     Transition(source, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     BeginRendering(false);
+}
+
+// ------------------------------------------------------------------------------------------ work of others
+
+bool Device::GetImage(uint32_t id, ImageInfo& out) const {
+    auto it = mTextures.find(id);
+    if (!id || it == mTextures.end()) return false;
+    const Image& image = it->second;
+    out.image = image.image;
+    out.view = image.view;
+    out.format = image.format;
+    out.width = image.width;
+    out.height = image.height;
+    out.usage = image.usage;
+    out.layout = image.layout;
+    return true;
+}
+
+VkCommandBuffer Device::BeginExternal() {
+    if (!mDevice || !mSlots[mSlot].recordingCommands) return VK_NULL_HANDLE;
+    if (mInTargetPass) FinishTargetPass();
+    else EndRendering();
+    ++mPassSerial;   // what was bound is not assumed afterwards
+    return Commands();
+}
+
+void Device::TransitionTexture(uint32_t id, VkImageLayout layout) {
+    auto it = mTextures.find(id);
+    if (id && it != mTextures.end()) Transition(it->second, layout);
+}
+
+void Device::SetLayout(uint32_t id, VkImageLayout layout) {
+    auto it = mTextures.find(id);
+    if (id && it != mTextures.end()) it->second.layout = layout;
 }
 
 void Device::BeginDepthPass(uint32_t target, uint32_t copyFrom) {

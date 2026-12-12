@@ -116,3 +116,9 @@ add_library(reborn::glslang ALIAS reborn_glslang)
 add_library(reborn_vulkan_headers INTERFACE)
 target_include_directories(reborn_vulkan_headers SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/SDL2/src/video/khronos)
 add_library(reborn::vulkan_headers ALIAS reborn_vulkan_headers)
+
+# ------------------------------------------------------------------------------------ AMD FidelityFX API (headers)
+# milestone S.4: FSR 3.1 through AMD's FidelityFX API; the DLL (amd_fidelityfx_vk.dll) is loaded at run time
+add_library(reborn_ffx_api INTERFACE)
+target_include_directories(reborn_ffx_api SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/ffx_api/include)
+add_library(reborn::ffx_api ALIAS reborn_ffx_api)
