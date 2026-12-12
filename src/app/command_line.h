@@ -29,6 +29,7 @@
 //      --seconds <s>            simulated time before the screenshot
 //      --dump-shaders           write the built-in shaders to shaders/*.vert / *.frag (edit them there)
 //      --render-scale <percent> the world drawn at this share of the window, FSR 1 upscales (0 = auto)
+//      --raytracing on|off      ray-traced shadows (Vulkan, modern look, a card that can; milestone S.5)
 //      --look classic|modern|film   the graphics look for this run (film = modern with the film look)
 //      --aa temporal|msaa       the modern look's smooth edges for this run (milestone S.2)
 //      --weather clear|fog|rain this weather all the time (milestone G.10; otherwise as the day brings it)
@@ -88,6 +89,7 @@ struct AppOptions {
     bool dumpShaders = false;   // --dump-shaders: write the built-in GLSL into shaders/ (to edit; milestone G.6)
     std::string look;           // --look classic|modern|film: this run only
     std::string antiAliasing;   // --aa temporal|msaa|fsr3|dlss|xess: this run only (milestones S.2, S.4)
+    std::string rayTracing;     // --raytracing on|off: this run only (milestone S.5)
     int renderScale = -1;       // --render-scale percent (0 = auto): this run only (milestone G.8)
     std::string weather;        // --weather clear|fog|rain (milestone G.10)
     std::string testMouse;   // --mouse x,y: the cursor rests there (window pixels) during the test, no click

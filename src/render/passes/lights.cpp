@@ -179,7 +179,8 @@ void Renderer::BuildModernLights(const Mat4& viewProj, int width, int height, co
         if (x1 < -1.f || y1 < -1.f || x0 > 1.f || y0 > 1.f) continue;   // outside the view
         // milestone M.5: the nearest casting lights in view get a shadow cube
         l.shadowSlot = -1;
-        if (l.castsShadow && shadowsWanted > 0) {
+        if (mRayThisFrame) l.shadowSlot = l.castsShadow ? 0 : -1;   // milestone S.5: a ray to it, no cube
+        else if (l.castsShadow && shadowsWanted > 0) {
             l.shadowSlot = AssignShadowSlot(l);
             if (l.shadowSlot >= 0) --shadowsWanted;
         }

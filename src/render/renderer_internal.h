@@ -27,6 +27,9 @@ inline bool SphereInView(const Mat4& vp, const Vec3& c, float radius) {
 constexpr float kCharacterRadius = 1.6f;   // a man (and what he holds), around his middle
 /// Floats per man in a crowd draw (DrawCrowd): place, key frames, colour, crossfade, and a frame ago (milestone S.2).
 constexpr GLuint kInstanceFloats = 24;
+// milestone S.5: the sun's disc for the traced shadows, its radius in radians (the real one is 0.0047; a little wider
+// gives edges as soft as the remastered look's)
+constexpr float kRaySunSize = 0.012f;
 constexpr float kDynamicRadius = 6.f;      // cars, markers, weapons, blood: generous
 
 constexpr float kOpaqueAlphaRef = 0.45f;    // alpha-tested cut-outs (fences, leaves)

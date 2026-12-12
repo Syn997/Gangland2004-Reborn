@@ -154,6 +154,14 @@ void App::DrawSettings() {
             }
         }
         row();
+        // milestone S.5: the sun's and the lamps' shadows traced (Vulkan, a card with ray tracing)
+        if (mRenderer->RayTracingSupported()) {
+            if (mUi->Selector("Ray tracing", OnOff(mSettings.rayTracing), x, y, w, rowH)) {
+                mSettings.rayTracing = !mSettings.rayTracing;
+                ApplyLook();
+            }
+            row();
+        }
     }
     // milestone G.10 / G.11: Off, On (fog and rain), Winter (fog and snow)
     if (mUi->Selector("Weather", mSettings.weather == 2 ? "Winter" : OnOff(mSettings.weather != 0), x, y, w, rowH))

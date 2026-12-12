@@ -51,7 +51,7 @@ CMake picks up every `.cpp` / `.h` below a module's folder.
 | | `effects`, `pictures` | sprites, rain, snow tracks; the HUD's portraits and the shop's model views |
 | `render/backend/gl/` | `gl_api`, `shader` | OpenGL functions loaded at run time through SDL; GLSL programs |
 | | `gpu_gl`, `ui_batch_gl` | `gpu.h` and `ui_batch.h` on OpenGL |
-| `render/backend/vk/` | `vk_api`, `vk_device`, `vk_targets`, `vk_program`, `vk_draw`, `spirv_compiler` | Vulkan loaded at run time through SDL; the device, its frames, textures and buffers; render targets and their passes; programs and pipelines; the GLSL compiled to SPIR-V (milestone S.3) |
+| `render/backend/vk/` | `vk_api`, `vk_device`, `vk_targets`, `vk_program`, `vk_draw`, `spirv_compiler`, `vk_raytracing` | Vulkan loaded at run time through SDL; the device, its frames, textures and buffers; render targets and their passes; programs and pipelines; the GLSL compiled to SPIR-V (milestone S.3); the scene's acceleration structures for the shaders' ray queries (S.5) |
 | | `gpu_vk`, `ui_batch_vk` | `gpu.h` and `ui_batch.h` on Vulkan |
 | `render/` | `gpu.cpp` | sends `gpu.h` and `ui_batch.h` to OpenGL or Vulkan |
 | | `gfx`, `shader_program` | the passes' draw calls and programs on either API (milestone S.3b) |

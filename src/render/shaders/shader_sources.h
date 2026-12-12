@@ -38,6 +38,11 @@ extern const char* const kCrowdShadowVertex;
 const char* InstancedLitFragment();
 /// Milestone M.2: the same source for the modern look (#version 450, MODERN defined).
 const char* Modern(const char* source);
+/// Milestone S.5: a modern source for Vulkan with ray-traced shadows (#version 460, RAYTRACED defined; the
+/// fragment stage with the ray query extensions, world/raytrace.glsl).
+const char* RayTraced(const char* modernSource, bool fragment);
+/// Milestone S.5: the men's poses for their acceleration structures (raytrace/pose.comp).
+extern const char* const kRayPoseCompute;
 extern const char* const kPointShadowVertex;            // milestone M.5: the lamps' depth cubes
 extern const char* const kCharacterPointShadowVertex;
 extern const char* const kCrowdPointShadowVertex;

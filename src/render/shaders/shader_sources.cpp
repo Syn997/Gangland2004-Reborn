@@ -41,6 +41,22 @@ const char* Modern(const char* source) {
     return made.back()->c_str();
 }
 
+const char* RayTraced(const char* modernSource, bool fragment) {
+    static std::vector<std::unique_ptr<std::string>> made;
+    std::string s = modernSource;
+    const std::string from = "#version 450 core";
+    const size_t at = s.find(from);
+    std::string head = "#version 460 core\n#define RAYTRACED 1";
+    if (fragment)
+        head += "\n#extension GL_EXT_ray_query : require\n#extension GL_EXT_nonuniform_qualifier : require"
+                "\n#extension GL_EXT_buffer_reference2 : require\n#extension GL_EXT_buffer_reference_uvec2 : require";
+    if (at != std::string::npos) s.replace(at, from.size(), head);
+    made.push_back(std::make_unique<std::string>(std::move(s)));
+    return made.back()->c_str();
+}
+
+const char* const kRayPoseCompute = kGlsl_raytrace_pose_comp;   // raytrace/pose.comp
+
 // ---- milestone M.5: shadows of the lamps and the rooms' lamps. Each casting light gets a cube of depth (a layer of a
 // cube map array); its six faces are drawn with these, storing the distance to the light / its reach.
 const char* const kPointShadowVertex = kGlsl_shadow_point_shadow_vert;   // shadow/point_shadow.vert

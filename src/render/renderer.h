@@ -69,6 +69,7 @@
 #include "render/backend/gl/gl_api.h"
 #include "render/shader_program.h"
 #include "render/assets/texture_cache.h"
+#include "render/backend/vk/vk_ray_geometry.h"
 
 #include <array>
 #include <map>
@@ -89,6 +90,7 @@ struct RenderSettings {
     bool smoothEdges = true;         // 4x multisampling
     bool temporal = false;           // milestone S.2 (modern looks): temporal anti-aliasing instead of the multisampling
     int upscaler = 0;                // milestone S.4 (with temporal, Vulkan): upscale::Kind - FSR 3, DLSS or XeSS
+    bool rayTracing = false;         // milestone S.5 (modern looks, Vulkan with ray queries): ray-traced shadows
     bool occlusion = true;           // ambient occlusion
     bool glow = true;                // bloom
     // milestone G.8: the world drawn at this share of the window's size and upscaled with FSR 1 (remaster only);
@@ -124,6 +126,8 @@ public:
     bool RemasterSupported() const { return mPost != nullptr; }
     /// FSR 1 upscaling is available (part of the remaster).
     bool UpscalingSupported() const { return mPost && mPost->CanUpscale(); }
+    /// Milestone S.5: ray-traced shadows can be drawn (Vulkan, a card with ray queries, the modern look).
+    bool RayTracingSupported() const { return mRayReady; }
     /// The world's size in the last frame (smaller than the window when upscaled).
     int SceneWidth() const { return mSceneWidth; }
     int SceneHeight() const { return mSceneHeight; }
@@ -299,6 +303,14 @@ private:
     void ApplyModernUniforms(ShaderProgram& program, const Lighting& light, bool night);
     ShaderProgram mWorldModern, mCharacterModern, mCrowdModern;
     bool mModernReady = false, mModernThisFrame = false, mCrowdModernReady = false;
+    // milestone S.5: the modern programs that trace their shadows (renderer_vk.cpp), and the scene they trace
+    ShaderProgram mWorldRay, mCharacterRay, mCrowdRay;
+    bool mRayReady = false, mRayThisFrame = false;
+    uint32_t mRayFrame = 0;
+    std::map<std::pair<const MorphMesh*, const void*>, std::vector<vk::RayGeometry>> mRayManGeometry;   // see BuildRayScene
+    /// The scene for this frame's rays: what the sun's shadow map would draw, the men near `centre` posed.
+    bool BuildRayScene(bool night, const Vec3& centre, float radius);
+    int RayModel(const GpuModel& model, const GpuLayer& layer);
     GLuint mLightTbo = 0, mLightTexture = 0, mTileTbo = 0, mTileTexture = 0;
     int mTilesX = 1, mTileSize = 48;
     size_t mModernLightCount = 0;

@@ -62,6 +62,7 @@ bool Settings::Load(const std::string& diskPath) {
         temporalAa = smooth != "multisample";
         upscaler = smooth == "fsr3" ? 1 : smooth == "dlss" ? 2 : smooth == "xess" ? 3 : 0;
     }
+    rayTracing = ini.GetInt("graphics", "raytracing", rayTracing) != 0;
     weather = std::clamp(ini.GetInt("graphics", "weather", weather), 0, 2);
     hdTextures = ini.GetInt("graphics", "hdtextures", hdTextures) != 0;
     {
@@ -106,6 +107,7 @@ bool Settings::Save(const std::string& diskPath) const {
         << "SmoothEdges = "
         << (!temporalAa ? "multisample" : upscaler == 1 ? "fsr3" : upscaler == 2 ? "dlss" : upscaler == 3 ? "xess" : "temporal")
         << "\n"
+        << "RayTracing = " << (rayTracing ? 1 : 0) << "\n"
         << "Weather = " << weather << "\n"
         << "HdTextures = " << (hdTextures ? 1 : 0) << "\n"
         << "CursorOpens = " << (cursorOpens ? 1 : 0) << "\n"

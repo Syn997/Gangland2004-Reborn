@@ -280,6 +280,14 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
         mShadowDrawCalls = mDrawCalls;
     }
 
+    // milestone S.5: ray-traced shadows (the modern look on Vulkan, a card with ray queries): this frame's scene,
+    // built before the scene's pass begins
+    mRayThisFrame = false;
+    if (vulkan && mModernThisFrame && mRayReady && settings.rayTracing && settings.shadows) {
+        mRayThisFrame = BuildRayScene(night, camera.target, std::max(60.f, camera.distance * 2.2f) + 40.f);
+        ++mRayFrame;
+    }
+
     // milestone G.8: the world at the render scale, FSR 1 brings it up to the window
     const int outWidth = width, outHeight = height;
     if (mRemasterThisFrame && mPost->CanUpscale()) {
@@ -305,6 +313,7 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
         }
         mModernThisFrame = gKeepAlpha = false;
         mTemporalThisFrame = false;
+        mRayThisFrame = false;
     }
     if (!mTemporalThisFrame) mMotionValid = false;   // a temporal frame after others starts without history
     mRecordMotion = mTemporalThisFrame;
@@ -385,7 +394,8 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     mCharactersDrawn = mCharactersCulled = 0;
     ChooseLights(camera.target, std::max(40.f, camera.EyeDistance() * 1.5f));
     ModernPost modernPost;
-    mLightShadowsThisFrame = mModernThisFrame && mPointShadowsReady && settings.lightShadows;
+    // (milestone S.5: traced, the lamps need no shadow cubes)
+    mLightShadowsThisFrame = mModernThisFrame && mPointShadowsReady && settings.lightShadows && !mRayThisFrame;
     if (mModernThisFrame) {
         BuildModernLights(viewProj, width, height, camera.target, std::max(40.f, camera.EyeDistance() * 1.5f), night,
                           modernPost);
@@ -394,9 +404,9 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
         gfx::BindTextureCubeArray(mPointShadowTexture);
         gfx::ActiveTexture(0);
     }
-    ShaderProgram& characterProgram = mModernThisFrame ? mCharacterModern : mCharacterProgram;
-    ShaderProgram& crowdProgram = mModernThisFrame ? mCrowdModern : mCrowdProgram;
-    ShaderProgram& worldProgram = mModernThisFrame ? mWorldModern : mWorldProgram;
+    ShaderProgram& characterProgram = mRayThisFrame ? mCharacterRay : mModernThisFrame ? mCharacterModern : mCharacterProgram;
+    ShaderProgram& crowdProgram = mRayThisFrame ? mCrowdRay : mModernThisFrame ? mCrowdModern : mCrowdProgram;
+    ShaderProgram& worldProgram = mRayThisFrame ? mWorldRay : mModernThisFrame ? mWorldModern : mWorldProgram;
     // milestone Q.2: alpha-to-coverage for the cut-outs when the picture is multisampled (not in Modern: its opaque
     // alpha carries the reflections)
     const int samples = gfx::Samples();

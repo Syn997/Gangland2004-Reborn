@@ -114,6 +114,7 @@ void App::LoadSettings() {
         mSettings.upscaler = aa == "fsr3" ? 1 : aa == "dlss" ? 2 : aa == "xess" ? 3 : 0;
     }
     if (mOptions.renderScale >= 0) mSettings.renderScale = mOptions.renderScale;
+    if (!mOptions.rayTracing.empty()) mSettings.rayTracing = ToLower(mOptions.rayTracing) != "off" && mOptions.rayTracing != "0";
     // the language of the copy (or English); --language wins for this run
     GetLocalization().Select(mOptions.language.empty() ? mSettings.language : mOptions.language);
     GetLocalization().ReportMissing(mOptions.reportUntranslated);
@@ -134,6 +135,7 @@ void App::ApplyLook() {
     mRenderSettings.smoothEdges = mRenderSettings.occlusion = mRenderSettings.glow = true;
     mRenderSettings.temporal = mSettings.temporalAa;   // milestone S.2
     mRenderSettings.upscaler = mSettings.temporalAa ? mSettings.upscaler : 0;   // milestone S.4
+    mRenderSettings.rayTracing = mSettings.rayTracing;   // milestone S.5
     mRenderSettings.lightShadows = true;
 }
 

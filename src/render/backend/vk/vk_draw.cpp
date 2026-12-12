@@ -5,6 +5,7 @@
 #include "core/log.h"
 #include "render/backend/vk/vk_device.h"
 #include "render/backend/vk/vk_program.h"
+#include "render/backend/vk/vk_raytracing.h"
 
 #include <cstring>
 
@@ -279,6 +280,8 @@ bool Draws::Prepare() {
     if (!device.Ready() || !device.InFrame() || !program) return false;
     for (uint32_t i = 0; i < mStreamCount; ++i)
         if (!mStreams[i]) return false;
+    // milestone S.5: a program that traces rays draws only once the frame's ray scene is built
+    if (program->Spirv().usesRayScene && !GetRayScene().FrameSet()) return false;
     VkPipeline pipeline = Pipeline(*program);
     if (!pipeline) return false;
 
@@ -363,7 +366,12 @@ bool Draws::Prepare() {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         mBoundPipeline = pipeline;
     }
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, program->Layout(), 0, 1, &set, 0, nullptr);
+    if (program->Spirv().usesRayScene) {   // milestone S.5: and the frame's ray scene as set 1
+        const VkDescriptorSet sets[2] = {set, GetRayScene().FrameSet()};
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, program->Layout(), 0, 2, sets, 0, nullptr);
+    } else {
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, program->Layout(), 0, 1, &set, 0, nullptr);
+    }
     bool same = true;
     for (uint32_t i = 0; i < mStreamCount; ++i)
         same &= mStreams[i] == mBoundStreams[i] && mOffsets[i] == mBoundOffsets[i];

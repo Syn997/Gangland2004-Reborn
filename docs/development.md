@@ -131,8 +131,9 @@ Reborn/
 --size WxH, --fullscreen   window size / borderless fullscreen for this run (settings.ini is the default)
 --look classic|modern|film   the look for this run (film = modern with the film look)
 --render-scale <percent>   draw the world smaller and upscale (FSR 1 after Reborn's TAA, or FSR 3)
---aa temporal|msaa|fsr3|xess   how the Modern look smooths edges in this run (fsr3 / xess: Vulkan, with
-                           amd_fidelityfx_vk.dll / libxess.dll next to the exe)
+--aa temporal|msaa|fsr3|dlss|xess   how the Modern look smooths edges in this run (fsr3 / dlss / xess: Vulkan,
+                           with their DLLs next to the exe)
+--raytracing on|off        ray-traced shadows in this run (Vulkan, Modern look, a card with ray tracing)
 --weather clear|fog|rain|snow   force the weather for this run
 --language auto|english    this run in the copy's language or in English
 --list                     list all levels

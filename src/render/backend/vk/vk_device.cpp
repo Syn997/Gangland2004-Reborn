@@ -3,6 +3,7 @@
 #include "render/backend/vk/vk_device.h"
 
 #include "core/log.h"
+#include "render/backend/vk/vk_raytracing.h"
 #include "render/upscale/vk_requirements.h"
 
 #include <SDL.h>
@@ -100,6 +101,8 @@ bool Device::Init(SDL_Window* window) {
         return false;
     }
     mDescription = "Vulkan " + VersionText(mProperties.apiVersion) + " / " + mProperties.deviceName;
+    if (mHasRayQuery && !GetRayScene().Init()) mHasRayQuery = false;   // milestone S.5
+    if (mHasRayQuery) mDescription += " (ray queries)";
     return true;
 }
 
@@ -207,7 +210,14 @@ bool Device::PickPhysicalDevice() {
     return true;
 }
 
-bool Device::CreateDevice(bool withUpscalers) {
+namespace {
+bool HasExtension(const std::vector<VkExtensionProperties>& list, const char* name) {
+    return std::any_of(list.begin(), list.end(),
+                       [name](const VkExtensionProperties& e) { return std::strcmp(e.extensionName, name) == 0; });
+}
+}  // namespace
+
+bool Device::CreateDevice(bool withUpscalers, bool withRayTracing) {
     const float priority = 1.f;
     VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     queue.queueFamilyIndex = mQueueFamily;
@@ -253,6 +263,46 @@ bool Device::CreateDevice(bool withUpscalers) {
         features13.computeFullSubgroups = has13.computeFullSubgroups;
     }
     std::vector<const char*> extensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    // milestone S.5: ray queries from the fragment shaders (shadows), on cards that have them: acceleration
+    // structures, buffer addresses (their inputs; the shaders' look-ups of a hit's texture), the world's textures as
+    // one array indexed per hit
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR accelerationFeatures{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
+    VkPhysicalDeviceRayQueryFeaturesKHR rayQueryFeatures{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
+    mHasRayQuery = false;
+    if (withRayTracing) {
+        uint32_t count = 0;
+        vkEnumerateDeviceExtensionProperties(mPhysical, nullptr, &count, nullptr);
+        std::vector<VkExtensionProperties> offered(count);
+        vkEnumerateDeviceExtensionProperties(mPhysical, nullptr, &count, offered.data());
+        VkPhysicalDeviceAccelerationStructureFeaturesKHR hasAcceleration{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
+        VkPhysicalDeviceRayQueryFeaturesKHR hasRayQuery{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
+        VkPhysicalDeviceVulkan12Features has12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+        hasAcceleration.pNext = &hasRayQuery;
+        hasRayQuery.pNext = &has12;
+        VkPhysicalDeviceFeatures2 has{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        has.pNext = &hasAcceleration;
+        vkGetPhysicalDeviceFeatures2(mPhysical, &has);
+        const bool extensionsThere = HasExtension(offered, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) &&
+                                     HasExtension(offered, VK_KHR_RAY_QUERY_EXTENSION_NAME) &&
+                                     HasExtension(offered, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
+        if (extensionsThere && hasAcceleration.accelerationStructure && hasRayQuery.rayQuery && has12.bufferDeviceAddress &&
+            has12.runtimeDescriptorArray && has12.shaderSampledImageArrayNonUniformIndexing) {
+            mHasRayQuery = true;
+            for (const char* name : {VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, VK_KHR_RAY_QUERY_EXTENSION_NAME,
+                                     VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME})
+                extensions.push_back(name);
+            accelerationFeatures.accelerationStructure = VK_TRUE;
+            rayQueryFeatures.rayQuery = VK_TRUE;
+            features12.bufferDeviceAddress = VK_TRUE;
+            features12.runtimeDescriptorArray = VK_TRUE;
+            features12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+            accelerationFeatures.pNext = &rayQueryFeatures;
+            rayQueryFeatures.pNext = features.pNext;
+            features.pNext = &accelerationFeatures;
+        }
+    }
     void* chain = &features;
     // milestone S.4: what an upscaler whose library is there needs of the device (XeSS: extensions, features)
     if (withUpscalers) upscale::AddDeviceRequirements(mInstance, mPhysical, extensions, chain);
@@ -263,15 +313,25 @@ bool Device::CreateDevice(bool withUpscalers) {
     info.enabledExtensionCount = (uint32_t)extensions.size();
     info.ppEnabledExtensionNames = extensions.data();
     if (vkCreateDevice(mPhysical, &info, nullptr, &mDevice) != VK_SUCCESS) {
+        mDevice = VK_NULL_HANDLE;
+        if (mHasRayQuery) {
+            LogWarn("Vulkan: the device could not be made with ray tracing; trying without");
+            return CreateDevice(withUpscalers, false);
+        }
         if (withUpscalers) {
             LogWarn("Vulkan: the device could not be made with what the upscalers asked for; trying without");
             upscale::DeviceRequirementsRefused();
-            return CreateDevice(false);
+            return CreateDevice(false, false);
         }
         LogWarn("Vulkan: vkCreateDevice failed");
         return false;
     }
-    return LoadDevice(mDevice);
+    if (!LoadDevice(mDevice)) return false;
+    if (mHasRayQuery && !LoadRayTracing(mDevice)) {
+        LogWarn("Vulkan: ray tracing functions missing; no ray tracing");
+        mHasRayQuery = false;
+    }
+    return true;
 }
 
 bool Device::CreateSwapchain(SDL_Window* window) {
@@ -375,6 +435,7 @@ void Device::DestroySwapchain() {
 void Device::Shutdown() {
     if (mDevice) {
         vkDeviceWaitIdle(mDevice);
+        GetRayScene().Release();   // milestone S.5: its structures before the buffers under them
         for (Slot& slot : mSlots) {
             ReleaseSlot(slot);
             for (HostBuffer& b : slot.vertexChunks) DestroyHostBuffer(b);
@@ -679,24 +740,44 @@ VkSampler Device::TextureSampler(uint32_t id) {
 
 // ------------------------------------------------------------------------------------------ buffers
 
+bool Device::AllocateBuffer(DeviceBuffer& out, VkBufferUsageFlags usage, size_t bytes, VkMemoryPropertyFlags flags) {
+    VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    info.size = bytes;
+    info.usage = usage;
+    info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (vkCreateBuffer(mDevice, &info, nullptr, &out.buffer) != VK_SUCCESS) return false;
+    VkMemoryRequirements req;
+    vkGetBufferMemoryRequirements(mDevice, out.buffer, &req);
+    VkMemoryAllocateFlagsInfo addressed{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO};
+    addressed.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+    VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    if (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) allocate.pNext = &addressed;
+    allocate.allocationSize = req.size;
+    allocate.memoryTypeIndex = MemoryType(req.memoryTypeBits, flags);
+    if (allocate.memoryTypeIndex == UINT32_MAX || vkAllocateMemory(mDevice, &allocate, nullptr, &out.memory) != VK_SUCCESS) {
+        DestroyBuffer(out);
+        return false;
+    }
+    vkBindBufferMemory(mDevice, out.buffer, out.memory, 0);
+    out.size = bytes;
+    if (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) {
+        VkBufferDeviceAddressInfo where{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};
+        where.buffer = out.buffer;
+        out.address = vkGetBufferDeviceAddress(mDevice, &where);
+    }
+    return true;
+}
+
 uint32_t Device::CreateBuffer(VkBufferUsageFlags usage, const void* data, size_t bytes, VkFormat texelFormat) {
     if (!mDevice || bytes == 0) return 0;
     DeviceBuffer out;
-    VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    info.size = bytes;
-    info.usage = usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-    info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    if (vkCreateBuffer(mDevice, &info, nullptr, &out.buffer) != VK_SUCCESS) return 0;
-    VkMemoryRequirements req;
-    vkGetBufferMemoryRequirements(mDevice, out.buffer, &req);
-    VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    allocate.allocationSize = req.size;
-    allocate.memoryTypeIndex = MemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (allocate.memoryTypeIndex == UINT32_MAX || vkAllocateMemory(mDevice, &allocate, nullptr, &out.memory) != VK_SUCCESS) {
-        DestroyBuffer(out);
-        return 0;
-    }
-    vkBindBufferMemory(mDevice, out.buffer, out.memory, 0);
+    usage |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    // milestone S.5: the models' and the men's vertices and indices go into acceleration structures, and the ray
+    // queries read a hit's texture coordinates through their addresses
+    if (mHasRayQuery && (usage & (VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT)))
+        usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                 VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+    if (!AllocateBuffer(out, usage, bytes, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) return 0;
     if (texelFormat != VK_FORMAT_UNDEFINED) {
         VkBufferViewCreateInfo view{VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO};
         view.buffer = out.buffer;
@@ -718,7 +799,8 @@ uint32_t Device::CreateBuffer(VkBufferUsageFlags usage, const void* data, size_t
             VkMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
             barrier.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
             barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-            barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT;
+            // (milestone S.5: also the acceleration structure builds and the compute shaders)
+            barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
             barrier.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT;
             VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
             dependency.memoryBarrierCount = 1;
@@ -729,6 +811,30 @@ uint32_t Device::CreateBuffer(VkBufferUsageFlags usage, const void* data, size_t
     const uint32_t id = mNextBuffer++;
     mBuffers[id] = out;
     return id;
+}
+
+uint32_t Device::CreateMappedBuffer(VkBufferUsageFlags usage, size_t bytes, void** mapped) {
+    if (!mDevice || bytes == 0) return 0;
+    DeviceBuffer out;
+    if (!AllocateBuffer(out, usage, bytes, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
+        return 0;
+    if (vkMapMemory(mDevice, out.memory, 0, VK_WHOLE_SIZE, 0, mapped) != VK_SUCCESS) {
+        DestroyBuffer(out);
+        return 0;
+    }
+    const uint32_t id = mNextBuffer++;
+    mBuffers[id] = out;
+    return id;
+}
+
+VkDeviceAddress Device::BufferAddress(uint32_t id) const {
+    auto it = mBuffers.find(id);
+    return it == mBuffers.end() ? 0 : it->second.address;
+}
+
+VkDeviceSize Device::BufferSize(uint32_t id) const {
+    auto it = mBuffers.find(id);
+    return it == mBuffers.end() ? 0 : it->second.size;
 }
 
 void Device::DeleteBuffer(uint32_t id) {

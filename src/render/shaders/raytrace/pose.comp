@@ -1,0 +1,34 @@
+#version 460
+// SPDX-License-Identifier: GPL-3.0-or-later
+// milestone S.5: a man's vertices in his pose, for his acceleration structure (render/backend/vk/vk_raytracing.cpp) -
+// the same pose as world/crowd_common.glsl's Pose(0): key frames A to B, faded into C to D while an animation fades in
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+layout(local_size_x = 64) in;
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Frames { float f[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Posed { float p[]; };
+layout(push_constant) uniform Job {
+    uvec2 frames;        // the type's key frames: frames x vertices x {position, normal}
+    uvec2 target;        // his vertices: 3 floats each
+    uint vertexCount;
+    uint frameA, frameB, frameC, frameD;
+    float lerp, oldLerp, oldWeight;
+} job;
+
+vec3 Fetch(Frames f, uint frame, uint v) {
+    uint i = (frame * job.vertexCount + v) * 6u;
+    return vec3(f.f[i], f.f[i + 1u], f.f[i + 2u]);
+}
+
+void main() {
+    uint v = gl_GlobalInvocationID.x;
+    if (v >= job.vertexCount) return;
+    Frames f = Frames(job.frames);
+    vec3 p = mix(Fetch(f, job.frameA, v), Fetch(f, job.frameB, v), job.lerp);
+    if (job.oldWeight > 0.0)
+        p = mix(p, mix(Fetch(f, job.frameC, v), Fetch(f, job.frameD, v), job.oldLerp), job.oldWeight);
+    Posed o = Posed(job.target);
+    o.p[v * 3u] = p.x;
+    o.p[v * 3u + 1u] = p.y;
+    o.p[v * 3u + 2u] = p.z;
+}

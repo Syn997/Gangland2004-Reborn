@@ -10,6 +10,7 @@ namespace reborn::vk {
 REBORN_VK_GLOBAL(REBORN_VK_DEFINE)
 REBORN_VK_INSTANCE(REBORN_VK_DEFINE)
 REBORN_VK_DEVICE(REBORN_VK_DEFINE)
+REBORN_VK_RAYTRACING(REBORN_VK_DEFINE)
 #undef REBORN_VK_DEFINE
 
 namespace {
@@ -53,6 +54,16 @@ bool LoadDevice(VkDevice device) {
         ok = false;                                                                              \
     }
     REBORN_VK_DEVICE(REBORN_VK_LOAD)
+#undef REBORN_VK_LOAD
+    return ok;
+}
+
+bool LoadRayTracing(VkDevice device) {
+    bool ok = true;
+#define REBORN_VK_LOAD(name)                                                                     \
+    name = reinterpret_cast<PFN_##name>(vkGetDeviceProcAddr(device, #name));                   \
+    ok = ok && name != nullptr;
+    REBORN_VK_RAYTRACING(REBORN_VK_LOAD)
 #undef REBORN_VK_LOAD
     return ok;
 }

@@ -14,6 +14,9 @@
 //  bindings from 0; inputs and outputs without a layout get locations in order. So a renderer keeps setting
 //  uniforms by name, as ShaderProgram::Set does, and the Vulkan side copies them into the block.
 //
+//  Milestone S.5: resources a shader declares in set 1 (the ray scene: layout(set = 1, binding = n)) keep their
+//  bindings and are not the program's; the program's layout then has the ray scene's set as its second.
+//
 //  --vk-shader-test compiles every program of the renderer (both looks) and reports each one's size and uniforms.
 // =====================================================================================================
 #pragma once
@@ -39,12 +42,16 @@ struct SpirvProgram {
     int uniformBlockSize = 0;             // bytes; 0 = no uniform block
     int uniformBlockBinding = 0;          // its binding in set 0
     std::string log;                      // compiler messages (warnings, or why it failed)
+    bool usesRayScene = false;            // milestone S.5: reads set 1, the ray scene (vk_raytracing.h)
 
     const SpirvUniform* Find(const char* name) const;
 };
 
 /// Compiles a program's two stages (GLSL as the OpenGL renderer uses it). False with the reason in out.log.
 bool CompileSpirv(const std::string& name, const char* vertexSource, const char* fragmentSource, SpirvProgram& out);
+
+/// Milestone S.5: a compute shader (GLSL 460, explicit bindings and push constants). False with the reason in log.
+bool CompileCompute(const std::string& name, const char* source, std::vector<uint32_t>& out, std::string& log);
 
 /// --vk-shader-test: every program of the renderer, both looks. Returns 0 when all compile.
 int SpirvSelfTest();

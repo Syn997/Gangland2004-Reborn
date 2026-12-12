@@ -331,6 +331,10 @@ void Renderer::ApplyFrameUniforms(ShaderProgram& p, const Mat4& viewProj, const 
     // milestone G.11: the snow lying, falling, and its tracks
     p.Set("uSnow", light.snowCover, light.snow, mTrailsUploaded ? 1.f : 0.f, 0.f);
     p.Set("uTrails", 5);
+    // milestone S.5: the traced shadows - other points of the sun each frame (smoothed over time: one ray a pixel)
+    p.Set("uRayFrame", (float)(mRayFrame % 1024u));
+    p.Set("uRaySamples", mTemporalThisFrame ? 1.f : 8.f);
+    p.Set("uSunSize", kRaySunSize);
 }
 
 }  // namespace reborn

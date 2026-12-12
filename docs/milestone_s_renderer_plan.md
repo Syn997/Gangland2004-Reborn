@@ -10,7 +10,45 @@ pixel-identical).
 | S.2 | Motion vectors and temporal anti-aliasing on OpenGL | done 2026-12-11 |
 | S.3 | A Vulkan backend for Modern, next to the OpenGL one (the same GLSL, compiled to SPIR-V) | S.3a (device, frames, menus) and S.3b (the world, both looks) done 2026-12-12 |
 | S.4 | DLSS, FSR and XeSS on Vulkan (they need what S.2 made: jitter, velocity, depth) | done 2026-12-12 (S.4a FSR 3.1, S.4b XeSS, S.4c DLSS) |
-| S.5 | Ray-traced shadows, then reflections, then global illumination | |
+| S.5 | Ray-traced shadows, then reflections, then global illumination | S.5a (shadows) done 2026-12-12; reflections next |
+
+## S.5 - ray tracing on Vulkan
+
+| Step | What | Status |
+|---|---|---|
+| S.5a | The sun's and the lamps' shadows by ray queries | done 2026-12-12 |
+| S.5b | Reflections (wet streets, puddles, car paint, glass) in place of the screen-space ones | |
+| S.5c | Global illumination (light bouncing off the street and the walls) | |
+
+**S.5a - shadows.** On a card with `VK_KHR_ray_query` (and acceleration structures, buffer addresses, an array of
+textures indexed per hit) the device is made with them; otherwise, or if that fails, it is made as before and the
+shadow maps stay. `render/backend/vk/vk_raytracing.cpp` keeps the scene:
+* Each model's layer is a bottom-level acceleration structure made the first time it is drawn (one geometry per
+  batch, glass left out as in the shadow maps), kept for the run in 64 MB blocks.
+* Each man is posed by a compute shader (`raytrace/pose.comp`: his key frames as the crowd's vertex shader mixes
+  them) and gets a structure of his own each frame; men within the shadow map's reach of the camera's target.
+* The top level is made every frame from the city's opaque items as the shadow pass picks them (rooms cut open,
+  ruins, lit lamps ...), the cars and the men. Instance masks: the lamps' switched heads are left out of the lamps'
+  own rays.
+* The geometry of cut-outs (leaves, fences) is not opaque: the shader looks up the hit's texture coordinates through
+  the buffers' addresses and lets the ray through where the texture's alpha is below 0.45, as the shadow maps did.
+* The programs that trace (`shaders::RayTraced`, `world/raytrace.glsl`) read the scene as descriptor set 1. The sun:
+  a disc of 0.7 degrees, one ray at a new point each frame while the picture is smoothed over time (TAA or an
+  upscaler averages them into soft edges), else eight on a Vogel spiral. The lamps that cast shadows: a ray to a
+  point of a 12 cm sphere around the light, ending half a metre short of it (the light sits inside its fitting).
+* The sun's shadow map is still drawn for the light in the air (post/volume.frag); the lamps' cubes are not.
+* *Settings → Graphics → Ray tracing* (Modern look, on cards that can; on by default), `RayTracing = 1` in
+  settings.ini, `--raytracing on|off` for a run.
+
+**Tested (S.5a)** (RTX 5080, 1440p):
+* Little Italy by day: every caster sharp at its foot and soft with distance - the bare tree's branches, the lamp
+  posts, wires, flags, the signs; the trees' leaves let the sun through as before. Men in the crowded city cast their
+  posed shadows (the shadow maps gave blobs). At night the lamps' pools as before, with the posts' and wires' shadows.
+* Faster than the shadow maps (they cost draw calls: the city's map and six cube faces a lamp): drawing per frame
+  4.8 ms instead of 13.3 (crowded city), 4.2 instead of 11.7 (night), 4.2 instead of 14.5 (day), panning.
+* Panning with TAA and DLSS: no noise or smearing. Multisampled (no temporal smoothing): smooth by day, faint
+  speckle in the lamps' half shadows at night.
+* `--raytracing off`: pixel-identical to S.4; OpenGL pixel-identical; the regression run.
 
 ## S.4 - the GPU makers' upscalers on Vulkan
 

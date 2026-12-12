@@ -189,12 +189,29 @@ public:
     /// Cube map arrays can be read (the lamps' shadows).
     bool HasCubeArrays() const { return mHasCubeArrays; }
 
+    // ---- milestone S.5: ray tracing (render/backend/vk/vk_raytracing.h)
+    /// The device was made with acceleration structures, ray queries and buffer addresses; then every buffer of
+    /// CreateBuffer can be read by its address and built into an acceleration structure.
+    bool HasRayQuery() const { return mHasRayQuery; }
+    VkDeviceAddress BufferAddress(uint32_t id) const;
+    VkDeviceSize BufferSize(uint32_t id) const;
+    /// A buffer in memory the CPU writes (instances, geometry records): `mapped` points at it until DeleteBuffer.
+    uint32_t CreateMappedBuffer(VkBufferUsageFlags usage, size_t bytes, void** mapped);
+    const VkPhysicalDeviceProperties& Properties() const { return mProperties; }
+    /// The frame slot being recorded (0 .. kSlots - 1): what a slot held is free again when it comes round.
+    int SlotIndex() const { return mSlot; }
+    static constexpr int kSlots = 2;
+
 private:
     struct DeviceBuffer {
         VkBuffer buffer = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
         VkBufferView view = VK_NULL_HANDLE;
+        VkDeviceAddress address = 0;   // milestone S.5 (0: none)
+        VkDeviceSize size = 0;
     };
+    /// Memory for a buffer (device-local or mapped), with an address when the usage asks for one.
+    bool AllocateBuffer(DeviceBuffer& out, VkBufferUsageFlags usage, size_t bytes, VkMemoryPropertyFlags flags);
     struct Image {
         VkImage image = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -230,7 +247,8 @@ private:
 
     bool CreateInstance(SDL_Window* window);
     bool PickPhysicalDevice();
-    bool CreateDevice(bool withUpscalers = true);   // false: without what the upscalers asked for
+    /// false: without what the upscalers asked for / without ray tracing
+    bool CreateDevice(bool withUpscalers = true, bool withRayTracing = true);
     bool CreateSwapchain(SDL_Window* window);
     void DestroySwapchain();
     void CreateTarget(int width, int height);
@@ -271,7 +289,7 @@ private:
     VkQueue mQueue = VK_NULL_HANDLE;
     uint32_t mQueueFamily = 0;
     std::string mDescription;
-    bool mHasBc = false, mHasCubeArrays = false;
+    bool mHasBc = false, mHasCubeArrays = false, mHasRayQuery = false;
 
     VkSwapchainKHR mSwapchain = VK_NULL_HANDLE;
     VkFormat mSwapchainFormat = VK_FORMAT_UNDEFINED;
@@ -300,7 +318,6 @@ private:
     int mTargetWidth = 0, mTargetHeight = 0;
     bool mRendering = false;
 
-    static constexpr int kSlots = 2;
     Slot mSlots[kSlots];
     int mSlot = 0;
 

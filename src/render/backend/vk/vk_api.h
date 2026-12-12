@@ -20,7 +20,7 @@
 
 #define REBORN_VK_INSTANCE(X) \
     X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties) \
-    X(vkGetPhysicalDeviceFeatures2) X(vkGetPhysicalDeviceQueueFamilyProperties) \
+    X(vkGetPhysicalDeviceFeatures2) X(vkGetPhysicalDeviceProperties2) X(vkGetPhysicalDeviceQueueFamilyProperties) \
     X(vkGetPhysicalDeviceMemoryProperties) X(vkGetPhysicalDeviceFormatProperties) X(vkCreateDevice) \
     X(vkGetDeviceProcAddr) X(vkEnumerateDeviceExtensionProperties) X(vkDestroySurfaceKHR) \
     X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) \
@@ -48,7 +48,14 @@
     X(vkCmdCopyImageToBuffer) X(vkCmdCopyBuffer) X(vkCmdBlitImage) X(vkCmdBindPipeline) X(vkCmdBindDescriptorSets) \
     X(vkCmdBindVertexBuffers) X(vkCmdDraw) X(vkCmdSetViewport) X(vkCmdSetScissor) \
     X(vkCmdBindIndexBuffer) X(vkCmdDrawIndexed) X(vkCmdClearDepthStencilImage) \
-    X(vkCreateBufferView) X(vkDestroyBufferView) X(vkCmdCopyImage) X(vkCmdClearAttachments)
+    X(vkCreateBufferView) X(vkDestroyBufferView) X(vkCmdCopyImage) X(vkCmdClearAttachments) \
+    X(vkGetBufferDeviceAddress) X(vkCreateComputePipelines) X(vkCmdDispatch) X(vkCmdPushConstants)
+
+// milestone S.5: ray tracing (VK_KHR_acceleration_structure, VK_KHR_ray_query); loaded only where the device has them
+#define REBORN_VK_RAYTRACING(X) \
+    X(vkCreateAccelerationStructureKHR) X(vkDestroyAccelerationStructureKHR) \
+    X(vkGetAccelerationStructureBuildSizesKHR) X(vkCmdBuildAccelerationStructuresKHR) \
+    X(vkGetAccelerationStructureDeviceAddressKHR)
 
 namespace reborn::vk {
 
@@ -56,11 +63,14 @@ namespace reborn::vk {
 REBORN_VK_GLOBAL(REBORN_VK_DECLARE)
 REBORN_VK_INSTANCE(REBORN_VK_DECLARE)
 REBORN_VK_DEVICE(REBORN_VK_DECLARE)
+REBORN_VK_RAYTRACING(REBORN_VK_DECLARE)
 #undef REBORN_VK_DECLARE
 
 /// From the loader SDL opened (SDL_Vulkan_GetVkGetInstanceProcAddr). False: no Vulkan on this PC.
 bool LoadGlobal(void* getInstanceProcAddr);
 bool LoadInstance(VkInstance instance);
 bool LoadDevice(VkDevice device);
+/// Milestone S.5: the ray tracing functions (false: one is missing; they stay null).
+bool LoadRayTracing(VkDevice device);
 
 }  // namespace reborn::vk

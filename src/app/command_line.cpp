@@ -43,6 +43,7 @@ AppOptions ParseCommandLine(int argc, char** argv) {
         }
         else if (arg == "--look") o.look = value();
         else if (arg == "--aa") o.antiAliasing = value();
+        else if (arg == "--raytracing") o.rayTracing = value();
         else if (arg == "--render-scale") o.renderScale = std::atoi(value().c_str());
         else if (arg == "--weather") o.weather = value();
         else if (arg == "--screen") o.shotScreen = value();

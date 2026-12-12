@@ -59,7 +59,9 @@ uniform float uOutdoorLight;        // milestone Q.3b: the sky and the moon dimm
 uniform float uLightScale;          // the original's light values -> linear light
 uniform float uBump;                // relief from the texture's brightness (0 = flat)
 uniform float uNight;               // 0..1
+#ifndef RAYTRACED   // (milestone S.5: traced instead)
 uniform samplerCubeArrayShadow uPointShadows;   // milestone M.5: the casting lights' depth cubes
+#endif
 const float kPi = 3.14159265;
 vec3 ToLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 float GgxD(float nh, float a) { float a2 = a * a; float d = nh * nh * (a2 - 1.0) + 1.0; return a2 / (kPi * d * d); }
@@ -89,6 +91,7 @@ vec3 BumpNormal(vec3 n, vec2 uv) {
     return normalize(tbn * normalize(vec3(-gx * bump, -gy * bump, 1.0)));
 }
 float Outdoors();
+#include "world/raytrace.glsl"
 vec3 TileLights(vec3 n, vec3 v, vec3 albedo, float rough, inout vec3 spec) {
     vec3 sum = vec3(0.0);
     float indoors = -1.0;   // a room's lamps light only what is under a roof (the rain map), found when first needed
@@ -111,6 +114,9 @@ vec3 TileLights(vec3 n, vec3 v, vec3 albedo, float rough, inout vec3 spec) {
         }
         vec3 l = toLight / max(d, 1e-3);
         float edge = (1.0 - smoothstep(0.7, 1.0, d / a.w)) * (boxed ? indoors : 1.0);   // no hard end at the range
+#ifdef RAYTRACED
+        if (slot >= 0 && edge > 0.0) edge *= RayLamp(n, a.xyz, d);   // milestone S.5: a ray to the lamp
+#else
         if (slot >= 0 && edge > 0.0) {   // milestone M.5: what stands between the lamp and this point
             // pushed off the surface and biased by the slope: a cube texel covers more at a glancing angle (no acne
             // on the floor far from a room's lamp)
@@ -120,6 +126,7 @@ vec3 TileLights(vec3 n, vec3 v, vec3 albedo, float rough, inout vec3 spec) {
             float ref = (length(p) - bias) / a.w;
             edge *= texture(uPointShadows, vec4(p, float(slot)), ref);
         }
+#endif
         // the original's attenuation is a gamma-space amount: taken to linear light its pool is as wide as the original's
         // (a d^-4.4 fall-off: tight pools, a bright core), not a grey veil over the whole street
         vec3 radiance = c.rgb * edge * min(pow(1.0 / (lo.w + hi.w * d * d), 2.2), 4.0);
@@ -354,7 +361,11 @@ void main() {
             vec3 sky = amb * uSkyTint, ground = amb * 0.34;
             light = mix(ground, sky, n.y * 0.5 + 0.5);
             float nl = max(dot(n, -uSunDirection), 0.0);
+#ifdef RAYTRACED
+            float sunShadow = uUseShadows > 0.5 && nl > 0.0 ? RaySun(normal, -uSunDirection) : 1.0;   // milestone S.5
+#else
             float sunShadow = uUseShadows > 0.5 && nl > 0.0 ? ShadowFactor(max(dot(normal, -uSunDirection), 0.0)) : 1.0;
+#endif
             vec3 sun = ToLinear(uSunColor) * uLightScale * 1.6 * sunShadow * uOutdoorLight;
             light += sun * nl;
             spec += sun * Specular(n, view, -uSunDirection, rough, vec3(uMaterial.y));

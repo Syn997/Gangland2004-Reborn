@@ -10,6 +10,7 @@
 
 #include "core/log.h"
 #include "render/backend/vk/vk_device.h"
+#include "render/backend/vk/vk_raytracing.h"
 #include "render/gfx.h"
 #include "render/post/post_process.h"
 #include "render/shaders/shader_sources.h"
@@ -66,6 +67,18 @@ bool Renderer::InitVulkan() {
             mPointShadowsReady = mPointShadowsReady && mPointShadowTexture;
         }
         if (mModernReady && !mPointShadowsReady) LogWarn("lamp shadows: not supported by the device");
+        // milestone S.5: the same programs tracing their shadows, on a card with ray queries
+        if (mModernReady && vk::GetRayScene().Ready()) {
+            using shaders::Modern;
+            using shaders::RayTraced;
+            mRayReady = mWorldRay.Build("world ray", RayTraced(Modern(shaders::kWorldVertex), false),
+                                        RayTraced(Modern(shaders::kLitFragment), true)) &&
+                        mCharacterRay.Build("character ray", RayTraced(Modern(shaders::kCharacterVertex), false),
+                                            RayTraced(Modern(shaders::kLitFragment), true)) &&
+                        (!mInstancing || mCrowdRay.Build("crowd ray", RayTraced(Modern(shaders::kCrowdVertex), false),
+                                                         RayTraced(Modern(shaders::InstancedLitFragment()), true)));
+            if (!mRayReady) LogWarn("ray-traced shadows: their shaders did not build; shadow maps");
+        }
     }
     LogInfo("Renderer: %s, look %s", vk::GetDevice().Describe().c_str(),
             mPost ? "remaster available" : "original only");
@@ -118,6 +131,73 @@ void Renderer::RenderShadowMapVulkan(const Mat4& shadowViewProj, bool night) {
     DrawCharacters(mCharacterShadowProgram, mCrowdShadowProgram, true);
     device.EndDepthPass();
     gfx::PolygonOffset(false, 0.f, 0.f);
+}
+
+// Milestone S.5: a model's layer in the ray scene (made the first time it is seen): its batches without the glass,
+// which casts no shadow (as in the shadow maps); cut-outs where the texture has alpha.
+int Renderer::RayModel(const GpuModel& model, const GpuLayer& layer) {
+    vk::RayScene& rays = vk::GetRayScene();
+    const int known = rays.FindModel(&layer);
+    if (known != -2) return known;
+    std::vector<vk::RayGeometry> geometries;
+    for (const DrawBatch& batch : layer.batches) {
+        if (batch.opacity < 1.f) continue;
+        geometries.push_back({batch.firstIndex, batch.indexCount, batch.texture->id, batch.texture->hasAlpha});
+    }
+    return rays.MakeModel(&layer, model.vbo, model.ibo, geometries);
+}
+
+// Milestone S.5: what the sun's shadow map draws (the city's opaque items as DrawStaticItems' shadow pass picks
+// them, the opaque dynamics), but all of it - a ray may start anywhere in the picture and end anywhere in the city -
+// and the men within `radius` of `centre`, each in his pose of this frame (as DrawCrowd poses him).
+bool Renderer::BuildRayScene(bool night, const Vec3& centre, float radius) {
+    vk::RayScene& rays = vk::GetRayScene();
+    rays.BeginFrame();
+    for (const Item& item : mItems) {
+        if (item.blend != BlendMode::Opaque || item.classicOnly || !ItemVisible(item, night) || !PartVisible(item)) continue;
+        const uint8_t mask = item.lampSwitch >= 0 ? vk::RayScene::kMaskLamp : vk::RayScene::kMaskWorld;
+        for (const GpuLayer* layer : item.layers) rays.AddInstance(RayModel(*item.model, *layer), item.world, mask);
+    }
+    for (const DynamicDraw& d : dynamics) {
+        if (!d.model || d.blend != BlendMode::Opaque) continue;
+        for (const GpuLayer* layer : d.layers)
+            rays.AddInstance(RayModel(*d.model, *layer), d.world, vk::RayScene::kMaskWorld);
+    }
+    const float reach2 = radius * radius;
+    for (const CharacterDraw& c : characters) {
+        if (!c.mesh || !c.animation || !c.textures || !c.mesh->frameBuffer || c.animation->keyTimes.empty()) continue;
+        const Vec3 away = c.position - centre;
+        if (away.x * away.x + away.z * away.z > reach2) continue;
+        std::vector<vk::RayGeometry>& geometries = mRayManGeometry[{c.mesh, c.textures}];
+        if (geometries.empty())
+            for (const MorphBatch& batch : c.mesh->batches) {
+                if (batch.material < 0 || batch.material >= (int)c.textures->size()) continue;
+                const Texture* texture = (*c.textures)[batch.material];
+                if (!texture) continue;   // hidden material (weapon sockets ...)
+                geometries.push_back({batch.firstIndex, batch.indexCount, texture->id, texture->hasAlpha});
+            }
+        if (geometries.empty()) continue;
+        const MorphAnimation& anim = *c.animation;
+        const MorphSample sample = SampleMorph(anim, c.animTime);
+        vk::RayScene::ManPose pose;
+        pose.frameBuffer = c.mesh->frameBuffer;
+        pose.uvBuffer = c.mesh->uvBuffer;
+        pose.indexBuffer = c.mesh->indexBuffer;
+        pose.vertexCount = (uint32_t)c.mesh->vertexCount;
+        pose.frameA = anim.firstFrame + (uint32_t)sample.frameA;
+        pose.frameB = anim.firstFrame + (uint32_t)sample.frameB;
+        pose.lerp = sample.lerp;
+        if (c.blendFrom && c.blendWeight > 0 && c.blendFrom->frameBuffer && !c.blendFrom->keyTimes.empty()) {
+            const MorphSample old = SampleMorph(*c.blendFrom, c.blendFromTime);
+            pose.frameC = c.blendFrom->firstFrame + (uint32_t)old.frameA;
+            pose.frameD = c.blendFrom->firstFrame + (uint32_t)old.frameB;
+            pose.oldLerp = old.lerp;
+            pose.oldWeight = std::clamp(c.blendWeight, 0.f, 1.f);
+        }
+        pose.geometries = &geometries;
+        rays.AddMan(pose, Mat4::Translate(c.position) * Mat4::RotateY(c.yaw), vk::RayScene::kMaskMen);
+    }
+    return rays.Build();
 }
 
 }  // namespace reborn

@@ -4,6 +4,7 @@
 
 #include "core/log.h"
 #include "render/backend/vk/vk_device.h"
+#include "render/backend/vk/vk_raytracing.h"
 
 #include <algorithm>
 #include <cstring>
@@ -98,9 +99,15 @@ bool Program::Build(const std::string& name, const char* vertexSource, const cha
     setInfo.bindingCount = (uint32_t)bindings.size();
     setInfo.pBindings = bindings.data();
     if (vkCreateDescriptorSetLayout(d, &setInfo, nullptr, &mSetLayout) != VK_SUCCESS) return false;
+    // milestone S.5: a program that traces rays reads the ray scene's set as its second
+    const VkDescriptorSetLayout setLayouts[2] = {mSetLayout, GetRayScene().SetLayout()};
+    if (mSpirv.usesRayScene && !setLayouts[1]) {
+        LogError("Vulkan program %s: traces rays, but the device has no ray scene", name.c_str());
+        return false;
+    }
     VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    layoutInfo.setLayoutCount = 1;
-    layoutInfo.pSetLayouts = &mSetLayout;
+    layoutInfo.setLayoutCount = mSpirv.usesRayScene ? 2 : 1;
+    layoutInfo.pSetLayouts = setLayouts;
     if (vkCreatePipelineLayout(d, &layoutInfo, nullptr, &mLayout) != VK_SUCCESS) return false;
     const std::vector<uint32_t>* code[2] = {&mSpirv.vertex, &mSpirv.fragment};
     for (int i = 0; i < 2; ++i) {

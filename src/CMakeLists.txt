@@ -39,11 +39,11 @@ foreach(module IN LISTS REBORN_MODULES)
     list(APPEND REBORN_SOURCES ${module_sources})
 endforeach()
 
-# The GLSL files (render/shaders/**/*.vert|frag|glsl) built into the exe as char arrays
+# The GLSL files (render/shaders/**/*.vert|frag|comp|glsl) built into the exe as char arrays
 set(REBORN_SHADER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/render/shaders)
 set(REBORN_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated)
 file(GLOB_RECURSE REBORN_SHADER_FILES CONFIGURE_DEPENDS
-     ${REBORN_SHADER_DIR}/*.vert ${REBORN_SHADER_DIR}/*.frag ${REBORN_SHADER_DIR}/*.glsl)
+     ${REBORN_SHADER_DIR}/*.vert ${REBORN_SHADER_DIR}/*.frag ${REBORN_SHADER_DIR}/*.comp ${REBORN_SHADER_DIR}/*.glsl)
 add_custom_command(
     OUTPUT ${REBORN_GENERATED}/render/shaders/embedded_shaders.cpp ${REBORN_GENERATED}/render/shaders/embedded_shaders.h
     COMMAND ${CMAKE_COMMAND} -DSHADER_DIR=${REBORN_SHADER_DIR} -DOUT_DIR=${REBORN_GENERATED}

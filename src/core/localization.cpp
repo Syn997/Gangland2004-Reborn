@@ -353,6 +353,7 @@ const std::vector<std::pair<const char*, const char*>>& RebornGerman() {
         {"Classic", "Klassisch"},
         {"Film look", "Filmlook"},
         {"Smooth edges", "Kantengl\xE4ttung"},
+        {"Ray tracing", "Raytracing"},
         {"Temporal", "Temporal"},
         {"Multisample", "Multisampling"},
         {"Not made yet", "Noch nicht erstellt"},
