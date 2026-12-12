@@ -7,11 +7,16 @@ for tests, Reborn's own scenarios and the code conventions. How the engine works
 
 ## Building (details)
 
-Requirements: **CMake 3.22+** and a C++17 compiler. SDL2, Lua, stb and glslang are included in `src/third_party`, so nothing
-has to be downloaded. OpenGL is loaded at run time, so no GL SDK is needed either.
+Requirements: **CMake 3.22+** and a C++17 compiler. SDL2, Lua, stb, glslang and the API headers of FSR 3, XeSS and
+Streamline are included in `src/third_party`, so nothing has to be downloaded. OpenGL and Vulkan are loaded at run
+time, so no GL or Vulkan SDK is needed either.
 
-The result is a single executable, `GanglandReborn(.exe)`, with no DLLs beside it. A post-build step copies
-`scenarios/` next to it.
+The result is a single executable, `GanglandReborn(.exe)`, that needs no DLLs beside it (the upscalers' DLLs are
+optional, see below). A post-build step copies `scenarios/` next to it.
+
+Only the Windows build is made automatically, by the release workflow when a tag is pushed. Nothing builds on an
+ordinary push and nothing builds Linux, so build both yourself before a change to the build files or the renderer's
+start-up goes in.
 
 ### Windows - Visual Studio 2026 / 2022
 
@@ -70,18 +75,19 @@ To use the SDL2 installed on the system instead of the bundled copy, add `-DREBO
 ```
 Reborn/
 ├── CMakeLists.txt          root build file (just adds src/)
-├── CMakePresets.json       ready-made configurations (Visual Studio, MinGW, Linux)
+├── CMakePresets.json       ready-made configurations (Visual Studio 2026 / 2022, Ninja, Linux)
 ├── README.md
 ├── docs/
-│   ├── architecture.md     modules and how a frame is made
+│   ├── architecture.md     the layers, the modules, a frame, scripts, saving, testing
+│   ├── development.md      this file
 │   ├── formats.md          the original file formats (reverse-engineering notes)
 │   ├── modding.md          how mods work
 │   └── milestone*.md       one plan per milestone: research, decisions, tests
 ├── scenarios/              Reborn's own scenarios and missions shown in the menu (*.ini)
-├── mods/                   empty; mods go here
+├── mods/                   mods go here; two examples with scripts (trainer, weather)
 ├── dist/                   files the release puts next to the exe (player README, UpscaleTextures.bat)
 ├── site/                   the project page (GitHub Pages)
-├── tools/                  comparison captures, the icon and the page picture, the archive tool
+├── tools/                  comparison captures, the icon and the page picture, the archive tool, the FSR 3 build
 ├── .github/workflows/      the release build and the page
 └── src/                    the engine - everything needed to compile is in here
     ├── CMakeLists.txt
@@ -90,8 +96,8 @@ Reborn/
     │   ├── screens/        the menus
     │   └── tools/          window-less helpers, the HD texture tool
     ├── modes/              game modes: viewer, gallery, mission, shoot-out
-    │   ├── tactical/       select, move, drive, fight (family, economy, police, dynasty)
-    │   └── conquest/       the campaign and free mode
+    │   ├── tactical/       select, move, drive, fight (family, economy, police, dynasty); its test autopilot
+    │   └── conquest/       the campaign and free mode; its test autopilot
     ├── game/
     │   ├── city/           levels, tiles, city builder, buildings (open / closed, cost maps)
     │   ├── navigation/     walk grid, cover
@@ -100,21 +106,27 @@ Reborn/
     │   ├── economy/        businesses, goods, upper floors
     │   ├── families/       families, bosses, dynasties
     │   └── campaign/       chapters, scenarios, profiles, saves
-    ├── render/             the renderer
-    │   ├── backend/gl/     OpenGL loader, shader programs
-    │   ├── shaders/        the GLSL files (world, shadow, post, effects), built into the exe
+    ├── render/             the renderer: the frame, and what the rest of the engine may ask of the graphics card
+    │   ├── passes/         the frame's passes: scene items, geometry, shadows, lights, effects, pictures
+    │   ├── backend/gl/     OpenGL: loader, shader programs
+    │   ├── backend/vk/     Vulkan: device, targets, pipelines, SPIR-V compiler, ray tracing
+    │   ├── shaders/        the GLSL files (world, shadow, post, effects, ui), built into the exe
     │   ├── scene/          what the game hands over, camera, lighting
     │   ├── assets/         texture / model caches, HD texture pack
     │   ├── post/           occlusion, bloom, reflections, temporal anti-aliasing, FSR 1
     │   └── upscale/        the GPU makers' upscalers on Vulkan (FSR 3, DLSS, XeSS), loaded at run time
     ├── ui/                 2D drawing, fonts and widgets on a 1024x768 canvas; the original's HUD, minimap and dialogs
     ├── audio/              music streaming, sound effects, the rain sound
-    ├── script/             Lua 5.0 host and the original's script API
+    ├── script/             Lua 5.0 host, the original's script API, Reborn's missions, the mods' scripts
     ├── formats/            binary decoders (MMO, DDS, FMP, VTA, MMF) - no engine dependencies
     ├── core/               logging, strings, maths, ini reader, LFM archives, virtual file system, mods, texts
     ├── licenses/           third-party license texts
-    └── third_party/        SDL2 2.30, Lua 5.0 (patched), stb_image, stb_vorbis
+    └── third_party/        SDL2 2.30, Lua 5.0 (patched), stb, glslang; the API headers of FSR 3, XeSS and
+                            Streamline (see its README.md)
 ```
+
+Which module may include which is in [architecture.md](architecture.md#modules). Check it before adding an include
+across modules: nothing checks it for you yet.
 
 ## Command line
 
@@ -157,6 +169,7 @@ Reborn/
                            2 Romano, 3 Angelo) with these computer levels (0 none, 1 weak ... 4 hard)
 --shot-every S             with --shot: also save numbered frames every S seconds (also: draw every frame, so a
                            temporal method has its history - a plain --shot draws only the last two)
+--shot-from S              with --shot-every: the numbered frames start at S seconds
 --pan-speed R,F            with --shot: the camera glides R / F metres per second (motion tests)
 --pan R,F[@S]              with --shot: move the camera R m right and F m forward at S s (default 0.5)
 --no-autopilot             with --shot: an automated chapter run keeps its camera and men (no autopilot)
@@ -164,6 +177,10 @@ Reborn/
 --throughput               test runs: the GPU is not waited for after each frame (as in play); the log's
                            "frame intervals" line then says how fast frames follow each other
 --msaa N                   multisampling in an automated run (normal play always asks for 4x)
+--upscale-textures         the HD texture tool (what UpscaleTextures.bat starts): makes the HD texture pack, no window
+    [--upscaler <exe>]     the realesrgan-ncnn-vulkan program to use
+    [--upscale-model <name>]   its model (default realesrgan-x4plus)
+    [--upscale-limit N]    only the first N textures (tests)
 ```
 
 Set `REBORN_VK_PROFILE=1` to have the Vulkan renderer time each pass on the GPU (and the CPU's submit, acquire,
@@ -185,7 +202,7 @@ mod's `scenarios/`):
 [Scenario]
 Name        = Little Italy by night
 Description = Free camera over the first conquest map at 22:00.
-Type        = viewer          ; viewer | gallery | movement | shootout | mission
+Type        = viewer          ; viewer | gallery | movement | shootout | mission | conquest
 Level       = data/maps/conquest/little_italy/con1/little_italy.ini
 Hour        = 22
 Camera      = 222,150,0.0,0.85,40
@@ -213,11 +230,15 @@ New game modes are a single `.cpp` file in `src/modes/` that registers itself; s
 * Every file starts with a header comment that says what it is for. Headers document the public API.
 * Reborn's own texts get a German entry in `src/core/localization.cpp`; the original's texts are named by their
   address in `gangland.exe` (`src/core/original_text.h`).
-* No warnings with `-Wall -Wextra` or MSVC `/W4`.
+* No warnings with `-Wall -Wextra` or MSVC `/W4`. The build does not fail on a warning yet, so read its output.
+* There are no unit tests. A change is tested with automated runs (`--shot`, the window-less checks above); see
+  "Testing" in [architecture.md](architecture.md#testing).
 
 ## Releases
 
-Push a version tag (`git tag v0.4.0 && git push origin v0.4.0`): `.github/workflows/release.yml` builds the Windows
+Set the new version in `project(GanglandReborn VERSION ...)` in both `CMakeLists.txt` and `src/CMakeLists.txt` (it
+goes into the exe's version information), then push a version tag (`git tag v0.4.0 && git push origin v0.4.0`):
+`.github/workflows/release.yml` builds the Windows
 zip (the `Reborn` folder with the exe, `amd_fidelityfx_vk.dll` built by `tools/build_fsr3.ps1`, `scenarios/`, `mods/`,
 `licenses/` and the files in `dist/`) and publishes it
 with its SHA-256 hashes. The project page in `site/` goes to GitHub Pages on every push that changes it

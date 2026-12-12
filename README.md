@@ -100,9 +100,11 @@ With your car selected, W A S D drive it yourself (if *Car driving* is set to ke
 ## Status
 
 Everything of the original is playable. The current work is **quality**: matching the original's colours and light
-frame by frame, then a modern renderer: temporal anti-aliasing, Vulkan (both looks) and AMD FSR 3, NVIDIA DLSS and
-Intel XeSS on Vulkan are in, and ray-traced shadows, reflections and global illumination on cards that can. Vulkan is
-now the default renderer (OpenGL where a PC cannot run it, or by choice: *Settings → Graphics → Renderer*).
+frame by frame.
+
+The new renderer is finished. Vulkan is the default (OpenGL where a PC cannot run it, or by choice: *Settings →
+Graphics → Renderer*). On Vulkan the Modern look has temporal anti-aliasing, AMD FSR 3, NVIDIA DLSS and Intel XeSS,
+and on cards that can, ray-traced shadows, reflections and global illumination.
 
 | Done | |
 |---|---|
@@ -123,26 +125,31 @@ how it was tested.
 
 ## Building from source
 
-You need **CMake 3.22+** and a C++17 compiler. SDL2, Lua 5.0, stb and glslang are included, so nothing has to be downloaded.
+You need **CMake 3.22+** and a C++17 compiler. Everything else is included (SDL2, Lua 5.0, stb, glslang and the
+headers of the upscalers), so nothing has to be downloaded.
 
 ```powershell
 cmake --preset vs2022            # Visual Studio 2022 (or vs2026)
 cmake --build --preset vs2022-release
 ```
 
-On Linux: `cmake --preset linux-release && cmake --build --preset linux-release` (needs the usual SDL2 development
-packages). The result is a single `GanglandReborn.exe` with no DLLs.
+The result is a single `GanglandReborn.exe` that needs no DLLs. FSR 3, DLSS and XeSS are optional and load their
+DLLs from the exe's folder when they are there ([details](docs/development.md#fsr-3-vulkan-optional)).
 `cmake --install build/vs2022 --config Release --prefix <Gangland>/Reborn` puts it where the game expects it.
+
+On Linux: `cmake --preset linux-release && cmake --build --preset linux-release` (needs the usual SDL2 development
+packages). Only the Windows build is made and tested for every release; the Linux build is not checked
+automatically.
 
 More for developers (layout, command line, test switches, scenarios, conventions, releases):
 [docs/development.md](docs/development.md). How the engine works: [docs/architecture.md](docs/architecture.md).
 
 ## How it was made
 
-1. **Clean room.** `gangland.exe` was studied with [Ghidra](https://github.com/NationalSecurityAgency/ghidra). The
-   results were written down as notes ([docs/formats.md](docs/formats.md) and the milestone plans): the archive
+1. **Written from notes.** `gangland.exe` was studied with [Ghidra](https://github.com/NationalSecurityAgency/ghidra).
+   The results were written down as notes ([docs/formats.md](docs/formats.md) and the milestone plans): the archive
    format, models, maps, animations, fonts, the building generator and the game's rules. No original code was
-   copied. The engine was written from those notes.
+   copied. The engine was written from scratch, from those notes.
 2. **Data driven, like the original.** Gangland is configured by its own `.ini` files and Lua scripts. Reborn reads
    the same files, so the game's data still decides how the city looks and behaves. Even the original's texts are
    read from your `gangland.exe` at run time.
@@ -168,5 +175,6 @@ of the original. Reborn loads them from your own installation, and you are respo
 lawfully.
 
 Reborn uses SDL2 (zlib), Lua 5.0 (MIT), stb (MIT / public domain), glslang (BSD / MIT / Apache-2.0), AMD FSR 1 and
-the AMD FidelityFX SDK (MIT). All license texts are in
+the AMD FidelityFX SDK (MIT), and the API headers of Intel XeSS and NVIDIA Streamline (MIT; their closed DLLs are
+not included). All license texts are in
 [`src/licenses/`](src/licenses/README.md) and ship with every release.
