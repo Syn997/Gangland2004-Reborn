@@ -1,8 +1,8 @@
 # ======================================================================================================
 #  Gangland Reborn - engine build
 # ======================================================================================================
-#  Everything needed to compile is inside this folder (src/), including SDL2, Lua 5.0 and stb in
-#  third_party/. It can be built on its own:
+#  Everything needed to compile is inside this folder (src/): SDL2, Lua 5.0, stb and glslang, and the headers of
+#  FSR 3, XeSS and Streamline, are in third_party/ (third_party/README.md). It can be built on its own:
 #
 #      cmake -S src -B build -DCMAKE_BUILD_TYPE=Release
 #      cmake --build build --parallel
@@ -12,7 +12,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-    project(GanglandReborn VERSION 0.4.0 LANGUAGES C CXX)
+    project(GanglandReborn VERSION 0.5.0 LANGUAGES C CXX)
 endif()
 
 set(CMAKE_CXX_STANDARD 17)
@@ -30,7 +30,7 @@ add_subdirectory(third_party)
 
 # ---------------------------------------------------------------------------------------------- engine
 # One folder per module, with subfolders; see docs/architecture.md for what each one does.
-set(REBORN_MODULES app audio core formats game modes render script ui)
+set(REBORN_MODULES app audio core formats game hud modes render script ui)
 set(REBORN_SOURCES main.cpp)
 foreach(module IN LISTS REBORN_MODULES)
     file(GLOB_RECURSE module_sources CONFIGURE_DEPENDS
@@ -62,11 +62,13 @@ target_link_libraries(GanglandReborn PRIVATE reborn::sdl2main reborn::sdl2 rebor
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${REBORN_SOURCES} ${REBORN_SHADER_FILES})
 source_group(generated FILES ${REBORN_EMBEDDED})
 
+# builds are warning-free; CI turns every warning into an error (-DREBORN_WARNINGS_AS_ERRORS=ON)
+option(REBORN_WARNINGS_AS_ERRORS "Treat compiler warnings in Reborn's own code as errors" OFF)
 if(MSVC)
-    target_compile_options(GanglandReborn PRIVATE /W4 /permissive- /utf-8)
+    target_compile_options(GanglandReborn PRIVATE /W4 /permissive- /utf-8 $<$<BOOL:${REBORN_WARNINGS_AS_ERRORS}>:/WX>)
     target_compile_definitions(GanglandReborn PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
 else()
-    target_compile_options(GanglandReborn PRIVATE -Wall -Wextra)
+    target_compile_options(GanglandReborn PRIVATE -Wall -Wextra $<$<BOOL:${REBORN_WARNINGS_AS_ERRORS}>:-Werror>)
 endif()
 
 if(WIN32)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
-//  ui/hud/npc_dialog.h - The original's talk dialog: the boss's jobs, the mission's speakers
+//  hud/npc_dialog.h - The original's talk dialog: the boss's jobs, the mission's speakers
 // =====================================================================================================
 //  The original (gangland.exe TelephoneView, data/user_interface/telephoneview/) shows a 512 x 256 box in
 //  the lower middle of the screen, made of two pictures:
@@ -25,7 +25,7 @@
 // =====================================================================================================
 #pragma once
 
-#include "ui/hud/hud_layout.h"
+#include "hud/hud_layout.h"
 
 #include <string>
 #include <vector>

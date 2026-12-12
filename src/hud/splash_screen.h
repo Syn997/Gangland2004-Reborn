@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
-//  ui/hud/splash_screen.h - The original's splash screen: before a level and between a chapter's parts
+//  hud/splash_screen.h - The original's splash screen: before a level and between a chapter's parts
 // =====================================================================================================
 //  The original (gangland.exe SplashScreen; the level ini's [Startup] SplashImage / SplashHeadline /
 //  SplashText, the mission scripts' splash pictures in data/user_interface/splashscreens/) fills the

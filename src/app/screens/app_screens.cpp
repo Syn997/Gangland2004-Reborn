@@ -11,7 +11,7 @@
 #include "audio/audio.h"
 #include "core/localization.h"
 #include "render/gpu.h"
-#include "ui/hud/splash_screen.h"
+#include "hud/splash_screen.h"
 
 #include <algorithm>
 #include <cmath>
@@ -228,7 +228,7 @@ void App::DrawScenarioList(bool freeRoam) {
 }
 
 bool App::DrawLoading() {
-    // the original's splash screen (ui/hud/splash_screen.h) with the level's [Startup] picture and story for the
+    // the original's splash screen (hud/splash_screen.h) with the level's [Startup] picture and story for the
     // campaign (missions, chapters, free roam); Reborn's own scenarios describe themselves on the same picture
     IniFile ini;
     ini.Load(mScenario.level);

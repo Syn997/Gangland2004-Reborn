@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
-//  ui/hud/hud_layout.h - Where the in-game HUD's elements sit: the original's corners, in its pixel size
+//  hud/hud_layout.h - Where the in-game HUD's elements sit: the original's corners, in its pixel size
 // =====================================================================================================
 //  The original draws its HUD at a fixed pixel size in the four corners of the screen, so the centre
 //  stays free for the city (measured from screenshots of gangland.exe at 1600 x 1200, see

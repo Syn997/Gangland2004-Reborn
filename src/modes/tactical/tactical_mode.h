@@ -63,8 +63,8 @@
 #include "game/families/family.h"
 #include "game/families/leaders.h"
 #include "game/world/world.h"
-#include "ui/hud/hud.h"
-#include "ui/hud/minimap.h"
+#include "hud/hud.h"
+#include "hud/minimap.h"
 
 #include <array>
 #include <string>
@@ -135,7 +135,7 @@ protected:
     /// Makes one more building walkable inside during play (it is drawn open while your units are in it).
     bool OpenBuildingNow(GameContext& ctx, int buildingId);
 
-    /// The original's HUD (ui/hud/hud.h): fills what it shows. Derived modes add the boss's portrait, the
+    /// The original's HUD (hud/hud.h): fills what it shows. Derived modes add the boss's portrait, the
     /// info line, the phone ... and call this first.
     virtual void FillHud(GameContext& ctx, HudState& state);
     /// ui.showminimap: the original's scripts can hide the minimap.

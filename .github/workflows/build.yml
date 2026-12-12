@@ -1,0 +1,45 @@
+# Builds every push and pull request on Windows (MSVC) and Linux (gcc) with every warning an error, and checks the
+# module rules of docs/architecture.md (tools/check_includes.py). Nothing is published: release.yml does that.
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  includes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Module rules
+        run: python3 tools/check_includes.py
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build
+        run: |
+          cmake --preset ninja-release -DREBORN_WARNINGS_AS_ERRORS=ON
+          cmake --build --preset ninja-release
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools and SDL2
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libsdl2-dev libgl-dev
+      - name: Build
+        run: |
+          cmake --preset linux-release -DREBORN_WARNINGS_AS_ERRORS=ON -DREBORN_USE_SYSTEM_SDL2=ON
+          cmake --build --preset linux-release

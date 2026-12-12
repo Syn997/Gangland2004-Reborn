@@ -27,8 +27,8 @@
 // =====================================================================================================
 #pragma once
 
-#include "app/game_mode.h"
 #include "core/mod_manager.h"
+#include "script/mod_event.h"
 
 #include <SDL.h>
 

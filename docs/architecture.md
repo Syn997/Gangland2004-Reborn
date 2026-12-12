@@ -20,7 +20,7 @@ include each other, with the one exception named on the first line.
 ```
  app/      modes/     the program (window, main loop, menus, saving) and the game modes.
                       modes/ sees app/ only through app/game_mode.h; app/ never includes modes/
- script/   ui/hud/    Lua (the original's scripts, Reborn's missions, the mods' scripts); the original's HUD
+ script/   hud/       Lua (the original's scripts, Reborn's missions, the mods' scripts); the original's HUD
  game/                the city, its people, families, economy and campaign
  ui/                  2D drawing, text and widgets
  render/   audio/     the renderer (OpenGL and Vulkan); music and sounds
@@ -29,7 +29,7 @@ include each other, with the one exception named on the first line.
  third_party/         SDL2, Lua 5.0, stb, glslang; the headers of FSR 3, XeSS and Streamline
 ```
 
-`script/` and `ui/hud/` sit above `game/` because they read and change the world: the original's script functions
+`script/` and `hud/` sit above `game/` because they read and change the world: the original's script functions
 work on `World`, `Economy`, `Family` and `Level`, and the HUD shows a man's weapons and levels. `game/` knows neither.
 
 Only `render/` talks to the graphics API. The game, the interface and the app use `render/gpu.h`,
@@ -77,7 +77,6 @@ Every module has subfolders by topic; includes always name the full path from `s
 | `render/upscale/` | `upscaler`, `fsr3_upscaler`, `dlss_upscaler`, `xess_upscaler`, `vk_requirements` | an upscaler of a GPU maker in place of the TAA on Vulkan (composite, depth and velocity in, the window's picture out); each DLL is loaded from the exe's folder; what they need from the Vulkan instance and device as it is made |
 | `audio/` | `audio` | OGG music stream, WAV/OGG effects, software mixer |
 | `ui/` | `ui`, `font_table` | 2D quads, MMF text, buttons and lists on the 1024×768 canvas |
-| `ui/hud/` | `hud`, `hud_layout`, `minimap`, `npc_dialog`, `splash_screen` | the in-game interface |
 | `game/city/` | `level` | a level ini + its tile map |
 | | `tile_catalog` | object ids → model, type, ground cost; buildings and TopGenerator parts |
 | | `city_builder` | tile map → placed objects |
@@ -101,7 +100,8 @@ Every module has subfolders by topic; includes always name the full path from `s
 | `script/` | `lua_vm` | Lua 5.0 host for the original `.luac` scripts |
 | | `original_api`, `original_runtime` | the original's script functions (`charactercmd`, `game`, `world`, `family` ...), bound to the world, the economy and the families |
 | | `mission_script` | Reborn's own missions as Lua coroutines, through the `MissionHost` interface |
-| | `mod_scripts` | the mods' `scripts/*.lua`, run in every game |
+| | `mod_scripts`, `mod_event` | the mods' `scripts/*.lua`, run in every game; the game events they hear |
+| `hud/` | `hud`, `hud_layout`, `minimap`, `npc_dialog`, `splash_screen` | the in-game interface |
 | `app/` | `app` | window, frame loop, loading (also from a save), input, screen navigation |
 | | `settings` | `Settings` (settings.ini), display modes, VSync, frame limiter |
 | | `game_mode` | the `GameMode` interface, `GameContext`, and the self-registering registry |
@@ -240,10 +240,7 @@ The release workflow builds Windows only, and only when a version tag is pushed.
 
 Known, and to be fixed rather than copied:
 
-* `script/mod_scripts.h` includes `app/game_mode.h`: a lower module depends on the top one. `GameMode`, `GameContext` and `ModEvent` belong in a module below `script/`.
-* `ui/hud/` lies in the `ui/` folder but is a layer above `game/` (`hud.cpp` reads the world). The folder and the layer should agree.
 * `game/world` draws into the concrete `Renderer` (`World::AppendDraws`, `StampTrails`, `AppendPortrait`), and `character_library` and `vehicles` make GPU resources while loading. The simulation therefore cannot run without a renderer.
-* `MissionHost::GetEconomy` hands a mission script the whole `Economy`, so "only through the interface" is not quite true.
 * A few OpenGL calls remain in `renderer.cpp` behind `if (!vulkan)`, and the OpenGL context is made in `app/app.cpp`.
 * Nothing checks these rules or the no-warnings rule automatically: there is no build on push and no warnings-as-errors.
 

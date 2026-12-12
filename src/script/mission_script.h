@@ -40,7 +40,7 @@
 
 namespace reborn {
 
-class Economy;
+struct Business;
 
 /// What a mission can ask the game to do. Implemented by modes/mission_mode.cpp.
 class MissionHost {
@@ -103,8 +103,14 @@ public:
     // --- the original's systems, switched on per scenario ([Features]) or by the script
     virtual bool SetFeature(const std::string& name, bool on) = 0;
     virtual bool HasFeature(const std::string& name) = 0;
-    /// Businesses and income (null while [Features] Economy is off); building.* / buildingcmd.* use it.
-    virtual Economy* GetEconomy() = 0;
+    /// The businesses, to read (empty while [Features] Economy is off); building.* uses them.
+    virtual const std::vector<Business>& Businesses() = 0;
+    /// The business of a building (null: none, or the economy is off).
+    virtual const Business* BusinessOf(int buildingId) = 0;
+    /// buildingcmd.*: a family owns the business / extorts it (share in percent) / stops extorting it.
+    virtual void SetBusinessOwner(int buildingId, int family) = 0;
+    virtual void StartExtortion(int buildingId, int family, int sharePercent) = 0;
+    virtual void StopExtortion(int buildingId) = 0;
     /// Opens the business panel (and with `deal` the store manager's dialog) - tutorials and tests.
     virtual void ShowBusiness(int buildingId, bool deal) = 0;
     /// Opens the "hire" dialog of a man waiting for hire (tutorials and tests).

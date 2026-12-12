@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ui/hud/minimap.cpp - see minimap.h
-#include "ui/hud/minimap.h"
+// hud/minimap.cpp - see minimap.h
+#include "hud/minimap.h"
 
 #include "render/gpu.h"
 #include "ui/ui.h"

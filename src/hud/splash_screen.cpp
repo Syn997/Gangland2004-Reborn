@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// ui/hud/splash_screen.cpp - see splash_screen.h
-#include "ui/hud/splash_screen.h"
+// hud/splash_screen.cpp - see splash_screen.h
+#include "hud/splash_screen.h"
 
 #include "core/localization.h"
 #include "ui/font_table.h"

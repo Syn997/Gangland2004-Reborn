@@ -20,7 +20,7 @@
 #include "render/scene/camera.h"
 #include "render/scene/lighting.h"
 #include "render/renderer.h"
-#include "ui/hud/npc_dialog.h"
+#include "hud/npc_dialog.h"
 #include "ui/ui.h"
 
 #include <algorithm>

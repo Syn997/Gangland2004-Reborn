@@ -95,7 +95,7 @@ void TacticalMode::DrawHud(GameContext& ctx) {
     if (ctx.damageNumbers) DrawDamageNumbers(ctx);
     if (mDragging && IsDragBox()) DrawSelectionBox(ctx);
 
-    // the original's HUD in the four corners (ui/hud/hud.h)
+    // the original's HUD in the four corners (hud/hud.h)
     HudState state;
     FillHud(ctx, state);
     const HudActions actions = mHud.Draw(ui, state, ctx.hudScale);
@@ -338,7 +338,7 @@ bool TacticalMode::Seen(const Vec3& position) const {
     return !mFogOfWar || !mMinimap.HasMap() || mMinimap.Explored(position) > 0.3f;
 }
 
-// The original's minimap (ui/hud/minimap.h): the walk grid as the city map, the fog of war lifted around your men,
+// The original's minimap (hud/minimap.h): the walk grid as the city map, the fog of war lifted around your men,
 // people as dots, the camera's view, and what the mode marks.
 void TacticalMode::UpdateMinimap(GameContext& ctx) {
     if (!mMinimapVisible) return;

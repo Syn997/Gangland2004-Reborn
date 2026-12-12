@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
-//  ui/hud/minimap.h - The round minimap in the top right corner, like the original's
+//  hud/minimap.h - The round minimap in the top right corner, like the original's
 // =====================================================================================================
 //  The original (gangland.exe Minimap::UpdateBuildingTexture / UpdateFOWTexture / UpdateCharacterTexture,
 //  data/user_interface/minimap/) shows a disc of the city around the camera:

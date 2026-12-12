@@ -21,8 +21,8 @@
 #include "render/renderer.h"
 #include "script/original_api.h"
 #include "script/original_runtime.h"
-#include "ui/hud/npc_dialog.h"
-#include "ui/hud/splash_screen.h"
+#include "hud/npc_dialog.h"
+#include "hud/splash_screen.h"
 #include "ui/ui.h"
 
 #include <algorithm>

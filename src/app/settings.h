@@ -95,7 +95,7 @@ struct Settings {
     int renderScale = 0;   // milestone G.8: percent of the window the world is drawn at (FSR 1 upscales); 0 = auto
     float musicVolume = 0.7f;
     float effectsVolume = 1.f;
-    float hudScale = 1.f;  // size of the in-game HUD (1 = the original's at 1600 x 1200; ui/hud/hud_layout.h)
+    float hudScale = 1.f;  // size of the in-game HUD (1 = the original's at 1600 x 1200; hud/hud_layout.h)
     std::string language = "auto";   // auto (the game copy's language) | english (core/localization.h)
     bool sharpText = true;     // milestone R: text from the system's TrueType fonts at the screen's pixel size (ui/ui.h)
     // milestone Q.10: the controls (the CONTROLS screen; the keys themselves are in core/keys.h, [Keys])

@@ -396,9 +396,8 @@ int LuaFamilySetName(lua_State* L) {
 }
 
 // --- businesses (milestone 7.2). Players are numbers: 0 is you, 1.. are rival families.
-Business* BusinessArg(lua_State* L, int index) {
-    Economy* economy = HostOf(L)->GetEconomy();
-    return economy ? economy->OfBuilding(luaL_checkint(L, index)) : nullptr;
+const Business* BusinessArg(lua_State* L, int index) {
+    return HostOf(L)->BusinessOf(luaL_checkint(L, index));
 }
 int PlayerArg(lua_State* L, int index) {
     return lua_isnumber(L, index) ? (int)lua_tonumber(L, index) : kPlayerFamily;
@@ -410,20 +409,20 @@ int PushFamily(lua_State* L, int family) {
 }
 int LuaBuildingBuy(lua_State* L) {
     // buildingcmd.buildingbuy(building [, player]) - the family owns it (free, like the original's setups)
-    Business* b = BusinessArg(L, 1);
-    if (b) HostOf(L)->GetEconomy()->SetOwner(*b, PlayerArg(L, 2));
+    const Business* b = BusinessArg(L, 1);
+    if (b) HostOf(L)->SetBusinessOwner(luaL_checkint(L, 1), PlayerArg(L, 2));
     lua_pushboolean(L, b != nullptr);
     return 1;
 }
 int LuaStartExtortion(lua_State* L) {
     // buildingcmd.startextortion(building, player, share percent)
-    Business* b = BusinessArg(L, 1);
-    if (b) HostOf(L)->GetEconomy()->StartExtortion(*b, PlayerArg(L, 2), (int)luaL_optnumber(L, 3, 25));
+    const Business* b = BusinessArg(L, 1);
+    if (b) HostOf(L)->StartExtortion(luaL_checkint(L, 1), PlayerArg(L, 2), (int)luaL_optnumber(L, 3, 25));
     lua_pushboolean(L, b != nullptr);
     return 1;
 }
 int LuaStopExtortion(lua_State* L) {
-    if (Business* b = BusinessArg(L, 1)) HostOf(L)->GetEconomy()->StopExtortion(*b);
+    if (BusinessArg(L, 1)) HostOf(L)->StopExtortion(luaL_checkint(L, 1));
     return 0;
 }
 int LuaGetOwner(lua_State* L) {
@@ -459,13 +458,11 @@ int LuaBusinessName(lua_State* L) {
 int LuaFindBusinesses(lua_State* L) {
     // building.findbusinesses(kind, x, z [, radius]) -> front building ids, nearest first ("ANY": all kinds)
     lua_newtable(L);
-    Economy* economy = HostOf(L)->GetEconomy();
-    if (!economy) return 1;
     const std::string kind = ToUpper(luaL_checkstring(L, 1));
     const Vec3 centre((float)luaL_checknumber(L, 2), 0, (float)luaL_checknumber(L, 3));
     const float radius = (float)luaL_optnumber(L, 4, 1e9);
     std::vector<std::pair<float, int>> found;
-    for (const Business& b : economy->Businesses()) {
+    for (const Business& b : HostOf(L)->Businesses()) {
         if (kind != "ANY" && kind != BusinessKindName(b.kind)) continue;
         const float d = DistanceXZ(b.entrance, centre);
         if (d <= radius) found.emplace_back(d, b.front);
@@ -479,11 +476,9 @@ int LuaFindBusinesses(lua_State* L) {
 }
 int PushBuildings(lua_State* L, bool owned) {
     lua_newtable(L);
-    Economy* economy = HostOf(L)->GetEconomy();
-    if (!economy) return 1;
     const int player = PlayerArg(L, 1);
     int index = 1;
-    for (const Business& b : economy->Businesses())
+    for (const Business& b : HostOf(L)->Businesses())
         if ((owned ? b.owner : b.extortioner) == player) {
             lua_pushnumber(L, b.front);
             lua_rawseti(L, -2, index++);

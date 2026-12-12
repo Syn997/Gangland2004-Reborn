@@ -17,6 +17,7 @@
 #pragma once
 
 #include "core/math_types.h"
+#include "script/mod_event.h"
 
 #include <SDL.h>
 
@@ -66,7 +67,7 @@ struct GameContext {
     /// Only during Start(): the saved game being loaded (null for a fresh start).
     const IniFile* restore = nullptr;
     int difficulty = 1;   // 0 easy, 1 normal, 2 hard (from the player's profile)
-    float hudScale = 1;   // the player's HUD size (Settings: [Interface] HudScale; ui/hud/hud_layout.h)
+    float hudScale = 1;   // the player's HUD size (Settings: [Interface] HudScale; hud/hud_layout.h)
     bool fogOfWar = true;    // --no-fog-of-war (comparison captures: the original's camera saw more than Reborn's run)
     bool autopilot = true;   // automated tests: the chapter autopilot plays (--no-autopilot: comparison captures)
     bool debugOverlay = false;   // F11: Reborn's information bars on top of the original HUD
@@ -75,14 +76,6 @@ struct GameContext {
     bool damageNumbers = false;  // Settings "Damage numbers": each hit's damage rises over the man (T.5)
     /// Milestone P.2: how the buildings are shown this frame (for picking a building under the cursor).
     const BuildingVisibility* buildings = nullptr;
-};
-
-/// Milestone T.7: something that happened in the game, for the mods' scripts (script/mod_scripts.h).
-struct ModEvent {
-    std::string name;   // "mankilled", "buildingtaken"
-    std::string text;   // mankilled: the victim's character type; buildingtaken: the business's name
-    int a = 0, b = 0;   // mankilled: the victim's team (0 yours, 1 enemy, 2 ally, 3 civilian), 1 if you killed him;
-                        // buildingtaken: the new owner's family (0 yours, -1 nobody), the previous one
 };
 
 class GameMode {
@@ -104,7 +97,7 @@ public:
     virtual std::string HelpLine() const {
         return "WASD scroll  -  wheel zoom  -  right drag rotate  -  T time  -  F12 screenshot  -  Esc menu";
     }
-    /// True: the mode draws the original's HUD (ui/hud/hud.h) and the App leaves out its own top and bottom
+    /// True: the mode draws the original's HUD (hud/hud.h) and the App leaves out its own top and bottom
     /// bars (scenario name, clock, help line) unless the debug overlay is on (F11).
     virtual bool OwnsHud() const { return false; }
     /// False hands the keyboard camera controls to the mode.

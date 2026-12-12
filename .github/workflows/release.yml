@@ -1,5 +1,5 @@
 # Builds the Windows release and publishes it on GitHub when a version tag is pushed:
-#     git tag v0.4.0 && git push origin v0.4.0
+#     git tag v0.5.0 && git push origin v0.5.0
 # The zip holds a "Reborn" folder (exe, amd_fidelityfx_vk.dll, scenarios, mods, licenses, UpscaleTextures.bat, README.txt); its SHA-256 is
 # listed on the release. "Run workflow" by hand builds the same zip as a download of the run, without a release.
 name: Release

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // =====================================================================================================
-//  ui/hud/hud.h - The in-game HUD in the original's layout (the four corners, see hud_layout.h)
+//  hud/hud.h - The in-game HUD in the original's layout (the four corners, see hud_layout.h)
 // =====================================================================================================
 //      top left      the capo (portrait, health), up to three caposottos (child panels) and the men (32 px
 //                    icons, health, what they do)
@@ -21,7 +21,7 @@
 // =====================================================================================================
 #pragma once
 
-#include "ui/hud/hud_layout.h"
+#include "hud/hud_layout.h"
 
 #include <array>
 #include <string>
@@ -68,7 +68,7 @@ struct HudState {
     std::array<int, 6> ammo{};   // the family's pools (game/families/family.h): 0-2 bullets, 3 medikits, 4 explosives, 5 chemicals
     int activePool = 0;          // the bullets the family fires (marked; 0 normal, 1 dum-dum, 2 explosive)
     // top right
-    unsigned minimapTexture = 0;          // ui/hud/minimap.h (0 = no minimap: ui.showminimap(false))
+    unsigned minimapTexture = 0;          // hud/minimap.h (0 = no minimap: ui.showminimap(false))
     std::vector<HudGood> goods;
     // bottom left
     std::vector<const Agent*> selected;   // the first one gets the big panel

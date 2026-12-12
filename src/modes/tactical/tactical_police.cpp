@@ -32,7 +32,7 @@
 #include "core/strings.h"
 #include "game/characters/character_library.h"
 #include "render/renderer.h"
-#include "ui/hud/npc_dialog.h"
+#include "hud/npc_dialog.h"
 
 #include <algorithm>
 #include <cmath>

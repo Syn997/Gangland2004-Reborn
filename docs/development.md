@@ -244,7 +244,7 @@ New game modes are a single `.cpp` file in `src/modes/` that registers itself; s
 ## Releases
 
 Set the new version in `project(GanglandReborn VERSION ...)` in both `CMakeLists.txt` and `src/CMakeLists.txt` (it
-goes into the exe's version information), then push a version tag (`git tag v0.4.0 && git push origin v0.4.0`):
+goes into the exe's version information), then push a version tag (`git tag v0.5.0 && git push origin v0.5.0`):
 `.github/workflows/release.yml` builds the Windows
 zip (the `Reborn` folder with the exe, `amd_fidelityfx_vk.dll` built by `tools/build_fsr3.ps1`, `scenarios/`, `mods/`,
 `licenses/` and the files in `dist/`) and publishes it

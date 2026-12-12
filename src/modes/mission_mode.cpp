@@ -39,8 +39,8 @@
 #include "render/scene/camera.h"
 #include "render/renderer.h"
 #include "script/mission_script.h"
-#include "ui/hud/npc_dialog.h"
-#include "ui/hud/splash_screen.h"
+#include "hud/npc_dialog.h"
+#include "hud/splash_screen.h"
 #include "ui/ui.h"
 
 #include <algorithm>
@@ -353,7 +353,20 @@ public:
     }
     bool SetFeature(const std::string& name, bool on) override { return TacticalMode::SetFeature(*mContext, name, on); }
     bool HasFeature(const std::string& name) override { return TacticalMode::HasFeature(name); }
-    Economy* GetEconomy() override { return ActiveEconomy(); }
+    const std::vector<Business>& Businesses() override {
+        static const std::vector<Business> none;
+        return ActiveEconomy() ? mEconomy.Businesses() : none;
+    }
+    const Business* BusinessOf(int buildingId) override { return ActiveEconomy() ? mEconomy.OfBuilding(buildingId) : nullptr; }
+    void SetBusinessOwner(int buildingId, int family) override {
+        if (Business* b = ActiveEconomy() ? mEconomy.OfBuilding(buildingId) : nullptr) mEconomy.SetOwner(*b, family);
+    }
+    void StartExtortion(int buildingId, int family, int sharePercent) override {
+        if (Business* b = ActiveEconomy() ? mEconomy.OfBuilding(buildingId) : nullptr) mEconomy.StartExtortion(*b, family, sharePercent);
+    }
+    void StopExtortion(int buildingId) override {
+        if (Business* b = ActiveEconomy() ? mEconomy.OfBuilding(buildingId) : nullptr) mEconomy.StopExtortion(*b);
+    }
     void ShowHire(int unitId) override { OpenHireDialog(unitId); }
     void ShowBusiness(int buildingId, bool deal) override {
         const Business* b = ActiveEconomy() ? mEconomy.OfBuilding(buildingId) : nullptr;
