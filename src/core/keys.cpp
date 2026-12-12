@@ -30,8 +30,9 @@ const KeyActionInfo kInfo[kCount] = {
     {"House", "Go to the safehouse", KeyGroup::General, SDLK_h},
     {"HoldFire", "Hold fire", KeyGroup::General, SDLK_F5},
     {"CityMap", "City map", KeyGroup::General, SDLK_m},
+    {"AlertHistory", "Alert history", KeyGroup::General, SDLK_l},   // T.8
     {"MoveWorld", "Drag the world (hold)", KeyGroup::General, SDLK_SPACE},
-    {"RotateWorld", "Turn the world (hold)", KeyGroup::General, SDLK_LALT},
+    {"RotateWorld", "Turn the world, all health bars (hold)", KeyGroup::General, SDLK_LALT},   // T.8: the bars
     {"ForceAttack", "Force attack (hold)", KeyGroup::General, SDLK_LCTRL},
     {"ToggleSelect", "Add to selection (hold)", KeyGroup::General, SDLK_LSHIFT},
     {"Roster", "Your men / your businesses", KeyGroup::General, SDLK_TAB},        // T.3 (Reborn's)
@@ -43,6 +44,7 @@ const KeyActionInfo kInfo[kCount] = {
     {"Reload", "Reload", KeyGroup::Character, SDLK_r},
     {"SitStand", "Crouch / stand", KeyGroup::Character, SDLK_c},
     {"Secondary", "Second weapon", KeyGroup::Character, SDLK_f},
+    {"Stance", "Stance", KeyGroup::Character, SDLK_k},   // T.8
     {"VehicleView", "View turns with the car", KeyGroup::Vehicle, SDLK_e},
 };
 
@@ -88,9 +90,19 @@ bool KeyIs(KeyAction action, SDL_Keycode pressed) {
     return pressed == key || (Twin(key) != SDLK_UNKNOWN && pressed == Twin(key));
 }
 
+namespace {
+SDL_Keycode gTestHeld = SDLK_UNKNOWN;   // --hold
+}  // namespace
+
+void SetTestKeyHeld(SDL_Keycode key, bool held) {
+    if (held) gTestHeld = key;
+    else if (gTestHeld == key) gTestHeld = SDLK_UNKNOWN;
+}
+
 bool KeyHeld(KeyAction action) {
     const SDL_Keycode key = BoundKey(action);
     if (key == SDLK_UNKNOWN) return false;
+    if (gTestHeld != SDLK_UNKNOWN && (gTestHeld == key || gTestHeld == Twin(key))) return true;
     const Uint8* state = SDL_GetKeyboardState(nullptr);
     if (state[SDL_GetScancodeFromKey(key)]) return true;
     const SDL_Keycode twin = Twin(key);

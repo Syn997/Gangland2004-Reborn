@@ -268,6 +268,7 @@ private:
     // input of the current frame (window pixels)
     int mMouseX = -1, mMouseY = -1;   // -1: not over the window yet (no building under the cursor)
     bool mMouseDown = false, mClicked = false, mRotating = false;
+    float mKeyRotateTravel = 0;   // T.8: pixels the mouse moved since the turn key (Alt) went down
     float mWheel = 0;
     bool mReturnToMenuRequested = false;   // set by a game mode, handled after its update
 };

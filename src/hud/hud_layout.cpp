@@ -48,6 +48,8 @@ const std::vector<std::pair<const char*, HudBox>>& Defaults() {
         {"AmmoPool1", {A::TopLeft, 2, 345, 32, 32}},
         {"AmmoPool2", {A::TopLeft, 2, 378, 32, 32}},
         {"ColumnText", {A::TopLeft, 40, 7, 0, 0}},         // the number: x / y from the icon's top left
+        {"Wanted", {A::TopLeft, 2, 429, 32, 32}},          // T.8: the police's wanted level (a street cop's icon) ...
+        {"WantedBar", {A::TopLeft, 40, 451, 60, 5}},       // ... and its bar under the number
         // --- top right: the minimap (milestone 8e) and the goods under it
         {"Minimap", {A::TopRight, 253, -6, 256, 256}},     // minimap.png's glass centred at (1475, 122)
         {"Goods", {A::TopRight, 38, 252, 32, 32}},         // first good; the next ones 40 px lower
@@ -59,6 +61,7 @@ const std::vector<std::pair<const char*, HudBox>>& Defaults() {
         {"SpeedUp", {A::TopRight, 182, 256, 24, 24}},
         {"RosterButton", {A::TopRight, 250, 284, 74, 24}},
         {"EmpireButton", {A::TopRight, 174, 284, 78, 24}},
+        {"AlertButton", {A::TopRight, 248, 214, 32, 32}},  // T.8: the alert history (left under the minimap's rim)
         // --- bottom left: the selected man
         {"SelectedPortrait", {A::BottomLeft, 4, 179, 128, 128}},
         {"SelectedFace", {A::BottomLeft, 7, 176, 86, 86}},
@@ -72,6 +75,8 @@ const std::vector<std::pair<const char*, HudBox>>& Defaults() {
         {"FunctionBar", {A::BottomLeft, 2, 53, 32, 32}},   // first button; the next ones 33 px to the right
         {"FunctionStep", {A::BottomLeft, 33, 0, 0, 0}},
         {"TargetButton", {A::BottomLeft, 167, 53, 32, 32}},
+        {"StanceButton", {A::BottomLeft, 205, 53, 32, 32}},        // T.8: the stance ...
+        {"AutoMedikitButton", {A::BottomLeft, 238, 53, 32, 32}},   // ... and the medikit by himself
         {"Tooltip", {A::BottomLeft, 4, 78, 0, 0}},
         // --- bottom right: the boss's portrait and the info line (objective, text 0x694db0)
         {"BossPortrait", {A::BottomRight, 131, 128, 128, 128}},

@@ -39,6 +39,11 @@ float HealthOf(const Agent& a) { return std::clamp(a.health / std::max(1.f, a.ma
 /// The original's health bar: green, turning red as the man gets hurt.
 UiColor HealthColor(float fraction) { return {std::min(1.f, 2 * (1 - fraction)), std::min(1.f, 2 * fraction) * 0.85f, 0.1f, 1}; }
 
+/// T.8: a man's tooltip on the HUD - his name and health.
+std::string ManTooltip(const Agent& a) {
+    return a.name + "  " + std::to_string((int)std::ceil(a.health)) + " / " + std::to_string((int)a.maxHealth);
+}
+
 }  // namespace
 
 std::string Hud::CharacterIcon(const CharacterType* type) {
@@ -76,6 +81,7 @@ HudActions Hud::Draw(Ui& ui, const HudState& state, float userScale) {
     DrawLeaderBar(state, actions);
     if (state.showStock) DrawStock(state, actions);
     DrawMinimap(state, actions);
+    DrawAlertButton(state, actions);
     DrawGoods(state);
     DrawSelected(state, actions);
     DrawBossCorner(state, actions);
@@ -101,6 +107,30 @@ void Hud::Portrait(const Agent& agent, unsigned picture, const std::string& fram
     bar.w *= fraction;
     mLayout.Rect(bar, HealthColor(fraction));
     if (agent.busy) mLayout.Image(folder + "donotdisturb.png", box, {1, 1, 1, 0.9f});
+    StanceMark(agent, face);
+}
+
+void Hud::StanceMark(const Agent& agent, const HudBox& box) {
+    // T.8: a man who is not in the normal stance has its letter in the top right corner of his picture, one who uses
+    // medikits by himself a green cross in the bottom right
+    const FontSpec& font = GetFontTable().Get("CharacterInfo", "Text");
+    if (agent.stance != AgentStance::Normal) {
+        const bool aggressive = agent.stance == AgentStance::Aggressive;
+        HudBox at = box.Moved(box.w - 2, 0);
+        mLayout.Text(font, aggressive ? Tr("A") : Tr("D"), at, HudAlign::Right,
+                     aggressive ? UiColor{1.f, 0.35f, 0.25f, 1} : UiColor{0.45f, 0.75f, 1.f, 1});
+    }
+    if (agent.autoMedikit > 0) {
+        HudBox cross = box.Moved(box.w - 9, box.h - 9);
+        cross.w = 7;
+        cross.h = 2;
+        cross = cross.Moved(0, 2.5f);
+        mLayout.Rect(cross, {0.3f, 1.f, 0.35f, 1});
+        cross = box.Moved(box.w - 6.5f, box.h - 9);
+        cross.w = 2;
+        cross.h = 7;
+        mLayout.Rect(cross, {0.3f, 1.f, 0.35f, 1});
+    }
 }
 
 void Hud::LevelMarks(const Agent& agent, const HudBox& bar, const HudBox& star) {
@@ -135,6 +165,7 @@ void Hud::ManIcon(const Agent& agent, const HudBox& box, bool selected) {
         mLayout.Rect(line, edge);
         mLayout.Rect(line.Moved(box.w - 1.5f, 0), edge);
     }
+    StanceMark(agent, box);
 }
 
 void Hud::ManClicked(const Agent* agent, HudActions& actions) {
@@ -154,7 +185,7 @@ void Hud::DrawLeaderBar(const HudState& state, HudActions& actions) {
     LevelMarks(capo, mLayout.Box("CapoXp"), mLayout.Box("CapoStar"));
     HudBox clickArea = box;
     clickArea.w = 92;   // the frame fills the left part of its 128 x 128 picture
-    if (mLayout.Hover(clickArea)) mTooltip = capo.name;
+    if (mLayout.Hover(clickArea)) mTooltip = ManTooltip(capo);
     if (mLayout.Clicked(clickArea)) ManClicked(&capo, actions);
 
     // the caposottos in their child panels
@@ -172,7 +203,7 @@ void Hud::DrawLeaderBar(const HudState& state, HudActions& actions) {
         HudBox click = panel;
         click.w = 92;
         click.h = 116;
-        if (mLayout.Hover(click)) mTooltip = a.name;
+        if (mLayout.Hover(click)) mTooltip = ManTooltip(a);
         if (mLayout.Clicked(click)) ManClicked(&a, actions);
         shift += leaderStep;
     }
@@ -193,7 +224,7 @@ void Hud::DrawLeaderBar(const HudState& state, HudActions& actions) {
         mLayout.Rect(status, {0, 0, 0, 0.85f});
         if (a.busy) mLayout.Image(std::string(kUi) + "leaderbar/donotdisturb.png", status);
         else if (!man.status.empty()) mLayout.Image(std::string(kUi) + "leaderbar/statusicons/" + man.status + ".png", status);
-        if (mLayout.Hover(icon)) mTooltip = a.name;
+        if (mLayout.Hover(icon) || mLayout.Hover(status)) mTooltip = ManTooltip(a);
         if (mLayout.Clicked(icon)) ManClicked(&a, actions);
     }
 }
@@ -203,8 +234,12 @@ void Hud::DrawLeaderBar(const HudState& state, HudActions& actions) {
 void Hud::DrawStock(const HudState& state, HudActions& actions) {
     const FontSpec& font = GetFontTable().Get("ResourceBar", "Texts");
     const HudBox& textAt = mLayout.Box("ColumnText");
-    auto row = [&](const char* boxName, const std::string& icon, const std::string& text, UiColor color, bool marked) {
+    auto row = [&](const char* boxName, const std::string& icon, const std::string& text, UiColor color, bool marked,
+                   const char* tooltip) {
         const HudBox& box = mLayout.Box(boxName);
+        HudBox hover = box;   // T.8: the icon and its number
+        hover.w += 60;
+        if (mLayout.Hover(hover)) mTooltip = tooltip;
         mLayout.Image(std::string(kUi) + "ammobar/" + icon + ".png", box);
         if (marked) {   // the white corners around the bullets the selected man uses
             HudBox around = box.Moved(-2, -2);
@@ -216,16 +251,37 @@ void Hud::DrawStock(const HudState& state, HudActions& actions) {
     };
     char money[32];
     std::snprintf(money, sizeof money, "$%d", state.money);
-    row("Money", "money", money, kWhite, false);
-    row("Medikits", "medkit", std::to_string(state.ammo[3]), kWhite, false);
-    row("Explosives", "timebomb", std::to_string(state.ammo[4]), kWhite, false);
-    row("Chemicals", "cyanide", std::to_string(state.ammo[5]), kWhite, false);   // the green poison sign
+    row("Money", "money", money, kWhite, false, "Your family's money");
+    row("Medikits", "medkit", std::to_string(state.ammo[3]), kWhite, false, "Medikits: 30 health each (F1)");
+    row("Explosives", "timebomb", std::to_string(state.ammo[4]), kWhite, false, "Explosives: bombs and grenades");
+    row("Chemicals", "cyanide", std::to_string(state.ammo[5]), kWhite, false, "Chemicals: gas and poison");   // the green poison sign
     // pool 0 (the 100 rounds you start with) shows bullethi.png, pool 2 bulletlo.png - as in the original
-    static const char* const kBullets[3][2] = {{"AmmoPool0", "bullethi"}, {"AmmoPool1", "bulletmid"}, {"AmmoPool2", "bulletlo"}};
+    static const char* const kBullets[3][3] = {{"AmmoPool0", "bullethi", "Normal bullets - click: your men fire these"},
+                                               {"AmmoPool1", "bulletmid", "Dum-dum bullets: x 1.5 damage - click: your men fire these"},
+                                               {"AmmoPool2", "bulletlo", "Explosive bullets: x 2 damage - click: your men fire these"}};
     for (int pool = 0; pool < 3; ++pool) {
         const bool active = pool == state.activePool;
-        row(kBullets[pool][0], kBullets[pool][1], std::to_string(state.ammo[pool]), active ? kWhite : kRed, active);
+        row(kBullets[pool][0], kBullets[pool][1], std::to_string(state.ammo[pool]), active ? kWhite : kRed, active, kBullets[pool][2]);
         if (mLayout.Clicked(mLayout.Box(kBullets[pool][0]))) actions.bulletPoolClicked = pool;   // Q.10: the bullets to fire
+    }
+    // T.8 (Reborn): the police's wanted level of your family - a street cop's icon and a bar, yellow to red
+    if (state.wanted >= 0) {
+        const HudBox& icon = mLayout.Box("Wanted");
+        mLayout.Image(std::string(kUi) + "functionbar/character_icons_32x32/streetcop.png", icon);
+        mLayout.Text(font, std::to_string((int)std::lround(state.wanted)), icon.Moved(textAt.x, 1), HudAlign::Left,
+                     state.wanted >= 1 ? UiColor{1.f, 0.85f - 0.7f * std::min(1.f, state.wanted / 999.f), 0.3f, 1} : kWhite);
+        const HudBox& bar = mLayout.Box("WantedBar");
+        HudBox frame = bar.Moved(-1, -1);
+        frame.w += 2;
+        frame.h += 2;
+        mLayout.Rect(frame, {0, 0, 0, 0.8f});
+        const float level = std::clamp(state.wanted / 999.f, 0.f, 1.f);
+        HudBox fill = bar;
+        fill.w *= level;
+        if (fill.w > 0) mLayout.Rect(fill, {1.f, 0.85f * (1.f - level) + 0.1f, 0.1f, 1});
+        HudBox hover = icon;
+        hover.w = bar.x + bar.w - icon.x;
+        if (mLayout.Hover(hover)) mTooltip = state.wantedTooltip;
     }
 }
 
@@ -235,10 +291,28 @@ void Hud::DrawMinimap(const HudState& state, HudActions& actions) {
     if (!state.minimapTexture) return;
     const HudBox& box = mLayout.Box("Minimap");
     mLayout.Texture(state.minimapTexture, box, false);
+    if (mLayout.Hover(box)) mTooltip = "The city around the camera - click: the camera goes there";   // T.8
     if (mLayout.Clicked(box)) {   // the camera goes there
         actions.minimapClicked = true;
         mLayout.MouseIn(box, actions.minimapU, actions.minimapV);
     }
+}
+
+void Hud::DrawAlertButton(const HudState& state, HudActions& actions) {
+    // T.8 (Reborn): the alert history - the minimap's red ring (its first frame; pulsing while an alert is new) and
+    // how many alerts are listed
+    if (state.alerts < 0) return;
+    const HudBox& box = mLayout.Box("AlertButton");
+    mLayout.Rect(box, {0, 0, 0, state.alertListOpen ? 0.8f : 0.55f});
+    const int frame = state.alertNew ? 3 + (int)(mTime * 8) % 4 : 6;
+    const bool hover = mLayout.Hover(box);
+    mLayout.Image(std::string(kUi) + "minimap/alert.png", box, hover || state.alertNew ? kWhite : UiColor{0.8f, 0.8f, 0.8f, 1},
+                  (float)frame / 8.f, 0, (float)(frame + 1) / 8.f, 1);
+    const FontSpec& font = GetFontTable().Get("ResourceBar", "Texts");
+    mLayout.Text(font, std::to_string(state.alerts), box.Moved(box.w * 0.5f, (box.h - font.size) * 0.5f), HudAlign::Centre,
+                 kWhite);
+    if (hover) mTooltip = TrF("The last alerts [%1] - click one: the camera goes there", {state.alertKey});
+    if (hover && mUi->Clicked()) actions.alertsClicked = true;
 }
 
 void Hud::DrawGoods(const HudState& state) {
@@ -272,7 +346,7 @@ void Hud::DrawSelected(const HudState& state, HudActions& actions) {
     if (mLayout.Clicked(bars)) actions.infoClicked = true;
     HudBox portraitArea = mLayout.Box("SelectedPortrait");
     portraitArea.w = 92;
-    if (mLayout.Hover(portraitArea)) mTooltip = a.name;
+    if (mLayout.Hover(portraitArea)) mTooltip = ManTooltip(a);
     if (mLayout.Clicked(portraitArea)) ManClicked(&a, actions);
 
     // weapon and magazine
@@ -295,7 +369,7 @@ void Hud::DrawSelected(const HudState& state, HudActions& actions) {
     for (size_t i = 1; i < state.selected.size() && i < 12; ++i) {
         const HudBox icon = mLayout.Box("OtherSelected").Moved(step * (float)(i - 1), 0);
         ManIcon(*state.selected[i], icon, false);
-        if (mLayout.Hover(icon)) mTooltip = state.selected[i]->name;
+        if (mLayout.Hover(icon)) mTooltip = ManTooltip(*state.selected[i]);
         if (mLayout.Clicked(icon)) ManClicked(state.selected[i], actions);
     }
     DrawFunctionBar(state, actions);
@@ -341,7 +415,40 @@ void Hud::DrawFunctionBar(const HudState& state, HudActions& actions) {
         if (button(mLayout.Box("FunctionBar").Moved(step * (float)i, 0), kButtons[i].icon, tip, false))
             actions.function = kButtons[i].function;
     }
-    if (button(mLayout.Box("TargetButton"), "attack", "Attack", state.targetMode)) actions.function = HudFunction::Target;
+    if (button(mLayout.Box("TargetButton"), "attack", "Attack: click the target", state.targetMode)) actions.function = HudFunction::Target;
+    DrawStanceButtons(state, actions);
+}
+
+void Hud::DrawStanceButtons(const HudState& state, HudActions& actions) {
+    // T.8 (Reborn): the stance - the original's function bar pictures: the eye (watching: normal), the skull
+    // (aggressive), the boarded-up door of "to the mattresses" (defensive) - and the medikit he uses by himself (dim:
+    // never, else the share of health it starts at)
+    const std::string folder = std::string(kUi) + "functionbar/";
+    const HudBox& stance = mLayout.Box("StanceButton");
+    const bool stanceHover = mLayout.Hover(stance);
+    static const char* const kStanceIcons[3] = {"patrol", "contract", "matresses"};
+    mLayout.Image(folder + kStanceIcons[std::clamp(state.stance, 0, 2)] + ".png", stance,
+                  stanceHover ? kWhite : UiColor{0.88f, 0.88f, 0.88f, 1});
+    static const char* const kStanceTips[3] = {
+        "Stance: normal - fights who comes within reach, stays where he is [%1]: the next stance",
+        "Stance: aggressive - goes after every enemy he sees [%1]: the next stance",
+        "Stance: defensive - goes after attackers near where he was put, then back [%1]: the next stance"};
+    if (stanceHover) mTooltip = TrF(kStanceTips[std::clamp(state.stance, 0, 2)], {state.stanceKey});
+    if (stanceHover && mUi->Clicked()) actions.stanceClicked = true;
+
+    const HudBox& medikit = mLayout.Box("AutoMedikitButton");
+    const bool medikitHover = mLayout.Hover(medikit);
+    const bool on = state.autoMedikit > 0;
+    mLayout.Image(folder + "med_kit.png", medikit,
+                  on ? (medikitHover ? kWhite : UiColor{0.88f, 0.88f, 0.88f, 1}) : UiColor{0.4f, 0.4f, 0.4f, medikitHover ? 1.f : 0.85f});
+    const std::string percent = std::to_string((int)std::lround(state.autoMedikit * 100)) + "%";
+    if (on)
+        mLayout.Text(GetFontTable().Get("CharacterInfo", "Text"), percent, medikit.Moved(medikit.w, medikit.h - 14), HudAlign::Right,
+                     kWhite);
+    if (medikitHover)
+        mTooltip = on ? TrF("Medikit by himself below %1 health - click: change", {percent})
+                      : std::string("Medikit by himself: off - click: on");
+    if (medikitHover && mUi->Clicked()) actions.autoMedikitClicked = true;
 }
 
 // ------------------------------------------------------------------------------------------- bottom right
@@ -363,6 +470,7 @@ void Hud::DrawBossCorner(const HudState& state, HudActions& actions) {
             mLayout.Image(parts + "l" + frame + ".png", mLayout.Box("BossEyeLeft"));
             mLayout.Image(parts + "r" + frame + ".png", mLayout.Box("BossEyeRight"));
         }
+        if (mLayout.Hover(box)) mTooltip = "Your boss - click: call him";   // T.8
         if (mLayout.Clicked(box)) actions.bossClicked = true;
     }
     mLayout.Text(GetFontTable().Get("TelephoneView", "InfoLine"), Tr(state.infoLine), mLayout.Box("InfoLine"), HudAlign::Right,

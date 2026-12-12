@@ -77,11 +77,17 @@ std::string TacticalMode::CursorAction(GameContext& ctx, int windowX, int window
 void TacticalMode::DrawCursorAction(GameContext& ctx) {
     int mx = 0, my = 0;
     SDL_GetMouseState(&mx, &my);
+    if (ctx.automatedTest) {   // --mouse: the test's cursor (the window is hidden)
+        mx = (int)ctx.ui.ToPixelX(ctx.ui.MouseX());
+        my = (int)ctx.ui.ToPixelY(ctx.ui.MouseY());
+    }
     if (!PlayerInputEnabled() || mHud.Layout().Contains(mx, my)) {
         mWorld.SetHighlighted(0);
         return;
     }
     const std::string action = CursorAction(ctx, mx, my);
+    // T.8: who the mouse points at - his type, weapon and health
+    if (const Agent* hovered = mWorld.FindAgent(mWorld.Highlighted()); hovered && !OverEconomyPanel(ctx, mx, my)) DrawAgentTooltip(ctx, *hovered);
     if (action.empty()) return;
     // like the original's cursor (gangland.exe 0x466910): a 32 x 32 icon at (3, 3) under the 32 x 32 arrow
     Ui& ui = ctx.ui;
@@ -113,7 +119,8 @@ void TacticalMode::DrawHud(GameContext& ctx) {
     if (PlayerInputEnabled()) DrawTimeBar(ctx);   // T.3 / T.4: under the minimap
 
     if (PlayerInputEnabled()) DrawCarPanel(ctx);
-    mInfoRect = mDealRect = mHireRect = mShopRect = mProposalRect = mCharInfoRect = Rect{};
+    mInfoRect = mDealRect = mHireRect = mShopRect = mProposalRect = mCharInfoRect = mAlertRect = Rect{};
+    if (PlayerInputEnabled() && mAlertListOpen) DrawAlertHistory(ctx);   // T.8
     if (PlayerInputEnabled()) DrawCharacterInfo(ctx);
     DrawChiefDialog(ctx);
     if (mDynastyStarted && mFeatures.dynasty && PlayerInputEnabled()) {
@@ -233,6 +240,33 @@ void TacticalMode::FillHud(GameContext& ctx, HudState& state) {
     state.crouching = sitting == 0 ? HudMix::None : sitting == selected ? HudMix::All : HudMix::Some;
     state.secondary = secondary == 0 ? HudMix::None : secondary == armed ? HudMix::All : HudMix::Some;
     state.holdFire = holding == 0 ? HudMix::None : holding == selected ? HudMix::All : HudMix::Some;
+    // T.8: the first selected man's stance and medikit; the police's wanted level; the alert history's button
+    if (!state.selected.empty()) {
+        state.stance = (int)state.selected.front()->stance;
+        state.autoMedikit = state.selected.front()->autoMedikit;
+    }
+    state.stanceKey = KeyName(BoundKey(KeyAction::Stance));
+    if (mFeatures.family) {
+        state.wanted = mWorld.Wanted(kPlayerFamily);
+        const int level = (int)std::lround(state.wanted);
+        state.wantedTooltip = TrF("Police: your family is wanted %1 of 999 - at each look a cop near your men goes after them "
+                                  "with %2 % (it falls by 1 a second)",
+                                  {std::to_string(level), std::to_string((int)std::lround(state.wanted * 0.05f))});
+        std::string rivals;   // the other families' levels (the police keeps one per family)
+        std::vector<std::pair<int, float>> byFamily(mWorld.WantedLevels().begin(), mWorld.WantedLevels().end());
+        std::sort(byFamily.begin(), byFamily.end());
+        for (const auto& [family, wanted] : byFamily)
+            if (family != kPlayerFamily && family >= 0 && wanted >= 1.f) {
+                const std::string name = mEconomy.Ready() ? mEconomy.FamilyName(family) : std::string();
+                rivals += (rivals.empty() ? "" : ", ") + (name.empty() ? TrF("family %1", {std::to_string(family)}) : name) + " " +
+                          std::to_string((int)std::lround(wanted));
+            }
+        if (!rivals.empty()) state.wantedTooltip += "  -  " + TrF("Others: %1", {rivals});
+    }
+    state.alerts = (int)mAlertLog.size();
+    state.alertNew = !mAlertLog.empty() && mWorldTime - mAlertLog.front().at < 4.f;
+    state.alertListOpen = mAlertListOpen;
+    state.alertKey = KeyName(BoundKey(KeyAction::AlertHistory));
 
     // the middle: the message line
     const float age = mTime - mMessageTime;
@@ -340,6 +374,9 @@ void TacticalMode::HandleHudActions(GameContext& ctx, const HudActions& actions)
             ctx.camera.LookAtMan(there);
         }
     }
+    if (actions.stanceClicked) StanceSelected();             // T.8
+    if (actions.autoMedikitClicked) AutoMedikitSelected();
+    if (actions.alertsClicked) ToggleAlertList();
     if (actions.bossClicked) HudBossClicked();
     if (actions.phoneClicked) HudPhoneClicked();
     if (actions.bulletPoolClicked >= 0) SetBulletPool(actions.bulletPoolClicked, false);
@@ -692,12 +729,14 @@ void TacticalMode::StopSelected() {
 
 void TacticalMode::DrawHealthBars(GameContext& ctx) {
     Ui& ui = ctx.ui;
+    const bool everybody = KeyHeld(KeyAction::RotateWorld) && PlayerInputEnabled();
     for (const Agent& a : mWorld.Agents()) {
         if (!a.alive || a.InVehicle() || !a.Fights() || !Seen(a.position)) continue;
         // like the original (side-by-side screenshots): a bar over your selected men and over the man the mouse
-        // points at - nobody else, however many fight
+        // points at - nobody else, however many fight. T.8: the turn key held (Alt) shows everybody's, as in most
+        // strategy games (not the hidden enemies')
         const bool hovered = a.id == mWorld.Highlighted();
-        if (!a.selected && !hovered) continue;
+        if (!a.selected && !hovered && !(everybody && (a.team == Team::Player || !a.hidden))) continue;
         // Q held (the original's Character_Stamina): every selected man's stamina; otherwise only while not full
         const bool tired = a.team == Team::Player && a.selected && (a.stamina < 1.f || KeyHeld(KeyAction::Stamina));
         float x, y;

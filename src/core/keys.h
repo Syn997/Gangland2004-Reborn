@@ -31,8 +31,9 @@ enum class KeyAction {
     RotateClockwise, RotateCounterClockwise,
     BulletType, Telephone, Details, Pause, LastAction, House, HoldFire,
     CityMap,       // T.1: the map of the whole city (M; the original's M, LastAction, moved to Backspace)
+    AlertHistory,  // T.8: the list of the last alerts (L)
     MoveWorld,     // held: the mouse drags the world; a tap centres the view on the selection
-    RotateWorld,   // held: the mouse turns the view
+    RotateWorld,   // held: the mouse turns the view; T.8: and every health bar shows
     ForceAttack,   // held: a right click attacks whatever is under it (also a bomb thrown at the ground)
     ToggleSelect,  // held: a left click adds a man to the selection or takes him out
     Roster,        // T.3: the list of your men, again: your businesses (Tab)
@@ -41,6 +42,7 @@ enum class KeyAction {
     SpeedDown,
     // character
     Stamina, MedKit, Reload, SitStand, Secondary,
+    Stance,        // T.8: the selected men's stance: normal / aggressive / defensive (K)
     // vehicle
     VehicleView,
     Count
@@ -64,6 +66,8 @@ void ResetKeys();
 bool KeyIs(KeyAction action, SDL_Keycode pressed);
 /// True while the action's key is held down.
 bool KeyHeld(KeyAction action);
+/// Automated tests (--hold): the key counts as held down until it is released again.
+void SetTestKeyHeld(SDL_Keycode key, bool held);
 /// "E", "Left Ctrl", "Space", "None".
 std::string KeyName(SDL_Keycode key);
 /// Another action of the same group (or a general one) already has `action`'s key.

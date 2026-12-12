@@ -269,7 +269,7 @@ Delivered:
 * Seen while testing, not T.7: with snow the floors **inside** rooms are white too (also with `--weather snow`
   and no mods) - to be fixed with the renderer.
 
-## T.8 Smaller wishes
+## T.8 Smaller wishes - done (2026-12-13)
 
 * **Alert history**: the last 20 minimap alerts as a list (click: go there), so a missed "business under
   attack" can be found.
@@ -278,6 +278,52 @@ Delivered:
 * **Hold Alt for all health bars** (enemy and own), as most strategy games.
 * **Tooltips** on every HUD button and on enemies (type, weapon).
 * **Police heat** visible (a bar per district) - check first what the original tracks.
+
+Delivered (all Reborn's own; none changes a rule of the original unless the player sets it, so no switch):
+
+* **Alert history** (`modes/tactical/tactical_alerts.cpp`): what the original has as alerts are the scripts'
+  `ui.addbluealert` (`general/alertxy.lua`, `alertcharacter.lua`: the boss's jobs - family hit, drive-by, kill the
+  bouncer, protect a prospect - and the international contracts) and the Chief of Police waiting in your safehouse.
+  The original has **no** "business under attack" alert, so Reborn adds one: a business of yours (owned or
+  extorted) whose store manager, muscle, guards or your men inside are hit by a man not of your family gives
+  "<business> is under attack!" on the message line and a red ring on the minimap (and the city map) for 4 s after
+  the last hit. Every alert goes into the list, newest first: how long ago (world time), the message shown with it
+  (a message 3 s before or 2 s after names it), "near <business>". The same place within 30 s stays one line.
+  Key **L** ("Alert history", Keys and mouse) or the button left under the minimap (the minimap's red ring and the
+  number listed) opens it; a click on a line moves the camera there (a red marker), the list stays open. Not saved.
+* **Stances** (`modes/tactical/tactical_stances.cpp`, `World::UpdateStance`, `World::UpdateCombat`): key **K**
+  ("Stance", group Men) or the HUD's button right of the target button: *normal* (the original's: shoots who comes
+  within his weapon's reach, stays; the eye picture), *aggressive* (looks as far as his VisualRange, as the
+  computer's men do, and goes after whoever he fights; the skull), *defensive* (goes after attackers up to
+  `World::kDefendLeash` = 15 m from his post - where he last stood idle, or where his walk ends - and runs back after
+  the fight, as the T.2 guards' 25 m leash; the boarded door of "to the mattresses"). Hold fire stays F5 and beats
+  every stance. A guard or patrol (T.2) keeps his own leash. **Medikit by himself**: the button right of it cycles
+  off / below 30 % / below 60 % of his health; he then uses a medikit of the family's stock (World::StartHealing).
+  The HUD marks the men's pictures (A red / D blue in the corner, a green cross for the medikit); the tooltip of a man
+  of yours shows them too. Saved with the game (`[UnitN] Stance`, `AutoMedikit`; older saves: normal, off).
+  Tested with fist fighters (a defensive man leaves his post for an attacker 10 m away and goes back after the kill;
+  a normal one stays; an aggressive one walks up) and a hurt man with 60 % (he uses the medikit at 355 of 600).
+* **All health bars while Alt is held**: the bars of every fighter you can see (not hidden enemies), own and
+  enemy. Alt also turns the world while the mouse moves; both work: Reborn now turns the view only after the mouse
+  has moved 12 pixels with Alt down (`kKeyRotateDeadZone`, app.cpp), so a hand resting on the mouse while looking at
+  the bars does not turn it, and a real drag turns it as before. The key is the "Turn the world, all health bars
+  (hold)" row of Keys and mouse (one key for both: a separate row would clash with it on Alt). Alt + right click still
+  attacks. Test switch `--hold S:KEY:D` (development.md).
+* **Tooltips**: every button of the original HUD has one now (the help line at the bottom left, as the
+  original's): the stock column (money, medikits, explosives, chemicals, the three bullets and what a click does),
+  the minimap, the boss's portrait, the target button, the new buttons; the leader bar's and the selection's men show
+  name and health. **The man under the mouse** (anyone who fights, not hidden enemies) gets a box next to the cursor:
+  name, type and family (or "Police", "a business's muscle"), weapon with its magazine, health; your men also stance,
+  hold fire and medikit. In tests `--mouse` now also places the in-game cursor (hover, the cursor's action icon).
+* **Police heat**: the original (and Reborn, `world_police.cpp`) keeps one wanted level per **family** (0 - 999,
+  Family+0x160), not per district: a map is one district, and nothing in the data divides it. Reborn shows your
+  family's level as a row under the bullets in the stock column: a street cop's icon, the number (yellow to red) and
+  a bar. Its tooltip says what it means (at each look a cop near your men goes after them with level x 0.05 %; it
+  falls by 1 a second) and lists the other families' levels. Shown whenever the family's stock is (conquest,
+  skirmish, scenarios with [Family]).
+* Not done / open: the empire screen of T.3 may show the heat per business later (it is the family's level); the
+  list of alerts is not saved; the Keys and mouse screen's general column is full at 1600 x 900 with T.8's row (T.3 /
+  T.4 add more keys: the screen needs a second column or a scroll then).
 
 ## Order
 

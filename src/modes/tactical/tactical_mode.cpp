@@ -196,6 +196,7 @@ bool TacticalMode::Start(GameContext& ctx) {
     mWorld.onHit = [this](Agent& victim, Agent& attacker) {
         if (mDynastyStarted) mDynasty.OnHit(victim, mWorldTime);
         NoteAttack(victim, attacker);   // T.3: the empire's "last attack"
+        AlertIfBusinessAttacked(victim, attacker);   // T.8
     };
     // your men's level-ups are announced with the reward sound (0x4c9d60)
     mWorld.onLevelUp = [this](Agent& agent, const char* kind, int level) {
@@ -291,6 +292,8 @@ void TacticalMode::WriteSave(SaveWriter& out) {
         if (a->stamina < 1.f) out.Set("Stamina", a->stamina);
         if (a->sitting) out.Set("Sitting", 1);
         if (a->holdFire) out.Set("HoldFire", 1);
+        if (a->stance != AgentStance::Normal) out.Set("Stance", (int)a->stance);   // T.8
+        if (a->autoMedikit > 0) out.Set("AutoMedikit", a->autoMedikit);
         if (a->secondary) {
             out.Set("Secondary", 1);
             out.Set("PrimaryWeapon", a->primaryWeapon);
@@ -360,6 +363,8 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
             a->stamina = std::clamp(section.GetFloat("stamina", 1.f), 0.f, 1.f);
             a->sitting = section.GetInt("sitting", 0) != 0;
             a->holdFire = section.GetInt("holdfire", 0) != 0;
+            a->stance = (AgentStance)std::clamp(section.GetInt("stance", 0), 0, (int)AgentStance::Defensive);   // T.8
+            a->autoMedikit = std::clamp(section.GetFloat("automedikit", 0.f), 0.f, 1.f);
             a->bulletPool = std::clamp(section.GetInt("bulletpool", 0), 0, 2);
             if (section.GetInt("secondary", 0)) {   // the weapon saved is the secondary one
                 a->secondary = true;
@@ -1032,6 +1037,14 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
             HoldFireSelected();
             return true;
         }
+        if (KeyIs(KeyAction::Stance, key)) {   // T.8: normal / aggressive / defensive
+            StanceSelected();
+            return true;
+        }
+        if (KeyIs(KeyAction::AlertHistory, key)) {   // T.8: the last alerts
+            ToggleAlertList();
+            return true;
+        }
         if (KeyIs(KeyAction::House, key)) {   // the original's H: the camera to the family's house (again: the next one)
             GoToHouse(ctx);
             return true;
@@ -1066,6 +1079,7 @@ void TacticalMode::HealSelected() {
 void TacticalMode::Say(const std::string& message) {
     mMessage = message;
     mMessageTime = mTime;
+    NoteAlertText(message);   // T.8: it may name an alert
 }
 
 bool TacticalMode::IsDragBox() const {

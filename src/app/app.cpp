@@ -30,6 +30,7 @@ namespace {
 const char* const kMenuMusic = "data/streams/theme.ogg";
 const char* const kWindowTitle = "Gangland Reborn";
 constexpr float kTestStep = 1.f / 30.f;   // automated tests run at a fixed 30 fps
+constexpr float kKeyRotateDeadZone = 12.f;   // T.8: window pixels the mouse moves with Alt held before the view turns
 constexpr size_t kMaxNameInput = ProfileStore::kMaxNameLength;
 }  // namespace
 
@@ -817,12 +818,17 @@ void App::HandleEvent(const SDL_Event& e) {
         mMouseX = e.motion.x;
         mMouseY = e.motion.y;
         if (mScreen != Screen::InGame) break;
+        if (!KeyHeld(KeyAction::RotateWorld)) mKeyRotateTravel = 0;
         if (mWorldDrag) {   // the world follows the mouse
             const float k = mCamera.distance * 0.0022f * Settings::SpeedFactor(mSettings.dragSpeed) *
                             (mSettings.invertDrag ? -1.f : 1.f);
             mCamera.Pan(-e.motion.xrel * k, e.motion.yrel * k);
             if (e.motion.xrel != 0 || e.motion.yrel != 0) mWorldDragged = true;
         } else if (mRotating || KeyHeld(KeyAction::RotateWorld)) {
+            // T.8: Alt held also shows every health bar - the view turns only once the mouse really moves, so a hand
+            // resting on the mouse does not turn it
+            mKeyRotateTravel += (float)(std::abs(e.motion.xrel) + std::abs(e.motion.yrel));
+            if (!mRotating && mKeyRotateTravel < kKeyRotateDeadZone) break;
             const float k = Settings::SpeedFactor(mSettings.rotateSpeed) * (mSettings.invertRotation ? -1.f : 1.f);
             mCamera.Rotate(-e.motion.xrel * 0.006f * k, e.motion.yrel * 0.004f * k);
         }
@@ -1086,6 +1092,20 @@ int App::RunAutomatedTest() {
         if (code != SDLK_UNKNOWN) keys.push_back({(int)(std::atof(k.c_str()) / kTestStep), code, mod});
     }
 
+    // --hold s:key:d: the key counts as held down (KeyHeld) from s for d seconds
+    struct HeldKey {
+        int from, to;
+        SDL_Keycode key;
+    };
+    std::vector<HeldKey> holds;
+    for (const std::string& h : mOptions.shotHolds) {
+        const size_t first = h.find(':'), last = h.rfind(':');
+        if (first == std::string::npos || last == first) continue;
+        const SDL_Keycode code = SDL_GetKeyFromName(h.substr(first + 1, last - first - 1).c_str());
+        const float from = (float)std::atof(h.c_str()), seconds = (float)std::atof(h.c_str() + last + 1);
+        if (code != SDLK_UNKNOWN) holds.push_back({(int)(from / kTestStep), (int)((from + seconds) / kTestStep), code});
+    }
+
     // --pan right,forward[@seconds]: the camera moves once, after the scenario's own scripts placed it (0.5 s)
     float panRight = 0, panForward = 0, panAt = 0.5f;
     const bool pan = std::sscanf(mOptions.shotPan.c_str(), "%f,%f@%f", &panRight, &panForward, &panAt) >= 2;
@@ -1098,6 +1118,10 @@ int App::RunAutomatedTest() {
     for (int step = 0; step < steps + 2; ++step) {
         if (pan && step == panStep) mCamera.Pan(panRight, panForward);
         if (glide && step >= panStep) mCamera.Pan(glideRight * kTestStep, glideForward * kTestStep);
+        for (const HeldKey& h : holds) {
+            if (h.from == step) SetTestKeyHeld(h.key, true);
+            if (h.to == step) SetTestKeyHeld(h.key, false);
+        }
         for (const TimedKey& k : keys)
             if (k.step == step) {
                 SDL_Event e{};

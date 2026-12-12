@@ -372,6 +372,7 @@ void ConquestMode::HostMessage(int family, const std::string& text) {
     if (family > 0 || text.empty()) return;   // other families' messages are not for you
     mMessages.push_back({text, mRealTime});
     if (mMessages.size() > 4) mMessages.pop_front();
+    NoteAlertText(text);   // T.8: it may name an alert
 }
 
 void ConquestMode::HostBossDialog(int family, const std::string& text, bool withOk) {

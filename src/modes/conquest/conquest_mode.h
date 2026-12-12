@@ -102,8 +102,14 @@ public:
     void HostContract(int unit, bool on) override;
     void HostLevelEnd(bool won, const std::string& reason) override;
     void HostStartScript(const std::string& path, int family, const std::vector<std::string>& args) override;
-    void HostAlert(float x, float y) override { mAlerts.push_back({Vec3(x, 0, y), mRealTime}); }
-    void MinimapAlert(const Vec3& where) override { mAlerts.push_back({where, mRealTime}); }
+    void HostAlert(float x, float y) override {
+        mAlerts.push_back({Vec3(x, 0, y), mRealTime});
+        RecordAlert(Vec3(x, 0, y));   // T.8: the alert history
+    }
+    void MinimapAlert(const Vec3& where) override {
+        mAlerts.push_back({where, mRealTime});
+        RecordAlert(where);
+    }
     bool LastActionPosition(Vec3& where) const override {
         if (mAlerts.empty()) return false;
         where = mAlerts.back().position;

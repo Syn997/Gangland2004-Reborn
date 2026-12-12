@@ -42,6 +42,7 @@
 //      --shot-every <s>         also save numbered frames (out_000.bmp ...) every s simulated seconds
 //      --shot-from <s>          ... starting at s simulated seconds
 //      --key <s>:<key>          press a key at s simulated seconds (SDL key names: F5, Escape, Ctrl+1 ...)
+//      --hold <s>:<key>:<d>     hold a key down from s for d simulated seconds (KeyHeld; e.g. 20:Left Alt:5)
 //      --pan-speed r,f          the camera glides right / forward, metres per second (motion tests)
 // =====================================================================================================
 #pragma once
@@ -101,6 +102,7 @@ struct AppOptions {
     std::string weather;        // --weather clear|fog|rain (milestone G.10)
     std::string testMouse;   // --mouse x,y: the cursor rests there (window pixels) during the test, no click
     std::vector<std::string> shotKeys;   // "seconds:KeyName"
+    std::vector<std::string> shotHolds;  // --hold "seconds:KeyName:duration"
     int msaa = 0;               // --msaa N: multisampling in an automated run (normal play always asks for 4x)
     bool noFogOfWar = false;    // --no-fog-of-war: the city is not black where your men have not been (captures)
     bool noAutopilot = false;   // --no-autopilot: nobody plays the chapter in the test run (Q.0 captures)

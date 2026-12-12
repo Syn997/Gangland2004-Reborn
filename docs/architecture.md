@@ -116,7 +116,7 @@ Every module has subfolders by topic; includes always name the full path from `s
 | | `shootout_mode` | tactical mode + a cinematic script (camera keys, captions, orders, slow motion) |
 | | `mission_mode` | tactical mode + a mission script: splash screens, boss dialogs, objectives, timer, marker, win / lose |
 | | `view_helpers` | world ⇄ window ⇄ UI canvas conversions |
-| `modes/tactical/` | `tactical_mode` (+ `_hud`, `_economy`, `_police`, `_bombs`, `_dynasty`, `_specials`, `_city_map`, `_orders`, `_roster`, `_test`, `_internal`) | select, move, drive, fight; the city map and its orders (guard, patrol); the roster of your men and businesses, the idle men key, the game speed (`_roster`); the base for the scripted modes |
+| `modes/tactical/` | `tactical_mode` (+ `_hud`, `_economy`, `_police`, `_bombs`, `_dynasty`, `_specials`, `_city_map`, `_orders`, `_roster`, `_alerts`, `_stances`, `_test`, `_internal`) | select, move, drive, fight; the city map and its orders (guard, patrol); the roster of your men and businesses, the idle men key, the game speed (`_roster`); the alert history and the men's stances (T.8); the base for the scripted modes |
 | `modes/conquest/` | `conquest_mode` (+ `_ai`, `_boss`, `_hud`, `_rules`, `_test`, `_internal`) | the campaign and free mode: families, jobs, rival AI |
 
 ## A frame

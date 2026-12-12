@@ -173,10 +173,10 @@ void TacticalMode::OpenBusinessPanel(int business, const std::vector<int>* dealU
 }
 
 bool TacticalMode::OverEconomyPanel(GameContext& ctx, int windowX, int windowY) const {
-    if (!mFeatures.economy && mProposalRect.w <= 0 && mCharInfoRect.w <= 0) return false;
+    if (!mFeatures.economy && mProposalRect.w <= 0 && mCharInfoRect.w <= 0 && mAlertRect.w <= 0) return false;
     float x, y;
     WindowToCanvas(ctx, windowX, windowY, x, y);
-    for (const Rect& r : {mInfoRect, mDealRect, mHireRect, mShopRect, mProposalRect, mCharInfoRect})
+    for (const Rect& r : {mInfoRect, mDealRect, mHireRect, mShopRect, mProposalRect, mCharInfoRect, mAlertRect})   // T.8
         if (r.w > 0 && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return true;
     return false;
 }
@@ -803,6 +803,7 @@ void TacticalMode::PayBounty(Agent& victim, Agent* killer) {
 
 void TacticalMode::AppendMinimapMarkers(GameContext& ctx, std::vector<Minimap::Marker>& markers) {
     (void)ctx;
+    AppendOwnAlerts(markers);   // T.8: a business of yours attacked
     if (mFavor.state != Favor::State::Waiting) return;
     for (int id : mFavor.targets)   // 0x4989c3: the men to kill are marked for the family that took the favour
         if (const Agent* a = mWorld.FindAgent(id); a && a->alive) markers.push_back({a->position, Minimap::MarkerKind::Favor});

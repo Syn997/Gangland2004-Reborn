@@ -4,9 +4,11 @@
 // =====================================================================================================
 //      top left      the capo (portrait, health), up to three caposottos (child panels) and the men (32 px
 //                    icons, health, what they do)
-//      left column   money, medikits, explosives, chemicals, the three kinds of bullets (family stock)
-//      top right     the minimap (milestone 8e) and the family's goods
-//      bottom left   the selected man: portrait, weapon and magazine, kills, the function bar, target button
+//      left column   money, medikits, explosives, chemicals, the three kinds of bullets (family stock); T.8: the
+//                    police's wanted level of your family (Reborn)
+//      top right     the minimap (milestone 8e) and the family's goods; T.8: the alert history's button
+//      bottom left   the selected man: portrait, weapon and magazine, kills, the function bar, target button;
+//                    T.8: his stance and his medikit by himself (Reborn)
 //      bottom right  the boss's portrait (blinking eyes) and the info line; the phone while it rings
 //      middle        on-screen messages
 //
@@ -65,11 +67,17 @@ struct HudState {
     // left column (family stock): shown when `showStock`
     bool showStock = false;
     int money = 0;
+    float wanted = -1;           // T.8: the police's wanted level of your family (0 - 999; < 0: not shown)
+    std::string wantedTooltip;
     std::array<int, 6> ammo{};   // the family's pools (game/families/family.h): 0-2 bullets, 3 medikits, 4 explosives, 5 chemicals
     int activePool = 0;          // the bullets the family fires (marked; 0 normal, 1 dum-dum, 2 explosive)
     // top right
     unsigned minimapTexture = 0;          // hud/minimap.h (0 = no minimap: ui.showminimap(false))
     std::vector<HudGood> goods;
+    int alerts = -1;                      // T.8: the alert history's button: how many are listed (< 0: no button)
+    bool alertNew = false;                // ... one came in the last seconds (it pulses)
+    bool alertListOpen = false;
+    std::string alertKey;                 // the key that opens the list, for the tooltip
     // bottom left
     std::vector<const Agent*> selected;   // the first one gets the big panel
     unsigned selectedPortrait = 0;        // his live portrait, 0 = his icon
@@ -78,6 +86,11 @@ struct HudState {
     HudMix crouching = HudMix::None;      // the selected men crouch (F3)
     HudMix secondary = HudMix::None;      // ... use their secondary attack (F4)
     HudMix holdFire = HudMix::None;       // ... hold their fire (F5, as in the original)
+    // T.8 (Reborn): the first selected man's stance (0 normal, 1 aggressive, 2 defensive; game/world/world.h
+    // AgentStance) and the share of health below which he uses a medikit by himself (0: never)
+    int stance = 0;
+    float autoMedikit = 0;
+    std::string stanceKey;                // the key that changes the stance ("K"), for the tooltip
     // bottom right
     std::string bossPortrait;             // data/user_interface/telephoneview/vincenzo.png; empty = none
     std::string infoLine;                 // TelephoneView InfoLine (gold)
@@ -97,6 +110,9 @@ struct HudActions {
     int bulletPoolClicked = -1;      // a bullet row of the stock column (0 normal, 1 dum-dum, 2 explosive)
     bool minimapClicked = false;     // ... at (minimapU, minimapV) of its picture (Minimap::ToWorld)
     float minimapU = 0, minimapV = 0;
+    bool stanceClicked = false;      // T.8: the stance button (next stance) ...
+    bool autoMedikitClicked = false; // ... the medikit-by-himself button
+    bool alertsClicked = false;      // ... the alert history's button
 };
 
 class Hud {
@@ -118,6 +134,8 @@ private:
     void DrawMinimap(const HudState& state, HudActions& actions);
     void DrawSelected(const HudState& state, HudActions& actions);
     void DrawFunctionBar(const HudState& state, HudActions& actions);
+    void DrawStanceButtons(const HudState& state, HudActions& actions);   // T.8
+    void DrawAlertButton(const HudState& state, HudActions& actions);     // T.8
     void DrawBossCorner(const HudState& state, HudActions& actions);
     void DrawMessages(const HudState& state);
     /// The level stars and the yellow experience bar of a leader / the selected man (game/characters/character_levels.h).
@@ -127,6 +145,8 @@ private:
     void ManClicked(const Agent* agent, HudActions& actions);
     /// A man's 32 x 32 icon (an empty blue box if the game has none for his type).
     void ManIcon(const Agent& agent, const HudBox& box, bool selected);
+    /// T.8: his stance's letter and the medikit-by-himself cross on his picture.
+    void StanceMark(const Agent& agent, const HudBox& box);
 
     HudLayout mLayout;
     Ui* mUi = nullptr;

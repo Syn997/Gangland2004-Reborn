@@ -53,6 +53,11 @@ class Renderer;
 
 enum class Team { Player, Civilian, Enemy, Ally };
 
+/// T.8: how one of your men fights by himself. Normal is the original's: he shoots who comes within his weapon's
+/// reach and stays where he is. Aggressive: he goes after every enemy he sees. Defensive: he goes after attackers
+/// up to World::kDefendLeash from where he was put, then back there.
+enum class AgentStance : uint8_t { Normal, Aggressive, Defensive };
+
 struct Agent {
     int id = 0;
     CharacterType* type = nullptr;
@@ -133,6 +138,12 @@ struct Agent {
     int contractReward = 0;              // ... the bounty for whoever kills him (+0x110)
     bool holdFire = false;               // F5 in the original (Character+0x191, command 0x1E): picks no fight by
                                          // himself and does not shoot back - only at whom he is sent
+    // T.8 (Reborn): your man's stance and his medikit (World::UpdateStance); the defaults behave as before
+    AgentStance stance = AgentStance::Normal;
+    Vec3 stancePost;                     // defensive: where he was put (he stands there idle) ...
+    bool hasStancePost = false;
+    bool leftPost = false;               // ... he went after an attacker and goes back when the fight is over
+    float autoMedikit = 0;               // > 0: he uses a medikit by himself below this share of his health
 
     // the original's Healer behaviour (Big Mamma: character type STOREMANAGER), World::UpdateHealer
     bool healer = false;
@@ -391,6 +402,8 @@ public:
     static void EndStandingOrder(Agent& agent);
     /// T.2: a guard you posted fights attackers up to this far from his post, and no further.
     static constexpr float kGuardLeash = 25.f;
+    /// T.8: a defensive man goes after attackers up to this far from where he was put.
+    static constexpr float kDefendLeash = 15.f;
     /// Takes the agent out of the game for good (no corpse; the original's DeActivateCharacter).
     void Remove(Agent& agent);
     /// Damage from outside the fight (scripts: charactercmd.damage); kills at 0 health.
@@ -538,6 +551,8 @@ private:
     void UpdateHealing(Agent& agent, float dt);
     void UpdateHealer(Agent& agent, float dt);
     void UpdatePatrol(Agent& agent);
+    /// T.8: a defensive man's post and his way back to it; the medikit below his autoMedikit share.
+    void UpdateStance(Agent& agent);
     void MoveKeepingOrder(Agent& agent, const Vec3& target, bool run);   // MoveTo; the standing order goes on
     Agent* FindPatient(const Agent& healer);
     // combat (world_combat.cpp)

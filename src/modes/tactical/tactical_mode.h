@@ -233,6 +233,14 @@ protected:
     bool CanLeadAnother(const Agent& recruit) const;
     std::vector<int> mOpenBuildings;
 
+    // T.8 (tactical_alerts.cpp): every minimap alert is kept in a list (the last 20, key L or the HUD's button
+    // under the minimap; a click on one looks there). Modes with alerts call RecordAlert; a message shown within a
+    // few seconds of it names it (NoteAlertText: Say and the scripts' messages).
+    /// `text`: what it is about (else the message shown with it); `own`: Reborn's own alert (TacticalMode shows it on
+    /// the minimap itself; the conquest's are shown by the conquest).
+    void RecordAlert(const Vec3& where, const std::string& text = "", bool own = false);
+    void NoteAlertText(const std::string& text);
+
     /// Sends the man to pick up the crate (as a right click on it); false if there is none. CrateWanted: no man
     /// is on his way to it yet (milestone 9D.12).
     bool FetchCrate(Agent& a, int crateId, bool run);
@@ -661,6 +669,33 @@ private:
     void UpdateInteriorFocus(GameContext& ctx, float dt);
     float mInteriorDarkness = 0;
     std::vector<int> mFocusBuildings;
+
+    // T.8: the alert history (tactical_alerts.cpp)
+    struct AlertEntry {
+        Vec3 position;
+        float at = 0;          // world time of the latest alert there
+        std::string text;      // the message shown with it ("" until one comes)
+        bool own = false;      // Reborn's own (a business of yours attacked): TacticalMode puts it on the minimap
+    };
+    std::vector<AlertEntry> mAlertLog;   // the newest first, at most kAlertHistory
+    bool mAlertListOpen = false;
+    Rect mAlertRect;                     // the list's canvas rectangle drawn last frame
+    std::string mAlertNote;              // the last message, for an alert that comes just after it
+    float mAlertNoteAt = -100;
+    void ToggleAlertList() { mAlertListOpen = !mAlertListOpen; }
+    void DrawAlertHistory(GameContext& ctx);
+    /// World::onHit: a business of yours (owned or extorted) is attacked - its store manager, its muscle, your guards
+    /// or your men in it hit by somebody not of your family: a red alert with "... is under attack!"
+    void AlertIfBusinessAttacked(const Agent& victim, const Agent& attacker);
+    /// Reborn's own alerts of the last seconds for the minimap (AppendMinimapMarkers).
+    void AppendOwnAlerts(std::vector<Minimap::Marker>& markers) const;
+    /// The (translated) name of the business nearest to a point (within 40 m of its door), or "".
+    std::string AlertPlace(const Vec3& where);
+    // T.8: stances and the medikit by himself (tactical_stances.cpp); the enemy under the mouse
+    void StanceSelected();         // key K / the HUD's stance button: normal -> aggressive -> defensive
+    void AutoMedikitSelected();    // the HUD's medikit-by-himself button: off -> 30 % -> 60 %
+    static std::string StanceName(AgentStance stance);
+    void DrawAgentTooltip(GameContext& ctx, const Agent& agent);
 
     Vec3 mMarker;
     float mMarkerTime = -10;

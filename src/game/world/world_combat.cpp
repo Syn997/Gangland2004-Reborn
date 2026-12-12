@@ -264,14 +264,18 @@ bool World::SpotsHidden(const Agent& looker, Agent& h) {
 
 Agent* World::FindVisibleEnemy(const Agent& agent) {
     const float sight = std::min(agent.type->Stats().visualRange, kMaxEngageDistance);
-    // player units only answer within their weapon's range; the enemy comes looking for a fight
-    const float reach = agent.team == Team::Enemy ? sight : std::min(sight, agent.weapon->range);
+    // player units only answer within their weapon's range; the enemy comes looking for a fight (T.8: and your men
+    // who are not Normal: a defensive one only for those near his post or in his weapon's reach)
+    const bool looks = agent.team == Team::Enemy || agent.stance != AgentStance::Normal;
+    const float reach = looks ? sight : std::min(sight, agent.weapon->range);
+    const bool leashed = agent.stance == AgentStance::Defensive && agent.hasStancePost && !agent.patrolling;
     Agent* best = nullptr;
     float bestDistance = reach;
     mGrid.ForEachNear(agent.position.x, agent.position.z, reach, [&](Agent& other) {
         if (!other.alive || !AreEnemies(agent, other)) return;
         if (other.InVehicle() && (agent.team != Team::Enemy || other.team != Team::Player)) return;   // they shoot at your cars
         const float d = DistanceXZ(agent.position, other.position);
+        if (leashed && d > agent.weapon->range && DistanceXZ(other.position, agent.stancePost) > kDefendLeash) return;
         if (d < bestDistance && mNav.LineOfSight(agent.position, other.position)) {
             if (other.hidden && !SpotsHidden(agent, other)) return;
             bestDistance = d;
@@ -367,19 +371,29 @@ void World::UpdateCombat(Agent& a, float dt) {
         }
         // T.2: a guard you posted goes for attackers near his building, never further than the leash
         const bool nearPost = a.guardOf >= 0 && a.patrolling && DistanceXZ(target->position, a.patrolA) <= kGuardLeash;
-        if (a.orderedAttack || a.team == Team::Enemy || nearPost) {
+        // T.8: an aggressive man goes after whoever he fights; a defensive one after those near where he was put
+        const bool defends = a.stance == AgentStance::Defensive && !a.patrolling && a.hasStancePost &&
+                             DistanceXZ(target->position, a.stancePost) <= kDefendLeash;
+        const bool chases = (a.stance == AgentStance::Aggressive && !a.patrolling) || defends;
+        if (a.orderedAttack || a.team == Team::Enemy || nearPost || chases) {
             // close in (a new way at most every 0.5 s, 1 s after finding none: hundreds of men fighting must not
             // search paths every frame); a guard or a patrol goes back to it after the fight
             if (!a.IsMoving() && !a.oneShotPlaying && mClock >= a.nextCloseIn) {
+                const bool leftPost = a.leftPost || defends;
+                if (defends && !a.leftPost && !a.orderedAttack)
+                    LogInfo("%s leaves his post for %s (defensive)", a.name.c_str(), target->name.c_str());
                 MoveKeepingOrder(a, target->position, true);
+                a.leftPost = leftPost && !a.orderedAttack;   // he goes back after the fight (World::UpdateStance)
                 a.nextCloseIn = mClock + (a.path.empty() ? 1.f : 0.5f);
             }
             a.targetId = target->id;   // MoveTo keeps the target
         } else {
             a.targetId = 0;   // lost sight of it
-            if (a.guardOf >= 0 && a.patrolling && a.IsMoving()) {   // past the leash: back to his post (UpdatePatrol)
-                a.path.clear();
-                a.pathIndex = 0;
+            if ((a.guardOf >= 0 && a.patrolling) || a.leftPost) {   // past the leash: back to his post (UpdatePatrol,
+                if (a.IsMoving()) {                                    // T.8 UpdateStance)
+                    a.path.clear();
+                    a.pathIndex = 0;
+                }
             }
         }
         return;

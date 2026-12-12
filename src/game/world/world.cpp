@@ -273,6 +273,7 @@ void World::MoveTo(Agent& agent, const Vec3& target, bool run, int maxNodes) {
     agent.oneShotPlaying = false;
     agent.boardingVehicleId = 0;   // a new order cancels getting into a car
     agent.seekingCover = agent.healInCover = false;   // ... and running for cover
+    agent.leftPost = false;   // T.8: ... and a defensive man's way back (where this order ends is his new post)
 }
 
 Vec3 World::DoorPosition(const Car& car) const {
@@ -674,6 +675,7 @@ void World::UpdateAgent(Agent& a, float dt) {
     if (a.healing) UpdateHealing(a, dt);
     if (a.healer) UpdateHealer(a, dt);
     if (a.patrolling) UpdatePatrol(a);
+    if (a.stance != AgentStance::Normal || a.autoMedikit > 0) UpdateStance(a);   // T.8
     if (a.police) UpdatePolice(a, dt);
     if (a.Fights() && ((mFrame ^ (uint32_t)a.id) & 15u) == 0) UpdateStealth(a);   // a few times a second
     UpdateCombat(a, dt);
@@ -875,6 +877,25 @@ void World::UpdatePatrol(Agent& a) {
     }
     a.patrolToB = !a.patrolToB;   // arrived: back to the other end (a guard stays: both ends are his post)
     if (a.guarding && a.hasPostYaw) a.yaw = a.postYaw;   // at his window, looking out
+}
+
+void World::UpdateStance(Agent& a) {
+    // T.8: below his share of health he uses a medikit by himself (a few times a second; the family's stock pays)
+    if (a.autoMedikit > 0 && !a.healing && a.health < a.autoMedikit * a.maxHealth && !a.Paralyzed() &&
+        ((mFrame ^ (uint32_t)a.id) & 15u) == 0 && StartHealing(a))
+        LogInfo("%s uses a medikit by himself (%.0f of %.0f)", a.name.c_str(), a.health, a.maxHealth);
+    if (a.stance != AgentStance::Defensive || a.patrolling) return;   // a guard or a patrol keeps his own post
+    if (a.IsMoving() || a.targetId || a.Paralyzed() || a.healing || a.oneShotPlaying || a.seekingCover) return;
+    if (a.leftPost) {   // the fight is over: back to where he was put
+        a.leftPost = false;
+        if (a.hasStancePost && DistanceXZ(a.position, a.stancePost) > 1.5f) {
+            LogInfo("%s goes back to his post (defensive)", a.name.c_str());
+            MoveKeepingOrder(a, a.stancePost, true);
+        }
+        return;
+    }
+    a.stancePost = a.position;   // standing idle: where he is is where he was put
+    a.hasStancePost = true;
 }
 
 bool World::StartHealing(Agent& a) {
