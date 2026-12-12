@@ -3,6 +3,7 @@
 #include "render/renderer_internal.h"
 
 #include "core/log.h"
+#include "render/gfx.h"
 
 #include <algorithm>
 #include <cmath>
@@ -42,19 +43,19 @@ void Renderer::DrawStaticItems(ShaderProgram& program, BlendMode blend, bool nig
                 program.Set("uUseShadows", receivingShadows && mShadowsThisFrame ? 1.f : 0.f);
             }
         }
-        glBindVertexArray(item.model->vao);
+        gfx::BindModel(*item.model);
         for (const GpuLayer* layer : item.layers)
             for (const DrawBatch& batch : layer->batches) {
                 const bool glass = batch.opacity < 1.f;
                 if (item.blend == BlendMode::Opaque && glass != glassOnly) continue;
-                glBindTexture(GL_TEXTURE_2D, batch.texture->id);
+                gfx::BindTexture2D(batch.texture->id);
                 if (!shadowPass && mModernThisFrame) SetMaterial(program, batch.texture, material);
                 if (!shadowPass) {
                     const float shade = item.shade * ShadeOf(item.building);
                     program.Set("uColor", batch.color[0] * shade, batch.color[1] * shade, batch.color[2] * shade,
                                 (glass ? batch.opacity : 1.f) * item.opacity);
                 }
-                DrawBatchElements(batch);
+                gfx::DrawBatch(batch);
                 ++mDrawCalls;
             }
     }
@@ -69,14 +70,14 @@ void Renderer::DrawWater(ShaderProgram& program, bool night) {
         if (mCull && !InView(item.centre, item.radius)) continue;
         program.Set("uModel", item.world);
         if (mModernThisFrame) program.Set("uPrevModel", item.world);
-        glBindVertexArray(item.model->vao);
+        gfx::BindModel(*item.model);
         for (const GpuLayer* layer : item.waterLayers) {
             // "water0".."water9": odd and even layers flow in opposite directions
             program.Set("uWater", (float)(1 + (std::atoi(layer->name.c_str() + 5) & 1)));
             for (const DrawBatch& batch : layer->batches) {
-                glBindTexture(GL_TEXTURE_2D, batch.texture->id);
+                gfx::BindTexture2D(batch.texture->id);
                 program.Set("uColor", batch.color[0], batch.color[1], batch.color[2], 1.f);
-                DrawBatchElements(batch);
+                gfx::DrawBatch(batch);
                 ++mDrawCalls;
             }
         }
@@ -112,19 +113,19 @@ void Renderer::DrawDynamics(ShaderProgram& program, BlendMode blend, bool shadow
         // milestone Q.3b: the cars' beams and pools warm, like the lamps (1920s bulbs), instead of a grey veil
         const Vec3 tint = d.headlight && mModernThisFrame ? Vec3(d.tint.x * kLampColor.x, d.tint.y * kLampColor.y,
                                                                  d.tint.z * kLampColor.z) : d.tint;
-        glBindVertexArray(d.model->vao);
+        gfx::BindModel(*d.model);
         for (const GpuLayer* layer : d.layers)
             for (const DrawBatch& batch : layer->batches) {
-                glBindTexture(GL_TEXTURE_2D, batch.texture->id);
+                gfx::BindTexture2D(batch.texture->id);
                 if (!shadowPass && mModernThisFrame) SetMaterial(program, batch.texture, material);
                 if (!shadowPass)
                     program.Set("uColor", batch.color[0] * tint.x * shade, batch.color[1] * tint.y * shade,
                                 batch.color[2] * tint.z * shade, 1.f);
-                DrawBatchElements(batch);
+                gfx::DrawBatch(batch);
                 ++mDrawCalls;
             }
     }
-    glBindVertexArray(0);
+    gfx::UnbindModel();
     if (!shadowPass && mModernThisFrame && material > 0) SetMaterial(program, nullptr, material);
 }
 

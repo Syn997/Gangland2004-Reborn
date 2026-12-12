@@ -20,7 +20,7 @@ constexpr uint32_t kSetsPerPool = 1024;
 
 void ImageBarrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayout to,
                   VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess, VkPipelineStageFlags2 dstStage,
-                  VkAccessFlags2 dstAccess) {
+                  VkAccessFlags2 dstAccess, VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT) {
     VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
     barrier.srcStageMask = srcStage;
     barrier.srcAccessMask = srcAccess;
@@ -30,7 +30,7 @@ void ImageBarrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImag
     barrier.newLayout = to;
     barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.image = image;
-    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    barrier.subresourceRange = {aspect, 0, 1, 0, 1};
     VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dependency.imageMemoryBarrierCount = 1;
     dependency.pImageMemoryBarriers = &barrier;
@@ -162,6 +162,11 @@ bool Device::PickPhysicalDevice() {
         features.pNext = &features13;
         vkGetPhysicalDeviceFeatures2(candidate, &features);
         if (!features13.dynamicRendering || !features13.synchronization2) continue;
+        VkPhysicalDeviceVulkan12Features features12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+        VkPhysicalDeviceFeatures2 features2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        features2.pNext = &features12;
+        vkGetPhysicalDeviceFeatures2(candidate, &features2);
+        if (!features12.descriptorBindingPartiallyBound) continue;
         uint32_t extensionCount = 0;
         vkEnumerateDeviceExtensionProperties(candidate, nullptr, &extensionCount, nullptr);
         std::vector<VkExtensionProperties> extensions(extensionCount);
@@ -205,6 +210,10 @@ bool Device::CreateDevice() {
     VkPhysicalDeviceVulkan13Features features13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
     features13.dynamicRendering = VK_TRUE;
     features13.synchronization2 = VK_TRUE;
+    // a program's textures that a draw does not use need not be bound (as an unused unit on OpenGL)
+    VkPhysicalDeviceVulkan12Features features12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+    features12.descriptorBindingPartiallyBound = VK_TRUE;
+    features13.pNext = &features12;
     VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     features.pNext = &features13;
     // the world's textures: block-compressed (DXT) and read with anisotropic filtering, as on OpenGL
@@ -350,6 +359,10 @@ void Device::Shutdown() {
         mSamplers.clear();
         DestroyImage(mBlack);
         DestroyImage(mTarget);
+        DestroyImage(mDepth);
+        DestroyImage(mShadowDummy);
+        if (mShadowSampler) vkDestroySampler(mDevice, mShadowSampler, nullptr);
+        mShadowSampler = VK_NULL_HANDLE;
         if (mSampler) vkDestroySampler(mDevice, mSampler, nullptr);
         mSampler = VK_NULL_HANDLE;
         DestroySwapchain();
@@ -743,6 +756,64 @@ void Device::CreateTarget(int width, int height) {
     vkCreateImageView(mDevice, &view, nullptr, &mTarget.view);
     mTarget.width = mTargetWidth = width;
     mTarget.height = mTargetHeight = height;
+    mDepth = MakeDepthImage(width, height, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
+}
+
+Device::Image Device::MakeDepthImage(int width, int height, VkImageUsageFlags usage) {
+    Image out;
+    VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    info.imageType = VK_IMAGE_TYPE_2D;
+    info.format = DepthFormat();
+    info.extent = {(uint32_t)width, (uint32_t)height, 1};
+    info.mipLevels = 1;
+    info.arrayLayers = 1;
+    info.samples = VK_SAMPLE_COUNT_1_BIT;
+    info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    info.usage = usage;
+    if (vkCreateImage(mDevice, &info, nullptr, &out.image) != VK_SUCCESS) return Image{};
+    VkMemoryRequirements req;
+    vkGetImageMemoryRequirements(mDevice, out.image, &req);
+    VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocate.allocationSize = req.size;
+    allocate.memoryTypeIndex = MemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (allocate.memoryTypeIndex == UINT32_MAX || vkAllocateMemory(mDevice, &allocate, nullptr, &out.memory) != VK_SUCCESS) {
+        DestroyImage(out);
+        return Image{};
+    }
+    vkBindImageMemory(mDevice, out.image, out.memory, 0);
+    VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    view.image = out.image;
+    view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    view.format = DepthFormat();
+    view.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+    vkCreateImageView(mDevice, &view, nullptr, &out.view);
+    out.width = width;
+    out.height = height;
+    return out;
+}
+
+void Device::ShadowDummy(VkImageView& view, VkSampler& sampler) {
+    if (!mShadowDummy.image) {
+        mShadowDummy = MakeDepthImage(1, 1, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+        VkCommandBuffer cmd = UploadCommands();
+        ImageBarrier(cmd, mShadowDummy.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                     VK_IMAGE_ASPECT_DEPTH_BIT);
+        const VkClearDepthStencilValue far{1.f, 0};
+        const VkImageSubresourceRange range{VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+        vkCmdClearDepthStencilImage(cmd, mShadowDummy.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &far, 1, &range);
+        ImageBarrier(cmd, mShadowDummy.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+        VkSamplerCreateInfo info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+        info.magFilter = info.minFilter = VK_FILTER_LINEAR;
+        info.addressModeU = info.addressModeV = info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        info.compareEnable = VK_TRUE;
+        info.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+        vkCreateSampler(mDevice, &info, nullptr, &mShadowSampler);
+    }
+    view = mShadowDummy.view;
+    sampler = mShadowSampler;
 }
 
 void Device::BeginCommands() {
@@ -757,16 +828,30 @@ void Device::BeginRendering(bool clear) {
     VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     color.imageView = mTarget.view;
     color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    color.loadOp = clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+    const bool clearToColor = !clear && mColorClearPending;
+    mColorClearPending = false;
+    color.loadOp = clear || clearToColor ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
     color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    color.clearValue.color = {{0.f, 0.f, 0.f, 1.f}};
+    if (clearToColor) color.clearValue.color = {{mClearColor[0], mClearColor[1], mClearColor[2], mClearColor[3]}};
+    else color.clearValue.color = {{0.f, 0.f, 0.f, 1.f}};
     VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
     info.renderArea = {{0, 0}, {(uint32_t)mTargetWidth, (uint32_t)mTargetHeight}};
     info.layerCount = 1;
     info.colorAttachmentCount = 1;
     info.pColorAttachments = &color;
+    VkRenderingAttachmentInfo depth{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    if (mScenePass) {
+        depth.imageView = mDepth.view;
+        depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+        depth.loadOp = mDepthCleared ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
+        depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        depth.clearValue.depthStencil = {1.f, 0};
+        info.pDepthAttachment = &depth;
+        mDepthCleared = true;
+    }
     VkCommandBuffer cmd = Commands();
     vkCmdBeginRendering(cmd, &info);
+    ++mPassSerial;
     // y up, as OpenGL: the viewport starts at the bottom and has a negative height (Vulkan 1.1)
     VkViewport viewport{0.f, (float)mTargetHeight, (float)mTargetWidth, -(float)mTargetHeight, 0.f, 1.f};
     vkCmdSetViewport(cmd, 0, 1, &viewport);
@@ -844,13 +929,38 @@ void Device::BeginFrame(int width, int height) {
     if (width != mTargetWidth || height != mTargetHeight) {
         vkDeviceWaitIdle(mDevice);
         DestroyImage(mTarget);
+        DestroyImage(mDepth);
         CreateTarget(width, height);
     }
     BeginCommands();
+    ++mFrameSerial;
+    mScenePass = false;
     ImageBarrier(Commands(), mTarget.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                  VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT);
     BeginRendering(true);
+}
+
+void Device::BeginScenePass(const float clearColor[4]) {
+    if (!mDevice || !mRendering || mScenePass) return;
+    EndRendering();
+    for (int i = 0; i < 4; ++i) mClearColor[i] = clearColor[i];
+    mColorClearPending = true;
+    ImageBarrier(Commands(), mDepth.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT, 0,
+                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                 VK_IMAGE_ASPECT_DEPTH_BIT);
+    mScenePass = true;
+    mDepthCleared = false;
+    BeginRendering(false);
+}
+
+void Device::EndScenePass() {
+    if (!mScenePass) return;
+    EndRendering();
+    mScenePass = false;
+    BeginRendering(false);
 }
 
 void Device::ReadFrame(int width, int height, std::vector<uint8_t>& rgba) {

@@ -8,7 +8,7 @@ pixel-identical).
 |---|---|---|
 | S.1 | The code sorted for it: subfolders per topic, shaders as GLSL files, only `render/` talks to the graphics API (`render/gpu.h`, `render/ui_batch.h`), the renderer split into its passes (`render/passes/`) | done 2026-12-11 |
 | S.2 | Motion vectors and temporal anti-aliasing on OpenGL | done 2026-12-11 |
-| S.3 | A Vulkan backend for Modern, next to the OpenGL one (the same GLSL, compiled to SPIR-V) | S.3a (device, frames, menus) done 2026-12-12; S.3b (the world) next |
+| S.3 | A Vulkan backend for Modern, next to the OpenGL one (the same GLSL, compiled to SPIR-V) | S.3a (device, frames, menus) done 2026-12-12; S.3b (the world) under way: the city on Vulkan |
 | S.4 | DLSS, FSR and XeSS on Vulkan (they need what S.2 made: jitter, velocity, depth) | |
 | S.5 | Ray-traced shadows, then reflections, then global illumination | |
 
@@ -20,23 +20,26 @@ so Classic stays pixel-identical at every step; its Vulkan side records the same
 (per program, blend / depth / cull state, vertex layout and target formats) and descriptor sets from the state at
 each draw. One renderer keeps every later feature (S.4 upscalers, S.5 ray tracing) in one place.
 
-| Step | What | Check |
-|---|---|---|
-| b1 | Programs through the layer (`gfx::Program`: Build / Use / Set by name; on Vulkan a CPU copy of the uniform block) | OpenGL pixel-identical |
-| b2 | Textures (the cache's DDS with mips, BC formats, the pictures) and models (vertex / index buffers, layouts) | OpenGL pixel-identical |
-| b3 | Render targets and state (scene colour + velocity + depth, blend modes, depth writes, colour masks) | OpenGL pixel-identical |
-| b4 | The opaque city and the cars on Vulkan, no shadows yet: the first picture | Vulkan vs OpenGL Modern side by side |
-| b5 | People (morph meshes, the crowd's frame buffers and instances) | |
-| b6 | Sun shadows, the lamps' shadow cubes | |
-| b7 | Glass, water, additive, sprites, rain | |
-| b8 | Modern's post: occlusion, light in the air, composite, TAA, FSR 1 | Vulkan Modern close to OpenGL Modern |
-| b9 | Portraits and the shop's model pictures | levels open on Vulkan |
+| Step | What | Check | Status |
+|---|---|---|---|
+| b1 | Programs through the layer (`ShaderProgram`: Build / Use / Set by name; on Vulkan a CPU copy of the uniform block) | OpenGL pixel-identical | done |
+| b2 | Textures (the cache's DDS with mips, BC formats, the pictures) and models (vertex / index buffers, layouts) | OpenGL pixel-identical | done |
+| b3 | Draw state through `render/gfx.h` (texture units, models, blending, depth); on Vulkan `vk::Draws` makes the pipelines and descriptor sets, the device a scene pass with depth | OpenGL pixel-identical | done |
+| b4 | The city and the cars on Vulkan in the original look, no shadows yet (glass, water and additive came along); levels open on Vulkan | Vulkan vs OpenGL Classic side by side | done |
+| b5 | People (morph meshes, the crowd's frame buffers and instances) | | |
+| b6 | Sun shadows, the lamps' shadow cubes | | |
+| b7 | Sprites, rain, the rain map and the trails | | |
+| b8 | Modern's post: occlusion, light in the air, composite, TAA (velocity, colour masks), FSR 1 | Vulkan Modern close to OpenGL Modern | |
+| b9 | Portraits and the shop's model pictures | | |
+
+Until b9, a Vulkan run draws what is done and leaves the rest out (the people, shadows and effects are missing,
+the Modern look stays greyed out); OpenGL is unchanged.
 
 ## S.3a - Vulkan: the device, the frames, the menus
 
 **Start.** `--renderer vulkan` for a run. SDL loads the driver's Vulkan loader; Reborn needs Vulkan 1.3 (dynamic
-rendering, synchronization 2) and falls back to OpenGL, logged, when the PC has less. So far only the 2D layer
-draws on Vulkan: every menu works, and starting a level goes back to the main menu with a message (the world is S.3b).
+rendering, synchronization 2) and falls back to OpenGL, logged, when the PC has less. S.3a drew only the 2D layer
+(every menu); S.3b adds the world.
 
 **Shaders.** The OpenGL GLSL, unchanged, compiled at run time by glslang (`render/backend/vk/spirv_compiler`) with
 Vulkan's relaxed rules: the loose uniforms become one block (binding 31, offsets from glslang's reflection, so the

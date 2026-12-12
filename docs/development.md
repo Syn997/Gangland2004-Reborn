@@ -123,7 +123,7 @@ Reborn/
 --report-untranslated      list Reborn's own texts that have no translation yet
 --model-info <model.mmo>   layers and materials of a model
 --dump-shaders             write the built-in shaders to shaders/ (edited copies there replace them)
---renderer vulkan          this run on Vulkan 1.3 (milestone S.3: the menus so far; levels need OpenGL)
+--renderer vulkan          this run on Vulkan 1.3 (milestone S.3: the original look without people, shadows and effects so far)
 --vk-shader-test           compile every shader to SPIR-V for the Vulkan renderer and report it (needs no game files)
 --dump-nav out.bmp         with --level/--scenario: save the walkable grid as an image (1 px = 0.625 m)
 --test-path ax,az,bx,bz    with --dump-nav: can somebody walk from a to b?

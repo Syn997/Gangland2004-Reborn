@@ -71,6 +71,7 @@ bool Program::Build(const std::string& name, const char* vertexSource, const cha
         if (u.offset >= 0) continue;
         TextureSlot slot;
         slot.binding = (uint32_t)u.binding;
+        slot.glType = u.glType;
         const bool texelBuffer = u.glType == kGlSamplerBuffer || u.glType == kGlIntSamplerBuffer ||
                                  u.glType == kGlUnsignedSamplerBuffer;
         slot.type = texelBuffer ? VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -85,7 +86,15 @@ bool Program::Build(const std::string& name, const char* vertexSource, const cha
     std::sort(mTextures.begin(), mTextures.end(), [](const TextureSlot& a, const TextureSlot& b) { return a.binding < b.binding; });
 
     const VkDevice d = device.Handle();
+    // textures a draw leaves unbound (lights, point shadows when off) are allowed, as unused units on OpenGL
+    std::vector<VkDescriptorBindingFlags> flags(bindings.size(), 0);
+    for (size_t i = 0; i < bindings.size(); ++i)
+        if (bindings[i].descriptorType != VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) flags[i] = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
+    VkDescriptorSetLayoutBindingFlagsCreateInfo flagInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
+    flagInfo.bindingCount = (uint32_t)flags.size();
+    flagInfo.pBindingFlags = flags.data();
     VkDescriptorSetLayoutCreateInfo setInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    setInfo.pNext = &flagInfo;
     setInfo.bindingCount = (uint32_t)bindings.size();
     setInfo.pBindings = bindings.data();
     if (vkCreateDescriptorSetLayout(d, &setInfo, nullptr, &mSetLayout) != VK_SUCCESS) return false;

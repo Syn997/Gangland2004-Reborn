@@ -51,9 +51,11 @@ CMake picks up every `.cpp` / `.h` below a module's folder.
 | | `effects`, `pictures` | sprites, rain, snow tracks; the HUD's portraits and the shop's model views |
 | `render/backend/gl/` | `gl_api`, `shader` | OpenGL functions loaded at run time through SDL; GLSL programs |
 | | `gpu_gl`, `ui_batch_gl` | `gpu.h` and `ui_batch.h` on OpenGL |
-| `render/backend/vk/` | `vk_api`, `vk_device`, `spirv_compiler` | Vulkan loaded at run time through SDL; the device, its frames and textures; the GLSL compiled to SPIR-V (milestone S.3) |
+| `render/backend/vk/` | `vk_api`, `vk_device`, `vk_program`, `vk_draw`, `spirv_compiler` | Vulkan loaded at run time through SDL; the device, its frames, textures and buffers; programs and pipelines; the GLSL compiled to SPIR-V (milestone S.3) |
 | | `gpu_vk`, `ui_batch_vk` | `gpu.h` and `ui_batch.h` on Vulkan |
 | `render/` | `gpu.cpp` | sends `gpu.h` and `ui_batch.h` to OpenGL or Vulkan |
+| | `gfx`, `shader_program` | the passes' draw calls and programs on either API (milestone S.3b) |
+| | `renderer_vk` | the world's frame on Vulkan (milestone S.3b) |
 | `render/shaders/` | `world/`, `shadow/`, `post/`, `effects/` | the GLSL files (`.vert`, `.frag`, shared `.glsl` with `#include`), built into the exe by `embed_shaders.cmake` |
 | | `shader_sources` | the C++ names of the shaders, the modern and instanced variants |
 | `render/scene/` | `scene_types` | what the game hands to the renderer: `StaticObject`, `DynamicDraw`, `CharacterDraw`; key-frame sampling |

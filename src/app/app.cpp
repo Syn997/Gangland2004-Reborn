@@ -164,7 +164,7 @@ bool App::Init(const AppOptions& options, const ModManager& mods) {
     mUi->SetFontFolders({(fs::u8path(mOptions.rebornRoot) / "fonts").u8string()});
     const bool rendererReady =
         gpu::ActiveApi() == gpu::Api::Vulkan
-            ? mRenderer->InitWithoutWorld()   // milestone S.3: the world is OpenGL's still
+            ? mRenderer->InitVulkan()   // milestone S.3b: the world in the original look, without some of it so far
             : mRenderer->Init(mGlVersion, (fs::u8path(mOptions.rebornRoot) / "shaders").u8string(),
                               (fs::u8path(mOptions.rebornRoot) / "cache").u8string(), mOptions.dumpShaders);
     if (!rendererReady || !mUi->Init()) return false;
@@ -361,13 +361,6 @@ bool App::FinishLoading() {
     mMode.reset();
     mLevel = Level();
     mDoorPoints.clear();
-    if (gpu::ActiveApi() == gpu::Api::Vulkan) {   // milestone S.3: the menus run on Vulkan, the world not yet
-        mStatus = Tr("The city is not drawn with Vulkan yet: start without --renderer vulkan to play.");
-        LogWarn("Vulkan: levels need the OpenGL renderer for now");
-        mScreen = Screen::MainMenu;
-        mRestorePending = false;
-        return false;
-    }
     if (!mLevel.Load(mScenario.level)) {
         mStatus = "Could not load " + mScenario.level;
         mScreen = Screen::MainMenu;

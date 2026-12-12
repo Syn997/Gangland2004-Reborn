@@ -3,6 +3,7 @@
 #include "render/backend/gpu_backends.h"
 
 #include "render/backend/vk/vk_device.h"
+#include "render/backend/vk/vk_draw.h"
 
 #include <SDL.h>
 #include <SDL_vulkan.h>
@@ -20,6 +21,7 @@ bool Init(SDL_Window* window) {
 }
 
 void Shutdown() {
+    vk::GetDraws().Release();
     vk::GetDevice().Shutdown();
 }
 

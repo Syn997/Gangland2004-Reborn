@@ -54,6 +54,7 @@ public:
         uint32_t binding = 0;
         VkDescriptorType type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         int unit = 0;   // the texture unit it reads (Set(name, int); 0 until set, as OpenGL)
+        int glType = 0;   // sampler2D, sampler2DShadow ... (OpenGL's number)
     };
     const std::vector<TextureSlot>& Textures() const { return mTextures; }
 

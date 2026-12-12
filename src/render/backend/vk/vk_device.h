@@ -65,6 +65,18 @@ public:
     int FrameWidth() const { return mTargetWidth; }
     int FrameHeight() const { return mTargetHeight; }
     VkFormat FrameFormat() const { return VK_FORMAT_R8G8B8A8_UNORM; }
+    VkFormat DepthFormat() const { return VK_FORMAT_D32_SFLOAT; }
+    /// The 3D scene: from here the frame's draws also test and write the depth buffer (cleared to 1, the far end),
+    /// the colour cleared to clearColor;
+    /// EndScenePass goes back to drawing without one (the interface on top).
+    void BeginScenePass(const float clearColor[4]);
+    void EndScenePass();
+    /// The depth format of the pass being recorded (VK_FORMAT_UNDEFINED outside the scene pass).
+    VkFormat PassDepthFormat() const { return mScenePass ? DepthFormat() : VK_FORMAT_UNDEFINED; }
+    /// Counts the passes begun: what a command buffer had bound is not assumed past a new one.
+    uint64_t PassSerial() const { return mPassSerial; }
+    /// Counts the frames begun: per-frame memory from an older one is not reused.
+    uint64_t FrameSerial() const { return mFrameSerial; }
     void ReadFrame(int width, int height, std::vector<uint8_t>& rgba);
     void Present(SDL_Window* window);
     void WaitIdle();
@@ -84,6 +96,8 @@ public:
     void DeleteTexture(uint32_t id);
     VkImageView TextureView(uint32_t id) const;
     VkSampler LinearClampSampler() const { return mSampler; }
+    /// What an unbound sampler2DShadow reads: a 1 x 1 depth image at the far end, with a compare sampler (lit).
+    void ShadowDummy(VkImageView& view, VkSampler& sampler);
     /// A texture with its mip levels (the world's: DDS, the HD pack, Reborn's own levels), read as `sampling`.
     uint32_t CreateTextureLevels(TextureFormat format, const std::vector<TextureLevel>& levels, const Sampling& sampling);
     void SetSampling(uint32_t id, const Sampling& sampling);
@@ -141,6 +155,7 @@ private:
     uint32_t MemoryType(uint32_t bits, VkMemoryPropertyFlags flags) const;
     Image MakeTexture(TextureFormat format, int width, int height, const void* pixels);
     Image MakeImage(TextureFormat format, const std::vector<TextureLevel>& levels);
+    Image MakeDepthImage(int width, int height, VkImageUsageFlags usage);
     void DestroyBuffer(DeviceBuffer& buffer);
     VkCommandBuffer UploadCommands();
     void BeginCommands();
@@ -176,7 +191,12 @@ private:
     bool mSwapchainStale = false;
     std::vector<VkPresentModeKHR> mPresentModes;
 
-    Image mTarget;
+    Image mTarget, mDepth;
+    bool mScenePass = false, mDepthCleared = false, mColorClearPending = false;
+    float mClearColor[4] = {0.f, 0.f, 0.f, 1.f};
+    uint64_t mPassSerial = 0, mFrameSerial = 0;
+    Image mShadowDummy;
+    VkSampler mShadowSampler = VK_NULL_HANDLE;
     int mTargetWidth = 0, mTargetHeight = 0;
     bool mRendering = false;
 

@@ -117,8 +117,9 @@ public:
     bool Init(int glVersion = 33, const std::string& shaderDirectory = {}, const std::string& cacheDirectory = {},
               bool dumpShaders = false);
     /// The remastered look can be drawn (OpenGL 4.5+ and its shaders built).
-    /// Milestone S.3, Vulkan: only the (empty) caches, so the menus can ask them; nothing of the world is drawn.
-    bool InitWithoutWorld();
+    /// Milestone S.3b, Vulkan: the caches and the original look's programs (renderer_vk.cpp; what is drawn so far:
+    /// the city and the cars, without shadows, people and effects).
+    bool InitVulkan();
     bool RemasterSupported() const { return mPost != nullptr; }
     /// FSR 1 upscaling is available (part of the remaster).
     bool UpscalingSupported() const { return mPost && mPost->CanUpscale(); }
@@ -275,6 +276,8 @@ public:
     /// Lamps whose shadows were drawn in the last frame (milestone M.5).
     int PointShadowsDrawn() const { return mPointShadowsDrawn; }
 private:
+    /// Draw on Vulkan (renderer_vk.cpp).
+    void DrawVulkan(const RtsCamera& camera, int width, int height, const RenderSettings& settings, const Lighting& light);
     int mPointShadowsDrawn = 0;
     std::vector<ModernLight> mRoomLights;   // a grid of lamps under each room's ceiling (MakeRoomLights)
     struct RoomBox {

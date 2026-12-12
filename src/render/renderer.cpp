@@ -6,6 +6,7 @@
 #include "core/log.h"
 #include "core/strings.h"
 #include "formats/mmo_model.h"
+#include "render/gpu.h"
 #include "render/post/post_process.h"
 #include "render/shaders/shader_sources.h"
 
@@ -44,12 +45,6 @@ Renderer::~Renderer() {
     if (mPointShadowFbo) glDeleteFramebuffers(1, &mPointShadowFbo);
     for (GLuint* b : {&mLightTbo, &mTileTbo})
         if (*b) glDeleteBuffers(1, b);
-}
-
-bool Renderer::InitWithoutWorld() {
-    mTextures = std::make_unique<TextureCache>();
-    mModels = std::make_unique<ModelCache>(*mTextures);
-    return true;
 }
 
 bool Renderer::Init(int glVersion, const std::string& shaderDirectory, const std::string& cacheDirectory,
@@ -187,6 +182,11 @@ void Renderer::SetExploration(const std::vector<uint8_t>* cells, int width, int 
     std::vector<uint8_t> rgba((size_t)width * height * 4);
     for (size_t i = 0; i < cells->size() && i * 4 < rgba.size(); ++i)
         rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = rgba[i * 4 + 3] = (*cells)[i];
+    if (gpu::ActiveApi() == gpu::Api::Vulkan) {   // read linear and clamped, as below
+        if (!mExploredTexture) mExploredTexture = gpu::CreateTexture(gpu::PixelFormat::Rgba8, width, height, rgba.data());
+        else gpu::UpdateTexture(mExploredTexture, gpu::PixelFormat::Rgba8, width, height, rgba.data());
+        return;
+    }
     if (!mExploredTexture) {
         glGenTextures(1, &mExploredTexture);
         glBindTexture(GL_TEXTURE_2D, mExploredTexture);
@@ -212,6 +212,10 @@ bool Renderer::InView(const Vec3& centre, float radius) const {
 
 void Renderer::Draw(const RtsCamera& camera, int width, int height, const RenderSettings& settings,
                     const Lighting& light) {
+    if (gpu::ActiveApi() == gpu::Api::Vulkan) {
+        DrawVulkan(camera, width, height, settings, light);
+        return;
+    }
     if (settings.showHelperLayers != mItemsShowHelpers) BuildItems(settings);
     mOpenAll = settings.openAllBuildings;
     mDrawCalls = 0;
