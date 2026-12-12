@@ -6,6 +6,9 @@
 #include "render/backend/gl/gl_api.h"
 #include "render/backend/vk/vk_draw.h"
 #include "render/gpu.h"
+#include "render/scene/scene_types.h"
+
+#include <algorithm>
 
 namespace reborn::gfx {
 
@@ -38,6 +41,65 @@ void UnbindModel() {
 void DrawBatch(const reborn::DrawBatch& batch) {
     if (Vulkan()) vk::GetDraws().DrawIndexed(batch.indexCount, batch.firstIndex);
     else DrawBatchElements(batch);
+}
+
+void BindTexelBuffer(uint32_t texture) {
+    if (Vulkan()) vk::GetDraws().BindTexelBuffer(texture);
+    else glBindTexture(GL_TEXTURE_BUFFER, texture);
+}
+
+void BindMorph(const MorphMesh& mesh, uint32_t bufferA, size_t offsetA, uint32_t bufferB, size_t offsetB) {
+    if (Vulkan()) {
+        vk::GetDraws().BindMorph(mesh.uvBuffer, mesh.indexBuffer, bufferA, offsetA, bufferB, offsetB);
+        return;
+    }
+    // point attributes 0/1 at frame A and 3/4 at frame B inside the animation buffers
+    glBindVertexArray(mesh.vao);
+    const GLsizei stride = 6 * sizeof(float);
+    const struct { GLuint location; GLuint buffer; size_t offset; } streams[] = {
+        {0, bufferA, offsetA}, {1, bufferA, offsetA + 12}, {3, bufferB, offsetB}, {4, bufferB, offsetB + 12}};
+    for (const auto& s : streams) {
+        glBindBuffer(GL_ARRAY_BUFFER, s.buffer);
+        glEnableVertexAttribArray(s.location);
+        glVertexAttribPointer(s.location, 3, GL_FLOAT, GL_FALSE, stride, (const void*)(uintptr_t)s.offset);
+    }
+}
+
+void UploadInstances(uint32_t glBuffer, size_t& glCapacity, const float* data, size_t bytes) {
+    if (Vulkan()) {
+        vk::GetDraws().UploadInstances(data, bytes);
+        return;
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, glBuffer);
+    if (bytes > glCapacity) glCapacity = std::max(bytes, glCapacity * 2);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)glCapacity, nullptr, GL_STREAM_DRAW);   // a fresh buffer each pass
+    glBufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)bytes, data);
+}
+
+void BindCrowd(const MorphMesh& mesh, uint32_t glBuffer, size_t firstByte, int stride) {
+    if (Vulkan()) {
+        vk::GetDraws().BindCrowd(mesh.uvBuffer, mesh.indexBuffer, firstByte);
+        return;
+    }
+    glBindVertexArray(mesh.vao);
+    glBindBuffer(GL_ARRAY_BUFFER, glBuffer);
+    for (GLuint k = 0; k < (GLuint)stride / 16; ++k) {   // attributes 5 ... 10 (crowd_common.glsl)
+        glEnableVertexAttribArray(5 + k);
+        glVertexAttribPointer(5 + k, 4, GL_FLOAT, GL_FALSE, stride, (const void*)(uintptr_t)(firstByte + k * 4 * sizeof(float)));
+        glVertexAttribDivisor(5 + k, 1);
+    }
+}
+
+void DrawElements(uint32_t count, uint32_t first) {
+    if (Vulkan()) vk::GetDraws().DrawIndexed(count, first);
+    else glDrawElements(GL_TRIANGLES, (GLsizei)count, GL_UNSIGNED_INT, (const void*)(uintptr_t)(first * sizeof(uint32_t)));
+}
+
+void DrawElementsInstanced(uint32_t count, uint32_t first, uint32_t instances) {
+    if (Vulkan()) vk::GetDraws().DrawIndexed(count, first, instances);
+    else
+        glDrawElementsInstanced(GL_TRIANGLES, (GLsizei)count, GL_UNSIGNED_INT,
+                                (const void*)(uintptr_t)(first * sizeof(uint32_t)), (GLsizei)instances);
 }
 
 void SetBlendFunc(bool additive, bool keepAlpha) {

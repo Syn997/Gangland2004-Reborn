@@ -105,9 +105,14 @@ public:
     VkSampler TextureSampler(uint32_t id);
 
     // ---- buffers that stay (models' vertices and indices): uploaded once, deleted after the frames using them
-    uint32_t CreateBuffer(VkBufferUsageFlags usage, const void* data, size_t bytes);
+    /// With a texelFormat the buffer is also read as a texel buffer (BufferView; a samplerBuffer in the shaders).
+    uint32_t CreateBuffer(VkBufferUsageFlags usage, const void* data, size_t bytes,
+                          VkFormat texelFormat = VK_FORMAT_UNDEFINED);
     void DeleteBuffer(uint32_t id);
     VkBuffer BufferHandle(uint32_t id) const;
+    VkBufferView BufferView(uint32_t id) const;
+    /// The most elements a texel buffer may have (GL_MAX_TEXTURE_BUFFER_SIZE).
+    uint32_t MaxTexelBufferElements() const { return mProperties.limits.maxTexelBufferElements; }
 
     VkDevice Handle() const { return mDevice; }
     /// The card reads DXT (BC1-3) itself (else the cache decodes them, as on OpenGL without S3TC).
@@ -117,6 +122,7 @@ private:
     struct DeviceBuffer {
         VkBuffer buffer = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkBufferView view = VK_NULL_HANDLE;
     };
     struct Image {
         VkImage image = VK_NULL_HANDLE;

@@ -26,13 +26,13 @@ each draw. One renderer keeps every later feature (S.4 upscalers, S.5 ray tracin
 | b2 | Textures (the cache's DDS with mips, BC formats, the pictures) and models (vertex / index buffers, layouts) | OpenGL pixel-identical | done |
 | b3 | Draw state through `render/gfx.h` (texture units, models, blending, depth); on Vulkan `vk::Draws` makes the pipelines and descriptor sets, the device a scene pass with depth | OpenGL pixel-identical | done |
 | b4 | The city and the cars on Vulkan in the original look, no shadows yet (glass, water and additive came along); levels open on Vulkan | Vulkan vs OpenGL Classic side by side | done |
-| b5 | People (morph meshes, the crowd's frame buffers and instances) | | |
+| b5 | People (morph meshes, the crowd's frame buffers as texel buffers, the instances; a man on his own where the card cannot) | OpenGL pixel-identical; Vulkan vs OpenGL Classic | done |
 | b6 | Sun shadows, the lamps' shadow cubes | | |
 | b7 | Sprites, rain, the rain map and the trails | | |
 | b8 | Modern's post: occlusion, light in the air, composite, TAA (velocity, colour masks), FSR 1 | Vulkan Modern close to OpenGL Modern | |
 | b9 | Portraits and the shop's model pictures | | |
 
-Until b9, a Vulkan run draws what is done and leaves the rest out (the people, shadows and effects are missing,
+Until b9, a Vulkan run draws what is done and leaves the rest out (shadows and effects are missing,
 the Modern look stays greyed out); OpenGL is unchanged.
 
 ## S.3a - Vulkan: the device, the frames, the menus

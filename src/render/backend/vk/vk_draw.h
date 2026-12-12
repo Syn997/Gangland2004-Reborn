@@ -25,16 +25,32 @@ namespace reborn::vk {
 
 class Program;
 
+/// How the vertices come in (the attribute locations as the shaders declare them).
+enum class VertexLayout {
+    Model,   // MmoVertex: position 0, normal 1, uv 2 in one buffer
+    Morph,   // a man on his own (character.vert): key frame A's position / normal 0 / 1, uv 2, key frame B's 3 / 4
+    Crowd,   // men in a batch (crowd_common.glsl): uv 2, per instance 5 ... 10 (vec4 each)
+};
+
 class Draws {
 public:
     void ActiveTexture(int unit) { mUnit = unit; }
     void BindTexture(uint32_t texture);
+    /// A buffer read as a samplerBuffer (a device buffer id made with a texel format).
+    void BindTexelBuffer(uint32_t buffer);
     void BindModel(uint32_t vertexBuffer, uint32_t indexBuffer);
+    /// Key frame A at byte offsetA of bufferA, key frame B at offsetB of bufferB (device buffer ids).
+    void BindMorph(uint32_t uvBuffer, uint32_t indexBuffer, uint32_t bufferA, size_t offsetA, uint32_t bufferB,
+                   size_t offsetB);
+    /// The instances for the next draws: copied into the frame's memory.
+    void UploadInstances(const void* data, size_t bytes);
+    /// The crowd's mesh, its instances from byte firstByte of the last upload.
+    void BindCrowd(uint32_t uvBuffer, uint32_t indexBuffer, size_t firstByte);
     void SetBlendFunc(bool additive, bool keepAlpha);
     void EnableBlend(bool on) { mState.blend = on; }
     void EnableDepthTest(bool on) { mState.depthTest = on; }
     void DepthMask(bool write) { mState.depthWrite = write; }
-    void DrawIndexed(uint32_t indexCount, uint32_t firstIndex);
+    void DrawIndexed(uint32_t indexCount, uint32_t firstIndex, uint32_t instances = 1);
 
     /// A new frame or pass: nothing of the last one's command buffer is assumed bound.
     void Reset();
@@ -53,14 +69,24 @@ private:
     static constexpr int kUnits = 16;
     int mUnit = 0;
     uint32_t mUnits[kUnits] = {};
-    uint32_t mVertexBuffer = 0, mIndexBuffer = 0;
+    uint32_t mTexelUnits[kUnits] = {};
+    // the vertex input: up to three streams (buffer, offset) per layout
+    VertexLayout mLayout = VertexLayout::Model;
+    VkBuffer mStreams[3] = {};
+    VkDeviceSize mOffsets[3] = {};
+    uint32_t mStreamCount = 0;
+    VkBuffer mIndices = VK_NULL_HANDLE;
+    VkBuffer mInstanceBuffer = VK_NULL_HANDLE;
+    VkDeviceSize mInstanceOffset = 0;
     State mState;
     std::unordered_map<std::string, VkPipeline> mPipelines;
 
     // what the command buffer has bound (skipped when the next draw needs the same)
     uint64_t mPassSerial = 0;
     VkPipeline mBoundPipeline = VK_NULL_HANDLE;
-    VkBuffer mBoundVertices = VK_NULL_HANDLE, mBoundIndices = VK_NULL_HANDLE;
+    VkBuffer mBoundStreams[3] = {};
+    VkDeviceSize mBoundOffsets[3] = {};
+    VkBuffer mBoundIndices = VK_NULL_HANDLE;
     // the uniform block's copy per program (valid in this frame slot)
     struct BlockCopy {
         VkBuffer buffer = VK_NULL_HANDLE;

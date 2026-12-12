@@ -636,7 +636,7 @@ VkSampler Device::TextureSampler(uint32_t id) {
 
 // ------------------------------------------------------------------------------------------ buffers
 
-uint32_t Device::CreateBuffer(VkBufferUsageFlags usage, const void* data, size_t bytes) {
+uint32_t Device::CreateBuffer(VkBufferUsageFlags usage, const void* data, size_t bytes, VkFormat texelFormat) {
     if (!mDevice || bytes == 0) return 0;
     DeviceBuffer out;
     VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
@@ -654,6 +654,16 @@ uint32_t Device::CreateBuffer(VkBufferUsageFlags usage, const void* data, size_t
         return 0;
     }
     vkBindBufferMemory(mDevice, out.buffer, out.memory, 0);
+    if (texelFormat != VK_FORMAT_UNDEFINED) {
+        VkBufferViewCreateInfo view{VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO};
+        view.buffer = out.buffer;
+        view.format = texelFormat;
+        view.range = VK_WHOLE_SIZE;
+        if (vkCreateBufferView(mDevice, &view, nullptr, &out.view) != VK_SUCCESS) {
+            DestroyBuffer(out);
+            return 0;
+        }
+    }
     if (data) {
         HostBuffer staging;
         if (CreateHostBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, staging)) {
@@ -690,7 +700,13 @@ VkBuffer Device::BufferHandle(uint32_t id) const {
     return it == mBuffers.end() ? VK_NULL_HANDLE : it->second.buffer;
 }
 
+VkBufferView Device::BufferView(uint32_t id) const {
+    auto it = mBuffers.find(id);
+    return it == mBuffers.end() ? VK_NULL_HANDLE : it->second.view;
+}
+
 void Device::DestroyBuffer(DeviceBuffer& buffer) {
+    if (buffer.view) vkDestroyBufferView(mDevice, buffer.view, nullptr);
     if (buffer.buffer) vkDestroyBuffer(mDevice, buffer.buffer, nullptr);
     if (buffer.memory) vkFreeMemory(mDevice, buffer.memory, nullptr);
     buffer = DeviceBuffer{};

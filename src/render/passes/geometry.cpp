@@ -165,37 +165,25 @@ void Renderer::DrawCharacterList(ShaderProgram& program, const std::vector<Chara
         program.Set("uLerp", blend ? 1.f - c.blendWeight : sample.lerp);
         if (!shadowPass) program.Set("uEmissive", CharacterGlow(c));
 
-        // point attributes 0/1 at frame A and 3/4 at frame B inside the animation buffer
-        glBindVertexArray(c.mesh->vao);
-        const GLsizei stride = 6 * sizeof(float);
-        const size_t frameBytes = c.mesh->vertexCount * stride;
-        const struct { GLuint location; GLuint buffer; size_t frame; size_t offset; } streams[] = {
-            {0, bufferA, (blend ? c.blendFrom->firstFrame : anim.firstFrame) + frameA, 0},
-            {1, bufferA, (blend ? c.blendFrom->firstFrame : anim.firstFrame) + frameA, 12},
-            {3, anim.frameBuffer, anim.firstFrame + frameB, 0}, {4, anim.frameBuffer, anim.firstFrame + frameB, 12}};
-        for (const auto& s : streams) {
-            glBindBuffer(GL_ARRAY_BUFFER, s.buffer);
-            glEnableVertexAttribArray(s.location);
-            glVertexAttribPointer(s.location, 3, GL_FLOAT, GL_FALSE, stride,
-                                  (const void*)(uintptr_t)(s.frame * frameBytes + s.offset));
-        }
+        const size_t frameBytes = c.mesh->vertexCount * 6 * sizeof(float);
+        gfx::BindMorph(*c.mesh, bufferA, ((blend ? c.blendFrom->firstFrame : anim.firstFrame) + frameA) * frameBytes,
+                       anim.frameBuffer, (anim.firstFrame + frameB) * frameBytes);
 
         for (const MorphBatch& batch : c.mesh->batches) {
             if (batch.material < 0 || batch.material >= (int)c.textures->size()) continue;
             const Texture* texture = (*c.textures)[batch.material];
             if (!texture) continue;   // hidden material (weapon sockets ...)
-            glBindTexture(GL_TEXTURE_2D, texture->id);
+            gfx::BindTexture2D(texture->id);
             if (!shadowPass) {
                 const float shade = ShadeAt(c.position);
                 program.Set("uColor", c.tint.x * shade, c.tint.y * shade, c.tint.z * shade, 1.f);
             }
-            glDrawElements(GL_TRIANGLES, (GLsizei)batch.indexCount, GL_UNSIGNED_INT,
-                           (const void*)(uintptr_t)(batch.firstIndex * sizeof(uint32_t)));
+            gfx::DrawElements(batch.indexCount, batch.firstIndex);
             ++mDrawCalls;
             ++mCharacterDrawCalls;
         }
     }
-    glBindVertexArray(0);
+    gfx::UnbindModel();
 }
 
 void Renderer::DrawCharacters(ShaderProgram& single, ShaderProgram& crowd, bool shadowPass) {
@@ -275,47 +263,36 @@ void Renderer::DrawCrowd(ShaderProgram& program, const std::vector<const Charact
     mInstanceData.clear();
     for (const Entry& e : entries) mInstanceData.insert(mInstanceData.end(), e.data, e.data + kInstanceFloats);
     const size_t bytes = mInstanceData.size() * sizeof(float);
-    glBindBuffer(GL_ARRAY_BUFFER, mInstanceBuffer);
-    if (bytes > mInstanceBufferBytes) mInstanceBufferBytes = std::max(bytes, mInstanceBufferBytes * 2);
-    glBufferData(GL_ARRAY_BUFFER, mInstanceBufferBytes, nullptr, GL_STREAM_DRAW);   // a fresh buffer each pass
-    glBufferSubData(GL_ARRAY_BUFFER, 0, bytes, mInstanceData.data());
+    gfx::UploadInstances(mInstanceBuffer, mInstanceBufferBytes, mInstanceData.data(), bytes);
 
     program.Set("uFrames", 3);
-    constexpr GLsizei kStride = (GLsizei)(kInstanceFloats * sizeof(float));
+    constexpr int kStride = (int)(kInstanceFloats * sizeof(float));
     for (size_t first = 0; first < entries.size();) {
         const CharacterDraw& c = *entries[first].draw;
         size_t end = first + 1;
         while (end < entries.size() && entries[end].draw->mesh == c.mesh && entries[end].draw->textures == c.textures)
             ++end;
         const GLsizei count = (GLsizei)(end - first);
-        glBindVertexArray(c.mesh->vao);
-        glBindBuffer(GL_ARRAY_BUFFER, mInstanceBuffer);
-        for (GLuint k = 0; k < kInstanceFloats / 4; ++k) {   // attributes 5 ... 10 (crowd_common.glsl)
-            glEnableVertexAttribArray(5 + k);
-            glVertexAttribPointer(5 + k, 4, GL_FLOAT, GL_FALSE, kStride,
-                                  (const void*)(uintptr_t)(first * kStride + k * 4 * sizeof(float)));
-            glVertexAttribDivisor(5 + k, 1);
-        }
-        glActiveTexture(GL_TEXTURE3);
-        glBindTexture(GL_TEXTURE_BUFFER, c.mesh->frameTexture);
-        glActiveTexture(GL_TEXTURE0);
+        gfx::BindCrowd(*c.mesh, mInstanceBuffer, first * kStride, kStride);
+        gfx::ActiveTexture(3);
+        gfx::BindTexelBuffer(c.mesh->frameTexture);
+        gfx::ActiveTexture(0);
         program.Set("uVertexCount", (int)c.mesh->vertexCount);
         for (const MorphBatch& batch : c.mesh->batches) {
             if (batch.material < 0 || batch.material >= (int)c.textures->size()) continue;
             const Texture* texture = (*c.textures)[batch.material];
             if (!texture) continue;   // hidden material (weapon sockets ...)
-            glBindTexture(GL_TEXTURE_2D, texture->id);
-            glDrawElementsInstanced(GL_TRIANGLES, (GLsizei)batch.indexCount, GL_UNSIGNED_INT,
-                                    (const void*)(uintptr_t)(batch.firstIndex * sizeof(uint32_t)), count);
+            gfx::BindTexture2D(texture->id);
+            gfx::DrawElementsInstanced(batch.indexCount, batch.firstIndex, (uint32_t)count);
             ++mDrawCalls;
             ++mCharacterDrawCalls;
         }
         first = end;
     }
-    glBindVertexArray(0);
-    glActiveTexture(GL_TEXTURE3);
-    glBindTexture(GL_TEXTURE_BUFFER, 0);
-    glActiveTexture(GL_TEXTURE0);
+    gfx::UnbindModel();
+    gfx::ActiveTexture(3);
+    gfx::BindTexelBuffer(0);
+    gfx::ActiveTexture(0);
 }
 
 void Renderer::ApplyFrameUniforms(ShaderProgram& p, const Mat4& viewProj, const Mat4& shadowViewProj,

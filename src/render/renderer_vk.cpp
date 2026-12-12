@@ -3,7 +3,7 @@
 //  render/renderer_vk.cpp - The world on Vulkan (milestone S.3b; members of Renderer, see renderer.h)
 // =====================================================================================================
 //  The same passes as Renderer::Draw, through render/gfx.h, into the device's scene pass. So far the original
-//  look's opaque, see-through and additive city and cars; no shadows, people, sprites, rain or remaster yet
+//  look's city, cars and people (opaque, see-through and additive); no shadows, sprites, rain or remaster yet
 //  (the steps in docs/milestone_s_renderer_plan.md).
 // =====================================================================================================
 #include "render/renderer.h"
@@ -23,9 +23,14 @@ using namespace renderer_detail;
 bool Renderer::InitVulkan() {
     mTextures = std::make_unique<TextureCache>();
     mModels = std::make_unique<ModelCache>(*mTextures);
-    if (!mWorldProgram.Build("world", shaders::kWorldVertex, shaders::kLitFragment)) return false;
+    if (!mWorldProgram.Build("world", shaders::kWorldVertex, shaders::kLitFragment) ||
+        !mCharacterProgram.Build("character", shaders::kCharacterVertex, shaders::kLitFragment))
+        return false;
+    // the people in batches (each type's key frames read as a texel buffer); without, each man on his own
+    mInstancing = mCrowdProgram.Build("crowd", shaders::kCrowdVertex, shaders::InstancedLitFragment());
+    if (!mInstancing) LogWarn("people are drawn one by one (the instanced shaders did not build)");
     mAnisotropyMax = 8.f;   // the device takes at most what the card can (Device::TextureSampler)
-    LogInfo("Renderer: %s, original look (the world without shadows, people and effects so far)",
+    LogInfo("Renderer: %s, original look (the world without shadows and effects so far)",
             vk::GetDevice().Describe().c_str());
     return true;
 }
@@ -73,6 +78,20 @@ void Renderer::DrawVulkan(const RtsCamera& camera, int width, int height, const 
     mCull = true;
     mCullViewProj = viewProj;
     ChooseLights(camera.target, std::max(40.f, camera.EyeDistance() * 1.5f));
+    // the people first, as Draw
+    mCountCharacters = true;
+    mCharactersDrawn = mCharactersCulled = 0;
+    for (ShaderProgram* program : {&mCharacterProgram, &mCrowdProgram}) {
+        if (program == &mCrowdProgram && !mInstancing) continue;
+        ApplyFrameUniforms(*program, deviceViewProj, Mat4::Identity(), eye, light, false, settings.time,
+                           kCharacterAmbientBoost);
+        program->Set("uRainState", mRainTop, mRainRange, 0.f, light.rain);   // the men are not wet streets
+        program->Set("uSnow", 0.f, light.snow, 0.f, 0.f);                      // ... nor snowy ones
+        ApplyLights(*program, true);
+    }
+    DrawCharacters(mCharacterProgram, mCrowdProgram, false);
+    mCountCharacters = false;
+
     ShaderProgram& world = mWorldProgram;
     ApplyFrameUniforms(world, deviceViewProj, Mat4::Identity(), eye, light, false, settings.time, 1.f);
     ApplyLights(world, true);

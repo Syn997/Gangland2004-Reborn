@@ -22,6 +22,7 @@ namespace reborn {
 
 struct GpuModel;
 struct DrawBatch;
+struct MorphMesh;
 
 namespace gfx {
 
@@ -30,6 +31,20 @@ void BindTexture2D(uint32_t texture);
 void BindModel(const GpuModel& model);
 void UnbindModel();
 void DrawBatch(const reborn::DrawBatch& batch);
+
+// ---- the people
+/// A buffer read as a samplerBuffer on the active unit (MorphMesh::frameTexture; 0 = none).
+void BindTexelBuffer(uint32_t texture);
+/// A man on his own: the mesh's texture coordinates, key frame A at byte offsetA of bufferA and key frame B at
+/// offsetB of bufferB (MorphAnimation::frameBuffer; 6 floats a vertex).
+void BindMorph(const MorphMesh& mesh, uint32_t bufferA, size_t offsetA, uint32_t bufferB, size_t offsetB);
+/// The crowd's instances for this pass (OpenGL: into `glBuffer`, grown to `glCapacity` bytes as needed).
+void UploadInstances(uint32_t glBuffer, size_t& glCapacity, const float* data, size_t bytes);
+/// The crowd's mesh with its instances from byte firstByte of the upload (`stride` bytes each).
+void BindCrowd(const MorphMesh& mesh, uint32_t glBuffer, size_t firstByte, int stride);
+/// `count` indices from `first` of the bound mesh; instanced: `instances` times.
+void DrawElements(uint32_t count, uint32_t first);
+void DrawElementsInstanced(uint32_t count, uint32_t first, uint32_t instances);
 
 /// Blending of see-through (alpha) or additive surfaces: source alpha, one minus it or one; `keepAlpha` leaves
 /// the target's alpha alone (the modern look keeps its reflections there).
