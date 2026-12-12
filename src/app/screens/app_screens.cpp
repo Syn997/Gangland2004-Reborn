@@ -139,20 +139,26 @@ void App::DrawMainMenu() {
 
     // CONTINUE loads the newest save of the active player (mSaves is refreshed when the menu opens)
     const std::vector<SaveInfo>& saves = mSaves;
-    float y = 300;
+    constexpr float kTop = 290, kGap = 52;   // eight buttons (MODS since milestone T.7)
+    float y = kTop;
     if (mUi->Button("CONTINUE", kButtonX, y, kButtonWidth, kButtonHeight, !saves.empty()))
         LoadSavedGame(saves.front().path);
-    y += kButtonGap;
+    y += kGap;
     if (mUi->Button("SINGLE PLAYER", kButtonX, y, kButtonWidth, kButtonHeight)) GoTo(Screen::PlayerSelect);
-    y += kButtonGap;
+    y += kGap;
     if (mUi->Button("LOAD GAME", kButtonX, y, kButtonWidth, kButtonHeight)) GoTo(Screen::LoadGame);
-    y += kButtonGap;
+    y += kGap;
     if (mUi->Button("SCENARIOS", kButtonX, y, kButtonWidth, kButtonHeight)) GoTo(Screen::Scenarios);
-    y += kButtonGap;
+    y += kGap;
     if (mUi->Button("FREE ROAM", kButtonX, y, kButtonWidth, kButtonHeight)) GoTo(Screen::FreeRoam);
-    y += kButtonGap;
+    y += kGap;
+    if (mUi->Button("MODS", kButtonX, y, kButtonWidth, kButtonHeight)) {
+        mModSelected = mScroll = 0;
+        GoTo(Screen::Mods);
+    }
+    y += kGap;
     if (mUi->Button("SETTINGS", kButtonX, y, kButtonWidth, kButtonHeight)) GoTo(Screen::Settings);
-    y += kButtonGap;
+    y += kGap;
     if (mUi->Button("QUIT", kButtonX, y, kButtonWidth, kButtonHeight)) {
         GetAudio().PlaySound("data/sound/ui/outro_logo.wav");   // the original's good-bye (Launcher 0x485510)
         SDL_Delay(400);
@@ -161,8 +167,8 @@ void App::DrawMainMenu() {
 
     // what CONTINUE would load
     const UiFont* small = mUi->Font(kHeadingFont, 17);
-    if (!saves.empty() && mUi->Hover(kButtonX, 300, kButtonWidth, kButtonHeight))
-        mUi->TextCentered(small, saves.front().title + "  -  " + saves.front().created.substr(0, 16), 512, 280, kText);
+    if (!saves.empty() && mUi->Hover(kButtonX, kTop, kButtonWidth, kButtonHeight))
+        mUi->TextCentered(small, saves.front().title + "  -  " + saves.front().created.substr(0, 16), 512, kTop - 20, kText);
 
     std::string footer = Tr("GANGLAND REBORN  -  new engine, original game data");
     if (mActiveMods > 0) footer += "  -  " + TrF(mActiveMods == 1 ? "%1 mod active" : "%1 mods active", {std::to_string(mActiveMods)});

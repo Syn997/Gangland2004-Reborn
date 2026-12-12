@@ -399,7 +399,9 @@ DealState Economy::CanTakeOver(const Business& b, int family, int money) const {
 }
 
 void Economy::SetOwner(Business& b, int family) {
+    const int previous = b.owner;
     b.owner = family;
+    if (previous != family && onOwnerChanged) onOwnerChanged(b, previous);
     if (family != kNoFamily && b.extortioner == family) StopExtortion(b);
     if (family != kNoFamily) DismissMuscle(b);   // the deal is made: the muscle leaves (0x574910)
 }

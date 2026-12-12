@@ -41,6 +41,7 @@
 #include "render/scene/camera.h"
 #include "render/renderer.h"
 #include "render/assets/texture_pack.h"
+#include "script/mod_scripts.h"
 #include "ui/ui.h"
 
 #include <SDL.h>
@@ -52,14 +53,14 @@
 
 namespace reborn {
 
-class App {
+class App : private ModScriptHost {
 public:
     enum class Screen {
         MainMenu, PlayerSelect, CreateProfile, Campaign, LoadGame, SaveGame,
-        Scenarios, FreeRoam, Settings, Loading, InGame, Paused, Skirmish, Intro, Controls
+        Scenarios, FreeRoam, Settings, Loading, InGame, Paused, Skirmish, Intro, Controls, Mods
     };
 
-    bool Init(const AppOptions& options, const ModManager& mods);
+    bool Init(const AppOptions& options, ModManager& mods);
     int Run();
     void Shutdown();
 
@@ -142,6 +143,24 @@ private:
     void DrawHallOfFame(const std::string& map, float x, float y, float w, float h);
     /// The game that stops now goes into the profile's Hall of Fame (gangland.exe Game::StopGame 0x5b1d90 -> 0x5ad210).
     void RecordStatistics();
+
+    // --- app_mods_screen.cpp (milestone T.7: the mods, their scripts' host)
+    void DrawMods();
+    int ModMoney() override;
+    bool ModAddMoney(int amount) override;
+    int ModHealAll() override;
+    int ModSpawnMan(const std::string& type) override;
+    bool ModSpawnCar(const std::string& type) override;
+    void ModMessage(const std::string& text) override;
+    void ModSetWeather(const std::string& kind) override;
+    std::string ModWeather() override { return mModWeather; }
+    void ModSetHour(float hour) override;
+    float ModHour() override { return mClock.hour; }
+    ModManager* mModManager = nullptr;   // main's; the MODS screen changes the choices
+    ModScripts mModScripts;
+    std::string mModWeather = "auto";    // world.setweather: over the day's weather until the game ends
+    int mModSelected = 0;
+    bool mModsChanged = false;           // enabled / priority changed: takes effect after a restart
 
     // --- app_settings_screen.cpp
     void DrawSettings();

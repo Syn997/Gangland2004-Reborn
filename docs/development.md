@@ -150,7 +150,7 @@ Reborn/
 --test-path ax,az,bx,bz    with --dump-nav: can somebody walk from a to b?
 --check-doors              every building model with an interior: its door layers, cost map and street door
 --list-buildings           with --level/--scenario: list every building (id, name, position, rotation)
---shot out.bmp [--screen main|player|newprofile|campaign|skirmish|load|settings|scenarios|freeroam|loading]
+--shot out.bmp [--screen main|player|newprofile|campaign|skirmish|load|settings|scenarios|freeroam|mods|loading]
                [--seconds S] [--click x,y[@S]] [--key S:F5] [--mouse x,y]
                            automated test: render off-screen, save a screenshot, exit
 --screen skirmish:M:B:L,L   with --shot: start skirmish map M (0 = first of the list) as boss B (0 Mario, 1 Sonny,

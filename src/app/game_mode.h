@@ -76,6 +76,14 @@ struct GameContext {
     const BuildingVisibility* buildings = nullptr;
 };
 
+/// Milestone T.7: something that happened in the game, for the mods' scripts (script/mod_scripts.h).
+struct ModEvent {
+    std::string name;   // "mankilled", "buildingtaken"
+    std::string text;   // mankilled: the victim's character type; buildingtaken: the business's name
+    int a = 0, b = 0;   // mankilled: the victim's team (0 yours, 1 enemy, 2 ally, 3 civilian), 1 if you killed him;
+                        // buildingtaken: the new owner's family (0 yours, -1 nobody), the previous one
+};
+
 class GameMode {
 public:
     virtual ~GameMode() = default;
@@ -121,6 +129,20 @@ public:
     }
     /// The street door of building `building` (at `door`) has just opened (Q.6: who came through may speak).
     virtual void DoorOpened(int building, const Vec3& door) { (void)building; (void)door; }
+
+    // --- milestone T.7: what the mods' scripts may do (modes without your gang do nothing and return 0 / false)
+    virtual int ModMoney() const { return 0; }
+    virtual bool ModAddMoney(int amount) { (void)amount; return false; }
+    /// Your men back to full health; returns how many were healed.
+    virtual int ModHealAll() { return 0; }
+    /// A man of this character type joins your gang next to your leader; returns his id (0: not possible).
+    virtual int ModSpawnMan(GameContext& ctx, const std::string& type) { (void)ctx; (void)type; return 0; }
+    /// A car of this type next to your leader (yours to drive); false if not possible.
+    virtual bool ModSpawnCar(GameContext& ctx, const std::string& type) { (void)ctx; (void)type; return false; }
+    /// A line in the game's message area.
+    virtual void ModMessage(const std::string& text) { (void)text; }
+    /// Hands over (and forgets) what happened since the last call.
+    virtual void TakeModEvents(std::vector<ModEvent>& out) { (void)out; }
 
     // --- saving (see game/campaign/save_game.h). A mode that can be saved restores itself in Start() from
     //     ctx.restore, which holds everything it wrote in WriteSave().

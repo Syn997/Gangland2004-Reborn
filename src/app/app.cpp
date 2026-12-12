@@ -167,8 +167,9 @@ void App::CollectScenarios(const ModManager& mods) {
     for (const std::string& path : ListLevels()) mLevels.push_back(MakeFreeRoamScenario(path));
 }
 
-bool App::Init(const AppOptions& options, const ModManager& mods) {
+bool App::Init(const AppOptions& options, ModManager& mods) {
     mOptions = options;
+    mModManager = &mods;
     LoadSettings();
     if (!CreateWindowAndContext()) return false;
     mRenderer = std::make_unique<Renderer>();
@@ -203,6 +204,7 @@ bool App::Init(const AppOptions& options, const ModManager& mods) {
     GetCharacters().SetSmoothModels(mSettings.smoothCharacters);   // rounder people (character_smooth.h)
     GetCharacters().Init();
     CollectScenarios(mods);
+    mModScripts.Collect(mods.Mods());   // milestone T.7: the enabled mods' scripts, checked now
     mProfiles.Open((fs::u8path(mOptions.rebornRoot) / "savefiles").u8string());
     mProfileName = mProfiles.LastUsed();
     mCampaign.Load();
@@ -284,6 +286,8 @@ void App::HandleStartupOptions() {
         GoTo(Screen::FreeRoam);
     } else if (o.shotScreen == "settings" || o.shotScreen == "options") {
         GoTo(Screen::Settings);
+    } else if (o.shotScreen == "mods") {
+        GoTo(Screen::Mods);
     } else if (o.shotScreen == "controls") {
         GoTo(Screen::Settings);
         GoTo(Screen::Controls);
@@ -324,6 +328,7 @@ void App::HandleStartupOptions() {
 
 void App::Shutdown() {
     RecordStatistics();
+    mModScripts.Stop();
     mMode.reset();
     GetAudio().Shutdown();
     // GPU data must go before the context
@@ -372,6 +377,7 @@ void App::Toast(const std::string& text) {
 
 void App::StartScenario(const Scenario& scenario) {
     RecordStatistics();
+    mModScripts.Stop();
     mMode.reset();
     mScenario = scenario;
     mScreen = Screen::Loading;
@@ -390,6 +396,8 @@ void App::StartScenario(const Scenario& scenario) {
 }
 
 bool App::FinishLoading() {
+    mModScripts.Stop();
+    mModWeather = "auto";
     mMode.reset();
     mLevel = Level();
     mDoorPoints.clear();
@@ -460,11 +468,17 @@ bool App::FinishLoading() {
     }
     mLevelLoaded = true;
     mHeldPause = false;
+    {   // milestone T.7: the mods' scripts run in every game (what the setup did is not news to them)
+        std::vector<ModEvent> setup;
+        mMode->TakeModEvents(setup);
+        mModScripts.Start(*this);
+    }
     return true;
 }
 
 void App::ReturnToMenu() {
     RecordStatistics();
+    mModScripts.Stop();
     mMode.reset();
     mLevelLoaded = false;
     mCampaignMissionId.clear();
@@ -524,7 +538,8 @@ void App::UpdateBuildingViews() {
 // Milestone G.10: this frame's weather (the setting, or --weather for tests) and the sound of the rain, heard while
 // the city is on the screen.
 void App::UpdateWeather() {
-    const WeatherOverride forced = ParseWeatherOverride(mOptions.weather);
+    // a mod's world.setweather comes before the setting and the day's own weather (milestone T.7)
+    const WeatherOverride forced = ParseWeatherOverride(mModWeather != "auto" ? mModWeather : mOptions.weather);
     Weather w;
     mWeather.SetWinter(mSettings.weather == 2);
     if (!mLevelLoaded || (mSettings.weather == 0 && forced == WeatherOverride::None)) w = Weather();
@@ -786,6 +801,9 @@ void App::HandleEvent(const SDL_Event& e) {
         }
         return;
     }
+    // milestone T.7: a key bound by a mod's script is the mod's
+    if (mScreen == Screen::InGame && mMode && e.type == SDL_KEYDOWN && !e.key.repeat && mModScripts.Key(e.key.keysym.sym))
+        return;
     if (mScreen == Screen::InGame && mMode) {
         GameContext ctx = Context();
         if (mMode->HandleEvent(ctx, e)) return;
@@ -852,6 +870,12 @@ void App::Frame(float dt, bool draw) {
         const Uint64 start = SDL_GetPerformanceCounter();
         probe::Begin();
         mMode->Update(ctx, dt);
+        if (mModScripts.Running()) {   // milestone T.7: what happened for the mods' scripts, then their turn
+            std::vector<ModEvent> events;
+            mMode->TakeModEvents(events);
+            for (const ModEvent& event : events) mModScripts.Event(event);
+            mModScripts.Update(dt);
+        }
         probe::Mark("rest");
         mSimMs = 1000.f * (float)(SDL_GetPerformanceCounter() - start) / (float)SDL_GetPerformanceFrequency();
         if (mOptions.AutomatedTest() && mScreen == Screen::InGame) {
@@ -935,6 +959,7 @@ void App::Frame(float dt, bool draw) {
     case Screen::FreeRoam: DrawScenarioList(true); break;
     case Screen::Settings: DrawSettings(); break;
     case Screen::Controls: DrawControls(); break;
+    case Screen::Mods: DrawMods(); break;
     case Screen::LoadGame: DrawLoadGame(); break;
     case Screen::SaveGame: DrawSaveGame(); break;
     case Screen::Loading: {

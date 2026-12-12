@@ -118,7 +118,7 @@ int main(int argc, char** argv) {
     }
 
     App app;
-    const bool started = app.Init(options, mods);
+    const bool started = app.Init(options, mods);   // (the MODS screen changes mods' choices)
     const int exitCode = started ? app.Run() : 1;
     app.Shutdown();
     SDL_Quit();

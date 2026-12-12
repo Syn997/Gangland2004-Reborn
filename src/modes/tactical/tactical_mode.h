@@ -97,6 +97,17 @@ public:
     virtual void ResourcesLost(int amount) { (void)amount; }
     void DoorsInUse(const std::vector<Vec3>& doors, const std::vector<uint8_t>& has, std::vector<uint8_t>& open) const override;
     void DoorOpened(int building, const Vec3& door) override;
+    // milestone T.7: the mods' scripts (script/mod_scripts.h)
+    int ModMoney() const override { return mFamily.money; }
+    bool ModAddMoney(int amount) override;
+    int ModHealAll() override;
+    int ModSpawnMan(GameContext& ctx, const std::string& type) override;
+    bool ModSpawnCar(GameContext& ctx, const std::string& type) override;
+    void ModMessage(const std::string& text) override { Say(text); }
+    void TakeModEvents(std::vector<ModEvent>& out) override {
+        out.insert(out.end(), mModEvents.begin(), mModEvents.end());
+        mModEvents.clear();
+    }
 
 protected:
     /// The HUD's layout (valid while drawing the HUD): dialogs of derived modes draw with it.
@@ -202,6 +213,8 @@ protected:
     std::string mTestHurtType;
     int mTestHurtFamily = -1;
     std::vector<int> mPlayerIds, mEnemyIds;   // in the order of the scenario file
+    std::vector<ModEvent> mModEvents;          // T.7: for the mods' scripts, until the App takes them
+    Random mModRandom{19310401};               // T.7: where a mod's man or car appears
     int mCapoXpCap = -1;          // the capo's experience may not pass this (his first + [Logic] MaxCapoXP)
     bool mCapoXpCapSaid = false;
     /// The capo hired this man: he gains experience (0x4978f0).

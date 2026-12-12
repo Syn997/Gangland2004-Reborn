@@ -82,7 +82,7 @@ Builds on Q.10 "Driving yourself" (W A S D, the [Engine] values) and the car dam
   get out).
 * The AI's cars keep the original's rules (roads only).
 
-## T.7 Mods that run scripts (user)
+## T.7 Mods that run scripts (user) - done (2026-12-12)
 
 Today a mod replaces files and adds scenarios (modding.md); it cannot run code in a normal game. Test it with
 real mods:
@@ -97,6 +97,22 @@ real mods:
 * **Example mods in `mods/`** (Reborn's own, no game content): *Trainer* (F7 money +10000, F8 heal all your men),
   *Weather* (keys switch rain / snow / clear; a menu option for the start weather). Both are the test.
 * modding.md gets the new section and the API list.
+
+Delivered:
+
+* `script/mod_scripts.*`: one Lua 5.0 state per script; the top runs as a coroutine, and so does every event
+  handler and bound key (each may `wait`). A load error is found at start-up, a run-time error is logged; both
+  are shown in the MODS screen and the game goes on. The game modes report "mankilled" and "buildingtaken"
+  (`GameMode::TakeModEvents`); the App is the scripts' host (money, heal, spawn through the mode; weather and
+  clock itself). A mod's weather comes before the setting and the day's weather until the game ends.
+* MODS screen (main menu): on / off and the load order (after a restart: files are mounted at start-up), the
+  mod's options (`[Option.<name>]` in mod.ini, for the next game), its error. The choices are kept in
+  `Reborn/mods/enabled.ini`; mod.ini stays as shipped. Texts of mod.ini may be UTF-8 (shown as Latin-1).
+* `mods/trainer` (F7 money - the amount is an option, F8 heal, Insert a gunman) and `mods/weather` (F10
+  switches clear / fog / rain / snow / the day's own; an option for the start weather). Both ship switched off.
+* Tested: chapter 1 with both mods, a probe script using every call, and a mod with a syntax error.
+* Seen while testing, not T.7: with snow the floors **inside** rooms are white too (also with `--weather snow`
+  and no mods) - to be fixed with the renderer.
 
 ## T.8 Smaller wishes
 

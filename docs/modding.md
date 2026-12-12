@@ -2,7 +2,7 @@
 
 The original Gangland had no mod support. Reborn reads every file through a layered virtual file system, so a mod can replace or add any game file. The installation is never modified, and deleting a mod's folder removes it completely.
 
-> The structure is in place. Tools such as an archive extractor and a mod list in the menu will follow.
+The MODS screen in the main menu lists the mods: switch them on or off, change their order, choose their options.
 
 ## Folder layout
 
@@ -11,7 +11,8 @@ Reborn/mods/
 └── BetterNights/              one folder per mod (the folder name is the mod's id)
     ├── mod.ini                optional description
     ├── data/...               files with the same virtual paths as the game's files
-    └── scenarios/*.ini        extra scenarios for the menu
+    ├── scenarios/*.ini        extra scenarios for the menu
+    └── scripts/*.lua          scripts that run in every game (see "Mod scripts")
 ```
 
 ```ini
@@ -21,8 +22,21 @@ Author      = you
 Version     = 1.0
 Description = Brighter street lamps in every district.
 Priority    = 0      ; mods with higher priority are mounted later and win conflicts
-Enabled     = 1      ; 0 keeps the folder but ignores it
+Enabled     = 1      ; 0 keeps the folder but ignores it (until switched on in the MODS screen)
+Name_de        = ...  ; German name and description (optional)
+Description_de = ...
+
+[Option.StartWeather]          ; a choice in the MODS screen; the scripts read it with modoption("StartWeather")
+Label     = Weather at the start
+Label_de  = Wetter zu Beginn
+Values    = auto, clear, fog, rain, snow
+Values_de = Automatisch, Klar, Nebel, Regen, Schnee
+Default   = auto
 ```
+
+The player's choices in the MODS screen (on / off, order, options) are written to `Reborn/mods/enabled.ini`;
+your mod.ini is never changed. Switching a mod on or off and moving it take effect after a restart (its files are
+mounted at start-up); options take effect in the next game. mod.ini may be saved as UTF-8.
 
 ## Lookup order
 
@@ -254,9 +268,47 @@ Saved games keep the wife, the children and a running "do not disturb".
 
 The campaign chapters are the game's own Conquest maps (`data/maps/singleplayer.ini`). A chapter is played straight from those files: its level ini names the original scripts that run it (`[Logic] Setup`, `WorldScript`, `BossGraph`), and its people, cars and rival families come from the same file. A scenario with `[Scenario] Chapter = N` (or a level ini path) starts from chapter N and overrides only what it sets. A chapter unlocks when the one before it is completed by the player's profile.
 
+## Mod scripts (milestone T.7)
+
+Every `scripts/*.lua` of an enabled mod starts from the top when a game begins - a campaign chapter, skirmish,
+a scenario - and stops when it ends. Each script has its own Lua 5.0 state (`string`, `table`, `math`,
+`coroutine`; no `io` / `os`). The top of the script, every event handler and every bound key run as coroutines,
+so each of them may `wait`:
+
+| Call | What it does |
+|---|---|
+| `wait(seconds)` | lets the game go on for that many game seconds (the pause stops them) |
+| `on(event, function)` | `"gamestart"`; `"second"` (n); `"keypressed"` (key name); `"mankilled"` (type, team: 0 yours 1 enemy 2 ally 3 civilian, 1 if your men killed him); `"buildingtaken"` (name, new owner family: 0 yours -1 nobody, previous owner) - also when a chapter's script hands out buildings |
+| `bindkey(key, function)` | the key (SDL's names: `"F7"`, `"Insert"`, `"k"`) is the mod's in the game from then on |
+| `gametime()` | seconds since this game began |
+| `modoption(name)` | the player's choice for `[Option.<name>]` (nil if the mod has none) |
+| `log(text)` | a line in reborn.log |
+| `ui.message(text)` | the game's message line |
+| `family.getmoney()`, `family.addmoney(n)` | your family's money |
+| `gang.healall()` | your men back to full health; returns how many |
+| `gang.spawn(type)` | a man of that character type (`"GUNMAN"`, `"HOODLUM"` ...) joins your gang next to your leader; his id or nil |
+| `gang.spawncar(type)` | a car of that type (`data/text/vehicleproperties/<type>.ini`) parked next to your leader |
+| `world.setweather(kind)`, `world.getweather()` | `"clear"`, `"fog"`, `"rain"`, `"snow"`, or `"auto"` for the day's own weather |
+| `world.settime(hour)`, `world.gettime()` | the clock |
+
+A script that does not load (a syntax error) is found at start-up; a script that stops with an error is logged.
+Both show the mod as ERROR in the MODS screen with Lua's message, and the game goes on. The two mods in `mods/`
+are examples (they ship switched off):
+
+```lua
+-- mods/trainer/scripts/trainer.lua
+bindkey("F7", function()
+    local amount = tonumber(modoption("Amount")) or 10000
+    family.addmoney(amount)
+    ui.message("Trainer: +$" .. amount)
+end)
+```
+
 ## For engine developers
 
 * `core/mod_manager` discovers and mounts mods, and `core/vfs` holds the layers.
+* `script/mod_scripts` runs the mods' scripts; a game mode reports their events with `GameMode::TakeModEvents`
+  and does what they ask with the `GameMode::Mod...` functions (`modes/tactical` has them all).
 * Code never opens game files directly. It always goes through `GetVfs()` or `IniFile::Load`, so everything stays overridable.
 * New gameplay is a new game mode (`src/modes/`) configured from scenario ini sections, so mods can use it through scenarios.
 

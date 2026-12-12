@@ -239,6 +239,8 @@ public:
     DealState CanExtort(const Business& b, int family) const;
     DealState CanTakeOver(const Business& b, int family, int money) const;
     void SetOwner(Business& b, int family);          // also ends an extortion by that family
+    /// A business changed hands (T.7: the mod scripts' "buildingtaken" event).
+    std::function<void(const Business& b, int previousOwner)> onOwnerChanged;
     void StartExtortion(Business& b, int family, int sharePercent);
     void StopExtortion(Business& b);
     /// A time bomb blew the building up (milestone 9D.9): nobody owns or extorts it any more, its store manager,

@@ -175,11 +175,22 @@ bool TacticalMode::Start(GameContext& ctx) {
         return true;
     };
     mWorld.onDeath = [this](Agent& victim, Agent* killer) {
+        {   // milestone T.7: for the mods' scripts
+            ModEvent e;
+            e.name = "mankilled";
+            e.text = victim.type ? victim.type->Id() : "";
+            e.a = victim.team == Team::Player ? 0 : victim.team == Team::Enemy ? 1 : victim.team == Team::Ally ? 2 : 3;
+            e.b = killer && killer->team == Team::Player ? 1 : 0;
+            if (mModEvents.size() < 256) mModEvents.push_back(e);
+        }
         if (victim.team == Team::Player) Say(TrF("%1 is down!", {Tr(victim.name)}));
         if (victim.contractBy >= 0) PayBounty(victim, killer);
         if (mDynastyStarted) mDynasty.OnDeath(victim);
     };
     mWorld.onBombExplodes = [this](const World::TimeBomb& bomb) { BombExploded(bomb); };
+    mEconomy.onOwnerChanged = [this](const Business& b, int previous) {   // T.7
+        if (mModEvents.size() < 256) mModEvents.push_back({"buildingtaken", b.Name(), b.owner, previous});
+    };
     mWorld.onHit = [this](Agent& victim, Agent&) {
         if (mDynastyStarted) mDynasty.OnHit(victim, mWorldTime);
     };
@@ -1328,6 +1339,52 @@ Agent* TacticalMode::UnitByName(const std::string& nameIn) {
     };
     if (Agent* a = pick(mPlayerIds, "player")) return a;
     return pick(mEnemyIds, "enemy");
+}
+
+
+// ------------------------------------------------------------------------------------------ mod scripts (T.7)
+
+bool TacticalMode::ModAddMoney(int amount) {
+    mFamily.money = std::max(0, mFamily.money + amount);
+    return true;
+}
+
+int TacticalMode::ModHealAll() {
+    int healed = 0;
+    for (int id : mPlayerIds)
+        if (Agent* a = mWorld.FindAgent(id); a && a->alive && !a->removed && a->health < a->maxHealth) {
+            a->health = a->maxHealth;
+            ++healed;
+        }
+    return healed;
+}
+
+int TacticalMode::ModSpawnMan(GameContext& ctx, const std::string& type) {
+    (void)ctx;
+    const Agent* leader = HudCapo();
+    if (!leader) return 0;
+    const Vec3 at = mWorld.Nav().RandomWalkable(mModRandom, leader->position, 3.f);
+    Agent* a = mWorld.Spawn(ToUpper(type), Team::Player, at, leader->yaw);
+    if (!a) return 0;
+    if (mFeatures.family) {
+        a->family = kPlayerFamily;
+        mFamily.members.push_back(a->id);
+        mFamily.group.push_back(a->id);
+    }
+    mPlayerIds.push_back(a->id);
+    LogInfo("mod: a %s joined your gang", a->type ? a->type->Id().c_str() : type.c_str());
+    return a->id;
+}
+
+bool TacticalMode::ModSpawnCar(GameContext& ctx, const std::string& type) {
+    const Agent* leader = HudCapo();
+    if (!leader) return false;
+    const Vec3 at = mWorld.Nav().RandomWalkable(mModRandom, leader->position, 6.f);
+    Car* car = mWorld.SpawnCar(type, at, leader->yaw, false, ctx.renderer.Models());
+    if (!car) return false;
+    car->parked = true;
+    car->family = kPlayerFamily;
+    return true;
 }
 
 }  // namespace reborn
