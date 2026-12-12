@@ -123,6 +123,12 @@ error are listed in "Findings" with what part of them it is (coat tail, hair ...
 
 ## V.2 The cache and the skinned path on the CPU (still the original mesh)
 
+**Done 2026-12-12.** `GetCharacterSkin` / `CharacterType::Skin()` (computed or read from `cache/skins/<TYPE>.skin`
+next to the exe), `CharacterLibrary::GetSkinned(id)` (the twin whose key frames are baked from the skin; its
+weapon sockets are skinned too), `[Gallery] Skinned = 1`, `Weapons = 1`, `Animation = walk, run, shoot, attack, die`
+(a list; a word that is no state picks the first state starting with it; `rest` = the rest pose) and
+`scenarios/15_skin_test.ini`. Tested: see "Findings", V.2.
+
 * `game/characters/character_skin.{h,cpp}`: `const RecoveredSkin* CharacterType::Skin()` computes on first
   use and stores `Reborn/cache/skins/<type>.skin` (a version number, a hash of the `.mmo`, `.mmc` and every
   clip's size and first bytes; a stale or broken file is rebuilt). Nothing is computed for types that do not
@@ -302,3 +308,21 @@ The four failing types (3 rigs) are off by 33 - 38 mm only in single key frames 
 coat in a fall, HERO_2's machine gun clip), RMS <= 2.4 mm. By the plan's rule they stay on their original model for
 V.4 unless the user accepts them; V.2's side-by-side test is where to judge whether 3 - 4 cm on a toe in one frame
 is visible at all.
+
+### V.2 (2026-12-12)
+
+* **Cache.** First start of scenario 15 computes the five skins in 5.0 s in all (HERO 2.0 s, GUNMAN 1.1 s, LAWYER
+  0.9 s, CIVILIAN_FEMALE 0.7 s, BOUNCER 0.5 s; the load screen waits), later starts read them ("Skin HERO: from the
+  cache"). A file is 0.1 - 1.4 MB (all 74: 19 MB); it holds a version, the hash of the model, clone map and every
+  clip (size and first 4 KB) and is rebuilt when any differs or it does not read back whole. Scenario 07 (the plain
+  gallery) computes nothing.
+* **Side by side** (`scenarios/15_skin_test.ini`, 2560x1440, Vulkan and OpenGL, captures with `--shot-from S-0.3
+  --shot-every 0.0334`, at the play camera (17 m) and close (8 m, `--cam 208.1,146,0,0.35,8` and two more)): walk,
+  run, shoot2handgun (HERO with two pistols, GUNMAN), the lawyer's briefcase blow, die (HERO falling flat, GUNMAN on
+  his knees, CIVILIAN_FEMALE, BOUNCER): **no difference visible between any pair at either distance**; the pistols
+  sit in the same place in both hands of both twins, the lawyer's briefcase (part of his mesh) swings the same.
+  Vulkan and OpenGL draw the same. The rest pose (`Animation = rest`): the twin stands in the recovered rest pose,
+  indistinguishable from the model's T / A pose.
+* What the side by side cannot show: the largest errors are single key frames of single clips (V.1's table:
+  feet in a run, HERO_2's machine gun clip), none of the five test types is among the four that miss 30 mm.
+

@@ -2,6 +2,7 @@
 // game/characters/character_library.cpp - see character_library.h
 #include "game/characters/character_library.h"
 
+#include "game/characters/character_skin.h"
 #include "game/characters/character_smooth.h"
 #include "core/ini_file.h"
 #include "core/log.h"
@@ -210,6 +211,22 @@ CharacterType* CharacterLibrary::Get(const std::string& idIn) {
     return mTypes.emplace(id, std::move(type)).first->second.get();
 }
 
+CharacterType* CharacterLibrary::GetSkinned(const std::string& idIn) {
+    const std::string id = ToUpper(idIn), key = id + "#SKINNED";
+    auto it = mTypes.find(key);
+    if (it != mTypes.end()) return it->second.get();
+    std::unique_ptr<CharacterType> type;
+    auto entry = mIndex.find(id);
+    if (entry != mIndex.end()) {
+        type = std::make_unique<CharacterType>();
+        if (!type->Load(id, entry->second.name, entry->second.directory, true)) {
+            LogWarn("character %s: no skinned version", id.c_str());
+            type.reset();
+        }
+    }
+    return mTypes.emplace(key, std::move(type)).first->second.get();
+}
+
 void CharacterLibrary::Clear() {
     mTypes.clear();
 }
@@ -269,8 +286,15 @@ const std::vector<const Texture*>& CharacterType::SkinTextures(int variant, bool
     return mSkins.emplace(key, std::move(skin)).first->second;
 }
 
-bool CharacterType::Load(const std::string& id, const std::string& displayName, const std::string& directory) {
+const CharacterSkin* CharacterType::Skin() const {
+    return GetCharacterSkin(mId);
+}
+
+bool CharacterType::Load(const std::string& id, const std::string& displayName, const std::string& directory, bool skinned) {
     mId = id;
+    mSkinned = skinned;
+    const CharacterSkin* skin = skinned ? Skin() : nullptr;
+    if (skinned && !skin) return false;
     mName = displayName;
     mDirectory = directory;
 
@@ -301,6 +325,18 @@ bool CharacterType::Load(const std::string& id, const std::string& displayName, 
     }
     const MmoLayer& rest = mmo.layers[0];
     mHeight = mmo.boundsMax[1];
+    if (clones.ExpandedCount() != rest.vertices.size()) {
+        LogWarn("clone/vertex mismatch for %s", id.c_str());
+        return false;
+    }
+    // the rest pose's stored positions: the first model vertex of each clone group (the skin's own when skinned)
+    std::vector<float> restPositions;
+    for (size_t p = 0, vertex = 0; p < clones.counts.size(); vertex += clones.counts[p++])
+        restPositions.insert(restPositions.end(), rest.vertices[vertex].pos, rest.vertices[vertex].pos + 3);
+    if (skin) {
+        if (skin->skin.rest.size() != restPositions.size()) return false;
+        restPositions = skin->skin.rest;
+    }
 
     for (const MmoMaterial& m : mmo.materials) {
         mMaterialTextures.push_back(m.texture);
@@ -334,7 +370,7 @@ bool CharacterType::Load(const std::string& id, const std::string& displayName, 
     FindSockets(mmo);
     mDefaultWeapon = ToUpper(Trim(ini.Get("general", "weaponfire")));
     LoadStats();
-    LoadAnimations(ini, ini.Get("general", "animpath"), smoother);
+    LoadAnimations(ini, ini.Get("general", "animpath"), smoother, restPositions, skin);
     const CharacterAnimation* walk = FindAnimation("walk");
     const CharacterAnimation* run = FindAnimation("run");
     LogInfo("Character %s: %zu vertices (the model's %zu), %zu animations, feet walk %.2f m/s (moves %.2f), run %.2f m/s (moves %.2f)",
@@ -343,7 +379,8 @@ bool CharacterType::Load(const std::string& id, const std::string& displayName, 
     return !mAnimations.empty();
 }
 
-bool CharacterType::LoadAnimations(const IniFile& ini, const std::string& animPath, const MeshSmoother& smoother) {
+bool CharacterType::LoadAnimations(const IniFile& ini, const std::string& animPath, const MeshSmoother& smoother,
+                                   const std::vector<float>& restPositions, const CharacterSkin* skin) {
     std::map<std::string, UploadedClip> byFile;
     std::vector<uint8_t> bytes;
     std::vector<float> allFrames;   // every clip's key frames one after another (milestone G.3)
@@ -382,6 +419,17 @@ bool CharacterType::LoadAnimations(const IniFile& ini, const std::string& animPa
             std::vector<uint16_t> socketVertices;
             for (const HandSocket& h : mSockets) socketVertices.insert(socketVertices.end(), {h.corner, h.arm, h.up});
             if (!GetVfs().Read(anim.file, bytes) || !vta.Parse(bytes.data(), bytes.size())) continue;
+            if (skin) {   // milestone V.2: the key frames as the recovered skin plays them
+                const CharacterSkin::ClipRange* range = skin->Clip(anim.file);
+                const size_t positions = restPositions.size() / 3;
+                if (!range || range->frames != vta.frames.size()) {
+                    LogWarn("skinned %s: clip %s is not in the skin", mId.c_str(), anim.file.c_str());
+                } else {
+                    for (size_t k = 0; k < vta.frames.size(); ++k)
+                        if (vta.frames[k].positions.size() == positions * 3)
+                            ApplySkin(skin->skin, restPositions.data(), positions, range->firstFrame + k, vta.frames[k].positions.data());
+                }
+            }
             if (!UploadAnimation(vta, smoother, socketVertices, uploaded)) {
                 LogWarn("animation %s does not match %s", anim.file.c_str(), mId.c_str());
                 continue;
@@ -402,8 +450,25 @@ bool CharacterType::LoadAnimations(const IniFile& ini, const std::string& animPa
         mAnimations[s.name] = std::move(anim);
     }
     if (allFrames.empty()) return false;
+    // the rest pose as one more key frame (the gallery shows it: Animation = rest)
+    {
+        VtaAnimation vta;
+        vta.frames.resize(1);
+        vta.frames[0].positions = restPositions;
+        UploadedClip uploaded;
+        std::vector<uint16_t> socketVertices;
+        for (const HandSocket& h : mSockets) socketVertices.insert(socketVertices.end(), {h.corner, h.arm, h.up});
+        if (UploadAnimation(vta, smoother, socketVertices, uploaded)) {
+            mRestPose.name = "rest";
+            mRestPose.gpu.firstFrame = (uint32_t)(allFrames.size() / std::max<size_t>(1, floatsPerFrame));
+            mRestPose.gpu.keyTimes = {0.f};
+            mRestPose.socketFrames = uploaded.socketFrames;
+            allFrames.insert(allFrames.end(), uploaded.data.begin(), uploaded.data.end());
+        }
+    }
     const bool batched = gpu::UploadMorphFrames(mMesh, allFrames);
     for (auto& entry : mAnimations) entry.second.gpu.frameBuffer = mMesh.frameBuffer;
+    mRestPose.gpu.frameBuffer = mMesh.frameBuffer;
     if (!batched)
         LogWarn("character %s: %zu animation floats exceed the driver's texture buffers, drawn one by one",
                 mId.c_str(), allFrames.size());

@@ -20,6 +20,7 @@ const std::vector<std::pair<const char*, const char*>>& RebornGerman() {
         {"Collected %1", "%1 eingesammelt"},
         {"Can't get to the store manager", "Komme nicht zum Ladenbesitzer"},
         {"Kind", "Art"},
+        {"skeleton", "Skelett"},   // milestone V.2: the gallery's Skinned test
         {"%1 / %2 back", "%1 / %2 hinten"},
         {"Customers spend", "Kunden geben aus"},
         {"Customers", "Kunden"},
