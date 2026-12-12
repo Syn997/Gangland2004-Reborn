@@ -11,8 +11,8 @@ clicking, fairer fights, driving that is fun, and mods that can do more than swa
 
 Free mode / sandbox is **not** part of T: it gets its own milestone, planned after T (see the end).
 
-Packages marked **(user)** are the user's own wishes; **(proposed)** ones were added while planning and wait
-for the user's yes before an agent starts them.
+Packages marked **(user)** are the user's own wishes (from a review video of the original's flaws); the others
+were added while planning and agreed by the user on 2026-12-12.
 
 ## T.1 The city map (user)
 
@@ -36,7 +36,7 @@ Backspace; both rebindable in Keys and mouse).
 * **Reinforce**: an attacked business with guards calls the nearest idle men of yours (setting, off by default).
 * Assignments are saved; a dead guard leaves a hole the building's panel shows.
 
-## T.3 The roster and the empire screen (proposed)
+## T.3 The roster and the empire screen
 
 The management overview the original never had.
 
@@ -46,7 +46,7 @@ The management overview the original never had.
 * **Empire**: every business of yours - type, income a day, guards, last attack, police heat; totals. The same
   data as the map's hover, as a list.
 
-## T.4 Game speed and orders while paused (proposed)
+## T.4 Game speed and orders while paused
 
 * Speeds 1x / 2x / 3x (keys + / -, a HUD indicator); the simulation steps stay at most 0.1 s (Q.4).
 * Orders can be given while paused (P): the men carry them out when it runs again.
@@ -78,7 +78,7 @@ Builds on Q.10 "Driving yourself" (W A S D, the [Engine] values) and the car dam
 * **Crashes**: into cars, trees, lamps, buildings - the hit car is pushed and damaged, a bounce for your car,
   camera shake, sparks / smoke, `car_crash1-3` by force, skidding (`car_wheels.wav`). Trees, lamps and
   hydrants that can be knocked over fall (an animation or a tilt + fade if the model has none).
-* **Drive-by** (proposed): men in the car shoot at enemies in reach while it drives (the original's men only
+* **Drive-by**: men in the car shoot at enemies in reach while it drives (the original's men only
   get out).
 * The AI's cars keep the original's rules (roads only).
 
@@ -98,7 +98,7 @@ real mods:
   *Weather* (keys switch rain / snow / clear; a menu option for the start weather). Both are the test.
 * modding.md gets the new section and the API list.
 
-## T.8 Smaller wishes (proposed)
+## T.8 Smaller wishes
 
 * **Alert history**: the last 20 minimap alerts as a list (click: go there), so a missed "business under
   attack" can be found.
