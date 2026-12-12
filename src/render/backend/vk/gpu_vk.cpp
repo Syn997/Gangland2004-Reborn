@@ -43,7 +43,7 @@ void ClearFrame(int width, int height) {
 }
 
 void WaitIdle() {
-    vk::GetDevice().WaitIdle();
+    vk::GetDevice().Finish();   // this frame's commands so far too (they are submitted only when it is shown)
 }
 
 void ReadFrame(int width, int height, std::vector<uint8_t>& rgba) {

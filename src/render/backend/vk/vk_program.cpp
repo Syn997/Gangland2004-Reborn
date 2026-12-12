@@ -51,7 +51,7 @@ bool Program::Build(const std::string& name, const char* vertexSource, const cha
     mName = name;
     Device& device = GetDevice();
     if (!device.Ready()) return false;
-    if (!CompileSpirv(name, vertexSource, fragmentSource, mSpirv)) {
+    if (!CompileSpirv(name, vertexSource, fragmentSource, mSpirv, true)) {
         LogError("Vulkan program %s: %s", name.c_str(), mSpirv.log.c_str());
         return false;
     }
@@ -63,13 +63,13 @@ bool Program::Build(const std::string& name, const char* vertexSource, const cha
     if (mSpirv.uniformBlockSize > 0) {
         VkDescriptorSetLayoutBinding b{};
         b.binding = (uint32_t)mSpirv.uniformBlockBinding;
-        b.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        b.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;   // its place in the frame's memory: at binding
         b.descriptorCount = 1;
         b.stageFlags = VK_SHADER_STAGE_ALL_GRAPHICS;
         bindings.push_back(b);
     }
     for (const SpirvUniform& u : mSpirv.uniforms) {
-        if (u.offset >= 0) continue;
+        if (u.offset >= 0 || u.material) continue;
         TextureSlot slot;
         slot.binding = (uint32_t)u.binding;
         slot.glType = u.glType;
@@ -90,7 +90,7 @@ bool Program::Build(const std::string& name, const char* vertexSource, const cha
     // textures a draw leaves unbound (lights, point shadows when off) are allowed, as unused units on OpenGL
     std::vector<VkDescriptorBindingFlags> flags(bindings.size(), 0);
     for (size_t i = 0; i < bindings.size(); ++i)
-        if (bindings[i].descriptorType != VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) flags[i] = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
+        if (bindings[i].descriptorType != VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC) flags[i] = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
     VkDescriptorSetLayoutBindingFlagsCreateInfo flagInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
     flagInfo.bindingCount = (uint32_t)flags.size();
     flagInfo.pBindingFlags = flags.data();
@@ -99,14 +99,16 @@ bool Program::Build(const std::string& name, const char* vertexSource, const cha
     setInfo.bindingCount = (uint32_t)bindings.size();
     setInfo.pBindings = bindings.data();
     if (vkCreateDescriptorSetLayout(d, &setInfo, nullptr, &mSetLayout) != VK_SUCCESS) return false;
-    // milestone S.5: a program that traces rays reads the ray scene's set as its second
-    const VkDescriptorSetLayout setLayouts[2] = {mSetLayout, GetRayScene().SetLayout()};
+    // milestone S.5: a program that traces rays reads the ray scene's set as its second (others: an empty one);
+    // the material texture is the third
+    const VkDescriptorSetLayout setLayouts[3] = {
+        mSetLayout, mSpirv.usesRayScene ? GetRayScene().SetLayout() : device.EmptySetLayout(), device.MaterialSetLayout()};
     if (mSpirv.usesRayScene && !setLayouts[1]) {
         LogError("Vulkan program %s: traces rays, but the device has no ray scene", name.c_str());
         return false;
     }
     VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-    layoutInfo.setLayoutCount = mSpirv.usesRayScene ? 2 : 1;
+    layoutInfo.setLayoutCount = mSpirv.usesMaterial ? 3 : mSpirv.usesRayScene ? 2 : 1;
     layoutInfo.pSetLayouts = setLayouts;
     if (vkCreatePipelineLayout(d, &layoutInfo, nullptr, &mLayout) != VK_SUCCESS) return false;
     const std::vector<uint32_t>* code[2] = {&mSpirv.vertex, &mSpirv.fragment};
@@ -142,6 +144,7 @@ void Program::Set(const char* uniform, int value) {
     const SpirvUniform* u = Find(uniform);
     if (!u) return;
     if (u->offset < 0) {   // a sampler: the texture unit it reads
+        if (u->material) mMaterialUnit = value;
         for (TextureSlot& slot : mTextures)
             if ((int)slot.binding == u->binding) slot.unit = value;
         return;

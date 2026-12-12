@@ -9,6 +9,7 @@
 
 #include <cstring>
 
+
 namespace reborn::vk {
 
 namespace {
@@ -92,6 +93,7 @@ void Draws::Reset() {
         mBoundOffsets[i] = 0;
     }
     mBoundIndices = VK_NULL_HANDLE;
+    mBoundSet = mBoundMaterial = VK_NULL_HANDLE;
 }
 
 void Draws::Release() {
@@ -100,37 +102,47 @@ void Draws::Release() {
         for (auto& entry : mPipelines)
             if (entry.second) vkDestroyPipeline(device.Handle(), entry.second, nullptr);
     mPipelines.clear();
-    mBlocks.clear();
+    mLastKey = PipelineKey{};
+    mLastPipeline = VK_NULL_HANDLE;
+    mPrograms.clear();
+    mLastProgram = nullptr;
+    mLastFrame = nullptr;
     Reset();
 }
 
 VkPipeline Draws::Pipeline(Program& program) {
+    const Device::PassFormats& pass = GetDevice().Pass();
+    const bool depth = pass.depth != VK_FORMAT_UNDEFINED;
+    PipelineKey key;
+    key.program = &program;
+    key.bits = (uint32_t)mState.blend | (uint32_t)(mState.blend && mState.additive) << 1 |
+               (uint32_t)(mState.blend && mState.keepAlpha) << 2 | (uint32_t)(depth && mState.depthTest) << 3 |
+               (uint32_t)(depth && mState.depthTest && mState.depthWrite) << 4 | (uint32_t)mState.alphaToCoverage << 5 |
+               (uint32_t)mState.colorMask1 << 6 | (uint32_t)pass.flipped << 7 | (uint32_t)mState.depthBias << 8 |
+               (uint32_t)mLayout << 12 | pass.colorCount << 16;
+    key.color0 = pass.color[0];
+    key.color1 = pass.colorCount > 1 ? pass.color[1] : VK_FORMAT_UNDEFINED;
+    key.depth = pass.depth;
+    key.samples = (uint32_t)pass.samples;
+    if (mState.depthBias) {
+        key.biasSlope = mState.biasSlope;
+        key.biasConstant = mState.biasConstant;
+    }
+    if (mLastPipeline && key == mLastKey) return mLastPipeline;
+    ++mCounts.pipelineMisses;
+    auto found = mPipelines.find(key);
+    VkPipeline pipeline = found != mPipelines.end() ? found->second : MakePipeline(program, key);
+    if (found == mPipelines.end()) mPipelines.emplace(key, pipeline);
+    mLastKey = key;
+    mLastPipeline = pipeline;
+    return pipeline;
+}
+
+VkPipeline Draws::MakePipeline(Program& program, const PipelineKey&) {
     Device& device = GetDevice();
     const Device::PassFormats& pass = device.Pass();
     const VkFormat depthFormat = pass.depth;
     const bool depth = depthFormat != VK_FORMAT_UNDEFINED;
-    // the key: the program, the state, the vertex layout and the pass's formats
-    std::string key = program.Name();
-    key += '|';
-    key += char('0' + mState.blend);
-    key += char('0' + (mState.blend && mState.additive));
-    key += char('0' + (mState.blend && mState.keepAlpha));
-    key += char('0' + (depth && mState.depthTest));
-    key += char('0' + (depth && mState.depthTest && mState.depthWrite));
-    key += char('0' + depth);
-    key += char('0' + (int)mLayout);
-    key += char('0' + pass.colorCount);
-    for (uint32_t i = 0; i < pass.colorCount; ++i) key += "c" + std::to_string((int)pass.color[i]);
-    key += "d" + std::to_string((int)depthFormat) + "s" + std::to_string((int)pass.samples);
-    key += char('0' + mState.alphaToCoverage);
-    key += char('0' + mState.colorMask1);
-    key += char('0' + pass.flipped);
-    if (mState.depthBias) key += "b" + std::to_string(mState.biasSlope) + "," + std::to_string(mState.biasConstant);
-    key += '|';
-    key += std::to_string((uintptr_t)&program);
-    auto found = mPipelines.find(key);
-    if (found != mPipelines.end()) return found->second;
-
     VkPipelineShaderStageCreateInfo stages[2]{};
     stages[0].sType = stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
@@ -237,7 +249,6 @@ VkPipeline Draws::Pipeline(Program& program) {
         LogWarn("Vulkan: no pipeline for %s", program.Name().c_str());
         pipeline = VK_NULL_HANDLE;
     }
-    mPipelines.emplace(key, pipeline);
     return pipeline;
 }
 
@@ -285,78 +296,108 @@ bool Draws::Prepare() {
     VkPipeline pipeline = Pipeline(*program);
     if (!pipeline) return false;
 
+    if (program != mLastProgram) {
+        mLastProgram = program;
+        mLastFrame = &mPrograms[program];
+    }
+    ProgramFrame& pf = *mLastFrame;
+    const uint64_t frame = device.FrameSerial();
+
     // the uniform block: copied when it changed (or into this frame's memory the first time in a frame)
-    BlockCopy& copy = mBlocks[program];
     const std::vector<uint8_t>& block = program->Block();
-    if (!block.empty() && (program->Changed() || copy.frame != device.FrameSerial() || !copy.buffer)) {
-        void* memory = device.AllocateUniforms(block.size(), copy.buffer, copy.offset);
+    if (!block.empty() && (program->Changed() || pf.blockFrame != frame || !pf.block)) {
+        void* memory = device.AllocateUniforms(block.size(), pf.block, pf.blockOffset);
         if (!memory) return false;
         std::memcpy(memory, block.data(), block.size());
-        copy.frame = device.FrameSerial();
+        mCounts.blockBytes += block.size();
+        pf.blockFrame = frame;
         program->Copied();
     }
 
-    VkDescriptorSet set = device.AllocateDescriptorSet(program->SetLayout());
-    if (!set) return false;
+    // what the descriptor set is to hold: per texture slot its view (or texel buffer view) and sampler
     const auto& slots = program->Textures();
-    std::vector<VkWriteDescriptorSet> writes;
-    std::vector<VkDescriptorImageInfo> images(slots.size());
-    std::vector<VkBufferView> texelViews(slots.size(), VK_NULL_HANDLE);
-    writes.reserve(slots.size() + 1);
-    VkDescriptorBufferInfo blockInfo{copy.buffer, copy.offset, block.size()};
-    if (!block.empty()) {
-        VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        w.dstSet = set;
-        w.dstBinding = (uint32_t)program->Spirv().uniformBlockBinding;
-        w.descriptorCount = 1;
-        w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        w.pBufferInfo = &blockInfo;
-        writes.push_back(w);
-    }
+    mContents.assign(slots.size() * 2, 0);
     for (size_t i = 0; i < slots.size(); ++i) {
         const Program::TextureSlot& slot = slots[i];
-        VkDescriptorImageInfo& image = images[i];
-        image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        const bool bound = slot.unit >= 0 && slot.unit < kUnits;
+        VkImageView view = VK_NULL_HANDLE;
+        VkSampler sampler = VK_NULL_HANDLE;
         if (slot.glType == kGlSampler2D) {
-            const uint32_t texture = slot.unit >= 0 && slot.unit < kUnits ? mUnits[slot.unit] : 0;
-            image.imageView = device.TextureView(texture);   // none: black, as OpenGL's texture 0
-            image.sampler = device.TextureSampler(texture);
+            const uint32_t texture = bound ? mUnits[slot.unit] : 0;
+            view = device.TextureView(texture);   // none: black, as OpenGL's texture 0
+            sampler = device.TextureSampler(texture);
         } else if (slot.glType == kGlSampler2DShadow) {
-            const uint32_t texture = slot.unit >= 0 && slot.unit < kUnits ? mUnits[slot.unit] : 0;
+            const uint32_t texture = bound ? mUnits[slot.unit] : 0;
             if (device.IsDepthTarget(texture)) {   // the sun's map
-                image.imageView = device.TextureView(texture);
-                image.sampler = device.TextureSampler(texture);
+                view = device.TextureView(texture);
+                sampler = device.TextureSampler(texture);
             } else {   // none bound: everything lit, as an empty map
-                device.ShadowDummy(image.imageView, image.sampler);
+                device.ShadowDummy(view, sampler);
             }
         } else if (slot.type == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER) {
-            const uint32_t buffer = slot.unit >= 0 && slot.unit < kUnits ? mTexelUnits[slot.unit] : 0;
-            texelViews[i] = device.BufferView(buffer);
-            if (!texelViews[i]) continue;   // nothing bound: left out (partially bound)
+            mContents[i * 2] = (uint64_t)device.BufferView(bound ? mTexelUnits[slot.unit] : 0);   // none: left out
+            continue;
+        } else {   // samplerCubeArrayShadow: the lamps' shadow cubes, when bound (else left out)
+            const uint32_t texture = bound ? mUnits[slot.unit] : 0;
+            if (device.IsDepthTarget(texture)) {
+                view = device.TextureView(texture);
+                sampler = device.TextureSampler(texture);
+            }
+        }
+        mContents[i * 2] = (uint64_t)view;
+        mContents[i * 2 + 1] = (uint64_t)sampler;
+    }
+    // a new set only when that or the block's buffer changed since the program's last draw in this frame
+    if (!pf.set || pf.setFrame != frame || pf.setBlock != pf.block || pf.contents != mContents) {
+        const VkDescriptorSet set = device.AllocateDescriptorSet(program->SetLayout());
+        if (!set) return false;
+        ++mCounts.sets;
+        mWrites.clear();
+        mImageInfos.assign(slots.size(), VkDescriptorImageInfo{});
+        mTexelViews.assign(slots.size(), VK_NULL_HANDLE);
+        VkDescriptorBufferInfo blockInfo{pf.block, 0, block.size()};   // + the dynamic offset at binding
+        if (!block.empty()) {
             VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
             w.dstSet = set;
-            w.dstBinding = slot.binding;
+            w.dstBinding = (uint32_t)program->Spirv().uniformBlockBinding;
             w.descriptorCount = 1;
-            w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER;
-            w.pTexelBufferView = &texelViews[i];
-            writes.push_back(w);
-            continue;
-        } else {   // samplerCubeArrayShadow: the lamps' shadow cubes, when bound
-            const uint32_t texture = slot.unit >= 0 && slot.unit < kUnits ? mUnits[slot.unit] : 0;
-            if (!device.IsDepthTarget(texture)) continue;   // nothing bound: left out (partially bound)
-            image.imageView = device.TextureView(texture);
-            image.sampler = device.TextureSampler(texture);
+            w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+            w.pBufferInfo = &blockInfo;
+            mWrites.push_back(w);
         }
-        VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        w.dstSet = set;
-        w.dstBinding = slot.binding;
-        w.descriptorCount = 1;
-        w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        w.pImageInfo = &image;
-        writes.push_back(w);
+        for (size_t i = 0; i < slots.size(); ++i) {
+            if (!mContents[i * 2]) continue;   // nothing bound: left out (partially bound)
+            VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            w.dstSet = set;
+            w.dstBinding = slots[i].binding;
+            w.descriptorCount = 1;
+            w.descriptorType = slots[i].type;
+            if (slots[i].type == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER) {
+                mTexelViews[i] = (VkBufferView)mContents[i * 2];
+                w.pTexelBufferView = &mTexelViews[i];
+            } else {
+                mImageInfos[i] = {(VkSampler)mContents[i * 2 + 1], (VkImageView)mContents[i * 2],
+                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+                w.pImageInfo = &mImageInfos[i];
+            }
+            mWrites.push_back(w);
+        }
+        vkUpdateDescriptorSets(device.Handle(), (uint32_t)mWrites.size(), mWrites.data(), 0, nullptr);
+        pf.set = set;
+        pf.setFrame = frame;
+        pf.setBlock = pf.block;
+        pf.contents = mContents;
     }
-    vkUpdateDescriptorSets(device.Handle(), (uint32_t)writes.size(), writes.data(), 0, nullptr);
+    // the material: its own set, made once per texture
+    VkDescriptorSet material = VK_NULL_HANDLE;
+    if (program->UsesMaterial()) {
+        const int unit = program->MaterialUnit();
+        const uint32_t texture = unit >= 0 && unit < kUnits ? mUnits[unit] : 0;
+        material = device.MaterialSet(device.TextureView(texture), device.TextureSampler(texture));
+        if (!material) return false;
+    }
 
+    ++mCounts.draws;
     VkCommandBuffer cmd = device.Commands();
     if (mPassSerial != device.PassSerial()) {
         Reset();
@@ -365,12 +406,25 @@ bool Draws::Prepare() {
     if (pipeline != mBoundPipeline) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         mBoundPipeline = pipeline;
+        mBoundSet = mBoundMaterial = VK_NULL_HANDLE;   // (another program's layout)
     }
-    if (program->Spirv().usesRayScene) {   // milestone S.5: and the frame's ray scene as set 1
-        const VkDescriptorSet sets[2] = {set, GetRayScene().FrameSet()};
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, program->Layout(), 0, 2, sets, 0, nullptr);
-    } else {
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, program->Layout(), 0, 1, &set, 0, nullptr);
+    const uint32_t blockOffset = (uint32_t)pf.blockOffset;
+    if (pf.set != mBoundSet || (!block.empty() && blockOffset != mBoundBlockOffset)) {
+        const uint32_t dynamicCount = block.empty() ? 0 : 1;
+        if (program->Spirv().usesRayScene) {   // milestone S.5: and the frame's ray scene as set 1
+            const VkDescriptorSet sets[2] = {pf.set, GetRayScene().FrameSet()};
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, program->Layout(), 0, 2, sets, dynamicCount,
+                                    &blockOffset);
+        } else {
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, program->Layout(), 0, 1, &pf.set, dynamicCount,
+                                    &blockOffset);
+        }
+        mBoundSet = pf.set;
+        mBoundBlockOffset = blockOffset;
+    }
+    if (material && material != mBoundMaterial) {
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, program->Layout(), 2, 1, &material, 0, nullptr);
+        mBoundMaterial = material;
     }
     bool same = true;
     for (uint32_t i = 0; i < mStreamCount; ++i)

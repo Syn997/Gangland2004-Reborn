@@ -159,8 +159,13 @@ Reborn/
 --pan R,F[@S]              with --shot: move the camera R m right and F m forward at S s (default 0.5)
 --no-autopilot             with --shot: an automated chapter run keeps its camera and men (no autopilot)
 --no-fog-of-war            the city is not black where your men have not been (comparison captures)
+--throughput               test runs: the GPU is not waited for after each frame (as in play); the log's
+                           "frame intervals" line then says how fast frames follow each other
 --msaa N                   multisampling in an automated run (normal play always asks for 4x)
 ```
+
+Set `REBORN_VK_PROFILE=1` to have the Vulkan renderer time each pass on the GPU (and the CPU's submit, acquire,
+present and waits, draws and descriptor sets per frame); the totals go into `reborn.log` when the game ends.
 
 ## Scenarios
 

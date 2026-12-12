@@ -100,7 +100,7 @@ With your car selected, W A S D drive it yourself (if *Car driving* is set to ke
 Everything of the original is playable. The current work is **quality**: matching the original's colours and light
 frame by frame, then a modern renderer: temporal anti-aliasing, Vulkan (`--renderer vulkan`, both looks) and AMD FSR 3,
 NVIDIA DLSS and Intel XeSS on Vulkan are in, and ray-traced shadows, reflections and global illumination on cards that
-can; next is a review of the Vulkan renderer, then Vulkan as the default.
+can. The Vulkan renderer has been reviewed (faster recording, a lost device handled); next is Vulkan as the default.
 
 | Done | |
 |---|---|

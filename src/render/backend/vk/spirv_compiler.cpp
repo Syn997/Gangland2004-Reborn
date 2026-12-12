@@ -71,6 +71,7 @@ int SetTextureBindings(std::vector<uint32_t>& spirv, const std::vector<SpirvUnif
     constexpr uint32_t kOpName = 5, kOpDecorate = 71, kDecorationBinding = 33, kDecorationDescriptorSet = 34;
     std::unordered_map<uint32_t, int> bindingOf;   // result id -> binding
     std::unordered_map<uint32_t, bool> rayScene;   // milestone S.5: ids in set 1 keep their binding
+    std::unordered_map<uint32_t, bool> material;   // the material texture: moved to set 2
     std::unordered_map<uint32_t, std::string> names;
     for (size_t at = 5; at < spirv.size();) {
         const uint32_t words = spirv[at] >> 16, op = spirv[at] & 0xFFFF;
@@ -83,7 +84,10 @@ int SetTextureBindings(std::vector<uint32_t>& spirv, const std::vector<SpirvUnif
             const std::string text(name, strnlen(name, limit));
             names[spirv[at + 1]] = text;
             for (const SpirvUniform& u : uniforms)
-                if (u.offset < 0 && u.name == text) bindingOf[spirv[at + 1]] = u.binding;
+                if (u.offset < 0 && u.name == text) {
+                    bindingOf[spirv[at + 1]] = u.binding;
+                    if (u.material) material[spirv[at + 1]] = true;
+                }
         }
         at += words;
     }
@@ -91,6 +95,8 @@ int SetTextureBindings(std::vector<uint32_t>& spirv, const std::vector<SpirvUnif
     for (size_t at = 5; at < spirv.size();) {
         const uint32_t words = spirv[at] >> 16, op = spirv[at] & 0xFFFF;
         if (words == 0) break;
+        if (op == kOpDecorate && words == 4 && spirv[at + 2] == kDecorationDescriptorSet && material.count(spirv[at + 1]))
+            spirv[at + 3] = 2;
         if (op == kOpDecorate && words == 4 && spirv[at + 2] == kDecorationBinding) {
             auto it = bindingOf.find(spirv[at + 1]);
             if (it != bindingOf.end()) spirv[at + 3] = (uint32_t)it->second;
@@ -112,7 +118,8 @@ const SpirvUniform* SpirvProgram::Find(const char* name) const {
     return nullptr;
 }
 
-bool CompileSpirv(const std::string& name, const char* vertexSource, const char* fragmentSource, SpirvProgram& out) {
+bool CompileSpirv(const std::string& name, const char* vertexSource, const char* fragmentSource, SpirvProgram& out,
+                  bool materialSet) {
     InitializeOnce();
     out = SpirvProgram{};
     auto vertex = ParseStage(EShLangVertex, vertexSource, name, out.log);
@@ -162,12 +169,16 @@ bool CompileSpirv(const std::string& name, const char* vertexSource, const char*
         // "uLights[0]" as OpenGL names an array: found as "uLights" too
         const size_t bracket = entry.name.find("[0]");
         if (bracket != std::string::npos && bracket + 3 == entry.name.size()) entry.name.resize(bracket);
+        if (materialSet && entry.offset < 0 && entry.name == "uTexture" && entry.glType == 0x8B5E) {   // sampler2D
+            entry.material = true;
+            out.usesMaterial = true;
+        }
         out.uniforms.push_back(std::move(entry));
     }
 
     int nextBinding = 0;
     for (SpirvUniform& u : out.uniforms)
-        if (u.offset < 0) u.binding = nextBinding++;
+        if (u.offset < 0) u.binding = u.material ? 0 : nextBinding++;
 
     glslang::SpvOptions options;
     options.disableOptimizer = true;   // no SPIRV-Tools in the build; the driver optimises
@@ -251,7 +262,7 @@ int SpirvSelfTest() {
     int failed = 0;
     for (const Entry& e : programs) {
         SpirvProgram p;
-        if (!CompileSpirv(e.name, e.vertex, e.fragment, p)) {
+        if (!CompileSpirv(e.name, e.vertex, e.fragment, p, std::strcmp(e.name, "ui") != 0)) {
             ++failed;
             LogError("vk-shader-test: %s FAILED\n%s", e.name, p.log.c_str());
             continue;
@@ -262,9 +273,10 @@ int SpirvSelfTest() {
             const SpirvUniform& u = p.uniforms[i];
             if (u.offset >= 0) continue;
             ++textures;
+            if (u.material) continue;   // alone in set 2
             clash |= p.uniformBlockSize > 0 && u.binding == p.uniformBlockBinding;
             for (size_t j = i + 1; j < p.uniforms.size(); ++j)
-                clash |= p.uniforms[j].offset < 0 && p.uniforms[j].binding == u.binding;
+                clash |= p.uniforms[j].offset < 0 && !p.uniforms[j].material && p.uniforms[j].binding == u.binding;
         }
         if (clash) {
             ++failed;

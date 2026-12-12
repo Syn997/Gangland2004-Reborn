@@ -165,7 +165,9 @@ private:
     FpsCounter mFps;
     // frame times (milestone 9.6): simulation and drawing of the last frame, and every in-game frame of a test run
     float mSimMs = 0, mDrawMs = 0;
-    std::vector<float> mSimTimes, mDrawTimes;
+    std::vector<float> mSimTimes, mDrawTimes, mRecordTimes;   // (recording: the CPU's part of drawing)
+    std::vector<float> mFrameIntervals;   // test runs: from one frame's drawing to the next's
+    Uint64 mLastFrameStart = 0;
     void ReportFrameTimes() const;
     SDL_Window* mWindow = nullptr;
     int mGlVersion = 33;   // the context's OpenGL version, major * 10 + minor (milestone G.6)

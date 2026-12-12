@@ -51,6 +51,7 @@ uniform usamplerBuffer uTileList;   // per tile: offset, count; then the light n
 uniform vec4 uTileInfo;             // tile size (pixels), tiles across, -, -
 uniform float uInterior;            // 1: a room (no sky, no sun: its own light)
 uniform vec3 uRoomAmbient;          // linear
+uniform float uMen;                 // 1: the men (under a roof they take the room's ambient: the review of S.5)
 uniform vec3 uSkyTint;             // the sky's share of the ambient light (milestone Q.3: neutral)
 uniform vec3 uWindowTint;          // milestone Q.3b: lit windows at night (warm amber), faded in with uNight
 uniform vec3 uRim;                  // milestone Q.3.7: the night sky's rim on the men (linear; 0 for the world)
@@ -93,6 +94,20 @@ vec3 BumpNormal(vec3 n, vec2 uv) {
 float Outdoors();
 vec3 RayLampsAt(vec3 p, vec3 n);
 #include "world/raytrace.glsl"
+// 1 where a room's lamp's box (its building's footprint) holds this point: inside a building, not under a tree or an
+// awning outside it
+float InRoom() {
+    ivec2 tile = ivec2(gl_FragCoord.xy / uTileInfo.x);
+    int t = tile.y * int(uTileInfo.y) + tile.x;
+    int offset = int(texelFetch(uTileList, t * 2).r), count = int(texelFetch(uTileList, t * 2 + 1).r);
+    for (int k = 0; k < count; ++k) {
+        int i = int(texelFetch(uTileList, offset + k).r) * 4;
+        if (mod(texelFetch(uLightList, i + 1).w, 2.0) < 0.5) continue;   // not boxed: no room's
+        vec3 lo = texelFetch(uLightList, i + 2).xyz, hi = texelFetch(uLightList, i + 3).xyz;
+        if (all(greaterThanEqual(vWorld, lo)) && all(lessThanEqual(vWorld, hi))) return 1.0;
+    }
+    return 0.0;
+}
 vec3 TileLights(vec3 n, vec3 v, vec3 albedo, float rough, inout vec3 spec) {
     vec3 sum = vec3(0.0);
     float indoors = -1.0;   // a room's lamps light only what is under a roof (the rain map), found when first needed
@@ -385,6 +400,12 @@ void main() {
 #ifdef RAYTRACED
             if (uRayBounce > 0.5 && uEmissive < 0.5) light = RayIndirect(normal, sky);   // milestone S.5c: traced
 #endif
+            // a man in a room stands in its even light as the floor around him does (the night sky's dim ambient
+            // left him near black between the room's lamps): in a room's box and under its roof
+            if (uMen > 0.5) {
+                float room = InRoom();
+                if (room > 0.0) light = mix(light, uRoomAmbient, room * (1.0 - Outdoors()));
+            }
             float nl = max(dot(n, -uSunDirection), 0.0);
 #ifdef RAYTRACED
             float sunShadow = uUseShadows > 0.5 && nl > 0.0 ? RaySun(normal, -uSunDirection) : 1.0;   // milestone S.5

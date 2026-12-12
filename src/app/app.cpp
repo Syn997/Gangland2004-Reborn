@@ -865,11 +865,22 @@ void App::Frame(float dt, bool draw) {
         Lighting light = ComputeLighting(mLevel.DaylightAt(mClock.hour, mClock.day), mClock.hour);
         ApplyWeather(light, mWeatherNow);   // milestone G.10
         const Uint64 start = SDL_GetPerformanceCounter();
+        const float toMs = 1000.f / (float)SDL_GetPerformanceFrequency();
+        if (mOptions.AutomatedTest() && mScreen == Screen::InGame) {   // how fast frames follow each other
+            if (mLastFrameStart) mFrameIntervals.push_back(toMs * (float)(start - mLastFrameStart));
+            mLastFrameStart = start;
+        }
         mRenderer->Draw(mCamera, drawableW, drawableH, mRenderSettings, light);
-        if (mSettings.showFps || mOptions.AutomatedTest()) {   // measured: wait for the GPU
-            gpu::WaitIdle();
-            mDrawMs = 1000.f * (float)(SDL_GetPerformanceCounter() - start) / (float)SDL_GetPerformanceFrequency();
-            if (mOptions.AutomatedTest() && mScreen == Screen::InGame) mDrawTimes.push_back(mDrawMs);
+        if (mSettings.showFps || mOptions.AutomatedTest()) {
+            const Uint64 recorded = SDL_GetPerformanceCounter();
+            // test runs wait for the GPU (the frame's whole cost; --throughput: not, as in play); the counter on
+            // screen shows the CPU's part, without stalling the frames it counts
+            if (mOptions.AutomatedTest() && !mOptions.throughput) gpu::WaitIdle();
+            mDrawMs = toMs * (float)(SDL_GetPerformanceCounter() - start);
+            if (mOptions.AutomatedTest() && mScreen == Screen::InGame) {
+                mDrawTimes.push_back(mDrawMs);
+                mRecordTimes.push_back(toMs * (float)(recorded - start));
+            }
         }
         if (saving) {   // the thumbnail shows the world without menus
             CaptureThumbnail();
@@ -1055,7 +1066,9 @@ int App::RunAutomatedTest() {
             }
         }
         const bool capture = frameEvery && step % frameEvery == 0 && step * kTestStep >= mOptions.shotFrom - 1e-4f;
-        Frame(kTestStep, capture || step >= steps);   // the last frames feed the final screenshot
+        // --throughput: every frame drawn and shown from --shot-from (at least a second in), none saved
+        const bool measure = mOptions.throughput && step * kTestStep >= std::max(1.f, mOptions.shotFrom);
+        Frame(kTestStep, capture || measure || step >= steps);   // the last frames feed the final screenshot
         if (capture) SaveScreenshot(SequenceFramePath(frameNumber++));
     }
     SaveScreenshot(mOptions.shotPath);
@@ -1074,9 +1087,16 @@ void App::ReportFrameTimes() const {
         p95 = v[std::min(v.size() - 1, v.size() * 95 / 100)];
         most = v.back();
     };
-    float simAvg, simP95, simMax, drawAvg, drawP95, drawMax;
+    float simAvg, simP95, simMax, drawAvg, drawP95, drawMax, recordAvg, recordP95, recordMax;
     stats(mSimTimes, simAvg, simP95, simMax);
     stats(mDrawTimes, drawAvg, drawP95, drawMax);
+    stats(mRecordTimes, recordAvg, recordP95, recordMax);
+    float intervalAvg, intervalP95, intervalMax;
+    stats(mFrameIntervals, intervalAvg, intervalP95, intervalMax);
+    LogInfo("frame intervals: %.2f / %.2f / %.2f ms (average, 95%%, worst) over %zu frames", intervalAvg, intervalP95,
+            intervalMax, mFrameIntervals.size());
+    // the CPU's part of drawing (Vulkan: recording the commands; the GPU runs them after; OpenGL: as the driver goes)
+    LogInfo("frame recording: %.2f / %.2f / %.2f ms (average, 95%%, worst) of drawing", recordAvg, recordP95, recordMax);
     int people = 0;
     if (mMode) people = mMode->PeopleCount();
     LogInfo("frame times: simulation %.2f ms average, %.2f ms 95%%, %.2f ms worst over %zu frames; drawing %.2f / %.2f / "

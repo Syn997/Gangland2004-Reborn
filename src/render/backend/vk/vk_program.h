@@ -56,7 +56,10 @@ public:
         int unit = 0;   // the texture unit it reads (Set(name, int); 0 until set, as OpenGL)
         int glType = 0;   // sampler2D, sampler2DShadow ... (OpenGL's number)
     };
-    const std::vector<TextureSlot>& Textures() const { return mTextures; }
+    const std::vector<TextureSlot>& Textures() const { return mTextures; }   // set 0's (not the material)
+    /// The material texture (uTexture) in set 2: whether the program has it, and the unit it reads.
+    bool UsesMaterial() const { return mSpirv.usesMaterial; }
+    int MaterialUnit() const { return mMaterialUnit; }
 
     /// The program Use() made current (null: none).
     static Program* Current();
@@ -71,6 +74,7 @@ private:
     std::vector<uint8_t> mBlock;
     bool mChanged = true;
     std::vector<TextureSlot> mTextures;
+    int mMaterialUnit = 0;
     VkShaderModule mModules[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
     VkDescriptorSetLayout mSetLayout = VK_NULL_HANDLE;
     VkPipelineLayout mLayout = VK_NULL_HANDLE;

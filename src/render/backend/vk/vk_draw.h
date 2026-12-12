@@ -5,10 +5,11 @@
 //  What render/gfx.h does on Vulkan. The bindings and the state are remembered as OpenGL would hold them
 //  (texture units, the model's buffers, blending, depth); DrawIndexed then:
 //    * takes the program in use (vk::Program::Current) and copies its uniform block into the frame's memory when
-//      it changed since its last draw;
+//      it changed since its last draw (bound with a dynamic offset: the block's place needs no new descriptor set);
 //    * fills a descriptor set: the block and, per sampler, the texture on the unit it reads (nothing bound: a
 //      black texture, or a 1 x 1 depth image read with a compare sampler for shadow samplers, as OpenGL's
-//      unbound units give);
+//      unbound units give) - only when that changed since the program's last draw in this frame; the material
+//      texture (uTexture) has a set of its own, made once per texture (Device::MaterialSet), bound as set 2;
 //    * makes the pipeline for the program, the state, the vertex layout and the pass's formats once and keeps it.
 //  Draws go into the device's current pass (Device::BeginScenePass); outside one they are dropped.
 // =====================================================================================================
@@ -17,6 +18,7 @@
 #include "render/backend/vk/vk_api.h"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -74,6 +76,11 @@ public:
     void Release();
 
     size_t Pipelines() const { return mPipelines.size(); }
+    /// Counted for REBORN_VK_PROFILE: draws, descriptor sets written, uniform bytes copied.
+    struct Counts {
+        uint64_t draws = 0, sets = 0, blockBytes = 0, pipelineMisses = 0;
+    };
+    const Counts& Counted() const { return mCounts; }
 
 private:
     struct State {
@@ -83,7 +90,28 @@ private:
         bool alphaToCoverage = false, colorMask1 = true;
         float biasSlope = 0.f, biasConstant = 0.f;
     };
+    /// What picks a pipeline: the program, the state, the vertex layout and the pass's formats.
+    struct PipelineKey {
+        const Program* program = nullptr;
+        uint32_t bits = 0;   // the state's switches, the vertex layout, the pass's colour count and orientation
+        VkFormat color0 = VK_FORMAT_UNDEFINED, color1 = VK_FORMAT_UNDEFINED, depth = VK_FORMAT_UNDEFINED;
+        uint32_t samples = 0;
+        float biasSlope = 0.f, biasConstant = 0.f;
+        bool operator==(const PipelineKey& o) const {
+            return program == o.program && bits == o.bits && color0 == o.color0 && color1 == o.color1 &&
+                   depth == o.depth && samples == o.samples && biasSlope == o.biasSlope && biasConstant == o.biasConstant;
+        }
+    };
+    struct PipelineKeyHash {
+        size_t operator()(const PipelineKey& k) const {
+            size_t h = std::hash<const void*>()(k.program);
+            for (uint32_t v : {k.bits, (uint32_t)k.color0, (uint32_t)k.color1, (uint32_t)k.depth, k.samples})
+                h = h * 1000003u ^ v;
+            return h;
+        }
+    };
     VkPipeline Pipeline(Program& program);
+    VkPipeline MakePipeline(Program& program, const PipelineKey& key);
     /// The pipeline, the uniforms, the descriptor set and the vertex streams for a draw; false: nothing to draw.
     bool Prepare();
 
@@ -100,7 +128,9 @@ private:
     VkBuffer mInstanceBuffer = VK_NULL_HANDLE;
     VkDeviceSize mInstanceOffset = 0;
     State mState;
-    std::unordered_map<std::string, VkPipeline> mPipelines;
+    std::unordered_map<PipelineKey, VkPipeline, PipelineKeyHash> mPipelines;
+    PipelineKey mLastKey;   // the last draw's (most draws repeat it)
+    VkPipeline mLastPipeline = VK_NULL_HANDLE;
 
     // what the command buffer has bound (skipped when the next draw needs the same)
     uint64_t mPassSerial = 0;
@@ -108,13 +138,27 @@ private:
     VkBuffer mBoundStreams[3] = {};
     VkDeviceSize mBoundOffsets[3] = {};
     VkBuffer mBoundIndices = VK_NULL_HANDLE;
-    // the uniform block's copy per program (valid in this frame slot)
-    struct BlockCopy {
-        VkBuffer buffer = VK_NULL_HANDLE;
-        VkDeviceSize offset = 0;
-        uint64_t frame = 0;
+    VkDescriptorSet mBoundSet = VK_NULL_HANDLE, mBoundMaterial = VK_NULL_HANDLE;
+    uint32_t mBoundBlockOffset = 0;
+    // per program, in this frame: its uniform block's copy, its descriptor set and what that holds
+    struct ProgramFrame {
+        VkBuffer block = VK_NULL_HANDLE;
+        VkDeviceSize blockOffset = 0;
+        uint64_t blockFrame = 0;
+        VkDescriptorSet set = VK_NULL_HANDLE;
+        uint64_t setFrame = 0;
+        VkBuffer setBlock = VK_NULL_HANDLE;    // the block's buffer the set was written with
+        std::vector<uint64_t> contents;        // per texture slot: view (or texel view), sampler
     };
-    std::unordered_map<const Program*, BlockCopy> mBlocks;
+    std::unordered_map<const Program*, ProgramFrame> mPrograms;
+    const Program* mLastProgram = nullptr;
+    ProgramFrame* mLastFrame = nullptr;
+    Counts mCounts;
+    // scratch, kept to spare allocations per draw
+    std::vector<uint64_t> mContents;
+    std::vector<VkWriteDescriptorSet> mWrites;
+    std::vector<VkDescriptorImageInfo> mImageInfos;
+    std::vector<VkBufferView> mTexelViews;
 };
 
 Draws& GetDraws();

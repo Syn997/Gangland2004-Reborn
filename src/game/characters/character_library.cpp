@@ -2,6 +2,7 @@
 // game/characters/character_library.cpp - see character_library.h
 #include "game/characters/character_library.h"
 
+#include "game/characters/character_smooth.h"
 #include "core/ini_file.h"
 #include "core/log.h"
 #include "core/strings.h"
@@ -28,35 +29,6 @@ const char* const kGenericCharacterDir = "data/characters/general/";
 const char* const kGenericCharacters[] = {"civilian_female", "civilian_male", "cop", "hoodlum", "hoodlum_leader",
                                           "newspaper_boy", "construction_worker", "fbi_agent", "mayor",
                                           "heavy_store_manager"};
-
-/// Face normals summed per vertex, then averaged over clone groups (like the original loader:
-/// vertices that share a position share a smooth normal).
-void ComputeMorphNormals(const MmoLayer& rest, const CloneMap& clones, const std::vector<float>& positions,
-                         std::vector<float>& normals) {
-    std::fill(normals.begin(), normals.end(), 0.f);
-    for (const MmoFace& f : rest.faces) {
-        const float* a = &positions[f.index[0] * 3];
-        const float* b = &positions[f.index[1] * 3];
-        const float* c = &positions[f.index[2] * 3];
-        const float e1[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
-        const float e2[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
-        const float n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]};
-        for (uint16_t index : f.index)
-            for (int k = 0; k < 3; ++k) normals[index * 3 + k] += n[k];
-    }
-    size_t first = 0;
-    for (uint8_t count : clones.counts) {
-        float sum[3] = {0, 0, 0};
-        for (int c = 0; c < count; ++c)
-            for (int k = 0; k < 3; ++k) sum[k] += normals[(first + c) * 3 + k];
-        const float length = std::sqrt(sum[0] * sum[0] + sum[1] * sum[1] + sum[2] * sum[2]);
-        if (length > 1e-12f)
-            for (float& v : sum) v /= length;
-        for (int c = 0; c < count; ++c)
-            for (int k = 0; k < 3; ++k) normals[(first + c) * 3 + k] = sum[k];
-        first += count;
-    }
-}
 
 /// GPU data of one .vta file, shared by every state that plays it.
 struct UploadedClip {
@@ -127,24 +99,20 @@ float GroundMetresPerFrame(const VtaAnimation& vta) {
 
 constexpr size_t kSocketVerticesPerFrame = 6;   // 2 hands x 3 corners
 
-/// Builds the key frames of one .vta file: frames x vertices x {position, normal}. Also keeps the
+/// Builds the key frames of one .vta file: frames x vertices x {position, normal} of the smoother's mesh. Also keeps the
 /// positions of `socketVertices` (up to 6) per frame on the CPU for attaching weapons.
-bool UploadAnimation(const VtaAnimation& vta, const MmoLayer& rest, const CloneMap& clones,
+bool UploadAnimation(const VtaAnimation& vta, const MeshSmoother& smoother,
                      const std::vector<uint16_t>& socketVertices, UploadedClip& out) {
     if (!socketVertices.empty()) out.socketFrames = std::make_shared<std::vector<Vec3>>();
-    const size_t vertexCount = rest.vertices.size();
+    const size_t vertexCount = smoother.VertexCount();
     std::vector<float> interleaved;
     interleaved.reserve(vta.frames.size() * vertexCount * 6);
     std::vector<float> positions(vertexCount * 3), normals(vertexCount * 3);
 
     for (const VtaFrame& frame : vta.frames) {
-        if (frame.positions.size() != clones.counts.size() * 3) return false;
-        // expand unique positions to model vertices
-        size_t vertex = 0;
-        for (size_t unique = 0; unique < clones.counts.size(); ++unique)
-            for (int c = 0; c < clones.counts[unique]; ++c, ++vertex)
-                for (int k = 0; k < 3; ++k) positions[vertex * 3 + k] = frame.positions[unique * 3 + k];
-        ComputeMorphNormals(rest, clones, positions, normals);
+        if (frame.positions.size() != smoother.UniqueCount() * 3) return false;
+        // the stored positions to the (smoothed) mesh's vertices; the model's own come first, so the sockets' too
+        smoother.Apply(frame.positions.data(), positions.data(), normals.data());
         for (size_t i = 0; i < vertexCount; ++i) {
             interleaved.insert(interleaved.end(), &positions[i * 3], &positions[i * 3] + 3);
             interleaved.insert(interleaved.end(), &normals[i * 3], &normals[i * 3] + 3);
@@ -324,56 +292,54 @@ bool CharacterType::Load(const std::string& id, const std::string& displayName, 
         return false;
     }
     const MmoLayer& rest = mmo.layers[0];
-    if (clones.ExpandedCount() != rest.vertices.size()) {
-        LogWarn("clone/vertex mismatch for %s", id.c_str());
-        return false;
-    }
     mHeight = mmo.boundsMax[1];
 
     for (const MmoMaterial& m : mmo.materials) {
         mMaterialTextures.push_back(m.texture);
         mMaterialHidden.push_back(m.texture.empty() || ToLower(m.name).find("socket") != std::string::npos);
     }
+    // the mesh that is drawn: the model's, or a rounder one with four times the triangles (character_smooth.h);
+    // the hidden materials (hand sockets) stay as they are
+    MeshSmoother smoother;
+    if (!smoother.Build(rest, clones, mMaterialHidden, GetCharacters().SmoothModels())) {
+        LogWarn("clone/vertex mismatch for %s", id.c_str());
+        return false;
+    }
 
     // --- static mesh: uvs and triangles grouped by material
-    std::vector<const MmoFace*> faces;
-    for (const MmoFace& f : rest.faces) faces.push_back(&f);
-    std::stable_sort(faces.begin(), faces.end(), [](const MmoFace* a, const MmoFace* b) { return a->material < b->material; });
+    std::vector<const MeshSmoother::Face*> faces;
+    for (const MeshSmoother::Face& f : smoother.Faces()) faces.push_back(&f);
+    std::stable_sort(faces.begin(), faces.end(),
+                     [](const MeshSmoother::Face* a, const MeshSmoother::Face* b) { return a->material < b->material; });
     std::vector<uint32_t> indices;
     for (size_t i = 0; i < faces.size();) {
         const uint32_t material = faces[i]->material;
         MorphBatch batch{(uint32_t)indices.size(), 0, (int)material};
         for (; i < faces.size() && faces[i]->material == material; ++i)
-            for (uint16_t index : faces[i]->index) indices.push_back(index);
+            for (uint32_t index : faces[i]->index) indices.push_back(index);
         batch.indexCount = (uint32_t)indices.size() - batch.firstIndex;
         mMesh.batches.push_back(batch);
     }
-    mMesh.vertexCount = rest.vertices.size();
-    std::vector<float> uvs(mMesh.vertexCount * 2);
-    for (size_t i = 0; i < mMesh.vertexCount; ++i) {
-        uvs[i * 2] = rest.vertices[i].uv[0];
-        uvs[i * 2 + 1] = rest.vertices[i].uv[1];
-    }
-    gpu::UploadMorphMesh(mMesh, uvs, indices);
+    mMesh.vertexCount = smoother.VertexCount();
+    gpu::UploadMorphMesh(mMesh, smoother.Uvs(), indices);
 
     FindSockets(mmo);
     mDefaultWeapon = ToUpper(Trim(ini.Get("general", "weaponfire")));
     LoadStats();
-    LoadAnimations(ini, ini.Get("general", "animpath"), rest, clones);
+    LoadAnimations(ini, ini.Get("general", "animpath"), smoother);
     const CharacterAnimation* walk = FindAnimation("walk");
     const CharacterAnimation* run = FindAnimation("run");
-    LogInfo("Character %s: %zu vertices, %zu animations, feet walk %.2f m/s (moves %.2f), run %.2f m/s (moves %.2f)",
-            id.c_str(), mMesh.vertexCount, mAnimations.size(), walk ? walk->groundSpeed : 0.f, mStats.walkSpeed,
+    LogInfo("Character %s: %zu vertices (the model's %zu), %zu animations, feet walk %.2f m/s (moves %.2f), run %.2f m/s (moves %.2f)",
+            id.c_str(), mMesh.vertexCount, rest.vertices.size(), mAnimations.size(), walk ? walk->groundSpeed : 0.f, mStats.walkSpeed,
             run ? run->groundSpeed : 0.f, mStats.runSpeed);
     return !mAnimations.empty();
 }
 
-bool CharacterType::LoadAnimations(const IniFile& ini, const std::string& animPath, const MmoLayer& rest,
-                                   const CloneMap& clones) {
+bool CharacterType::LoadAnimations(const IniFile& ini, const std::string& animPath, const MeshSmoother& smoother) {
     std::map<std::string, UploadedClip> byFile;
     std::vector<uint8_t> bytes;
     std::vector<float> allFrames;   // every clip's key frames one after another (milestone G.3)
-    const size_t floatsPerFrame = rest.vertices.size() * 6;
+    const size_t floatsPerFrame = smoother.VertexCount() * 6;
     for (const IniFile::Section& s : ini.Sections()) {
         if (s.name.empty() || s.name == "general") continue;
         const std::string file = s.Get("file");
@@ -408,7 +374,7 @@ bool CharacterType::LoadAnimations(const IniFile& ini, const std::string& animPa
             std::vector<uint16_t> socketVertices;
             for (const HandSocket& h : mSockets) socketVertices.insert(socketVertices.end(), {h.corner, h.arm, h.up});
             if (!GetVfs().Read(anim.file, bytes) || !vta.Parse(bytes.data(), bytes.size())) continue;
-            if (!UploadAnimation(vta, rest, clones, socketVertices, uploaded)) {
+            if (!UploadAnimation(vta, smoother, socketVertices, uploaded)) {
                 LogWarn("animation %s does not match %s", anim.file.c_str(), mId.c_str());
                 continue;
             }

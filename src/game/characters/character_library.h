@@ -12,7 +12,8 @@
 //      *.vta               the animations
 //
 //  Types load on first use and stay cached. Each animation becomes one GPU buffer holding all key
-//  frames (positions + smoothed normals); the shader blends between two of them.
+//  frames (positions + smoothed normals); the shader blends between two of them. The mesh is the
+//  model's or, by default, a rounder one with four times the triangles (character_smooth.h).
 //
 //  Combat data:
 //      text/characterproperties/<id>.ini   HitPoints, WalkSpeed / RunSpeed / WalkDeterioratedSpeed (cm/s),
@@ -45,9 +46,8 @@
 namespace reborn {
 
 class IniFile;
+class MeshSmoother;
 class TextureCache;
-struct CloneMap;
-struct MmoLayer;
 struct MmoModel;
 
 struct CharacterAnimation {
@@ -149,8 +149,7 @@ private:
     std::string SkinTexturePath(int material, int variant, bool poor) const;
     void LoadStats();
     void FindSockets(const MmoModel& model);
-    bool LoadAnimations(const IniFile& ini, const std::string& animPath, const MmoLayer& rest,
-                        const CloneMap& clones);
+    bool LoadAnimations(const IniFile& ini, const std::string& animPath, const MeshSmoother& smoother);
 
     std::string mId, mName, mDirectory;
     int mNumTextures = 1, mNumPoorTextures = 0;
@@ -181,6 +180,10 @@ public:
     std::vector<std::string> Ids() const;
     /// Frees all GPU data (call before the GL context goes away).
     void Clear();
+    /// Rounder meshes (character_smooth.h; settings.ini [Graphics] SmoothCharacters). Types that are loaded
+    /// already keep their mesh: set it before the first Get().
+    void SetSmoothModels(bool smooth) { mSmoothModels = smooth; }
+    bool SmoothModels() const { return mSmoothModels; }
 
 private:
     struct IndexEntry {
@@ -188,6 +191,7 @@ private:
     };
     std::map<std::string, IndexEntry> mIndex;
     std::map<std::string, std::unique_ptr<CharacterType>> mTypes;   // null entry = failed to load
+    bool mSmoothModels = true;
 };
 
 /// The engine-wide character library.

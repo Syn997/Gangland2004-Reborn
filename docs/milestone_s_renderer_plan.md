@@ -11,6 +11,47 @@ pixel-identical).
 | S.3 | A Vulkan backend for Modern, next to the OpenGL one (the same GLSL, compiled to SPIR-V) | S.3a (device, frames, menus) and S.3b (the world, both looks) done 2026-12-12 |
 | S.4 | DLSS, FSR and XeSS on Vulkan (they need what S.2 made: jitter, velocity, depth) | done 2026-12-12 (S.4a FSR 3.1, S.4b XeSS, S.4c DLSS) |
 | S.5 | Ray-traced shadows, then reflections, then global illumination | done 2026-12-12 (S.5a shadows, S.5b reflections, S.5c global illumination) |
+| Review | The Vulkan renderer looked over before it becomes the default: speed, failures, what S.3 - S.5 left | done 2026-12-12 |
+
+## The review of the Vulkan renderer
+
+Before Vulkan becomes the default it was gone through for what it does wrong or slowly.
+
+**Measuring.** The test runs' "drawing" time on Vulkan had left out the GPU's work: `WaitIdle` did not submit what was
+recorded, so it waited for nothing. `Device::Finish` now submits, waits and carries on recording. The S.5 numbers
+above are therefore the CPU's alone. Two tools came in for this:
+* `REBORN_VK_PROFILE=1`: GPU timestamps around each pass, the CPU's time in submit, acquire, present and waiting,
+  draws and descriptor sets per frame; written to the log at the end.
+* `--throughput`: a test run draws every frame without waiting for the GPU, as in play, and logs how fast frames
+  follow each other ("frame intervals"); "frame recording" is the CPU's share.
+
+**Faster recording.** The CPU took 19.5 ms to record a Modern frame by day (OpenGL: 5.3). Most of it went into
+writing a descriptor set per draw (about 6900 a frame). Now:
+* The uniform block is bound with a dynamic offset, so a changed block needs no new set.
+* A program keeps its set within a frame while its textures stay the same.
+* Each texture's material set (`uTexture`, set 2) is made once and kept until the texture goes.
+* Pipelines are looked up by a hashed key, the last one first.
+* The frame's uniform and vertex memory lies in video memory the CPU can write (resizable BAR) where the card has it.
+
+The result: 14 sets written a frame, recording 7.4 ms. On the GPU, Modern by day without ray tracing takes 2.3 ms. At
+night with ray tracing and TAA it takes 11.3 ms, of which global illumination is 4.2 (its lamps at the hit 1.7) and
+the lamps' shadow rays 1.1. Classic draws faster than on OpenGL (1.5 ms a frame against 1.8).
+
+**Failures.**
+* A failed `vkQueueSubmit` or a lost device (driver reset) used to hang on the frame's fence. Now it is logged, a
+  message (English and German) says so, and the game quits; nothing more is drawn or waited for.
+* The device is made with what the upscalers ask for and ray tracing. If that fails, the upscalers' wishes go first,
+  then ray tracing; before, ray tracing went first.
+* The descriptor pools now reserve texel buffers (the lamps' tile lists).
+
+**The men in rooms at night** (both renderers, Modern): the floor of a room has the room's ambient and its lamps, a
+man standing on it only the lamps and the night sky's dim ambient, so he was near black. A man inside a room's box
+(its building's footprint) and under its roof (the rain map), where the rooms' lamps light, now takes the room's
+ambient, as by day and as the original lights them; under a tree or an awning outside nothing changes. The yellow
+arrows beside the man in chapter 1's office are the game's markers.
+
+**Tested.** See the next section's checks. The Vulkan pictures are pixel-identical to before the faster recording in
+six setups (Classic and Modern, multisampled and TAA, ray tracing on and off).
 
 ## S.5 - ray tracing on Vulkan
 
@@ -86,7 +127,7 @@ pixel's tile (`RayLampsAt`, without their shadows), and lit windows and glows; w
   darker and grounded, contact shadows at the walls' feet; no noise with TAA or DLSS. At night the shops' steps and
   walls and the phone booths beside the lamps lit by the pavement's light.
 * Drawing per frame at the 95th percentile: 7.5 ms instead of 5.8 (day), 6.7 instead of 6.4 (night), 4.5 instead of
-  4.4 (crowded city).
+  4.4 (crowded city). (The CPU's time only, see the review above.)
 * Multisampled: as S.5b (3 pixels differ by one step); `--raytracing off`: pixel-identical to S.4; OpenGL
   pixel-identical; the regression run.
 

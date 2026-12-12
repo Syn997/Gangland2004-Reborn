@@ -49,7 +49,8 @@
     X(vkCmdBindVertexBuffers) X(vkCmdDraw) X(vkCmdSetViewport) X(vkCmdSetScissor) \
     X(vkCmdBindIndexBuffer) X(vkCmdDrawIndexed) X(vkCmdClearDepthStencilImage) \
     X(vkCreateBufferView) X(vkDestroyBufferView) X(vkCmdCopyImage) X(vkCmdClearAttachments) \
-    X(vkGetBufferDeviceAddress) X(vkCreateComputePipelines) X(vkCmdDispatch) X(vkCmdPushConstants)
+    X(vkGetBufferDeviceAddress) X(vkCreateComputePipelines) X(vkCmdDispatch) X(vkCmdPushConstants) \
+    X(vkCreateQueryPool) X(vkDestroyQueryPool) X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp2) X(vkGetQueryPoolResults)
 
 // milestone S.5: ray tracing (VK_KHR_acceleration_structure, VK_KHR_ray_query); loaded only where the device has them
 #define REBORN_VK_RAYTRACING(X) \

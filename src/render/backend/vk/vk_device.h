@@ -23,8 +23,10 @@
 #include "render/backend/vk/vk_api.h"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 struct SDL_Window;
@@ -56,6 +58,8 @@ public:
     bool Init(SDL_Window* window);
     void Shutdown();
     bool Ready() const { return mDevice != VK_NULL_HANDLE; }
+    /// The GPU stopped (VK_ERROR_DEVICE_LOST, or a submit failed): nothing more is drawn and the game quits.
+    bool Lost() const { return mLost; }
     std::string Describe() const { return mDescription; }
 
     // ---- frames
@@ -126,6 +130,9 @@ public:
     void ReadFrame(int width, int height, std::vector<uint8_t>& rgba);
     void Present(SDL_Window* window);
     void WaitIdle();
+    /// What the frame has recorded so far, done on the GPU; the frame goes on (draws next land on top). For the
+    /// test runs' frame times, which are to include the GPU's work as OpenGL's glFinish does.
+    void Finish();
     /// 0 off, 1 vsync, -1 adaptive (as SDL_GL_SetSwapInterval); false when the screen cannot do it.
     bool SetSwapInterval(int interval);
 
@@ -135,6 +142,12 @@ public:
     /// Uniform memory (aligned for a uniform buffer binding).
     void* AllocateUniforms(size_t bytes, VkBuffer& buffer, VkDeviceSize& offset);
     VkDescriptorSet AllocateDescriptorSet(VkDescriptorSetLayout layout);
+    /// The programs' set 1 when they trace no rays (nothing in it), and set 2: the material texture alone.
+    VkDescriptorSetLayout EmptySetLayout() const { return mEmptySetLayout; }
+    VkDescriptorSetLayout MaterialSetLayout() const { return mMaterialSetLayout; }
+    /// The material set reading this view with this sampler: made once, kept while its textures live (a texture
+    /// deleted or replaced: all are made anew, the old ones go when the frames that used them are done).
+    VkDescriptorSet MaterialSet(VkImageView view, VkSampler sampler);
 
     // ---- textures (ids as gpu::Texture; 0 = none, read as opaque black like OpenGL's texture 0)
     uint32_t CreateTexture(TextureFormat format, int width, int height, const void* pixels);
@@ -201,6 +214,7 @@ public:
     /// The frame slot being recorded (0 .. kSlots - 1): what a slot held is free again when it comes round.
     int SlotIndex() const { return mSlot; }
     static constexpr int kSlots = 2;
+    static constexpr uint32_t kMaxMarks = 2048;   // timestamps per frame (REBORN_VK_PROFILE)
 
 private:
     struct DeviceBuffer {
@@ -243,17 +257,53 @@ private:
         size_t descriptorPool = 0;
         std::vector<Image> deadImages;
         std::vector<DeviceBuffer> deadBuffers;
+        std::vector<VkDescriptorPool> deadPools;   // material sets retired
+        // REBORN_VK_PROFILE=1: the GPU's timestamps at the frame's passes, and what each began
+        VkQueryPool queries = VK_NULL_HANDLE;
+        std::vector<std::string> marks;
     };
+    /// REBORN_VK_PROFILE=1: a timestamp for the GPU's time from here to the next mark, summed under label.
+    void Mark(const char* label);
+    void ReadMarks(Slot& slot);
+    void ReportMarks();
+    void RetireMaterialSets(VkImageView view);
+    VkDescriptorSetLayout mEmptySetLayout = VK_NULL_HANDLE, mMaterialSetLayout = VK_NULL_HANDLE;
+    struct ViewSampler {
+        VkImageView view;
+        VkSampler sampler;
+        bool operator==(const ViewSampler& o) const { return view == o.view && sampler == o.sampler; }
+    };
+    struct ViewSamplerHash {
+        size_t operator()(const ViewSampler& k) const {
+            return std::hash<const void*>()((const void*)k.view) * 31u ^ std::hash<const void*>()((const void*)k.sampler);
+        }
+    };
+    std::unordered_map<ViewSampler, VkDescriptorSet, ViewSamplerHash> mMaterialSets;
+    std::unordered_map<VkImageView, int> mMaterialViews;   // the views the sets read
+    std::vector<VkDescriptorPool> mMaterialPools;
+    uint32_t mMaterialPoolUsed = 0;   // sets taken from the last pool
+    uint64_t mMaterialRetired = 0;    // (counted for the profile)
+    bool mProfile = false;
+    bool mLost = false;
+    SDL_Window* mWindow = nullptr;
+    std::unordered_map<std::string, double> mMarkTotals;   // ms
+    uint64_t mMarkedFrames = 0;
+    double mSubmitMs = 0, mWaitMs = 0, mPresentMs = 0, mSlotWaitMs = 0, mAcquireMs = 0;   // the CPU's time in vkQueueSubmit and waiting for SubmitAndWait (profile)
 
     bool CreateInstance(SDL_Window* window);
     bool PickPhysicalDevice();
-    /// false: without what the upscalers asked for / without ray tracing
-    bool CreateDevice(bool withUpscalers = true, bool withRayTracing = true);
+    /// The device with what the upscalers ask for and ray tracing; failing that, without the one, then the other.
+    bool CreateDevice();
+    /// One try; false: vkCreateDevice refused it.
+    bool TryCreateDevice(bool withUpscalers, bool withRayTracing);
+    bool LoadDeviceFunctions();
     bool CreateSwapchain(SDL_Window* window);
     void DestroySwapchain();
     void CreateTarget(int width, int height);
     void DestroyImage(Image& image);
-    bool CreateHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage, HostBuffer& out);
+    /// Mapped memory; inVideoMemory: the card's own where the CPU can write it (the BAR), for what the GPU reads
+    /// every frame (uniforms, vertices); else, or where there is none, the PC's.
+    bool CreateHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage, HostBuffer& out, bool inVideoMemory = false);
     void DestroyHostBuffer(HostBuffer& buffer);
     uint32_t MemoryType(uint32_t bits, VkMemoryPropertyFlags flags) const;
     Image MakeTexture(TextureFormat format, int width, int height, const void* pixels);
@@ -271,7 +321,12 @@ private:
     void BeginRendering(bool clear);
     void EndRendering();
     /// Ends the slot's command buffers and submits them (waiting for / signalling the given semaphores).
+    void SubmitAndWait();   // the slot's commands so far, run and waited for (ReadFrame, Finish)
     void Submit(VkSemaphore wait, VkSemaphore signal);
+    /// A call that should not fail did (result): logged; the device is lost: told once and the game quits.
+    bool Check(VkResult result, const char* what);
+    /// Waits for a slot's fence; false when the device is lost (nothing waited for).
+    bool WaitFence(VkFence fence, double& ms);
     /// The next slot: waits for its fence and frees what it held.
     void Advance();
     void ReleaseSlot(Slot& slot);

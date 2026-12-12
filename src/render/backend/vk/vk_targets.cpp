@@ -5,6 +5,7 @@
 #include "core/log.h"
 
 #include <algorithm>
+#include <cstdio>
 
 namespace reborn::vk {
 
@@ -267,6 +268,13 @@ void Device::BeginTargetPass(const TargetPass& pass) {
     info.colorAttachmentCount = formats.colorCount;
     info.pColorAttachments = colors;
     VkCommandBuffer cmd = Commands();
+    if (mProfile) {
+        char label[96];
+        std::snprintf(label, sizeof(label), "target %dx%d, %u colour%s%s%s, %dx", width, height, formats.colorCount,
+                      info.pDepthAttachment ? ", depth" : "", pass.depthLayer >= 0 ? " (cube face)" : "",
+                      pass.resolve[0] || pass.depthResolve ? ", resolved" : "", (int)formats.samples);
+        Mark(label);
+    }
     vkCmdBeginRendering(cmd, &info);
     ++mPassSerial;
     // not flipped: NDC y -1 lands in row 0, which a texture read finds at v = 0 - as OpenGL's render to texture
@@ -335,6 +343,7 @@ void Device::BlitToFrame(uint32_t color) {
     if (mInTargetPass) FinishTargetPass();
     else EndRendering();
     Image& source = it->second;
+    Mark("blit to the frame");
     VkCommandBuffer cmd = Commands();
     Transition(source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     Barrier(cmd, mTarget.image, VK_IMAGE_ASPECT_COLOR_BIT, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -375,6 +384,7 @@ VkCommandBuffer Device::BeginExternal() {
     if (mInTargetPass) FinishTargetPass();
     else EndRendering();
     ++mPassSerial;   // what was bound is not assumed afterwards
+    Mark("external (upscaler, ray scene, compute)");
     return Commands();
 }
 

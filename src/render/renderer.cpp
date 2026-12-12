@@ -427,6 +427,7 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
             program->Set("uPrevViewProj", prevViewProj);
             program->Set("uBump", 1.5f);
             program->Set("uRim", kNightRim * std::clamp(light.darkness, 0.f, 1.f));
+            program->Set("uMen", 1.f);
         }
     }
     DrawCharacters(characterProgram, crowdProgram, false);

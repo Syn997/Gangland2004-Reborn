@@ -3,6 +3,7 @@
 #include "render/backend/vk/vk_device.h"
 
 #include "core/log.h"
+#include "render/backend/vk/vk_draw.h"
 #include "render/backend/vk/vk_raytracing.h"
 #include "render/upscale/vk_requirements.h"
 
@@ -54,6 +55,8 @@ Device& GetDevice() {
 // ------------------------------------------------------------------------------------------ setup
 
 bool Device::Init(SDL_Window* window) {
+    mWindow = window;
+    mLost = false;
     // milestone S.4: through NVIDIA's Streamline when it is there (DLSS)
     if (!LoadGlobal(upscale::LoaderEntry(SDL_Vulkan_GetVkGetInstanceProcAddr()))) {
         LogWarn("Vulkan: no loader (%s)", SDL_GetError());
@@ -84,7 +87,32 @@ bool Device::Init(SDL_Window* window) {
         VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         vkCreateSemaphore(mDevice, &semaphore, nullptr, &slot.acquired);
     }
+    // REBORN_VK_PROFILE=1: what the GPU spends per pass, in the log when the game ends
+    if (const char* profile = std::getenv("REBORN_VK_PROFILE"); profile && *profile == '1') {
+        mProfile = true;
+        for (Slot& slot : mSlots) {
+            VkQueryPoolCreateInfo query{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+            query.queryType = VK_QUERY_TYPE_TIMESTAMP;
+            query.queryCount = kMaxMarks;
+            if (vkCreateQueryPool(mDevice, &query, nullptr, &slot.queries) != VK_SUCCESS) mProfile = false;
+        }
+        LogInfo("Vulkan: GPU profile %s", mProfile ? "on" : "not possible");
+    }
     PrepareSlot(mSlots[0]);
+
+    {   // the programs' set layouts besides their own: an empty set 1, the material texture as set 2
+        VkDescriptorSetLayoutCreateInfo empty{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        vkCreateDescriptorSetLayout(mDevice, &empty, nullptr, &mEmptySetLayout);
+        VkDescriptorSetLayoutBinding binding{};
+        binding.binding = 0;
+        binding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        binding.descriptorCount = 1;
+        binding.stageFlags = VK_SHADER_STAGE_ALL_GRAPHICS;
+        VkDescriptorSetLayoutCreateInfo material{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        material.bindingCount = 1;
+        material.pBindings = &binding;
+        vkCreateDescriptorSetLayout(mDevice, &material, nullptr, &mMaterialSetLayout);
+    }
 
     VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sampler.magFilter = sampler.minFilter = VK_FILTER_LINEAR;
@@ -217,7 +245,34 @@ bool HasExtension(const std::vector<VkExtensionProperties>& list, const char* na
 }
 }  // namespace
 
-bool Device::CreateDevice(bool withUpscalers, bool withRayTracing) {
+bool Device::CreateDevice() {
+    // what the upscalers ask for is given up before ray tracing, then each alone, then both
+    bool rayTracingThere = true;
+    const std::pair<bool, bool> tries[] = {{true, true}, {false, true}, {true, false}, {false, false}};
+    for (const auto& [upscalers, rayTracing] : tries) {
+        if (rayTracing && !rayTracingThere) continue;
+        if (TryCreateDevice(upscalers, rayTracing)) {
+            if (!upscalers) upscale::DeviceRequirementsRefused();
+            return LoadDeviceFunctions();
+        }
+        if (rayTracing && !mHasRayQuery) rayTracingThere = false;   // the card has none: no use asking again
+        LogWarn("Vulkan: the device could not be made%s%s", upscalers ? " with what the upscalers asked for" : "",
+                rayTracing ? (upscalers ? " and ray tracing" : " with ray tracing") : "");
+    }
+    LogWarn("Vulkan: vkCreateDevice failed");
+    return false;
+}
+
+bool Device::LoadDeviceFunctions() {
+    if (!LoadDevice(mDevice)) return false;
+    if (mHasRayQuery && !LoadRayTracing(mDevice)) {
+        LogWarn("Vulkan: ray tracing functions missing; no ray tracing");
+        mHasRayQuery = false;
+    }
+    return true;
+}
+
+bool Device::TryCreateDevice(bool withUpscalers, bool withRayTracing) {
     const float priority = 1.f;
     VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     queue.queueFamilyIndex = mQueueFamily;
@@ -314,22 +369,7 @@ bool Device::CreateDevice(bool withUpscalers, bool withRayTracing) {
     info.ppEnabledExtensionNames = extensions.data();
     if (vkCreateDevice(mPhysical, &info, nullptr, &mDevice) != VK_SUCCESS) {
         mDevice = VK_NULL_HANDLE;
-        if (mHasRayQuery) {
-            LogWarn("Vulkan: the device could not be made with ray tracing; trying without");
-            return CreateDevice(withUpscalers, false);
-        }
-        if (withUpscalers) {
-            LogWarn("Vulkan: the device could not be made with what the upscalers asked for; trying without");
-            upscale::DeviceRequirementsRefused();
-            return CreateDevice(false, false);
-        }
-        LogWarn("Vulkan: vkCreateDevice failed");
         return false;
-    }
-    if (!LoadDevice(mDevice)) return false;
-    if (mHasRayQuery && !LoadRayTracing(mDevice)) {
-        LogWarn("Vulkan: ray tracing functions missing; no ray tracing");
-        mHasRayQuery = false;
     }
     return true;
 }
@@ -435,6 +475,10 @@ void Device::DestroySwapchain() {
 void Device::Shutdown() {
     if (mDevice) {
         vkDeviceWaitIdle(mDevice);
+        if (mProfile) {
+            for (Slot& slot : mSlots) ReadMarks(slot);
+            ReportMarks();
+        }
         GetRayScene().Release();   // milestone S.5: its structures before the buffers under them
         for (Slot& slot : mSlots) {
             ReleaseSlot(slot);
@@ -444,11 +488,21 @@ void Device::Shutdown() {
             slot.uniformChunks.clear();
             for (VkDescriptorPool p : slot.descriptorPools) vkDestroyDescriptorPool(mDevice, p, nullptr);
             slot.descriptorPools.clear();
+            for (VkDescriptorPool p : slot.deadPools) vkDestroyDescriptorPool(mDevice, p, nullptr);
+            slot.deadPools.clear();
             if (slot.pool) vkDestroyCommandPool(mDevice, slot.pool, nullptr);
             if (slot.done) vkDestroyFence(mDevice, slot.done, nullptr);
             if (slot.acquired) vkDestroySemaphore(mDevice, slot.acquired, nullptr);
+            if (slot.queries) vkDestroyQueryPool(mDevice, slot.queries, nullptr);
             slot = Slot{};
         }
+        for (VkDescriptorPool p : mMaterialPools) vkDestroyDescriptorPool(mDevice, p, nullptr);
+        mMaterialPools.clear();
+        mMaterialSets.clear();
+        mMaterialViews.clear();
+        if (mEmptySetLayout) vkDestroyDescriptorSetLayout(mDevice, mEmptySetLayout, nullptr);
+        if (mMaterialSetLayout) vkDestroyDescriptorSetLayout(mDevice, mMaterialSetLayout, nullptr);
+        mEmptySetLayout = mMaterialSetLayout = VK_NULL_HANDLE;
         for (auto& entry : mTextures) DestroyImage(entry.second);
         mTextures.clear();
         mSamplingOf.clear();
@@ -486,7 +540,7 @@ uint32_t Device::MemoryType(uint32_t bits, VkMemoryPropertyFlags flags) const {
     return UINT32_MAX;
 }
 
-bool Device::CreateHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage, HostBuffer& out) {
+bool Device::CreateHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage, HostBuffer& out, bool inVideoMemory) {
     VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     info.size = size;
     info.usage = usage;
@@ -496,8 +550,19 @@ bool Device::CreateHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage, HostB
     vkGetBufferMemoryRequirements(mDevice, out.buffer, &req);
     VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     allocate.allocationSize = req.size;
-    allocate.memoryTypeIndex = MemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-    if (allocate.memoryTypeIndex == UINT32_MAX || vkAllocateMemory(mDevice, &allocate, nullptr, &out.memory) != VK_SUCCESS) {
+    constexpr VkMemoryPropertyFlags kMapped = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    bool made = false;
+    if (inVideoMemory) {   // (the BAR may be small or full: then the PC's)
+        allocate.memoryTypeIndex = MemoryType(req.memoryTypeBits, kMapped | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        made = allocate.memoryTypeIndex != UINT32_MAX &&
+               vkAllocateMemory(mDevice, &allocate, nullptr, &out.memory) == VK_SUCCESS;
+    }
+    if (!made) {
+        allocate.memoryTypeIndex = MemoryType(req.memoryTypeBits, kMapped);
+        made = allocate.memoryTypeIndex != UINT32_MAX &&
+               vkAllocateMemory(mDevice, &allocate, nullptr, &out.memory) == VK_SUCCESS;
+    }
+    if (!made) {
         vkDestroyBuffer(mDevice, out.buffer, nullptr);
         out = HostBuffer{};
         return false;
@@ -529,7 +594,7 @@ void* Device::AllocateFrom(std::vector<HostBuffer>& chunks, VkBufferUsageFlags u
         }
     }
     HostBuffer chunk;
-    if (!CreateHostBuffer(std::max<VkDeviceSize>(kChunkBytes, bytes), usage, chunk)) return nullptr;
+    if (!CreateHostBuffer(std::max<VkDeviceSize>(kChunkBytes, bytes), usage, chunk, true)) return nullptr;
     chunk.used = bytes;
     chunks.push_back(chunk);
     buffer = chunk.buffer;
@@ -550,11 +615,14 @@ VkDescriptorSet Device::AllocateDescriptorSet(VkDescriptorSetLayout layout) {
     Slot& slot = mSlots[mSlot];
     for (;;) {
         if (slot.descriptorPool == slot.descriptorPools.size()) {
+            // every kind the programs' sets hold (the lit programs: a dozen textures, the lights' texel buffers)
             const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kSetsPerPool},
-                                                  {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kSetsPerPool * 4}};
+                                                  {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, kSetsPerPool},
+                                                  {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kSetsPerPool * 12},
+                                                  {VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, kSetsPerPool * 2}};
             VkDescriptorPoolCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
             info.maxSets = kSetsPerPool;
-            info.poolSizeCount = 2;
+            info.poolSizeCount = 4;
             info.pPoolSizes = sizes;
             VkDescriptorPool pool = VK_NULL_HANDLE;
             if (vkCreateDescriptorPool(mDevice, &info, nullptr, &pool) != VK_SUCCESS) return VK_NULL_HANDLE;
@@ -568,6 +636,54 @@ VkDescriptorSet Device::AllocateDescriptorSet(VkDescriptorSetLayout layout) {
         if (vkAllocateDescriptorSets(mDevice, &allocate, &set) == VK_SUCCESS) return set;
         ++slot.descriptorPool;   // full: the next pool
     }
+}
+
+VkDescriptorSet Device::MaterialSet(VkImageView view, VkSampler sampler) {
+    const ViewSampler key{view, sampler};
+    if (auto it = mMaterialSets.find(key); it != mMaterialSets.end()) return it->second;
+    constexpr uint32_t kMaterialsPerPool = 1024;
+    if (mMaterialPools.empty() || mMaterialPoolUsed == kMaterialsPerPool) {
+        const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaterialsPerPool};
+        VkDescriptorPoolCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        info.maxSets = kMaterialsPerPool;
+        info.poolSizeCount = 1;
+        info.pPoolSizes = &size;
+        VkDescriptorPool pool = VK_NULL_HANDLE;
+        if (vkCreateDescriptorPool(mDevice, &info, nullptr, &pool) != VK_SUCCESS) return VK_NULL_HANDLE;
+        mMaterialPools.push_back(pool);
+        mMaterialPoolUsed = 0;
+    }
+    VkDescriptorSetAllocateInfo allocate{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    allocate.descriptorPool = mMaterialPools.back();
+    allocate.descriptorSetCount = 1;
+    allocate.pSetLayouts = &mMaterialSetLayout;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    if (vkAllocateDescriptorSets(mDevice, &allocate, &set) != VK_SUCCESS) return VK_NULL_HANDLE;
+    ++mMaterialPoolUsed;
+    const VkDescriptorImageInfo image{sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    write.dstSet = set;
+    write.dstBinding = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.pImageInfo = &image;
+    vkUpdateDescriptorSets(mDevice, 1, &write, 0, nullptr);
+    mMaterialSets.emplace(key, set);
+    ++mMaterialViews[view];
+    return set;
+}
+
+// A texture deleted or replaced whose view a material set reads: all of them are made anew from here on; their
+// pools go when this frame slot comes round again (with the image itself, when no frame in flight reads them).
+void Device::RetireMaterialSets(VkImageView view) {
+    if (!view || !mMaterialViews.count(view)) return;
+    Slot& slot = mSlots[mSlot];
+    slot.deadPools.insert(slot.deadPools.end(), mMaterialPools.begin(), mMaterialPools.end());
+    mMaterialPools.clear();
+    mMaterialPoolUsed = 0;
+    mMaterialSets.clear();
+    mMaterialViews.clear();
+    ++mMaterialRetired;
 }
 
 // ------------------------------------------------------------------------------------------ textures
@@ -876,6 +992,7 @@ void Device::UpdateTexture(uint32_t id, TextureFormat format, int width, int hei
     // a new image: the old one may still be read by a frame in flight (it goes when this slot comes round again)
     Image image = MakeTexture(format, width, height, pixels);
     if (!image.image) return;
+    RetireMaterialSets(it->second.view);
     mSlots[mSlot].deadImages.push_back(it->second);
     it->second = image;
 }
@@ -909,6 +1026,7 @@ void Device::DeleteTexture(uint32_t id) {
     auto it = mTextures.find(id);
     if (it == mTextures.end()) return;
     mSamplingOf.erase(id);
+    RetireMaterialSets(it->second.view);
     mSlots[mSlot].deadImages.push_back(it->second);
     mTextures.erase(it);
 }
@@ -986,6 +1104,55 @@ void Device::BeginCommands() {
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkBeginCommandBuffer(slot.commands, &begin);
     slot.recordingCommands = true;
+    if (mProfile) {
+        if (slot.marks.empty()) vkCmdResetQueryPool(slot.commands, slot.queries, 0, kMaxMarks);
+        Mark("(start)");
+    }
+}
+
+void Device::Mark(const char* label) {
+    Slot& slot = mSlots[mSlot];
+    if (!mProfile || !slot.recordingCommands || slot.marks.size() >= kMaxMarks) return;
+    vkCmdWriteTimestamp2(slot.commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, slot.queries, (uint32_t)slot.marks.size());
+    slot.marks.emplace_back(label);
+}
+
+void Device::ReadMarks(Slot& slot) {
+    if (slot.marks.size() < 2) {
+        slot.marks.clear();
+        return;
+    }
+    std::vector<uint64_t> stamps(slot.marks.size());
+    if (vkGetQueryPoolResults(mDevice, slot.queries, 0, (uint32_t)stamps.size(), stamps.size() * sizeof(uint64_t),
+                              stamps.data(), sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+        const double toMs = mProperties.limits.timestampPeriod / 1e6;
+        for (size_t i = 0; i + 1 < stamps.size(); ++i)
+            if (slot.marks[i] != "(end)")   // from a submit to the next commands: the CPU's time, not the GPU's
+                mMarkTotals[slot.marks[i]] += (double)(stamps[i + 1] - stamps[i]) * toMs;
+        ++mMarkedFrames;
+    }
+    slot.marks.clear();
+}
+
+void Device::ReportMarks() {
+    if (!mMarkedFrames) return;
+    std::vector<std::pair<std::string, double>> rows(mMarkTotals.begin(), mMarkTotals.end());
+    std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+    double sum = 0;
+    for (const auto& r : rows) sum += r.second;
+    LogInfo("Vulkan GPU profile: %.2f ms per frame over %llu frames", sum / (double)mMarkedFrames,
+            (unsigned long long)mMarkedFrames);
+    for (const auto& r : rows) LogInfo("  %8.3f ms  %s", r.second / (double)mMarkedFrames, r.first.c_str());
+    LogInfo("Vulkan CPU: %.3f ms per frame in vkQueueSubmit, %.3f ms waiting for the GPU (test runs' measuring), "
+            "%.3f ms acquiring, %.3f ms presenting, %.3f ms waiting for a frame slot",
+            mSubmitMs / (double)mMarkedFrames, mWaitMs / (double)mMarkedFrames, mAcquireMs / (double)mMarkedFrames,
+            mPresentMs / (double)mMarkedFrames, mSlotWaitMs / (double)mMarkedFrames);
+    const Draws::Counts& n = GetDraws().Counted();
+    const double frames = (double)mMarkedFrames;
+    LogInfo("Vulkan draws per frame: %.0f draws, %.0f descriptor sets written, %.0f KB of uniforms, %.1f pipeline look-ups",
+            n.draws / frames, n.sets / frames, n.blockBytes / frames / 1024.0, n.pipelineMisses / frames);
+    LogInfo("Vulkan material sets: %zu kept, made anew %llu times", mMaterialSets.size(),
+            (unsigned long long)mMaterialRetired);
 }
 
 void Device::BeginRendering(bool clear) {
@@ -1020,6 +1187,7 @@ void Device::BeginRendering(bool clear) {
         mDepthCleared = true;
     }
     VkCommandBuffer cmd = Commands();
+    if (mProfile) Mark(mScenePass ? (mSceneSamples > 1 ? "scene (multisampled)" : "scene") : "frame");
     vkCmdBeginRendering(cmd, &info);
     ++mPassSerial;
     mPassFormats = PassFormats{};
@@ -1052,6 +1220,7 @@ void Device::Submit(VkSemaphore wait, VkSemaphore signal) {
         slot.recordingUploads = false;
     }
     if (slot.recordingCommands) {
+        Mark("(end)");
         vkEndCommandBuffer(slot.commands);
         buffers[count++] = slot.commands;
         slot.recordingCommands = false;
@@ -1065,7 +1234,38 @@ void Device::Submit(VkSemaphore wait, VkSemaphore signal) {
     info.pCommandBuffers = buffers;
     info.signalSemaphoreCount = signal ? 1 : 0;
     info.pSignalSemaphores = &signal;
-    vkQueueSubmit(mQueue, 1, &info, slot.done);
+    if (mLost) return;
+    const Uint64 before = mProfile ? SDL_GetPerformanceCounter() : 0;
+    Check(vkQueueSubmit(mQueue, 1, &info, slot.done), "vkQueueSubmit");   // failed: the fence never comes, so lost
+    if (mProfile) mSubmitMs += 1000.0 * (double)(SDL_GetPerformanceCounter() - before) / (double)SDL_GetPerformanceFrequency();
+}
+
+bool Device::Check(VkResult result, const char* what) {
+    if (result == VK_SUCCESS) return true;
+    if (mLost) return false;
+    mLost = true;
+    LogError("Vulkan: %s failed (%d): the graphics card stopped; the game quits", what, (int)result);
+    if (mWindow && (SDL_GetWindowFlags(mWindow) & SDL_WINDOW_SHOWN) && !(SDL_GetWindowFlags(mWindow) & SDL_WINDOW_HIDDEN))
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Gangland Reborn",
+                                 "The graphics card stopped responding (Vulkan device lost).\n\n"
+                                 "The game has to quit. Updating the graphics driver, or starting with "
+                                 "--renderer opengl, may help.\n\n"
+                                 "Die Grafikkarte reagiert nicht mehr (Vulkan-Ger\xC3\xA4t verloren).\n\n"
+                                 "Das Spiel muss beendet werden. Ein neuer Grafiktreiber oder der Start mit "
+                                 "--renderer opengl kann helfen.",
+                                 mWindow);
+    SDL_Event quit{};
+    quit.type = SDL_QUIT;
+    SDL_PushEvent(&quit);
+    return false;
+}
+
+bool Device::WaitFence(VkFence fence, double& ms) {
+    if (mLost) return false;
+    const Uint64 from = mProfile ? SDL_GetPerformanceCounter() : 0;
+    const bool waited = Check(vkWaitForFences(mDevice, 1, &fence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
+    if (mProfile) ms += 1000.0 * (double)(SDL_GetPerformanceCounter() - from) / (double)SDL_GetPerformanceFrequency();
+    return waited;
 }
 
 void Device::ReleaseSlot(Slot& slot) {
@@ -1079,10 +1279,13 @@ void Device::ReleaseSlot(Slot& slot) {
     for (HostBuffer& b : slot.uniformChunks) b.used = 0;
     for (VkDescriptorPool p : slot.descriptorPools) vkResetDescriptorPool(mDevice, p, 0);
     slot.descriptorPool = 0;
+    for (VkDescriptorPool p : slot.deadPools) vkDestroyDescriptorPool(mDevice, p, nullptr);
+    slot.deadPools.clear();
 }
 
 void Device::PrepareSlot(Slot& slot) {
-    vkWaitForFences(mDevice, 1, &slot.done, VK_TRUE, UINT64_MAX);
+    if (!WaitFence(slot.done, mSlotWaitMs)) return;   // lost: the slot's things stay until Shutdown
+    if (mProfile) ReadMarks(slot);
     vkResetFences(mDevice, 1, &slot.done);
     ReleaseSlot(slot);
     vkResetCommandPool(mDevice, slot.pool, 0);
@@ -1094,7 +1297,7 @@ void Device::Advance() {
 }
 
 void Device::BeginFrame(int width, int height) {
-    if (!mDevice) return;
+    if (!mDevice || mLost) return;
     if (mRendering || mSlots[mSlot].recordingCommands) {   // the last frame was not shown (tests): just finish it
         EndRendering();
         Submit(VK_NULL_HANDLE, VK_NULL_HANDLE);
@@ -1121,7 +1324,7 @@ void Device::BeginFrame(int width, int height) {
 
 void Device::ReadFrame(int width, int height, std::vector<uint8_t>& rgba) {
     rgba.assign((size_t)std::max(0, width) * std::max(0, height) * 4, 0);
-    if (!mDevice || !mSlots[mSlot].recordingCommands || width <= 0 || height <= 0) return;
+    if (!mDevice || mLost || !mSlots[mSlot].recordingCommands || width <= 0 || height <= 0) return;
     const int rowPixels = width;
     width = std::min(width, mTargetWidth);
     height = std::min(height, mTargetHeight);
@@ -1140,11 +1343,7 @@ void Device::ReadFrame(int width, int height, std::vector<uint8_t>& rgba) {
     ImageBarrier(cmd, mTarget.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                  VK_PIPELINE_STAGE_2_COPY_BIT, 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT);
-    Submit(VK_NULL_HANDLE, VK_NULL_HANDLE);
-    Slot& slot = mSlots[mSlot];
-    vkWaitForFences(mDevice, 1, &slot.done, VK_TRUE, UINT64_MAX);
-    vkResetFences(mDevice, 1, &slot.done);
-    vkResetCommandPool(mDevice, slot.pool, 0);
+    SubmitAndWait();
     // rows from the top, as the image's are; the full width when the frame is narrower than asked
     for (int y = 0; y < height; ++y)
         std::memcpy(&rgba[(size_t)y * rowPixels * 4], readback.mapped + (size_t)y * width * 4, (size_t)width * 4);
@@ -1155,7 +1354,7 @@ void Device::ReadFrame(int width, int height, std::vector<uint8_t>& rgba) {
 }
 
 void Device::Present(SDL_Window* window) {
-    if (!mDevice || !mSlots[mSlot].recordingCommands) return;
+    if (!mDevice || mLost || !mSlots[mSlot].recordingCommands) return;
     EndRendering();
     int drawW = 0, drawH = 0;
     SDL_Vulkan_GetDrawableSize(window, &drawW, &drawH);
@@ -1167,14 +1366,18 @@ void Device::Present(SDL_Window* window) {
     Slot& slot = mSlots[mSlot];
     uint32_t index = 0;
     VkResult acquired = VK_ERROR_OUT_OF_DATE_KHR;
+    const Uint64 acquireFrom = mProfile ? SDL_GetPerformanceCounter() : 0;
     if (mSwapchain && mSwapchainExtent.width > 0)
         acquired = vkAcquireNextImageKHR(mDevice, mSwapchain, UINT64_MAX, slot.acquired, VK_NULL_HANDLE, &index);
+    if (mProfile) mAcquireMs += 1000.0 * (double)(SDL_GetPerformanceCounter() - acquireFrom) / (double)SDL_GetPerformanceFrequency();
+    if (acquired == VK_ERROR_DEVICE_LOST) Check(acquired, "vkAcquireNextImageKHR");
     if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) {   // not shown this time (minimised, resized)
         mSwapchainStale = true;
         Submit(VK_NULL_HANDLE, VK_NULL_HANDLE);
         Advance();
         return;
     }
+    Mark("present (copy to the window)");
     VkCommandBuffer cmd = Commands();
     const VkImage image = mSwapchainImages[index];
     ImageBarrier(cmd, mTarget.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -1197,13 +1400,37 @@ void Device::Present(SDL_Window* window) {
     present.swapchainCount = 1;
     present.pSwapchains = &mSwapchain;
     present.pImageIndices = &index;
+    const Uint64 presentFrom = mProfile ? SDL_GetPerformanceCounter() : 0;
     const VkResult shown = vkQueuePresentKHR(mQueue, &present);
+    if (mProfile) mPresentMs += 1000.0 * (double)(SDL_GetPerformanceCounter() - presentFrom) / (double)SDL_GetPerformanceFrequency();
+    if (shown == VK_ERROR_DEVICE_LOST) Check(shown, "vkQueuePresentKHR");
     if (shown != VK_SUCCESS) mSwapchainStale = true;   // out of date or suboptimal: made again next frame
     Advance();
 }
 
 void Device::WaitIdle() {
     if (mDevice) vkDeviceWaitIdle(mDevice);
+}
+
+void Device::SubmitAndWait() {
+    Submit(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    Slot& slot = mSlots[mSlot];
+    if (!WaitFence(slot.done, mWaitMs)) return;
+    vkResetFences(mDevice, 1, &slot.done);
+    vkResetCommandPool(mDevice, slot.pool, 0);
+}
+
+void Device::Finish() {
+    if (!mDevice || mLost) return;
+    if (!mSlots[mSlot].recordingCommands) {
+        vkDeviceWaitIdle(mDevice);
+        return;
+    }
+    const bool wasRendering = mRendering;
+    EndRendering();
+    SubmitAndWait();
+    BeginCommands();
+    if (wasRendering) BeginRendering(false);
 }
 
 bool Device::SetSwapInterval(int interval) {

@@ -33,7 +33,8 @@ struct SpirvUniform {
     int offset = -1;     // bytes into the uniform block (-1: not in it)
     int arraySize = 1;
     int glType = 0;      // GL_FLOAT_MAT4 etc. (the type the OpenGL reflection would give)
-    int binding = -1;    // textures: their binding in set 0
+    int binding = -1;    // textures: their binding in set 0 (the material: in set 2)
+    bool material = false;   // the material texture (uTexture) in a set of its own (CompileSpirv's materialSet)
 };
 
 struct SpirvProgram {
@@ -43,12 +44,16 @@ struct SpirvProgram {
     int uniformBlockBinding = 0;          // its binding in set 0
     std::string log;                      // compiler messages (warnings, or why it failed)
     bool usesRayScene = false;            // milestone S.5: reads set 1, the ray scene (vk_raytracing.h)
+    bool usesMaterial = false;            // reads its material texture from set 2, binding 0
 
     const SpirvUniform* Find(const char* name) const;
 };
 
 /// Compiles a program's two stages (GLSL as the OpenGL renderer uses it). False with the reason in out.log.
-bool CompileSpirv(const std::string& name, const char* vertexSource, const char* fragmentSource, SpirvProgram& out);
+/// materialSet: its sampler2D uTexture (the draw's material, which changes from draw to draw) goes into set 2 alone,
+/// so a draw binds a set made once per texture instead of writing its whole set 0 again.
+bool CompileSpirv(const std::string& name, const char* vertexSource, const char* fragmentSource, SpirvProgram& out,
+                  bool materialSet = false);
 
 /// Milestone S.5: a compute shader (GLSL 460, explicit bindings and push constants). False with the reason in log.
 bool CompileCompute(const std::string& name, const char* source, std::vector<uint32_t>& out, std::string& log);
