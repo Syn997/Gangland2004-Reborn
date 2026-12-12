@@ -9,7 +9,7 @@ pixel-identical).
 | S.1 | The code sorted for it: subfolders per topic, shaders as GLSL files, only `render/` talks to the graphics API (`render/gpu.h`, `render/ui_batch.h`), the renderer split into its passes (`render/passes/`) | done 2026-12-11 |
 | S.2 | Motion vectors and temporal anti-aliasing on OpenGL | done 2026-12-11 |
 | S.3 | A Vulkan backend for Modern, next to the OpenGL one (the same GLSL, compiled to SPIR-V) | S.3a (device, frames, menus) and S.3b (the world, both looks) done 2026-12-12 |
-| S.4 | DLSS, FSR and XeSS on Vulkan (they need what S.2 made: jitter, velocity, depth) | S.4a (FSR 3.1) and S.4b (XeSS) done 2026-12-12; S.4c DLSS next |
+| S.4 | DLSS, FSR and XeSS on Vulkan (they need what S.2 made: jitter, velocity, depth) | done 2026-12-12 (S.4a FSR 3.1, S.4b XeSS, S.4c DLSS) |
 | S.5 | Ray-traced shadows, then reflections, then global illumination | |
 
 ## S.4 - the GPU makers' upscalers on Vulkan
@@ -23,7 +23,7 @@ from the exe's folder; without it the choice is not offered, and if it fails Reb
 |---|---|---|---|
 | S.4a | AMD FSR 3.1 | `amd_fidelityfx_vk.dll`, built from the MIT source of the FidelityFX SDK 1.1.4 (`tools/build_fsr3.ps1`); shipped with the release | done 2026-12-12 |
 | S.4b | Intel XeSS | `libxess.dll` (Intel's, binary only; headers MIT): used when the player puts it next to the exe, never shipped | done 2026-12-12 |
-| S.4c | NVIDIA DLSS through Streamline | the `sl.*` DLLs and `nvngx_dlss.dll` (NVIDIA's, binary only; Streamline's headers MIT): the same | |
+| S.4c | NVIDIA DLSS through Streamline | the `sl.*` DLLs and `nvngx_dlss.dll` (NVIDIA's, binary only; Streamline's headers MIT): the same | done 2026-12-12 |
 
 Reborn is GPL-3.0: it ships only what is built from open source. XeSS and DLSS come as closed DLLs, so Reborn can use
 them when they are there but does not carry them.
@@ -47,8 +47,9 @@ storage bit) to `GENERAL`, which is what FidelityFX is told they are in and leav
 * The device switches on what FidelityFX's shaders assume when the card has it (16-bit types, subgroup size control,
   storage images without format).
 
-**Settings.** *Settings → Graphics → Smooth edges* now cycles Temporal, FSR 3 and XeSS (Vulkan, each when its DLL is
-there), Multisample; `SmoothEdges = fsr3 | xess` in settings.ini, `--aa fsr3 | xess` for a run. The render scale
+**Settings.** *Settings → Graphics → Smooth edges* now cycles Temporal, FSR 3, DLSS and XeSS (Vulkan, each when its DLLs
+are there and the card can), Multisample; `SmoothEdges = fsr3 | dlss | xess` in settings.ini, `--aa fsr3 | dlss | xess`
+for a run. The render scale
 (*Render scale*, no longer labelled FSR) works with them as with FSR 1.
 
 **Tested** (RTX 5080, Vulkan; the automated runs draw 30 frames before the shot with `--shot-every`, so the history
@@ -83,6 +84,27 @@ made again without, and XeSS is not offered.
   before and a settings.ini asking for XeSS gets Reborn's TAA.
 * The settings menu cycles Temporal, FSR 3, XeSS, Multisample. OpenGL pixel-identical apart from the render scale's
   label.
+
+**S.4c - DLSS.** `render/upscale/dlss_upscaler.cpp`, through NVIDIA's Streamline 2.14 (the way NVIDIA has DLSS used).
+When `sl.interposer.dll`, `sl.common.dll`, `sl.dlss.dll` and `nvngx_dlss.dll` are all next to the exe, the
+interposer's NVIDIA signature is checked, Streamline is started (DLSS only, manual hooking, no downloads, resources
+tagged per frame) and Vulkan's functions are taken from it: `vk_requirements.h` gives the device the loader entry,
+tells Streamline's DLSS check the device once it is made, and shuts Streamline down before the device goes. DLSS is
+offered when `slIsFeatureSupported` says the card has it.
+* Mode by the render scale: 100 % DLAA, 67 % Quality, 58 % Balanced, 50 % Performance, below that Ultra Performance.
+* Each frame: a frame token, the camera's constants (the view and projection without jitter, the previous frame's
+  view-projection for `clipToPrevClip`, jitter and motion scale as for FSR 3: pixels, `-1` per pixel of motion), the
+  options, then the four resources tagged (colour, depth and motion at the scene's size, output at the window's)
+  and `slEvaluateFeature` on the frame's command buffer.
+* The colour is the tone-mapped composite (`colorBuffersHDR = false`). DLSS does not sharpen: Reborn's RCAS follows.
+* With the DLLs present, Vulkan always goes through the interposer, whichever method is chosen.
+
+**Tested (S.4c)** (RTX 5080, Streamline 2.14.16):
+* Little Italy, 67 % at 1080p (1286 x 724 to 1920 x 1080, Quality): the sharpest of all (edge measure 10.9 with
+  RCAS, 7.2 without); each jitter sign flipped makes it softer (9.7, 9.5); gliding 9.2, the motion's sign flipped
+  8.8 with smears. The restaurant shootout at 67 % in 1440p: clean.
+* FSR 3, XeSS and TAA through the interposer: bit-identical to before. Without the DLLs DLSS is not offered.
+* OpenGL pixel-identical; the regression run as for S.4a.
 
 ## S.3b - Vulkan: the city (plan)
 

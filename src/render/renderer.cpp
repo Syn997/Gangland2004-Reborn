@@ -347,6 +347,8 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
 
     Mat4 projection = camera.Projection((float)width / (float)std::max(1, height));
     const Mat4 steadyViewProj = projection * camera.View();   // without the jitter (the velocity, the next frame)
+    const Mat4 steadyProjection = projection;
+    const Mat4 prevViewProjForPost = mMotionValid ? mPrevViewProj : steadyViewProj;
     if (mTemporalThisFrame) {
         // milestone S.2: this frame's sub-pixel offset, Halton 2 / 3 (8 positions spread evenly over the pixel), added
         // to clip x / y in proportion to w - the whole picture moves by it, depth is unchanged
@@ -367,6 +369,7 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
             projection.m[column * 4 + 1] += dy * projection.m[column * 4 + 3];
         }
         mPost->SetJitter(dx * (float)width * 0.5f, dy * (float)height * 0.5f);   // in pixels, rows as the NDC's y
+        mPost->SetCamera(camera.View(), steadyProjection, steadyViewProj, prevViewProjForPost);
     }
     const Mat4 viewProj = projection * camera.View();
     const Mat4 deviceViewProj = vulkan ? VulkanDepth(viewProj) : viewProj;   // what the shaders project with

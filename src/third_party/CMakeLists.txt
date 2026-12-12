@@ -128,3 +128,10 @@ add_library(reborn::ffx_api ALIAS reborn_ffx_api)
 add_library(reborn_xess INTERFACE)
 target_include_directories(reborn_xess SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/xess/include)
 add_library(reborn::xess ALIAS reborn_xess)
+
+# ------------------------------------------------------------------------------------ NVIDIA Streamline (headers)
+# milestone S.4: DLSS through Streamline; NVIDIA's sl.*.dll and nvngx_dlss.dll are not shipped, they are loaded at run
+# time when they are there
+add_library(reborn_streamline INTERFACE)
+target_include_directories(reborn_streamline SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/streamline/include)
+add_library(reborn::streamline ALIAS reborn_streamline)

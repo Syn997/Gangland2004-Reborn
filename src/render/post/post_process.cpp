@@ -373,6 +373,8 @@ bool PostProcess::UpscaleExternal(const Mat4& projection) {
     frame.frameMs = (ms > 0.f && ms < 200.f) ? ms : 16.7f;
     mLastFinish = now;
     frame.reset = !mHistoryValid;
+    frame.view = mView.m, frame.projection = mProjection.m;
+    frame.viewProj = mViewProj.m, frame.prevViewProj = mPrevViewProj.m;
     if (!mUpscaler->Dispatch(frame)) return false;
     mHistoryValid = true;
     if (mUpscaler->Sharpens()) {

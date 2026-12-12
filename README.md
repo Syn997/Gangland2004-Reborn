@@ -98,8 +98,8 @@ With your car selected, W A S D drive it yourself (if *Car driving* is set to ke
 ## Status
 
 Everything of the original is playable. The current work is **quality**: matching the original's colours and light
-frame by frame, then a modern renderer: temporal anti-aliasing, Vulkan (`--renderer vulkan`, both looks) and AMD FSR 3
-and Intel XeSS on Vulkan are in; next are DLSS and ray tracing.
+frame by frame, then a modern renderer: temporal anti-aliasing, Vulkan (`--renderer vulkan`, both looks) and AMD FSR 3,
+NVIDIA DLSS and Intel XeSS on Vulkan are in; next is ray tracing.
 
 | Done | |
 |---|---|
@@ -112,7 +112,7 @@ and Intel XeSS on Vulkan are in; next are DLSS and ray tracing.
 | Every chapter and challenge tested | ✔ |
 | Full HD / 4K, the Modern look, weather, HD textures | ✔ |
 | **Quality pass against the original** ([plan](docs/milestone_q_2026_reborn_plan.md)) | in progress |
-| **The next renderer**: temporal anti-aliasing ✔, Vulkan ✔, FSR 3 ✔, XeSS ✔, then DLSS, ray tracing ([plan](docs/milestone_s_renderer_plan.md)) | in progress |
+| **The next renderer**: temporal anti-aliasing ✔, Vulkan ✔, FSR 3 ✔, XeSS ✔, DLSS ✔, then ray tracing ([plan](docs/milestone_s_renderer_plan.md)) | in progress |
 | Setup program | planned |
 
 Every step is documented in the milestone plans in [`docs/`](docs/): what the original does, what Reborn does, and

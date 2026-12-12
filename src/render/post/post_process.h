@@ -99,6 +99,10 @@ public:
     int JitterPhases(int renderWidth, int outWidth) const;
     /// This frame's camera offset in pixels of the scene (as Renderer::Draw moved the projection).
     void SetJitter(float x, float y) { mJitterX = x, mJitterY = y; }
+    /// This frame's camera without the jitter, and the last frame's view x projection (DLSS wants them).
+    void SetCamera(const Mat4& view, const Mat4& projection, const Mat4& viewProj, const Mat4& prevViewProj) {
+        mView = view, mProjection = projection, mViewProj = viewProj, mPrevViewProj = prevViewProj;
+    }
 
 private:
     void Release();
@@ -134,6 +138,8 @@ private:
     GLuint mUpscaledColor = 0;            // its output at the window's size (a storage image)
     bool mUpscalerReady = false;
     float mJitterX = 0.f, mJitterY = 0.f;
+    Mat4 mView = Mat4::Identity(), mProjection = Mat4::Identity(), mViewProj = Mat4::Identity(),
+         mPrevViewProj = Mat4::Identity();
     std::chrono::steady_clock::time_point mLastFinish{};
     bool UpscaleExternal(const Mat4& projection);
     bool mUpscaleReady = false;

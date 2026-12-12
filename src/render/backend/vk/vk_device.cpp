@@ -53,7 +53,8 @@ Device& GetDevice() {
 // ------------------------------------------------------------------------------------------ setup
 
 bool Device::Init(SDL_Window* window) {
-    if (!LoadGlobal(SDL_Vulkan_GetVkGetInstanceProcAddr())) {
+    // milestone S.4: through NVIDIA's Streamline when it is there (DLSS)
+    if (!LoadGlobal(upscale::LoaderEntry(SDL_Vulkan_GetVkGetInstanceProcAddr()))) {
         LogWarn("Vulkan: no loader (%s)", SDL_GetError());
         return false;
     }
@@ -62,6 +63,7 @@ bool Device::Init(SDL_Window* window) {
         return false;
     }
     vkGetDeviceQueue(mDevice, mQueueFamily, 0, &mQueue);
+    upscale::DeviceMade(mInstance, mPhysical, mDevice);
 
     for (Slot& slot : mSlots) {
         VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -404,6 +406,7 @@ void Device::Shutdown() {
         if (mSampler) vkDestroySampler(mDevice, mSampler, nullptr);
         mSampler = VK_NULL_HANDLE;
         DestroySwapchain();
+        upscale::DeviceClosing();
         vkDestroyDevice(mDevice, nullptr);
         mDevice = VK_NULL_HANDLE;
     }

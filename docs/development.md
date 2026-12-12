@@ -40,7 +40,9 @@ powershell -ExecutionPolicy Bypass -File tools\build_fsr3.ps1 -Out <the exe's fo
 
 The release does this by itself. Intel XeSS and NVIDIA DLSS come only as closed DLLs of their makers: Reborn uses
 them when they are put next to the exe, and does not ship them. For XeSS that is `libxess.dll` from Intel's XeSS SDK
-(github.com/intel/xess, `bin/`).
+(github.com/intel/xess, `bin/`). For DLSS it is `sl.interposer.dll`, `sl.common.dll`, `sl.dlss.dll` and
+`nvngx_dlss.dll` from NVIDIA's Streamline release (github.com/NVIDIA-RTX/Streamline, `bin/x64/`); with them there,
+Vulkan goes through Streamline's interposer.
 
 ### Windows - MinGW / llvm-mingw
 
@@ -104,7 +106,7 @@ Reborn/
     │   ├── scene/          what the game hands over, camera, lighting
     │   ├── assets/         texture / model caches, HD texture pack
     │   ├── post/           occlusion, bloom, reflections, temporal anti-aliasing, FSR 1
-    │   └── upscale/        the GPU makers' upscalers on Vulkan (FSR 3, XeSS), loaded at run time
+    │   └── upscale/        the GPU makers' upscalers on Vulkan (FSR 3, DLSS, XeSS), loaded at run time
     ├── ui/                 2D drawing, fonts and widgets on a 1024x768 canvas; the original's HUD, minimap and dialogs
     ├── audio/              music streaming, sound effects, the rain sound
     ├── script/             Lua 5.0 host and the original's script API

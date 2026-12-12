@@ -19,6 +19,8 @@
 //      XeSS        libxess.dll             Intel's (binary only): used when the player put it there, not shipped;
 //                                          it needs extensions and features switched on as the device is made
 //                                          (render/upscale/vk_requirements.h)
+//      DLSS        sl.*.dll, nvngx_dlss.dll  NVIDIA's (binary only) through Streamline: the same; Vulkan is taken
+//                                          through Streamline's interposer when it is there
 //
 //  The pictures' rows are OpenGL's (row 0 at the bottom); an upscaler sees the world upside down, which changes
 //  nothing for it as long as the jitter and the motion are given in the same rows.
@@ -44,6 +46,11 @@ struct Frame {
     float frameMs = 16.7f;
     float sharpness = 0.5f;                         // 0 none .. 1 most
     bool reset = false;                             // nothing of the last frames is used
+    // the camera, OpenGL's matrices (column-major, clip space -1 .. 1), without the jitter (DLSS wants them)
+    const float* view = nullptr;
+    const float* projection = nullptr;
+    const float* viewProj = nullptr;
+    const float* prevViewProj = nullptr;            // the last frame's
 };
 
 class Upscaler {
@@ -70,5 +77,7 @@ std::unique_ptr<Upscaler> CreateFsr3();
 bool Fsr3Available();
 std::unique_ptr<Upscaler> CreateXess();
 bool XessAvailable();
+std::unique_ptr<Upscaler> CreateDlss();
+bool DlssAvailable();
 
 }  // namespace reborn::upscale
