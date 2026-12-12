@@ -58,8 +58,7 @@ in the same pose plays all 93 clips at once.
 
 ## V.0 Facts to settle first (half a day, no engine code)
 
-**Done 2026-12-12** - answers under "Findings" (measured with V.1's `--skeleton-test`, next commit, which prints them
-per type).
+**Done 2026-12-12** - answers under "Findings" (measured with V.1's `--skeleton-test`, which prints them per type).
 
 Write the answers into this file under "Findings".
 
@@ -77,6 +76,10 @@ Write the answers into this file under "Findings".
    replaced model either, or note what it needs.
 
 ## V.1 The decomposition (`src/formats/skin_decomposition.{h,cpp}`, no engine dependencies)
+
+**Done 2026-12-12**, with three changes to the plan below (why: "Findings", V.1): the rest pose is solved too, the
+sockets get bones of their own only where their triangle is rigid, and up to 64 bones. 70 of 74 types meet the
+acceptance; the 4 that do not (3 rigs) are 33 - 38 mm off in their worst frame, at RMS <= 2.4 mm.
 
 ```cpp
 struct SkinBone   { int parent = -1; float restPosition[3]; };               // joint, model space
@@ -251,3 +254,51 @@ them with 740 key frames (HERO_1 39 / 696, HERO_2 37 / 666, SONNY 37 / 711). The
    own meshes into the sun's shadow map (render/passes/shadows.cpp, renderer_vk.cpp: `mCharacterShadowProgram`,
    the crowd variant; the point lights the same) and ray tracing uses the morphed mesh. A replaced model therefore
    casts its shadow through the same path, nothing else is needed for Classic.
+
+### V.1 (2026-12-12)
+
+`--skeleton-test` over all 74 types (Release build): **all RMS <= 3.3 mm (median 1.4 mm), 70
+types with the worst vertex <= 30 mm**, 24 - 63 bones, 0.1 - 1.9 s a type, 35 s for all. HERO: 469 positions x 740
+key frames, 52 bones, RMS 0.83 mm, worst 22.9 mm, 1.4 s. Deterministic (two runs write identical cache files).
+
+What it took beyond the plan's steps:
+
+* **The rest pose is solved too.** Some positions of a model's rest pose are not where the animations' rig had
+  them: BAZOOKAUNIT's #170 sits 9 cm off, LOANSHARK (the bouncer's clips on its own mesh) up to 14 cm, GUNMAN's coat
+  tail 6 cm. With the model's rest pose these were 100 - 270 mm off in every frame of every clip, whatever the
+  bones. Each round now also solves each position's rest location from its bones (3 x 3 least squares over the
+  frames, pulled 1 % towards the model's), so `RecoveredSkin::rest` is the pose to skin. 0 - 177 positions a type
+  move by more than 1 cm (SUPERBOUNCER's whole mesh is a little off), the most 15 cm.
+* **Weights among the bones that fit, not the nearest.** Candidates by rest-pose distance let positions stick to
+  wrong bones (worst vertices of 100 - 200 mm); the 10 bones whose motion alone predicts the position best (ranked
+  on 200 frames) are tried, every subset of up to 4 solved exactly (non-negative, sum 1).
+* **Steps 1 - 3 on every 4th frame, then all of step 2 and 3 again on all frames.** Weights fitted to every 4th
+  frame were up to 105 mm off in the frames between (HERO) - the key frames are 2 - 5 frame numbers apart and the
+  poses change a lot between them.
+* **Bones added for the worst vertex too**, not only for the RMS (target RMS 4 mm and worst 25 mm on the solved
+  frames), up to **64 bones** (48 left GUNMAN, COP, NINJA, BOMBER, STREETGIRL at 34 - 38 mm). The best state of all
+  rounds and splits is kept (a round can make things worse: STOREMANAGER ended at 15 mm RMS without that).
+* The hierarchy (step 4) and everything else as planned.
+
+The ten worst types (worst vertex in its worst key frame; RMS over every position and key frame):
+
+| type | RMS mm | worst mm | bones | where | clip of the worst frame |
+|---|---|---|---|---|---|
+| HERO_2 (= MARIO_2) | 1.77 | 37.8 | 63 | left shoulder | shootmachinegun: the whole clip 6.6 mm RMS - its 3 key frames do not fit the other clips' weights (made with a different skin?) |
+| STOREMANAGER | 2.32 | 33.0 | 55 | belly / apron front | die (33.0), run (30.4: coat tail) |
+| HENCHMAN | 1.52 | 32.8 | 44 | left foot (toes) | run |
+| NINJA (= SUPERNINJA) | 2.08 | 26.9 | 63 | left foot | - |
+| CONSTRUCTION_WORKER | 2.43 | 24.9 | 29 | belly / coat front | - |
+| NPCBOSS | 1.99 | 24.9 | 49 | right lower leg | - |
+| HOODLUM | 1.16 | 24.8 | 27 | right foot | - |
+| STREETGIRL | 0.47 | 24.8 | 59 | left foot | - |
+| INFILTRATOR | 2.22 | 24.7 | 38 | coat front, left thigh | - |
+| SONNY | 0.98 | 24.7 | 26 | right forearm | - |
+
+(Ids that share a model - MARIO_2, SUPERNINJA, CONSTRUCTIONWORKER, ... - are listed once. Every other type: worst
+<= 24.4 mm.)
+
+The four failing types (3 rigs) are off by 33 - 38 mm only in single key frames of single clips (toes in a run, a
+coat in a fall, HERO_2's machine gun clip), RMS <= 2.4 mm. By the plan's rule they stay on their original model for
+V.4 unless the user accepts them; V.2's side-by-side test is where to judge whether 3 - 4 cm on a toe in one frame
+is visible at all.

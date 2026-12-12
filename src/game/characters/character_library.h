@@ -178,6 +178,8 @@ public:
     /// Loads on first use, e.g. "CIVILIAN_FEMALE", "HERO". Case-insensitive. Null if unknown/broken.
     CharacterType* Get(const std::string& id);
     std::vector<std::string> Ids() const;
+    /// The folder (with character.ini) and the display name of a type id. False if unknown.
+    bool Find(const std::string& id, std::string& name, std::string& directory) const;
     /// Frees all GPU data (call before the GL context goes away).
     void Clear();
     /// Rounder meshes (character_smooth.h; settings.ini [Graphics] SmoothCharacters). Types that are loaded

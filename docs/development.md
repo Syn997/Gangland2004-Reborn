@@ -142,6 +142,9 @@ Reborn/
 --locale-test              the game copy's language file: texts, file moves, a few examples in both languages
 --report-untranslated      list Reborn's own texts that have no translation yet
 --model-info <model.mmo>   layers and materials of a model
+--skeleton-test [TYPE]     recover the skeleton (bones, weights) of one or every character type from its vertex
+                           animation, print the errors and store it in cache/skins/ (milestone V.1); exit code 2
+                           when a type misses rms <= 5 mm / worst <= 30 mm
 --dump-shaders             write the built-in shaders to shaders/ (edited copies there replace them)
 --renderer vulkan|opengl   this run's renderer (else settings.ini's Renderer: Vulkan, OpenGL where the PC has no
                            Vulkan 1.3 or the renderer cannot start on it)

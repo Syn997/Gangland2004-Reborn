@@ -183,6 +183,14 @@ std::vector<std::string> CharacterLibrary::Ids() const {
     return ids;
 }
 
+bool CharacterLibrary::Find(const std::string& id, std::string& name, std::string& directory) const {
+    auto it = mIndex.find(ToUpper(id));
+    if (it == mIndex.end()) return false;
+    name = it->second.name;
+    directory = it->second.directory;
+    return true;
+}
+
 CharacterType* CharacterLibrary::Get(const std::string& idIn) {
     const std::string id = ToUpper(idIn);
     auto it = mTypes.find(id);
