@@ -17,6 +17,31 @@
 namespace reborn::vk {
 
 namespace {
+// REBORN_VK_VALIDATION: the validation layer's reports, each kind (message id) logged the first three times and counted
+struct ValidationReports {
+    std::unordered_map<int32_t, uint64_t> counts;
+    std::unordered_map<int32_t, std::string> names;
+    uint64_t total = 0;
+};
+ValidationReports& Reports() {
+    static ValidationReports reports;
+    return reports;
+}
+VKAPI_ATTR VkBool32 VKAPI_CALL OnValidation(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
+                                            VkDebugUtilsMessageTypeFlagsEXT, const VkDebugUtilsMessengerCallbackDataEXT* data,
+                                            void*) {
+    ValidationReports& r = Reports();
+    ++r.total;
+    const uint64_t seen = ++r.counts[data->messageIdNumber];
+    if (data->pMessageIdName) r.names[data->messageIdNumber] = data->pMessageIdName;
+    if (seen <= 3)
+        LogWarn("Vulkan validation (%s): %s", severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT ? "error" : "warning",
+                data->pMessage ? data->pMessage : "");
+    return VK_FALSE;
+}
+}  // namespace
+
+namespace {
 
 constexpr VkDeviceSize kChunkBytes = 1u << 20;   // vertex and uniform memory per chunk (more chunks when a frame needs them)
 constexpr uint32_t kSetsPerPool = 1024;
@@ -158,7 +183,13 @@ bool Device::CreateInstance(SDL_Window* window) {
         for (const VkLayerProperties& layer : available)
             if (std::strcmp(layer.layerName, "VK_LAYER_KHRONOS_validation") == 0) layers.push_back("VK_LAYER_KHRONOS_validation");
         LogInfo("Vulkan: validation %s", layers.empty() ? "requested but not installed" : "on");
+        if (!layers.empty()) extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);   // its reports into the log
     }
+    VkDebugUtilsMessengerCreateInfoEXT messenger{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
+    messenger.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+    messenger.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
+                            VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
+    messenger.pfnUserCallback = OnValidation;
     // milestone S.4: what an upscaler whose library is there needs of the instance (XeSS)
     uint32_t apiVersion = VK_API_VERSION_1_3;
     upscale::AddInstanceRequirements(extensions, apiVersion);
@@ -172,11 +203,15 @@ bool Device::CreateInstance(SDL_Window* window) {
     info.ppEnabledExtensionNames = extensions.data();
     info.enabledLayerCount = (uint32_t)layers.size();
     info.ppEnabledLayerNames = layers.data();
+    if (!layers.empty()) info.pNext = &messenger;   // what the instance's making itself reports
     if (vkCreateInstance(&info, nullptr, &mInstance) != VK_SUCCESS) {
         LogWarn("Vulkan: vkCreateInstance failed");
         return false;
     }
     if (!LoadInstance(mInstance)) return false;
+    if (!layers.empty())
+        if (auto create = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(InstanceProc(mInstance, "vkCreateDebugUtilsMessengerEXT")))
+            create(mInstance, &messenger, nullptr, &mMessenger);
     if (!SDL_Vulkan_CreateSurface(window, mInstance, &mSurface)) {
         LogWarn("Vulkan: no surface (%s)", SDL_GetError());
         return false;
@@ -295,6 +330,8 @@ bool Device::TryCreateDevice(bool withUpscalers, bool withRayTracing) {
     features.features.textureCompressionBC = available.features.textureCompressionBC;
     features.features.samplerAnisotropy = available.features.samplerAnisotropy;
     features.features.imageCubeArray = available.features.imageCubeArray;   // the lamps' shadows (Modern)
+    // a pass with a second colour target (the velocity) that a draw leaves unwritten blends the two differently
+    features.features.independentBlend = available.features.independentBlend;
     mHasCubeArrays = available.features.imageCubeArray == VK_TRUE;
     mHasBc = available.features.textureCompressionBC == VK_TRUE;
     // milestone S.4: what the upscalers' compute shaders use where the card has it (FSR 3 picks 16-bit and wave64
@@ -316,6 +353,7 @@ bool Device::TryCreateDevice(bool withUpscalers, bool withRayTracing) {
         features12.shaderSubgroupExtendedTypes = has12.shaderSubgroupExtendedTypes;
         features13.subgroupSizeControl = has13.subgroupSizeControl;
         features13.computeFullSubgroups = has13.computeFullSubgroups;
+        features13.privateData = has13.privateData;   // NVIDIA's Streamline keeps its own data on the device's objects
     }
     std::vector<const char*> extensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     // milestone S.5: ray queries from the fragment shaders (shadows), on cards that have them: acceleration
@@ -526,6 +564,17 @@ void Device::Shutdown() {
         mDevice = VK_NULL_HANDLE;
     }
     if (mSurface) vkDestroySurfaceKHR(mInstance, mSurface, nullptr);
+    if (mMessenger) {
+        if (auto destroy = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(InstanceProc(mInstance, "vkDestroyDebugUtilsMessengerEXT")))
+            destroy(mInstance, mMessenger, nullptr);
+        mMessenger = VK_NULL_HANDLE;
+        const ValidationReports& r = Reports();
+        LogInfo("Vulkan validation: %llu reports, %zu kinds", (unsigned long long)r.total, r.counts.size());
+        for (const auto& [id, n] : r.counts) {
+            auto name = r.names.find(id);
+            LogInfo("  %6llu x %s", (unsigned long long)n, name != r.names.end() ? name->second.c_str() : "(no name)");
+        }
+    }
     if (mInstance) vkDestroyInstance(mInstance, nullptr);
     mSurface = VK_NULL_HANDLE;
     mInstance = VK_NULL_HANDLE;
@@ -1047,7 +1096,9 @@ void Device::CreateTarget(int width, int height) {
     info.arrayLayers = 1;
     info.samples = VK_SAMPLE_COUNT_1_BIT;
     info.tiling = VK_IMAGE_TILING_OPTIMAL;
-    info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    // (transfer dst: BlitToFrame copies the scene onto it)
+    info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                 VK_IMAGE_USAGE_SAMPLED_BIT;
     vkCreateImage(mDevice, &info, nullptr, &mTarget.image);
     VkMemoryRequirements req;
     vkGetImageMemoryRequirements(mDevice, mTarget.image, &req);

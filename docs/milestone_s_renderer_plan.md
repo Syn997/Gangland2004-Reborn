@@ -33,6 +33,16 @@ pixel-identical).
   two more where they disagree.
 * The lost-device message now points to the Renderer setting.
 
+**Validation.** Khronos' validation layer (built from its source, `REBORN_VK_VALIDATION=1`, its reports now in the
+log) over eleven setups: the menus, Classic, Modern with TAA, MSAA, FSR 3 and DLSS, ray tracing off / on / full,
+night and rain, snow, a crowd, a car, a shoot-out. Fixed:
+* the frame's target was copied onto (`BlitToFrame`) without being made for it (transfer destination);
+* the passes with a velocity target that a draw leaves unwritten need `independentBlend`, now switched on;
+* `privateData` (Vulkan 1.3) switched on, which Streamline uses.
+Left: the vertex streams and the velocity output a shader does not use (warnings only, harmless), and reports from
+inside FidelityFX (a storage image's format) and Streamline (its copies' layouts), which are theirs. Pixel-identical
+to before in six setups.
+
 **Tested.**
 * The settings screen in English and German at 1600 x 900 and 2560 x 1440: the new row fits.
 * The fallback, forced in a test build: Vulkan starts, the renderer "fails", the game comes up on OpenGL and draws.

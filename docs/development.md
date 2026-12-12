@@ -169,6 +169,11 @@ Reborn/
 Set `REBORN_VK_PROFILE=1` to have the Vulkan renderer time each pass on the GPU (and the CPU's submit, acquire,
 present and waits, draws and descriptor sets per frame); the totals go into `reborn.log` when the game ends.
 
+Set `REBORN_VK_VALIDATION=1` to run Vulkan under Khronos' validation layer: installed with the Vulkan SDK, or
+built from source (Vulkan-ValidationLayers) and found through `VK_LAYER_PATH=<folder with
+VkLayer_khronos_validation.json>`. Its reports go into `reborn.log` (each kind the first three times) and a count per
+kind is written at the end.
+
 ## Scenarios
 
 Besides the campaign, the menu lists Reborn's own scenarios: views of the city by day and night, a day cycle, the

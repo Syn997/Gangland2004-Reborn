@@ -70,6 +70,8 @@ REBORN_VK_RAYTRACING(REBORN_VK_DECLARE)
 /// From the loader SDL opened (SDL_Vulkan_GetVkGetInstanceProcAddr). False: no Vulkan on this PC.
 bool LoadGlobal(void* getInstanceProcAddr);
 bool LoadInstance(VkInstance instance);
+/// An instance function outside the lists above (an extension's, e.g. VK_EXT_debug_utils); null when missing.
+PFN_vkVoidFunction InstanceProc(VkInstance instance, const char* name);
 bool LoadDevice(VkDevice device);
 /// Milestone S.5: the ray tracing functions (false: one is missing; they stay null).
 bool LoadRayTracing(VkDevice device);

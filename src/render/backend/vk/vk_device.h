@@ -336,6 +336,7 @@ private:
                        VkBuffer& buffer, VkDeviceSize& offset);
 
     VkInstance mInstance = VK_NULL_HANDLE;
+    VkDebugUtilsMessengerEXT mMessenger = VK_NULL_HANDLE;   // REBORN_VK_VALIDATION: the layer's reports into the log
     VkSurfaceKHR mSurface = VK_NULL_HANDLE;
     VkPhysicalDevice mPhysical = VK_NULL_HANDLE;
     VkPhysicalDeviceProperties mProperties{};

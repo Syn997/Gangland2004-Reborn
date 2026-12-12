@@ -45,6 +45,10 @@ bool LoadInstance(VkInstance instance) {
     return ok;
 }
 
+PFN_vkVoidFunction InstanceProc(VkInstance instance, const char* name) {
+    return gGetInstanceProcAddr ? gGetInstanceProcAddr(instance, name) : nullptr;
+}
+
 bool LoadDevice(VkDevice device) {
     bool ok = true;
 #define REBORN_VK_LOAD(name)                                                                     \
