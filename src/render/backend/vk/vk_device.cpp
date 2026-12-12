@@ -207,6 +207,12 @@ bool Device::CreateDevice() {
     features13.synchronization2 = VK_TRUE;
     VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     features.pNext = &features13;
+    // the world's textures: block-compressed (DXT) and read with anisotropic filtering, as on OpenGL
+    VkPhysicalDeviceFeatures2 available{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+    vkGetPhysicalDeviceFeatures2(mPhysical, &available);
+    features.features.textureCompressionBC = available.features.textureCompressionBC;
+    features.features.samplerAnisotropy = available.features.samplerAnisotropy;
+    mHasBc = available.features.textureCompressionBC == VK_TRUE;
     const char* extensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     info.pNext = &features;
@@ -337,6 +343,11 @@ void Device::Shutdown() {
         }
         for (auto& entry : mTextures) DestroyImage(entry.second);
         mTextures.clear();
+        mSamplingOf.clear();
+        for (auto& entry : mBuffers) DestroyBuffer(entry.second);
+        mBuffers.clear();
+        for (auto& entry : mSamplers) vkDestroySampler(mDevice, entry.second, nullptr);
+        mSamplers.clear();
         DestroyImage(mBlack);
         DestroyImage(mTarget);
         if (mSampler) vkDestroySampler(mDevice, mSampler, nullptr);
@@ -464,16 +475,40 @@ VkCommandBuffer Device::UploadCommands() {
     return slot.uploads;
 }
 
+namespace {
+
+VkFormat ToVkFormat(TextureFormat format) {
+    switch (format) {
+    case TextureFormat::R8: return VK_FORMAT_R8_UNORM;
+    case TextureFormat::Bc1: return VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+    case TextureFormat::Bc2: return VK_FORMAT_BC2_UNORM_BLOCK;
+    case TextureFormat::Bc3: return VK_FORMAT_BC3_UNORM_BLOCK;
+    default: return VK_FORMAT_R8G8B8A8_UNORM;
+    }
+}
+
+}  // namespace
+
 Device::Image Device::MakeTexture(TextureFormat format, int width, int height, const void* pixels) {
+    TextureLevel level;
+    level.width = std::max(1, width);
+    level.height = std::max(1, height);
+    level.data = pixels;
+    level.bytes = (size_t)level.width * level.height * (format == TextureFormat::R8 ? 1 : 4);
+    return MakeImage(format, {level});
+}
+
+Device::Image Device::MakeImage(TextureFormat format, const std::vector<TextureLevel>& levels) {
     Image out;
-    out.width = std::max(1, width);
-    out.height = std::max(1, height);
-    const VkFormat vkFormat = format == TextureFormat::R8 ? VK_FORMAT_R8_UNORM : VK_FORMAT_R8G8B8A8_UNORM;
+    if (levels.empty()) return out;
+    out.width = std::max(1, levels[0].width);
+    out.height = std::max(1, levels[0].height);
+    const VkFormat vkFormat = ToVkFormat(format);
     VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     info.imageType = VK_IMAGE_TYPE_2D;
     info.format = vkFormat;
     info.extent = {(uint32_t)out.width, (uint32_t)out.height, 1};
-    info.mipLevels = 1;
+    info.mipLevels = (uint32_t)levels.size();
     info.arrayLayers = 1;
     info.samples = VK_SAMPLE_COUNT_1_BIT;
     info.tiling = VK_IMAGE_TILING_OPTIMAL;
@@ -494,31 +529,158 @@ Device::Image Device::MakeTexture(TextureFormat format, int width, int height, c
     view.image = out.image;
     view.viewType = VK_IMAGE_VIEW_TYPE_2D;
     view.format = vkFormat;
-    view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, (uint32_t)levels.size(), 0, 1};
     vkCreateImageView(mDevice, &view, nullptr, &out.view);
 
+    const VkImageSubresourceRange all{VK_IMAGE_ASPECT_COLOR_BIT, 0, (uint32_t)levels.size(), 0, 1};
+    auto barrier = [&](VkCommandBuffer cmd, VkImageLayout from, VkImageLayout to, VkPipelineStageFlags2 srcStage,
+                       VkAccessFlags2 srcAccess, VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess) {
+        VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+        b.srcStageMask = srcStage;
+        b.srcAccessMask = srcAccess;
+        b.dstStageMask = dstStage;
+        b.dstAccessMask = dstAccess;
+        b.oldLayout = from;
+        b.newLayout = to;
+        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b.image = out.image;
+        b.subresourceRange = all;
+        VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        dependency.imageMemoryBarrierCount = 1;
+        dependency.pImageMemoryBarriers = &b;
+        vkCmdPipelineBarrier2(cmd, &dependency);
+    };
+
     VkCommandBuffer cmd = UploadCommands();
-    if (pixels) {
-        const size_t bytes = (size_t)out.width * out.height * (format == TextureFormat::R8 ? 1 : 4);
+    size_t total = 0;
+    bool hasData = true;
+    for (const TextureLevel& level : levels) {
+        total += (level.bytes + 15) / 16 * 16;
+        hasData &= level.data != nullptr;
+    }
+    HostBuffer staging;
+    if (hasData && total > 0 && CreateHostBuffer(total, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, staging)) {
+        mSlots[mSlot].staging.push_back(staging);
+        std::vector<VkBufferImageCopy> regions;
+        size_t at = 0;
+        for (size_t i = 0; i < levels.size(); ++i) {
+            std::memcpy(staging.mapped + at, levels[i].data, levels[i].bytes);
+            VkBufferImageCopy region{};
+            region.bufferOffset = at;
+            region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, (uint32_t)i, 0, 1};
+            region.imageExtent = {(uint32_t)std::max(1, levels[i].width), (uint32_t)std::max(1, levels[i].height), 1};
+            regions.push_back(region);
+            at += (levels[i].bytes + 15) / 16 * 16;
+        }
+        barrier(cmd, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0,
+                VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        vkCmdCopyBufferToImage(cmd, staging.buffer, out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, (uint32_t)regions.size(),
+                               regions.data());
+        barrier(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT,
+                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        return out;
+    }
+    barrier(cmd, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0,
+            VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    return out;
+}
+
+uint32_t Device::CreateTextureLevels(TextureFormat format, const std::vector<TextureLevel>& levels, const Sampling& sampling) {
+    if (!mDevice) return 0;
+    Image image = MakeImage(format, levels);
+    if (!image.image) return 0;
+    const uint32_t id = mNextTexture++;
+    mTextures[id] = image;
+    mSamplingOf[id] = sampling;
+    return id;
+}
+
+void Device::SetSampling(uint32_t id, const Sampling& sampling) {
+    if (mTextures.count(id)) mSamplingOf[id] = sampling;   // read so from the next draw on
+}
+
+VkSampler Device::TextureSampler(uint32_t id) {
+    auto it = mSamplingOf.find(id);
+    if (it == mSamplingOf.end()) return mSampler;   // the 2D layer's pictures: linear, clamped
+    const Sampling& s = it->second;
+    for (const auto& entry : mSamplers)
+        if (entry.first == s) return entry.second;
+    VkSamplerCreateInfo info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    info.magFilter = info.minFilter = s.nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+    info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    info.addressModeU = info.addressModeV = info.addressModeW =
+        s.repeat ? VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    info.minLod = 0.f;
+    info.maxLod = (float)std::max(0, s.maxLevel);
+    info.anisotropyEnable = s.anisotropy > 1.f && s.maxLevel > 0 ? VK_TRUE : VK_FALSE;
+    info.maxAnisotropy = std::min(s.anisotropy, mProperties.limits.maxSamplerAnisotropy);
+    VkSampler sampler = VK_NULL_HANDLE;
+    if (vkCreateSampler(mDevice, &info, nullptr, &sampler) != VK_SUCCESS) return mSampler;
+    mSamplers.emplace_back(s, sampler);
+    return sampler;
+}
+
+// ------------------------------------------------------------------------------------------ buffers
+
+uint32_t Device::CreateBuffer(VkBufferUsageFlags usage, const void* data, size_t bytes) {
+    if (!mDevice || bytes == 0) return 0;
+    DeviceBuffer out;
+    VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    info.size = bytes;
+    info.usage = usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (vkCreateBuffer(mDevice, &info, nullptr, &out.buffer) != VK_SUCCESS) return 0;
+    VkMemoryRequirements req;
+    vkGetBufferMemoryRequirements(mDevice, out.buffer, &req);
+    VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocate.allocationSize = req.size;
+    allocate.memoryTypeIndex = MemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (allocate.memoryTypeIndex == UINT32_MAX || vkAllocateMemory(mDevice, &allocate, nullptr, &out.memory) != VK_SUCCESS) {
+        DestroyBuffer(out);
+        return 0;
+    }
+    vkBindBufferMemory(mDevice, out.buffer, out.memory, 0);
+    if (data) {
         HostBuffer staging;
         if (CreateHostBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, staging)) {
-            std::memcpy(staging.mapped, pixels, bytes);
+            std::memcpy(staging.mapped, data, bytes);
             mSlots[mSlot].staging.push_back(staging);
-            ImageBarrier(cmd, out.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                         VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-            VkBufferImageCopy region{};
-            region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-            region.imageExtent = {(uint32_t)out.width, (uint32_t)out.height, 1};
-            vkCmdCopyBufferToImage(cmd, staging.buffer, out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-            ImageBarrier(cmd, out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                         VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                         VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-            return out;
+            VkBufferCopy region{0, 0, bytes};
+            VkCommandBuffer cmd = UploadCommands();
+            vkCmdCopyBuffer(cmd, staging.buffer, out.buffer, 1, &region);
+            VkMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+            barrier.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+            barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+            barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT;
+            barrier.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT;
+            VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+            dependency.memoryBarrierCount = 1;
+            dependency.pMemoryBarriers = &barrier;
+            vkCmdPipelineBarrier2(cmd, &dependency);
         }
     }
-    ImageBarrier(cmd, out.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                 VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-    return out;
+    const uint32_t id = mNextBuffer++;
+    mBuffers[id] = out;
+    return id;
+}
+
+void Device::DeleteBuffer(uint32_t id) {
+    auto it = mBuffers.find(id);
+    if (it == mBuffers.end()) return;
+    mSlots[mSlot].deadBuffers.push_back(it->second);
+    mBuffers.erase(it);
+}
+
+VkBuffer Device::BufferHandle(uint32_t id) const {
+    auto it = mBuffers.find(id);
+    return it == mBuffers.end() ? VK_NULL_HANDLE : it->second.buffer;
+}
+
+void Device::DestroyBuffer(DeviceBuffer& buffer) {
+    if (buffer.buffer) vkDestroyBuffer(mDevice, buffer.buffer, nullptr);
+    if (buffer.memory) vkFreeMemory(mDevice, buffer.memory, nullptr);
+    buffer = DeviceBuffer{};
 }
 
 uint32_t Device::CreateTexture(TextureFormat format, int width, int height, const void* pixels) {
@@ -543,6 +705,7 @@ void Device::UpdateTexture(uint32_t id, TextureFormat format, int width, int hei
 void Device::DeleteTexture(uint32_t id) {
     auto it = mTextures.find(id);
     if (it == mTextures.end()) return;
+    mSamplingOf.erase(id);
     mSlots[mSlot].deadImages.push_back(it->second);
     mTextures.erase(it);
 }
@@ -647,6 +810,8 @@ void Device::Submit(VkSemaphore wait, VkSemaphore signal) {
 void Device::ReleaseSlot(Slot& slot) {
     for (Image& image : slot.deadImages) DestroyImage(image);
     slot.deadImages.clear();
+    for (DeviceBuffer& buffer : slot.deadBuffers) DestroyBuffer(buffer);
+    slot.deadBuffers.clear();
     for (HostBuffer& b : slot.staging) DestroyHostBuffer(b);
     slot.staging.clear();
     for (HostBuffer& b : slot.vertexChunks) b.used = 0;

@@ -31,7 +31,25 @@ struct SDL_Window;
 
 namespace reborn::vk {
 
-enum class TextureFormat { Rgba8, R8 };
+enum class TextureFormat { Rgba8, R8, Bc1, Bc2, Bc3 };   // Bc1..3 = DXT1 (with 1-bit alpha), DXT3, DXT5
+
+/// One mip level's data as stored (block-compressed formats: their blocks).
+struct TextureLevel {
+    int width = 0, height = 0;
+    const void* data = nullptr;
+    size_t bytes = 0;
+};
+
+/// How a texture is read: what glTexParameter sets on OpenGL.
+struct Sampling {
+    bool repeat = false;      // GL_REPEAT, else clamped to the edge
+    bool nearest = false;     // GL_NEAREST
+    int maxLevel = 0;         // the last mip level read (GL_TEXTURE_MAX_LEVEL; 0: none, GL_LINEAR)
+    float anisotropy = 1.f;   // GL_TEXTURE_MAX_ANISOTROPY
+    bool operator==(const Sampling& o) const {
+        return repeat == o.repeat && nearest == o.nearest && maxLevel == o.maxLevel && anisotropy == o.anisotropy;
+    }
+};
 
 class Device {
 public:
@@ -66,10 +84,26 @@ public:
     void DeleteTexture(uint32_t id);
     VkImageView TextureView(uint32_t id) const;
     VkSampler LinearClampSampler() const { return mSampler; }
+    /// A texture with its mip levels (the world's: DDS, the HD pack, Reborn's own levels), read as `sampling`.
+    uint32_t CreateTextureLevels(TextureFormat format, const std::vector<TextureLevel>& levels, const Sampling& sampling);
+    void SetSampling(uint32_t id, const Sampling& sampling);
+    /// The sampler the texture is read with (cached per Sampling).
+    VkSampler TextureSampler(uint32_t id);
+
+    // ---- buffers that stay (models' vertices and indices): uploaded once, deleted after the frames using them
+    uint32_t CreateBuffer(VkBufferUsageFlags usage, const void* data, size_t bytes);
+    void DeleteBuffer(uint32_t id);
+    VkBuffer BufferHandle(uint32_t id) const;
 
     VkDevice Handle() const { return mDevice; }
+    /// The card reads DXT (BC1-3) itself (else the cache decodes them, as on OpenGL without S3TC).
+    bool HasBc() const { return mHasBc; }
 
 private:
+    struct DeviceBuffer {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+    };
     struct Image {
         VkImage image = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -92,6 +126,7 @@ private:
         std::vector<VkDescriptorPool> descriptorPools;
         size_t descriptorPool = 0;
         std::vector<Image> deadImages;
+        std::vector<DeviceBuffer> deadBuffers;
     };
 
     bool CreateInstance(SDL_Window* window);
@@ -105,6 +140,8 @@ private:
     void DestroyHostBuffer(HostBuffer& buffer);
     uint32_t MemoryType(uint32_t bits, VkMemoryPropertyFlags flags) const;
     Image MakeTexture(TextureFormat format, int width, int height, const void* pixels);
+    Image MakeImage(TextureFormat format, const std::vector<TextureLevel>& levels);
+    void DestroyBuffer(DeviceBuffer& buffer);
     VkCommandBuffer UploadCommands();
     void BeginCommands();
     void BeginRendering(bool clear);
@@ -128,6 +165,7 @@ private:
     VkQueue mQueue = VK_NULL_HANDLE;
     uint32_t mQueueFamily = 0;
     std::string mDescription;
+    bool mHasBc = false;
 
     VkSwapchainKHR mSwapchain = VK_NULL_HANDLE;
     VkFormat mSwapchainFormat = VK_FORMAT_UNDEFINED;
@@ -148,6 +186,10 @@ private:
 
     VkSampler mSampler = VK_NULL_HANDLE;
     std::unordered_map<uint32_t, Image> mTextures;
+    std::unordered_map<uint32_t, Sampling> mSamplingOf;   // textures from CreateTextureLevels
+    std::vector<std::pair<Sampling, VkSampler>> mSamplers;
+    std::unordered_map<uint32_t, DeviceBuffer> mBuffers;
+    uint32_t mNextBuffer = 1;
     uint32_t mNextTexture = 1;
     Image mBlack;
 };

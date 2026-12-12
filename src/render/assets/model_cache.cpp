@@ -5,6 +5,8 @@
 #include "core/log.h"
 #include "core/vfs.h"
 #include "formats/mmo_model.h"
+#include "render/backend/vk/vk_device.h"
+#include "render/gpu.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -15,6 +17,11 @@ ModelCache::~ModelCache() {
     for (auto& entry : mModels) {
         GpuModel* m = entry.second.get();
         if (!m) continue;
+        if (gpu::ActiveApi() == gpu::Api::Vulkan) {   // milestone S.3b: vbo / ibo name the device's buffers
+            vk::GetDevice().DeleteBuffer(m->vbo);
+            vk::GetDevice().DeleteBuffer(m->ibo);
+            continue;
+        }
         glDeleteBuffers(1, &m->vbo);
         glDeleteBuffers(1, &m->ibo);
         glDeleteVertexArrays(1, &m->vao);
@@ -116,6 +123,13 @@ std::unique_ptr<GpuModel> ModelCache::Load(const std::string& vfsPath) {
         model->layers.push_back(std::move(gpuLayer));
     }
 
+    if (gpu::ActiveApi() == gpu::Api::Vulkan) {   // the vertex layout goes with the pipeline (MmoVertex: 0, 1, 2)
+        model->vbo = vk::GetDevice().CreateBuffer(VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, vertices.data(),
+                                                  vertices.size() * sizeof(MmoVertex));
+        model->ibo = vk::GetDevice().CreateBuffer(VK_BUFFER_USAGE_INDEX_BUFFER_BIT, indices.data(),
+                                                  indices.size() * sizeof(uint32_t));
+        return model;
+    }
     glGenVertexArrays(1, &model->vao);
     glBindVertexArray(model->vao);
     glGenBuffers(1, &model->vbo);
