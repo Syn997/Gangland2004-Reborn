@@ -58,6 +58,9 @@ in the same pose plays all 93 clips at once.
 
 ## V.0 Facts to settle first (half a day, no engine code)
 
+**Done 2026-12-12** - answers under "Findings" (measured with V.1's `--skeleton-test`, next commit, which prints them
+per type).
+
 Write the answers into this file under "Findings".
 
 1. **The rest pose**: is the `.mmo`'s pose a T / A pose or a frame of an animation? Check HERO, GUNMAN, LAWYER,
@@ -217,4 +220,34 @@ Reborn/mods/<Mod>/characters/<TYPE>/
 
 ## Findings
 
-(V.0's answers and V.1's error table go here.)
+### V.0 (2026-12-12)
+
+Measured over the clips each type's character.ini plays (`--skeleton-test`, the log has a block per type). The
+plan's "93 clips, 1784 key frames" for HERO counted every `.vta` in the folder; the character.ini plays 39 of
+them with 740 key frames (HERO_1 39 / 696, HERO_2 37 / 666, SONNY 37 / 711). The decomposition uses the played ones.
+
+1. **The rest pose is a T or A pose, never a frame of an animation.** The nearest key frame of any clip is 200 -
+   500 mm RMS away for every type. The hand sockets in the rest pose: 35 types at 72 - 82 % of the height and
+   47 - 61 % of it out from the middle (a T pose, arms level: HERO, SONNY, ROMANO, ANGELO, the bosses, COP,
+   STREETCOP, BOUNCER ...), the others at 50 - 69 % and 31 - 45 % out (an A pose: GUNMAN, HENCHMAN, LAWYER,
+   CIVILIAN_FEMALE, CIVILIAN_MALE, FBI_AGENT ...). Several stand with the legs spread wide (feet up to 0.5 m out,
+   0.1 m up: HENCHMAN, HOODLUM, NINJA, BAZOOKAUNIT, NPCBOSS). Good for modelling (V.5): the pose tools expect.
+2. **Clips that do not fit: none.** Every clip any character.ini names has the clone map's position count (the
+   loader's "does not match" never fires for the 74 types; `--skeleton-test` lists them as "clip does not match").
+3. **Shared rigs: hardly.** 13 groups of ids play the same clip files, but 12 of them are the same model under two
+   or three ids (HERO / MARIO, COP / CHIEFOFPOLICE, STREETCOP / FAKECOP / TEST_GUY, BOUNCER / LOANSHARK,
+   DANCER / PROSTITUTE ...). Only NINJA and SUPERNINJA put the same clips on two meshes (ninja.mmo / ninja_elite.mmo,
+   281 positions each). hero_0 / hero_1 / hero_2 have their own clip folders and position counts (469 / 465 / 505),
+   ANGELO plays romanno's clips and ROMANO angelo's. So: one skin per type (cached per id; the duplicates cost 1 s).
+4. **The hand sockets are not all rigid.** Of 129 socket triangles (74 types; a few have one or none), 61 keep their
+   shape within 4.5 mm (edges change 0.07 - 4.5 mm; a rigid transform of their own fits them within 2.7 mm, HERO
+   2.1 / 2.7 mm) - not the hoped-for 1 mm, but far below what a weapon shows. The other 68 stretch by 6 - 66 mm
+   (LAWYER 35 / 66 mm, GUNMAN 42 / 25 mm): their corners follow different parts of the hand. A weapon built from
+   such a triangle (`HandTransform`) turns a little with the stretch in the original too. Consequence: a rigid
+   socket gets a bone of its own (`hand_r` / `hand_l` in V.3); a stretching one is skinned like any position (the
+   game keeps using the triangle's positions, so the weapon moves exactly as before).
+5. **Shadow models are not needed.** Reborn never reads `shadowfile` (72 of 74 types name one: a shared
+   shadow.mmo / shadow_woman.mmo or their own `*_shadow.mmo`). Both looks, Classic and Modern, draw the characters'
+   own meshes into the sun's shadow map (render/passes/shadows.cpp, renderer_vk.cpp: `mCharacterShadowProgram`,
+   the crowd variant; the point lights the same) and ray tracing uses the morphed mesh. A replaced model therefore
+   casts its shadow through the same path, nothing else is needed for Classic.
