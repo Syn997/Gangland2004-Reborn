@@ -36,7 +36,7 @@
 
 #include "core/math_types.h"
 #include "render/backend/gl/gl_api.h"
-#include "render/backend/gl/shader.h"
+#include "render/shader_program.h"
 
 namespace reborn {
 

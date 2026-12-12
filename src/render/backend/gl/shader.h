@@ -2,7 +2,7 @@
 // =====================================================================================================
 //  render/backend/gl/shader.h - A linked GLSL program with cached uniform locations
 // =====================================================================================================
-//      ShaderProgram program;
+//      GlProgram program;
 //      program.Build("world", vertexSource, fragmentSource);
 //      program.Use();
 //      program.Set("uFogDensity", 0.002f);
@@ -11,7 +11,7 @@
 //  Setting a uniform the shader does not have is silently ignored (like OpenGL does), so one set of
 //  "frame uniforms" can be applied to several programs.
 //
-//  Milestone G.6 - shaders in files and a program cache (ShaderProgram::Configure, once, before the first Build):
+//  Milestone G.6 - shaders in files and a program cache (GlProgram::Configure, once, before the first Build):
 //    * shaders/<name>.vert and shaders/<name>.frag next to the executable replace the built-in source of the
 //      program <name> (spaces become '_', e.g. shaders/character_shadow.frag); --dump-shaders writes the built-in
 //      ones there to start from. A file that does not compile falls back to the built-in source (logged).
@@ -28,12 +28,12 @@
 
 namespace reborn {
 
-class ShaderProgram {
+class GlProgram {
 public:
-    ShaderProgram() = default;
-    ~ShaderProgram();
-    ShaderProgram(const ShaderProgram&) = delete;
-    ShaderProgram& operator=(const ShaderProgram&) = delete;
+    GlProgram() = default;
+    ~GlProgram();
+    GlProgram(const GlProgram&) = delete;
+    GlProgram& operator=(const GlProgram&) = delete;
 
     /// Compiles and links. Errors are logged with `name` so they can be traced back.
     bool Build(const std::string& name, const char* vertexSource, const char* fragmentSource);

@@ -71,7 +71,7 @@ public:
     }
 
 private:
-    ShaderProgram mProgram;
+    GlProgram mProgram;
     GLuint mVao = 0, mVbo = 0;
 };
 

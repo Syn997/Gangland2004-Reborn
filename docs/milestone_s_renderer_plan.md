@@ -12,6 +12,26 @@ pixel-identical).
 | S.4 | DLSS, FSR and XeSS on Vulkan (they need what S.2 made: jitter, velocity, depth) | |
 | S.5 | Ray-traced shadows, then reflections, then global illumination | |
 
+## S.3b - Vulkan: the city (plan)
+
+One renderer for both APIs: the passes keep their shape (set uniforms, bind a model and its texture, draw) and
+call a thin layer (`render/gfx.h`) instead of OpenGL. Its OpenGL side issues the very calls the passes issue today,
+so Classic stays pixel-identical at every step; its Vulkan side records the same steps and makes the pipelines
+(per program, blend / depth / cull state, vertex layout and target formats) and descriptor sets from the state at
+each draw. One renderer keeps every later feature (S.4 upscalers, S.5 ray tracing) in one place.
+
+| Step | What | Check |
+|---|---|---|
+| b1 | Programs through the layer (`gfx::Program`: Build / Use / Set by name; on Vulkan a CPU copy of the uniform block) | OpenGL pixel-identical |
+| b2 | Textures (the cache's DDS with mips, BC formats, the pictures) and models (vertex / index buffers, layouts) | OpenGL pixel-identical |
+| b3 | Render targets and state (scene colour + velocity + depth, blend modes, depth writes, colour masks) | OpenGL pixel-identical |
+| b4 | The opaque city and the cars on Vulkan, no shadows yet: the first picture | Vulkan vs OpenGL Modern side by side |
+| b5 | People (morph meshes, the crowd's frame buffers and instances) | |
+| b6 | Sun shadows, the lamps' shadow cubes | |
+| b7 | Glass, water, additive, sprites, rain | |
+| b8 | Modern's post: occlusion, light in the air, composite, TAA, FSR 1 | Vulkan Modern close to OpenGL Modern |
+| b9 | Portraits and the shop's model pictures | levels open on Vulkan |
+
 ## S.3a - Vulkan: the device, the frames, the menus
 
 **Start.** `--renderer vulkan` for a run. SDL loads the driver's Vulkan loader; Reborn needs Vulkan 1.3 (dynamic

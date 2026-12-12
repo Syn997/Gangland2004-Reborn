@@ -68,20 +68,20 @@ GLuint CompileStage(const std::string& programName, GLenum stage, const char* so
 
 }  // namespace
 
-ShaderProgram::~ShaderProgram() {
+GlProgram::~GlProgram() {
     if (mProgram) glDeleteProgram(mProgram);
 }
 
-void ShaderProgram::Configure(const std::string& shaderDirectory, const std::string& cacheDirectory, bool dump) {
+void GlProgram::Configure(const std::string& shaderDirectory, const std::string& cacheDirectory, bool dump) {
     gShaderDirectory = shaderDirectory;
     gCacheDirectory = cacheDirectory;
     gDump = dump;
 }
 
-int ShaderProgram::CachedPrograms() { return gCached; }
-int ShaderProgram::CompiledPrograms() { return gCompiled; }
+int GlProgram::CachedPrograms() { return gCached; }
+int GlProgram::CompiledPrograms() { return gCompiled; }
 
-bool ShaderProgram::Compile(const std::string& vertexSource, const std::string& fragmentSource, bool retrievable) {
+bool GlProgram::Compile(const std::string& vertexSource, const std::string& fragmentSource, bool retrievable) {
     GLuint vs = CompileStage(mName, GL_VERTEX_SHADER, vertexSource.c_str());
     GLuint fs = CompileStage(mName, GL_FRAGMENT_SHADER, fragmentSource.c_str());
     if (!vs || !fs) {
@@ -110,7 +110,7 @@ bool ShaderProgram::Compile(const std::string& vertexSource, const std::string& 
     return true;
 }
 
-bool ShaderProgram::Build(const std::string& name, const char* vertexSource, const char* fragmentSource) {
+bool GlProgram::Build(const std::string& name, const char* vertexSource, const char* fragmentSource) {
     mName = name;
     mLocations.clear();
     if (mProgram) glDeleteProgram(mProgram), mProgram = 0;
@@ -184,7 +184,7 @@ bool ShaderProgram::Build(const std::string& name, const char* vertexSource, con
     return true;
 }
 
-GLint ShaderProgram::Location(const char* uniform) {
+GLint GlProgram::Location(const char* uniform) {
     auto it = mLocations.find(uniform);
     if (it != mLocations.end()) return it->second;
     GLint location = glGetUniformLocation(mProgram, uniform);

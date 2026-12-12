@@ -66,7 +66,8 @@
 #include "render/assets/model_cache.h"
 #include "render/post/post_process.h"
 #include "render/scene/scene_types.h"
-#include "render/backend/gl/shader.h"
+#include "render/backend/gl/gl_api.h"
+#include "render/shader_program.h"
 #include "render/assets/texture_cache.h"
 
 #include <array>
