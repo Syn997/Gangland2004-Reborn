@@ -37,8 +37,8 @@
 //      --aa temporal|msaa       the modern look's smooth edges for this run (milestone S.2)
 //      --weather clear|fog|rain this weather all the time (milestone G.10; otherwise as the day brings it)
 //      --mouse x,y              the mouse cursor rests at window pixel x,y (no click; milestone G.4)
-//      --click x,y[@s]          inject a left click on the 1024x768 canvas (repeatable; at s seconds,
-//                               or spread evenly over the run)
+//      --click [r:]x,y[@s]      inject a left click (r: a right one) on the 1024x768 canvas (repeatable;
+//                               at s seconds, or spread evenly over the run)
 //      --shot-every <s>         also save numbered frames (out_000.bmp ...) every s simulated seconds
 //      --shot-from <s>          ... starting at s simulated seconds
 //      --key <s>:<key>          press a key at s simulated seconds (SDL key names: F5, Escape, Ctrl+1 ...)

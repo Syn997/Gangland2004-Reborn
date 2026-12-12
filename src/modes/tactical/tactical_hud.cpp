@@ -489,7 +489,7 @@ void TacticalMode::CrouchSelected() {
         if (down) {   // he stops where he is and stays down
             a->path.clear();
             a->pathIndex = 0;
-            a->patrolling = false;
+            World::EndStandingOrder(*a);
             a->running = a->wantsRun = false;
         }
         a->sitting = down;
@@ -679,8 +679,7 @@ void TacticalMode::StopSelected() {
         a.pathIndex = 0;
         a.targetId = 0;
         a.orderedAttack = false;
-        a.patrolling = false;
-        a.guarding = false;
+        World::EndStandingOrder(a);
         a.running = a.wantsRun = false;
     }
 }

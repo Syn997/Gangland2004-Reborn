@@ -262,10 +262,9 @@ void World::MoveTo(Agent& agent, const Vec3& target, bool run, int maxNodes) {
     if (!agent.alive) return;
     if (agent.seated) StandUp(agent);
     agent.healing = false;   // a new order ends healing
-    agent.patrolling = false;   // ... and a standing patrol or guard post
+    EndStandingOrder(agent);   // ... and a standing patrol or guard post
     agent.patientId = 0;     // ... and a healer's round
     agent.treating = false;
-    agent.guarding = false;  // ... and a guard post (Guard sets it again)
     agent.sitting = false;   // ... and crouching: he stands up to walk
     agent.path = mNav.FindPath(agent.position, target, maxNodes);
     agent.pathIndex = 0;
@@ -812,8 +811,38 @@ void World::Patrol(Agent& a, const Vec3& to, bool run) {
     a.patrolRun = run;
 }
 
-void World::Guard(Agent& a, const Vec3& post) {
-    MoveTo(a, post, false);
+void World::PatrolRoute(Agent& a, std::vector<Vec3> stops, bool run) {
+    if (stops.empty()) return;
+    MoveTo(a, stops.front(), run);   // ends any order he had
+    a.patrolling = true;
+    a.patrolA = a.patrolB = stops.front();
+    a.route = std::move(stops);
+    a.routeIndex = 0;
+    a.patrolRun = run;
+}
+
+void World::EndStandingOrder(Agent& a) {
+    a.patrolling = a.guarding = false;
+    a.guardOf = -1;
+    a.route.clear();
+    a.routeIndex = 0;
+}
+
+void World::MoveKeepingOrder(Agent& a, const Vec3& target, bool run) {
+    const bool patrolling = a.patrolling, guarding = a.guarding;
+    const int guardOf = a.guardOf;
+    std::vector<Vec3> route = std::move(a.route);
+    const size_t routeIndex = a.routeIndex;
+    MoveTo(a, target, run);
+    a.patrolling = patrolling;
+    a.guarding = guarding;
+    a.guardOf = guardOf;
+    a.route = std::move(route);
+    a.routeIndex = routeIndex;
+}
+
+void World::Guard(Agent& a, const Vec3& post, bool run) {
+    MoveTo(a, post, run);
     a.hasPostYaw = false;
     a.patrolling = true;
     a.guarding = true;
@@ -825,11 +854,21 @@ void World::Guard(Agent& a, const Vec3& post) {
 void World::UpdatePatrol(Agent& a) {
     // busy: walking, fighting, stunned, healing - the patrol goes on afterwards
     if (!a.alive || a.InVehicle() || a.IsMoving() || a.targetId || a.Paralyzed() || a.healing || a.treating) return;
+    if (!a.route.empty()) {   // T.2: stop after stop, in a loop
+        a.routeIndex %= a.route.size();
+        const Vec3 stop = a.route[a.routeIndex];
+        if (DistanceXZ(a.position, stop) > 1.f) {
+            MoveKeepingOrder(a, stop, a.patrolRun);
+            if (a.path.empty()) a.routeIndex = (a.routeIndex + 1) % a.route.size();   // cannot get there: the next
+            return;
+        }
+        a.routeIndex = (a.routeIndex + 1) % a.route.size();
+        return;
+    }
     const Vec3 next = a.patrolToB ? a.patrolB : a.patrolA;
     if (DistanceXZ(a.position, next) > 1.f) {
         const bool post = DistanceXZ(a.patrolA, a.patrolB) < 0.1f;
-        MoveTo(a, next, a.patrolRun);
-        a.patrolling = true;   // MoveTo ends standing orders: this one goes on
+        MoveKeepingOrder(a, next, a.patrolRun);   // the standing order goes on
         a.guarding = post;
         if (a.path.empty()) a.patrolToB = !a.patrolToB;   // cannot get there: turn round
         return;

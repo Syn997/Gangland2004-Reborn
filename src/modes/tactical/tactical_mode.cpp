@@ -108,6 +108,7 @@ bool TacticalMode::Start(GameContext& ctx) {
         mRestoredFog = ctx.restore->Get("world", "explored");
         mWorld.Relations().Load(ctx.restore->Get("world", "alliances"));
         mCapoXpCap = ctx.restore->GetInt("world", "capoxpcap", -1);
+        RestoreGuards(SaveValue(*ctx.restore, "world", "guards"));
     }
     mFogOfWar = ini.GetInt("scenario", "fogofwar", 1) != 0 && ctx.fogOfWar;
     if (mFeatures.economy) StartEconomy(ctx, ctx.restore);
@@ -247,6 +248,7 @@ void TacticalMode::WriteSave(SaveWriter& out) {
         if (level > 0) wanted += (wanted.empty() ? "" : ",") + std::to_string(family) + ":" + std::to_string((int)level);
     out.Set("Wanted", wanted);
     out.Set("CapoXpCap", mCapoXpCap);
+    out.Set("Guards", SaveGuards());   // T.2
 
     // the gang first (in order: the first one leads), then everybody else who matters
     std::vector<const Agent*> units;
@@ -292,6 +294,23 @@ void TacticalMode::WriteSave(SaveWriter& out) {
             out.Set("PrimaryAmmo", a->primaryAmmo);
         }
         if (a->hidden) out.Set("Hidden", 1);
+        if (a->patrolling) {   // a standing patrol or guard post (T.2: and your guards over the map)
+            const auto num = [](float v) {
+                char text[48];
+                std::snprintf(text, sizeof text, "%.2f", v);
+                return std::string(text);
+            };
+            out.Set("Patrol", num(a->patrolA.x) + "," + num(a->patrolA.z) + "," + num(a->patrolB.x) + "," + num(a->patrolB.z) + "," +
+                                  (a->patrolToB ? "1" : "0") + "," + (a->patrolRun ? "1" : "0") + "," + (a->guarding ? "1" : "0"));
+            if (a->hasPostYaw) out.Set("PostYaw", a->postYaw);
+            if (a->guardOf >= 0) out.Set("GuardOf", a->guardOf);
+            if (!a->route.empty()) {
+                std::string route;
+                for (const Vec3& stop : a->route) route += (route.empty() ? "" : ",") + num(stop.x) + "," + num(stop.z);
+                out.Set("Route", route);
+                out.Set("RouteIndex", (int)a->routeIndex);
+            }
+        }
         if (a->bribedBy >= 0) out.Set("Bribed", a->bribedBy);
         const bool gang = std::find(mPlayerIds.begin(), mPlayerIds.end(), a->id) != mPlayerIds.end();
         const bool enemy = std::find(mEnemyIds.begin(), mEnemyIds.end(), a->id) != mEnemyIds.end();
@@ -346,6 +365,22 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
             }
             a->hidden = section.GetInt("hidden", 0) != 0;
             a->bribedBy = section.GetInt("bribed", -1);
+            if (const std::vector<std::string> p = SplitList(SaveValue(section, "patrol")); p.size() >= 7) {
+                const auto value = [&](size_t i) { return (float)std::atof(p[i].c_str()); };
+                a->patrolling = true;   // UpdatePatrol takes him back to it
+                a->patrolA = Vec3(value(0), 0, value(1));
+                a->patrolB = Vec3(value(2), 0, value(3));
+                a->patrolToB = p[4] == "1";
+                a->patrolRun = p[5] == "1";
+                a->guarding = p[6] == "1";
+                a->hasPostYaw = section.Has("postyaw");
+                a->postYaw = section.GetFloat("postyaw", 0);
+                a->guardOf = section.GetInt("guardof", -1);
+                const std::vector<std::string> r = SplitList(SaveValue(section, "route"));
+                for (size_t i = 0; i + 1 < r.size(); i += 2)
+                    a->route.push_back(Vec3((float)std::atof(r[i].c_str()), 0, (float)std::atof(r[i + 1].c_str())));
+                a->routeIndex = (size_t)std::max(0, section.GetInt("routeindex", 0));
+            }
             if (a->idleState == "in_office") mWorld.SitDown(*a);   // back on his chair
             a->xp = section.GetInt("xp", 0);
             a->level = section.GetInt("level", 0);
@@ -547,6 +582,7 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
     UpdateMarches();
     UpdateKeyDriving(ctx, dt * scale);
     mWorld.Update(dt * scale);
+    UpdateGuards(ctx);
     UpdateLeaders(ctx);
     probe::Mark("leaders");
     if (ActiveEconomy()) UpdateEconomy(ctx, dt * scale);
@@ -1171,6 +1207,10 @@ void TacticalMode::GiveOrder(GameContext& ctx, int windowX, int windowY, bool ru
         return;
     }
 
+    MoveUnitsTo(units, target, run);
+}
+
+void TacticalMode::MoveUnitsTo(const std::vector<Agent*>& units, const Vec3& target, bool run) {
     int accepted = 0;
     for (size_t i = 0; i < units.size(); ++i) {
         units[i]->targetId = 0;   // a move order ends an attack

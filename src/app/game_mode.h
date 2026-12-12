@@ -74,6 +74,7 @@ struct GameContext {
     bool keyDriving = false;     // Settings "Car driving": W A S D drive the selected car (Q.10)
     bool keysTurnMen = false;    // Settings "W A S D with men selected": the scroll keys turn the men (Q.10)
     bool damageNumbers = false;  // Settings "Damage numbers": each hit's damage rises over the man (T.5)
+    bool reinforce = false;      // Settings "Reinforcements": idle men run to a guarded business in a fight (T.2)
     /// Milestone P.2: how the buildings are shown this frame (for picking a building under the cursor).
     const BuildingVisibility* buildings = nullptr;
 };

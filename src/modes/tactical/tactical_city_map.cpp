@@ -12,7 +12,8 @@
 //      your men, your cars   green dots / squares; the minimap's alerts as pulsing frames; the camera a cross
 //
 //  The wheel zooms at the mouse, a drag (any button) moves the map, the mouse over a building names it with its
-//  owner and what it earns you; a click sends the camera there and closes the map. M or Esc close it.
+//  owner, what it earns you and its guards; a click sends the camera there and closes the map, a click on one of
+//  your men selects him (Shift: adds him). A right click: the orders of T.2 (tactical_orders.cpp). M or Esc close it.
 // =====================================================================================================
 #include "modes/tactical/tactical_mode.h"
 #include "modes/tactical/tactical_internal.h"
@@ -54,6 +55,7 @@ void TacticalMode::ToggleCityMap(GameContext& ctx) {
     (void)ctx;
     mCityMapOpen = !mCityMapOpen && mCityMap.HasCity();
     mCityMapPressed = mCityMapDragged = false;
+    mMapMenu.open = false;
 }
 
 void TacticalMode::CityMapCanvas(int windowX, int windowY, float& x, float& y) const {
@@ -66,7 +68,8 @@ bool TacticalMode::CityMapEvent(GameContext& ctx, const SDL_Event& e) {
     case SDL_KEYDOWN: {
         const SDL_Keycode key = e.key.keysym.sym;
         if (KeyIs(KeyAction::Pause, key)) return false;   // the game behind the map pauses as always
-        if (key == SDLK_ESCAPE || KeyIs(KeyAction::CityMap, key)) ToggleCityMap(ctx);
+        if (key == SDLK_ESCAPE && mMapMenu.open) mMapMenu.open = false;   // Esc closes the menu first
+        else if (key == SDLK_ESCAPE || KeyIs(KeyAction::CityMap, key)) ToggleCityMap(ctx);
         return true;
     }
     case SDL_MOUSEWHEEL: {
@@ -96,14 +99,31 @@ bool TacticalMode::CityMapEvent(GameContext& ctx, const SDL_Event& e) {
         return true;
     case SDL_MOUSEBUTTONUP: {
         // (not before the map was drawn once: until then it has no place on the screen)
-        const bool click = mCityMapPressed && !mCityMapDragged && e.button.button == SDL_BUTTON_LEFT && mCityMapScreen.w > 0;
+        const bool click = mCityMapPressed && !mCityMapDragged && mCityMapScreen.w > 0;
         mCityMapPressed = false;
         if (!click) return true;
-        // the camera goes to the building under the mouse (its middle), else to the point; the map closes
         float x = 0, y = 0;
         CityMapCanvas(e.button.x, e.button.y, x, y);
+        if (mMapMenu.open) {   // a line of the menu, or a click elsewhere closes it
+            for (const MapMenuItem& item : mMapMenuItems)
+                if (x >= item.x && x < item.x + item.w && y >= item.y && y < item.y + item.h) {
+                    MapMenuAction(ctx, item.action);
+                    return true;
+                }
+            mMapMenu.open = false;
+            return true;
+        }
+        if (e.button.button == SDL_BUTTON_RIGHT) {   // T.2: the orders for the selected men
+            OpenMapMenu(ctx, x, y);
+            return true;
+        }
+        if (e.button.button != SDL_BUTTON_LEFT) return true;
         Vec3 where = mCityMap.ToWorld(x, y, mCityMapScreen);
         if (where.x < 0 || where.z < 0 || where.x > mCityMap.WidthMetres() || where.z > mCityMap.DepthMetres()) return true;
+        // one of your men: selected (Shift: added); the map stays open for his orders
+        if (SelectOnMap(where, 7.f / std::max(0.01f, mCityMap.PixelsPerMetre()), (SDL_GetModState() & KMOD_SHIFT) != 0))
+            return true;
+        // else the camera goes to the building under the mouse (its middle), else to the point; the map closes
         for (const LevelBuilding& b : ctx.level.Buildings())
             if (ctx.level.InsideBuilding(b.id, where)) {
                 where = b.centre;
@@ -172,6 +192,14 @@ void TacticalMode::DrawCityMap(GameContext& ctx) {
             if (b.kind == BusinessKind::Safehouse) ui.Rect(x - size * 0.15f, y - size * 0.15f, size * 0.3f, size * 0.3f, {1, 1, 1, 0.9f});
             if (b.extortioner == kPlayerFamily && b.owner != kPlayerFamily)
                 Frame(ui, x - size * 0.5f - 3, y - size * 0.5f - 3, size + 6, size + 6, 1.5f, FamilyColour(kPlayerFamily));
+            int guards = 0, posted = 0;   // T.2: a dot for each guard, a hole for each dead one
+            GuardCount(b.index, guards, posted);
+            for (int k = 0; k < posted; ++k) {
+                const float gx = x - posted * 2.5f + k * 5.f + 0.5f, gy = y + size * 0.5f + 3.f;
+                ui.Rect(gx - 0.5f, gy - 0.5f, 4.f, 4.f, {0, 0, 0, 0.9f});
+                if (k < guards) ui.Rect(gx, gy, 3.f, 3.f, {0.45f, 1.f, 0.45f, 1});
+                else Frame(ui, gx, gy, 3.f, 3.f, 1.f, {0.95f, 0.3f, 0.25f, 1});
+            }
             if ((seen || b.owner == kPlayerFamily || police || dealer) &&
                 (ctx.level.InsideBuilding(b.front, mouse) || ctx.level.InsideBuilding(b.back, mouse)))
                 hovered = &b;
@@ -215,6 +243,35 @@ void TacticalMode::DrawCityMap(GameContext& ctx) {
         ui.Rect(x - s * 0.5f - 1, y - s * 0.5f - 1, s + 2, s + 2, a->selected ? UiColor{1, 1, 1, 1} : UiColor{0, 0, 0, 0.9f});
         ui.Rect(x - s * 0.5f, y - s * 0.5f, s, s, {0.45f, 1.f, 0.45f, 1});
     }
+    // --- T.2: the patrols of the selected men and the one being laid out (dotted, numbered stops)
+    const auto dotted = [&](const Vec3& from, const Vec3& to, UiColor c) {
+        float ax = 0, ay = 0, bx = 0, by = 0;
+        toScreen(from, ax, ay);
+        toScreen(to, bx, by);
+        const int dots = std::max(1, (int)(std::hypot(bx - ax, by - ay) / 6.f));
+        for (int i = 0; i <= dots; ++i) {
+            const float f = (float)i / (float)dots;
+            ui.Rect(ax + (bx - ax) * f - 1.f, ay + (by - ay) * f - 1.f, 2.f, 2.f, c);
+        }
+    };
+    for (int id : mPlayerIds) {
+        const Agent* a = mWorld.FindAgent(id);
+        if (!a || !a->alive || !a->selected || !a->patrolling) continue;
+        if (a->route.size() >= 2)
+            for (size_t i = 0; i < a->route.size(); ++i) dotted(a->route[i], a->route[(i + 1) % a->route.size()], {0.45f, 1.f, 0.45f, 0.7f});
+        else if (!a->guarding)
+            dotted(a->patrolA, a->patrolB, {0.45f, 1.f, 0.45f, 0.7f});
+    }
+    const UiFont* stopFont = ui.Font("impact", 14);
+    for (size_t i = 0; i < mPatrolStops.size(); ++i) {
+        if (i + 1 < mPatrolStops.size()) dotted(mPatrolStops[i], mPatrolStops[i + 1], {1.f, 0.85f, 0.3f, 0.9f});
+        float x = 0, y = 0;
+        toScreen(mPatrolStops[i], x, y);
+        ui.Rect(x - 7, y - 7, 14, 14, {0, 0, 0, 0.9f});
+        ui.Rect(x - 6, y - 6, 12, 12, {1.f, 0.85f, 0.3f, 1});
+        const std::string number = std::to_string(i + 1);
+        ui.TextRaw(stopFont, number, x - ui.TextWidthRaw(stopFont, number) * 0.5f, y - 8, {0, 0, 0, 1});
+    }
     {   // where the camera looks
         float x = 0, y = 0;
         toScreen(ctx.camera.target, x, y);
@@ -242,13 +299,22 @@ void TacticalMode::DrawCityMap(GameContext& ctx) {
         ui.TextRaw(font, text, lx + 15, whole.y + 6, {0.9f, 0.9f, 0.9f, 1});
     }
     ui.Rect(whole.x, whole.y + whole.h - 26, whole.w, 26, {0, 0, 0, 0.75f});
-    ui.TextRaw(font, TrF("Wheel: zoom  -  drag: move the map  -  click: go there  -  %1 / Esc: close",
+    ui.TextRaw(font, TrF("Wheel: zoom  -  drag: move the map  -  click: look there, on a man: select him (Shift: add)  -  "
+                         "right click: orders  -  %1 / Esc: close",
                          {KeyName(BoundKey(KeyAction::CityMap))}),
                whole.x + 14, whole.y + whole.h - 23, {0.8f, 0.8f, 0.8f, 1});
+    // the message line (orders taken, "select your men first" ...): the HUD's is hidden behind the map
+    if (const float age = mTime - mMessageTime; age < tactical::kMessageSeconds && !mMessage.empty()) {
+        const std::string text = Tr(mMessage);
+        const float w = ui.TextWidthRaw(font, text) + 24, cx = whole.x + whole.w * 0.5f;
+        const float alpha = std::clamp(tactical::kMessageSeconds - age, 0.f, 1.f);
+        ui.Rect(cx - w * 0.5f, whole.y + whole.h - 58, w, 26, {0, 0, 0, 0.8f * alpha});
+        ui.TextRaw(font, text, cx - w * 0.5f + 12, whole.y + whole.h - 55, {1.f, 0.9f, 0.6f, alpha});
+    }
 
     // --- the building under the mouse
-    if (hovered) {
-        std::vector<std::string> lines = {hovered->Name()};
+    if (hovered && !mMapMenu.open) {
+        std::vector<std::string> lines = {Tr(hovered->Name())};
         const auto who = [&](int family) {
             if (family == kPlayerFamily) return Tr("You");
             if (family == kNoFamily) return Tr("Nobody");
@@ -265,6 +331,10 @@ void TacticalMode::DrawCityMap(GameContext& ctx) {
                                                       ctx.level.InsideBuilding(hovered->back, a->position)))
                 ++inside;
         if (inside > 0) lines.push_back(TrF("Your men there: %1", {std::to_string(inside)}));
+        int guards = 0, posted = 0;
+        GuardCount(hovered->index, guards, posted);
+        if (posted > guards) lines.push_back(TrF("Guards: %1 of %2", {std::to_string(guards), std::to_string(posted)}));
+        else if (guards > 0) lines.push_back(TrF("Guards: %1", {std::to_string(guards)}));
         float w = 0;
         for (const std::string& l : lines) w = std::max(w, ui.TextWidthRaw(font, l));
         const float lineH = 21, h = lineH * (float)lines.size() + 10;
@@ -276,6 +346,7 @@ void TacticalMode::DrawCityMap(GameContext& ctx) {
         for (size_t i = 0; i < lines.size(); ++i)
             ui.TextRaw(font, lines[i], x + 8, y + 5 + lineH * (float)i, i == 0 ? UiColor{1, 0.85f, 0.5f, 1} : UiColor{0.92f, 0.92f, 0.92f, 1});
     }
+    DrawMapMenu(ctx);
 }
 
 }  // namespace reborn

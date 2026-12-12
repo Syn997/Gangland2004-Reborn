@@ -123,6 +123,9 @@ struct Agent {
     bool guarding = false;               // at a guard post (Guard): "fortifying" - aims and takes hits better
     bool hasPostYaw = false;             // Q.11: at his post he faces this way (a window of the building he defends)
     float postYaw = 0;
+    int guardOf = -1;                    // T.2: the business (economy index) he guards on your order (-1: none)
+    std::vector<Vec3> route;             // T.2: a patrol over these stops in a loop (empty: patrolA - patrolB)
+    size_t routeIndex = 0;               // ... the stop he goes to
     // the original's function bar (gangland.exe 0x428b20): F3 crouch / stand (Character+0x174)
     bool sitting = false;                // ordered to crouch: stays down, aims better (general.ini [Balancing]);
                                          // any walk stands him up
@@ -380,8 +383,14 @@ public:
     bool TakeCover(Agent& agent, bool heal);
     /// A standing patrol between where the agent stands and `to` (he fights on the way and goes on after).
     void Patrol(Agent& agent, const Vec3& to, bool run);
+    /// T.2: a standing patrol over the stops in a loop (two or more), beginning with the first.
+    void PatrolRoute(Agent& agent, std::vector<Vec3> stops, bool run);
     /// A guard post: he walks there, and returns to it after every fight.
-    void Guard(Agent& agent, const Vec3& post);
+    void Guard(Agent& agent, const Vec3& post, bool run = false);
+    /// Ends a standing patrol or guard post (a new order does it too).
+    static void EndStandingOrder(Agent& agent);
+    /// T.2: a guard you posted fights attackers up to this far from his post, and no further.
+    static constexpr float kGuardLeash = 25.f;
     /// Takes the agent out of the game for good (no corpse; the original's DeActivateCharacter).
     void Remove(Agent& agent);
     /// Damage from outside the fight (scripts: charactercmd.damage); kills at 0 health.
@@ -529,6 +538,7 @@ private:
     void UpdateHealing(Agent& agent, float dt);
     void UpdateHealer(Agent& agent, float dt);
     void UpdatePatrol(Agent& agent);
+    void MoveKeepingOrder(Agent& agent, const Vec3& target, bool run);   // MoveTo; the standing order goes on
     Agent* FindPatient(const Agent& healer);
     // combat (world_combat.cpp)
     void UpdateCombat(Agent& agent, float dt);

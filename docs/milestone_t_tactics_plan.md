@@ -27,20 +27,33 @@ moves to Backspace).
   arms dealers and police stations (always), your men and cars, the minimap's alerts (pulsing frames), the
   camera (a cross).
 * Hover a building: name, owner, who extorts it, the takings of yours, how many of your men are there. Click: the
-  camera goes there (map closes). Guards come with T.2.
+  camera goes there (map closes). Guards came with T.2.
 * The game runs on behind the map (P still pauses); the HUD is not drawn while it is open.
 * Code: `hud/city_map` (picture and view), `modes/tactical/tactical_city_map.cpp` (markers, input).
 
-## T.2 Orders over the map: guards and standing orders (user)
+## T.2 Orders over the map: guards and standing orders (user) - done (2026-12-12)
 
 "These three men defend this shop."
 
-* Select men (on the map or in the roster, T.3), right-click a building on the map: they walk / drive there.
-* **Guard order**: assigned men stay at the building, fight whoever attacks it, and go back to their post
-  after the fight (instead of chasing across the city). The building's marker shows its guards.
-* **Patrol**: two or more buildings in a loop.
-* **Reinforce**: an attacked business with guards calls the nearest idle men of yours (setting, off by default).
-* Assignments are saved; a dead guard leaves a hole the building's panel shows.
+* On the map a left click on one of your men selects him (Shift adds him); a right click opens a menu for the
+  selected men: **Go there** (they run; a building: to its door; the selected cars drive), **Guard** (a business
+  of yours or one you extort), **Patrol: add a stop** / **last stop, start** / **forget the stops**. (Selecting
+  in the roster comes with T.3.)
+* **Guard order**: each man takes a post at the business - a free window (the building's defend spots, as the
+  scripts' fortify), else a spot inside, else the door (`game/city/guard_posts`). He fights attackers up to
+  25 m from his post (`World::kGuardLeash`), not further, and goes back to it after the fight. The business's
+  marker shows a dot for each guard.
+* The original's rule (charactercmd.fortify, 0x5840a0): a guard returns to his post after fights. Reborn lost the
+  post when a guard closed in on a target (`MoveTo` ended the standing order); a guard or a patrol now keeps
+  his order through a fight (`World::MoveKeepingOrder`), the scripts' guards too.
+* **Patrol**: two or more stops (buildings' doors or points) in a loop, shown dotted on the map for the selected
+  men; they fight on the way and go on after.
+* **Reinforcements** (Settings, Gameplay; off by default): when a guard of a business is in a fight, up to three
+  of your idle men within 250 m run there (once in 45 s per business; not your capo).
+* Saved with the game: guard posts and patrols of every man (the scripts' standing orders were not saved
+  before), and each business's guards; a dead guard leaves a hole (a red frame next to the dots; the map's
+  tooltip: "Guards: 2 of 3") until new guards are posted there.
+* Code: `modes/tactical/tactical_orders.cpp`; test clicks can be right clicks (`--click r:x,y@s`).
 
 ## T.3 The roster and the empire screen
 

@@ -48,6 +48,7 @@
 //      [Gameplay]
 //      Balance    = reborn              reborn | original: Reborn's fairer rules (milestone T.5, game/world/balance.h)
 //      DamageNumbers = 0                1: each hit's damage rises over the man (T.5)
+//      Reinforce  = 0                   1: idle men run to a guarded business in a fight (T.2)
 //      [Audio]
 //      Music      = 0.7
 //      Effects    = 1.0
@@ -78,6 +79,7 @@ struct Settings {
     int frameLimit = 0;   // fps, 0 = unlimited
     bool showFps = false;
     bool damageNumbers = false;   // milestone T.5: each hit's damage rises over the man
+    bool reinforce = false;       // milestone T.2: idle men run to a guarded business in a fight
     bool rebornBalance = true;   // milestone T.5: Reborn's balance rules (false: the original's)
     bool cursorOpens = true;   // milestone G.4: the building under the mouse cursor is cut open
     // release polish: one switch for the look - classic (the original's renderer) or modern (the remaster's effects,

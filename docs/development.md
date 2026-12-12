@@ -172,7 +172,7 @@ across modules: `python tools/check_includes.py` checks it, and so does every pu
 --check-doors              every building model with an interior: its door layers, cost map and street door
 --list-buildings           with --level/--scenario: list every building (id, name, position, rotation)
 --shot out.bmp [--screen main|player|newprofile|campaign|skirmish|load|settings|scenarios|freeroam|mods|loading]
-               [--seconds S] [--click x,y[@S]] [--key S:F5] [--mouse x,y]
+               [--seconds S] [--click [r:]x,y[@S]] [--key S:F5] [--mouse x,y]
                            automated test: render off-screen, save a screenshot, exit
 --screen skirmish:M:B:L,L   with --shot: start skirmish map M (0 = first of the list) as boss B (0 Mario, 1 Sonny,
                            2 Romano, 3 Angelo) with these computer levels (0 none, 1 weak ... 4 hard)

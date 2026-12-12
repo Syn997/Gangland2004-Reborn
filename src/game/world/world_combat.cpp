@@ -365,16 +365,22 @@ void World::UpdateCombat(Agent& a, float dt) {
             a.targetId = 0;
             return;
         }
-        if (a.orderedAttack || a.team == Team::Enemy) {
+        // T.2: a guard you posted goes for attackers near his building, never further than the leash
+        const bool nearPost = a.guardOf >= 0 && a.patrolling && DistanceXZ(target->position, a.patrolA) <= kGuardLeash;
+        if (a.orderedAttack || a.team == Team::Enemy || nearPost) {
             // close in (a new way at most every 0.5 s, 1 s after finding none: hundreds of men fighting must not
-            // search paths every frame)
+            // search paths every frame); a guard or a patrol goes back to it after the fight
             if (!a.IsMoving() && !a.oneShotPlaying && mClock >= a.nextCloseIn) {
-                MoveTo(a, target->position, true);
+                MoveKeepingOrder(a, target->position, true);
                 a.nextCloseIn = mClock + (a.path.empty() ? 1.f : 0.5f);
             }
             a.targetId = target->id;   // MoveTo keeps the target
         } else {
             a.targetId = 0;   // lost sight of it
+            if (a.guardOf >= 0 && a.patrolling && a.IsMoving()) {   // past the leash: back to his post (UpdatePatrol)
+                a.path.clear();
+                a.pathIndex = 0;
+            }
         }
         return;
     }

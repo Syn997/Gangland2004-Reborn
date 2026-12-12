@@ -85,6 +85,7 @@ bool Settings::Load(const std::string& diskPath) {
     invertRotation = ini.GetInt("controls", "invertrotation", invertRotation) != 0;
     rebornBalance = ToLower(Trim(ini.Get("gameplay", "balance", "reborn"))) != "original";
     damageNumbers = ini.GetInt("gameplay", "damagenumbers", damageNumbers) != 0;
+    reinforce = ini.GetInt("gameplay", "reinforce", reinforce) != 0;
     LoadKeys(ini);
     return true;
 }
@@ -134,7 +135,8 @@ bool Settings::Save(const std::string& diskPath) const {
     out << "\n"
         << "[Gameplay]\n"
         << "Balance = " << (rebornBalance ? "reborn" : "original") << "\n"
-        << "DamageNumbers = " << (damageNumbers ? 1 : 0) << "\n\n"
+        << "DamageNumbers = " << (damageNumbers ? 1 : 0) << "\n"
+        << "Reinforce = " << (reinforce ? 1 : 0) << "\n\n"
         << "[Audio]\n"
         << "Music = " << musicVolume << "\n"
         << "Effects = " << effectsVolume << "\n";

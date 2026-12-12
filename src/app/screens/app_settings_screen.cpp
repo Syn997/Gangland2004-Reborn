@@ -58,7 +58,7 @@ void App::DrawSettings() {
     // audio on the left, graphics on the right
     constexpr float kLeft = 34, kRight = 520, kTop = 92;
     float x = kLeft;
-    const float w = 470, rowH = 36, gap = 6;
+    const float w = 470, rowH = 36, gap = 4;   // 4: the right column holds 10 graphics and 3 gameplay rows
     float y = kTop;
     const UiFont* group = mUi->Font("impact", 21);
     auto heading = [&](const char* text) {
@@ -216,6 +216,9 @@ void App::DrawSettings() {
     row();
     if (mUi->Selector("Damage numbers", OnOff(mSettings.damageNumbers), x, y, w, rowH))
         mSettings.damageNumbers = !mSettings.damageNumbers;
+    row();
+    if (mUi->Selector("Reinforcements", OnOff(mSettings.reinforce), x, y, w, rowH))   // T.2
+        mSettings.reinforce = !mSettings.reinforce;
     row();
     // --- interface (left column again)
     x = kLeft;

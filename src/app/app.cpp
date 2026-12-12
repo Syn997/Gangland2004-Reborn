@@ -363,6 +363,7 @@ GameContext App::Context() {
     ctx.keyDriving = mSettings.keyDriving;
     ctx.keysTurnMen = mSettings.keysTurnMen;
     ctx.damageNumbers = mSettings.damageNumbers;
+    ctx.reinforce = mSettings.reinforce;
     ctx.autopilot = !mOptions.noAutopilot;
     ctx.fogOfWar = !mOptions.noFogOfWar;
     ctx.buildings = &mBuildingViews;
@@ -1098,17 +1099,18 @@ int App::RunAutomatedTest() {
             }
         for (const auto& click : clicks) {
             float cx, cy;
-            if (click.first == step && std::sscanf(click.second.c_str(), "%f,%f", &cx, &cy) == 2) {
+            const bool right = StartsWith(click.second, "r:");   // "r:x,y": the right button
+            if (click.first == step && std::sscanf(click.second.c_str() + (right ? 2 : 0), "%f,%f", &cx, &cy) == 2) {
                 // canvas -> window pixels (hidden test windows have drawable == window size)
                 int w, h;
                 gpu::DrawableSize(mWindow, w, h);
                 const float scale = std::min(w / Ui::kCanvasWidth, h / Ui::kCanvasHeight);
                 mMouseX = (int)((w - Ui::kCanvasWidth * scale) * 0.5f + cx * scale);
                 mMouseY = (int)((h - Ui::kCanvasHeight * scale) * 0.5f + cy * scale);
-                mClicked = true;
+                mClicked = !right;   // the Ui's buttons answer the left one
                 SDL_Event e{};
                 e.type = SDL_MOUSEBUTTONDOWN;
-                e.button.button = SDL_BUTTON_LEFT;
+                e.button.button = right ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
                 e.button.x = mMouseX;
                 e.button.y = mMouseY;
                 if (mScreen == Screen::InGame && mMode) {

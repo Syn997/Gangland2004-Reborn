@@ -68,6 +68,7 @@
 #include "hud/minimap.h"
 
 #include <array>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -291,6 +292,8 @@ private:
     /// `attack`: the target button or Alt - whoever is clicked gets attacked, neutral people too (not your own
     /// family or its allies)
     void GiveOrder(GameContext& ctx, int windowX, int windowY, bool run, bool attack = false);
+    /// The move part of an order: the men walk there (spread out), the selected cars drive there.
+    void MoveUnitsTo(const std::vector<Agent*>& units, const Vec3& target, bool run);
     /// Can the selected men be ordered to attack this man? Enemies always; neutral people with `attack`.
     static bool Attackable(const Agent& target, bool attack);
     Agent* AgentUnderCursor(GameContext& ctx, int windowX, int windowY);
@@ -566,6 +569,39 @@ private:
     bool CityMapEvent(GameContext& ctx, const SDL_Event& e);
     void DrawCityMap(GameContext& ctx);
     void CityMapCanvas(int windowX, int windowY, float& x, float& y) const;
+
+    // T.2: orders over the map (tactical_orders.cpp) - go there, guard a business, a patrol over several stops
+    enum MapAction { kMapGo, kMapGuard, kMapPatrolStop, kMapStartPatrol, kMapClearPatrol };
+    struct MapMenu {
+        bool open = false;
+        float x = 0, y = 0;   // canvas units
+        Vec3 at;              // the point right clicked (the building's door when it is one)
+        int building = -1, business = -1;
+    };
+    struct MapMenuItem {
+        MapAction action;
+        float x, y, w, h;
+    };
+    MapMenu mMapMenu;
+    std::vector<MapMenuItem> mMapMenuItems;    // where the last drawing put the menu's lines
+    std::vector<Vec3> mPatrolStops;            // the patrol being laid out
+    std::map<int, std::vector<int>> mGuards;   // business index -> the men posted there (the dead: holes)
+    std::map<int, float> mReinforcedAt;        // business index -> world time reinforcements were sent
+    float mGuardsCheckAt = -1;                 // world time UpdateGuards last looked
+    /// Your selected men who take orders (`onFoot`: not those in cars).
+    std::vector<Agent*> OrderedMen(bool onFoot);
+    void OpenMapMenu(GameContext& ctx, float canvasX, float canvasY);
+    void MapMenuAction(GameContext& ctx, MapAction action);
+    void DrawMapMenu(GameContext& ctx);
+    /// Left click on one of your men on the map: selects him (`add`: Shift, to the selection). False: nobody there.
+    bool SelectOnMap(const Vec3& at, float radius, bool add);
+    void GuardBusiness(GameContext& ctx, const Business& b, const std::vector<Agent*>& men);
+    /// The men posted at a business: alive, and all (the dead leave holes until new guards are posted).
+    void GuardCount(int business, int& alive, int& posted) const;
+    /// Forgets those who left their post; Settings "Reinforcements": idle men run to a guarded business in a fight.
+    void UpdateGuards(GameContext& ctx);
+    std::string SaveGuards() const;
+    void RestoreGuards(const std::string& text);
     /// Like the original: while the selected man is inside an opened building, the world outside it darkens.
     void UpdateInteriorFocus(GameContext& ctx, float dt);
     float mInteriorDarkness = 0;

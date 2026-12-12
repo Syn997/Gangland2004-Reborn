@@ -81,7 +81,7 @@ Every module has subfolders by topic; includes always name the full path from `s
 | | `tile_catalog` | object ids → model, type, ground cost; buildings and TopGenerator parts |
 | | `city_builder` | tile map → placed objects |
 | | `daylight_curve` | daylight colour per hour |
-| | `building_visibility`, `building_cost_map` | buildings open / cut away / closed; each room's cost map (walls, doors, defend spots) |
+| | `building_visibility`, `building_cost_map`, `guard_posts` | buildings open / cut away / closed; each room's cost map (walls, doors, defend spots); where a guard of a building stands |
 | `game/navigation/` | `nav_grid` | walkable cells and road tiles from the map, A* and road routing |
 | | `cover_map`, `spatial_grid` | cover cells; neighbour lookup |
 | `game/world/` | `world`, `balance` | agents and cars that move: orders, wandering, traffic, getting in and out of cars; Reborn's balance rules (Settings: Balance) |
@@ -116,7 +116,7 @@ Every module has subfolders by topic; includes always name the full path from `s
 | | `shootout_mode` | tactical mode + a cinematic script (camera keys, captions, orders, slow motion) |
 | | `mission_mode` | tactical mode + a mission script: splash screens, boss dialogs, objectives, timer, marker, win / lose |
 | | `view_helpers` | world ⇄ window ⇄ UI canvas conversions |
-| `modes/tactical/` | `tactical_mode` (+ `_hud`, `_economy`, `_police`, `_bombs`, `_dynasty`, `_specials`, `_city_map`, `_test`, `_internal`) | select, move, drive, fight; the base for the scripted modes |
+| `modes/tactical/` | `tactical_mode` (+ `_hud`, `_economy`, `_police`, `_bombs`, `_dynasty`, `_specials`, `_city_map`, `_orders`, `_test`, `_internal`) | select, move, drive, fight; the city map and its orders (guard, patrol); the base for the scripted modes |
 | `modes/conquest/` | `conquest_mode` (+ `_ai`, `_boss`, `_hud`, `_rules`, `_test`, `_internal`) | the campaign and free mode: families, jobs, rival AI |
 
 ## A frame
