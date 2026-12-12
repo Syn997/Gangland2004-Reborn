@@ -17,12 +17,14 @@
 //  gets his own each frame from his pose. Build() poses the men, builds what is new and the frame's top level,
 //  and fills the frame's descriptor set (set 1 of the programs that trace):
 //      binding 0  the top level                    (accelerationStructureEXT uRayScene)
-//      binding 1  two uvec4 per geometry: the address of its texture coordinates and of its first index; its
-//                 texture's slot, the floats between two vertices, the uv's place in a vertex (RayGeometries)
+//      binding 1  three uvec4 per geometry: the address of its texture coordinates and of its first index; its
+//                 texture's slot, the floats between two vertices, the uv's place in a vertex, flags; the address
+//                 of its positions and the floats between two of them (RayGeometries)
 //      binding 2  the cut-outs' textures           (sampler2D uRayTextures[])
 //  Each instance's custom index is its first geometry's record: + the geometry's number = its record. Opaque
 //  geometry ends a ray at once; a cut-out's (leaves, fences, railings) is tested against its texture's alpha
-//  by the shader (world/raytrace.glsl).
+//  by the shader (world/raytrace.glsl). A reflection ray (S.5b) shades what it hits from the same records: the
+//  texture at the hit, the triangle's normal from its positions; an instance's flags (kGlowWindow ...) say it glows.
 // =====================================================================================================
 #pragma once
 
@@ -38,9 +40,12 @@ namespace reborn::vk {
 
 class RayScene {
 public:
-    // instance masks: the sun's rays see all, the lamps' rays leave the lamps' own posts and heads out
-    static constexpr uint8_t kMaskWorld = 1, kMaskLamp = 2, kMaskMen = 4;
-    static constexpr uint32_t kMaxTextures = 4096;
+    // instance masks: the sun's rays see all but the glass, the lamps' rays leave the lamps' switched heads out too,
+    // the reflections see everything (milestone S.5b: glass casts no shadow but shows in a mirror)
+    static constexpr uint8_t kMaskWorld = 1, kMaskLamp = 2, kMaskMen = 4, kMaskGlass = 8;
+    static constexpr uint32_t kMaxTextures = 8192;   // fewer where the card's limits are lower (mTextureLimit)
+    // instance flags (the shaders read them as the instance's shader binding table offset)
+    static constexpr uint32_t kGlowWindow = 1, kGlowLamp = 2, kGlowAdditive = 4;
 
     using Geometry = RayGeometry;
     /// A man's pose as the crowd's vertex shader makes it: key frames A to B, faded into C to D by oldWeight.
@@ -63,7 +68,7 @@ public:
     int FindModel(const void* key) const;
     /// A model's batches over its buffers (MmoVertex: 8 floats, the uv at 6); -1 when it cannot be made.
     int MakeModel(const void* key, uint32_t vertexBuffer, uint32_t indexBuffer, const std::vector<Geometry>& geometries);
-    void AddInstance(int model, const Mat4& world, uint8_t mask);
+    void AddInstance(int model, const Mat4& world, uint8_t mask, uint32_t flags = 0);
     void AddMan(const ManPose& pose, const Mat4& world, uint8_t mask);
     /// Records the frame's builds into the frame's command buffer (ends the pass being drawn). False: nothing to trace.
     bool Build();
@@ -75,10 +80,12 @@ public:
     size_t Men() const { return mMen.size(); }
 
 private:
-    struct Record {   // as the shaders read it: two uvec4
+    struct Record {   // as the shaders read it: three uvec4
         uint32_t uvLo, uvHi, indexLo, indexHi;
-        uint32_t textureSlot, stride, uvOffset, pad;
+        uint32_t textureSlot, stride, uvOffset, flags;   // flags: kRecordNoTexture
+        uint32_t positionLo, positionHi, positionStride, pad;
     };
+    static constexpr uint32_t kRecordNoTexture = 1;
     struct Blas {
         VkAccelerationStructureKHR handle = VK_NULL_HANDLE;
         VkDeviceAddress address = 0;
@@ -133,6 +140,7 @@ private:
     VkPipeline mPosePipeline = VK_NULL_HANDLE;
     VkShaderModule mPoseModule = VK_NULL_HANDLE;
     VkDeviceSize mScratchAlign = 256;
+    uint32_t mTextureLimit = kMaxTextures;
 
     std::vector<Blas> mModels;
     std::unordered_map<const void*, int> mModelOf;

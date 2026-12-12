@@ -134,17 +134,21 @@ void Renderer::RenderShadowMapVulkan(const Mat4& shadowViewProj, bool night) {
 }
 
 // Milestone S.5: a model's layer in the ray scene (made the first time it is seen): its batches without the glass,
-// which casts no shadow (as in the shadow maps); cut-outs where the texture has alpha.
-int Renderer::RayModel(const GpuModel& model, const GpuLayer& layer) {
+// which casts no shadow (as in the shadow maps); cut-outs where the texture has alpha. Milestone S.5b: what only the
+// reflections see apart - the glass of a solid item (1), a see-through item (2), an additive one's glows (3: never
+// solid, the ray gathers their light as it passes); keyed `kind` bytes into the layer (never another layer's).
+int Renderer::RayModel(const GpuModel& model, const GpuLayer& layer, int kind) {
     vk::RayScene& rays = vk::GetRayScene();
-    const int known = rays.FindModel(&layer);
+    const void* key = (const void*)((const char*)&layer + kind);
+    const int known = rays.FindModel(key);
     if (known != -2) return known;
     std::vector<vk::RayGeometry> geometries;
     for (const DrawBatch& batch : layer.batches) {
-        if (batch.opacity < 1.f) continue;
-        geometries.push_back({batch.firstIndex, batch.indexCount, batch.texture->id, batch.texture->hasAlpha});
+        if (kind < 2 && (batch.opacity < 1.f) != (kind == 1)) continue;
+        const bool cutOut = kind == 3 || (kind == 0 && batch.texture->hasAlpha);
+        geometries.push_back({batch.firstIndex, batch.indexCount, batch.texture->id, cutOut});
     }
-    return rays.MakeModel(&layer, model.vbo, model.ibo, geometries);
+    return rays.MakeModel(key, model.vbo, model.ibo, geometries);
 }
 
 // Milestone S.5: what the sun's shadow map draws (the city's opaque items as DrawStaticItems' shadow pass picks
@@ -154,14 +158,37 @@ bool Renderer::BuildRayScene(bool night, const Vec3& centre, float radius) {
     vk::RayScene& rays = vk::GetRayScene();
     rays.BeginFrame();
     for (const Item& item : mItems) {
-        if (item.blend != BlendMode::Opaque || item.classicOnly || !ItemVisible(item, night) || !PartVisible(item)) continue;
+        if (item.classicOnly || !ItemVisible(item, night) || !PartVisible(item)) continue;
+        // what glows in a reflection (milestone S.5b): the lit windows, the lit lamps' heads
+        uint32_t flags = 0;
+        if (item.visibility == Visibility::NightOnly) flags = vk::RayScene::kGlowWindow;
+        if (item.lampSwitch >= 0 && item.lampLit) flags = vk::RayScene::kGlowLamp;
+        if (item.blend != BlendMode::Opaque) {   // seen in the reflections only
+            const bool additive = item.blend == BlendMode::Additive;
+            for (const GpuLayer* layer : item.layers)
+                rays.AddInstance(RayModel(*item.model, *layer, additive ? 3 : 2), item.world, vk::RayScene::kMaskGlass,
+                                 additive ? vk::RayScene::kGlowAdditive : flags);
+            continue;
+        }
         const uint8_t mask = item.lampSwitch >= 0 ? vk::RayScene::kMaskLamp : vk::RayScene::kMaskWorld;
-        for (const GpuLayer* layer : item.layers) rays.AddInstance(RayModel(*item.model, *layer), item.world, mask);
+        for (const GpuLayer* layer : item.layers) {
+            rays.AddInstance(RayModel(*item.model, *layer, 0), item.world, mask, flags);
+            rays.AddInstance(RayModel(*item.model, *layer, 1), item.world, vk::RayScene::kMaskGlass, flags);
+        }
     }
     for (const DynamicDraw& d : dynamics) {
-        if (!d.model || d.blend != BlendMode::Opaque) continue;
-        for (const GpuLayer* layer : d.layers)
-            rays.AddInstance(RayModel(*d.model, *layer), d.world, vk::RayScene::kMaskWorld);
+        if (!d.model) continue;
+        if (d.blend != BlendMode::Opaque) {
+            const bool additive = d.blend == BlendMode::Additive;
+            for (const GpuLayer* layer : d.layers)
+                rays.AddInstance(RayModel(*d.model, *layer, additive ? 3 : 2), d.world, vk::RayScene::kMaskGlass,
+                                 additive ? vk::RayScene::kGlowAdditive : 0u);
+            continue;
+        }
+        for (const GpuLayer* layer : d.layers) {
+            rays.AddInstance(RayModel(*d.model, *layer, 0), d.world, vk::RayScene::kMaskWorld);
+            rays.AddInstance(RayModel(*d.model, *layer, 1), d.world, vk::RayScene::kMaskGlass);
+        }
     }
     const float reach2 = radius * radius;
     for (const CharacterDraw& c : characters) {

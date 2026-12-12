@@ -310,7 +310,8 @@ private:
     std::map<std::pair<const MorphMesh*, const void*>, std::vector<vk::RayGeometry>> mRayManGeometry;   // see BuildRayScene
     /// The scene for this frame's rays: what the sun's shadow map would draw, the men near `centre` posed.
     bool BuildRayScene(bool night, const Vec3& centre, float radius);
-    int RayModel(const GpuModel& model, const GpuLayer& layer);
+    /// kind: 0 the solid batches, 1 the glass of a solid item, 2 a see-through or 3 an additive item's batches.
+    int RayModel(const GpuModel& model, const GpuLayer& layer, int kind);
     GLuint mLightTbo = 0, mLightTexture = 0, mTileTbo = 0, mTileTexture = 0;
     int mTilesX = 1, mTileSize = 48;
     size_t mModernLightCount = 0;

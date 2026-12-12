@@ -69,6 +69,11 @@ bool RayScene::Init() {
     props.pNext = &structureProps;
     vkGetPhysicalDeviceProperties2(device.PhysicalHandle(), &props);
     mScratchAlign = std::max<VkDeviceSize>(structureProps.minAccelerationStructureScratchOffsetAlignment, 16);
+    // every texture the rays may hit in one array: as many as the card's limits leave room for (set 0 has a few)
+    const VkPhysicalDeviceLimits& limits = props.properties.limits;
+    mTextureLimit = std::min({kMaxTextures, limits.maxPerStageDescriptorSampledImages - 64,
+                              limits.maxPerStageDescriptorSamplers - 64, limits.maxDescriptorSetSampledImages - 64,
+                              limits.maxDescriptorSetSamplers - 64});
 
     VkDescriptorSetLayoutBinding bindings[3]{};
     bindings[0].binding = 0;
@@ -78,7 +83,7 @@ bool RayScene::Init() {
     bindings[2].binding = 2;
     bindings[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     for (int i = 0; i < 3; ++i) {
-        bindings[i].descriptorCount = i == 2 ? kMaxTextures : 1;
+        bindings[i].descriptorCount = i == 2 ? mTextureLimit : 1;
         bindings[i].stageFlags = VK_SHADER_STAGE_ALL_GRAPHICS;
     }
     const VkDescriptorBindingFlags flags[3] = {0, 0, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT};
@@ -96,7 +101,7 @@ bool RayScene::Init() {
     for (Slot& slot : mSlots) {
         const VkDescriptorPoolSize sizes[3] = {{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
                                                {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1},
-                                               {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxTextures}};
+                                               {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, mTextureLimit}};
         VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         poolInfo.maxSets = 1;
         poolInfo.poolSizeCount = 3;
@@ -236,7 +241,7 @@ VkAccelerationStructureKHR RayScene::MakeStructure(uint32_t buffer, VkDeviceSize
 uint32_t RayScene::TextureSlot(uint32_t texture) {
     auto it = mSlotOf.find(texture);
     if (it != mSlotOf.end()) return it->second;
-    if (mTextureOf.size() >= kMaxTextures) return UINT32_MAX;
+    if (mTextureOf.size() >= mTextureLimit) return UINT32_MAX;
     const uint32_t slot = (uint32_t)mTextureOf.size();
     mTextureOf.push_back(texture);
     mSlotOf[texture] = slot;
@@ -267,12 +272,10 @@ int RayScene::MakeModel(const void* key, uint32_t vertexBuffer, uint32_t indexBu
     std::vector<uint32_t> counts;
     for (const Geometry& g : geometries) {
         if (g.indexCount < 3) continue;
-        uint32_t slot = 0;
+        // every geometry's texture (the reflections show it); more than the array holds: solid and grey
+        uint32_t slot = TextureSlot(g.texture), flags = 0;
         bool cutOut = g.cutOut;
-        if (cutOut) {
-            slot = TextureSlot(g.texture);
-            if (slot == UINT32_MAX) cutOut = false, slot = 0;   // more cut-outs than the array holds: solid
-        }
+        if (slot == UINT32_MAX) cutOut = false, slot = 0, flags = kRecordNoTexture;
         VkAccelerationStructureGeometryKHR geometry{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
         geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
         geometry.flags = cutOut ? 0 : VK_GEOMETRY_OPAQUE_BIT_KHR;
@@ -292,7 +295,7 @@ int RayScene::MakeModel(const void* key, uint32_t vertexBuffer, uint32_t indexBu
         counts.push_back(range.primitiveCount);
         const VkDeviceAddress first = indices + (VkDeviceAddress)g.firstIndex * sizeof(uint32_t);
         records.push_back({(uint32_t)vertices, (uint32_t)(vertices >> 32), (uint32_t)first, (uint32_t)(first >> 32),
-                           slot, 8u, 6u, 0u});
+                           slot, 8u, 6u, flags, (uint32_t)vertices, (uint32_t)(vertices >> 32), 8u, 0u});
     }
     if (!vertices || !indices || vertexBytes < kStride || build.geometries.empty()) {
         mModelOf[key] = -1;
@@ -334,13 +337,14 @@ int RayScene::MakeModel(const void* key, uint32_t vertexBuffer, uint32_t indexBu
     return index;
 }
 
-void RayScene::AddInstance(int model, const Mat4& world, uint8_t mask) {
+void RayScene::AddInstance(int model, const Mat4& world, uint8_t mask, uint32_t flags) {
     if (model < 0 || model >= (int)mModels.size()) return;
     const Blas& b = mModels[(size_t)model];
     VkAccelerationStructureInstanceKHR instance{};
     instance.transform = ToTransform(world);
     instance.instanceCustomIndex = b.firstRecord;
     instance.mask = mask;
+    instance.instanceShaderBindingTableRecordOffset = flags;
     instance.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;   // the data mixes winding orders
     instance.accelerationStructureReference = b.address;
     mInstances.push_back(instance);
@@ -358,11 +362,12 @@ void RayScene::AddMan(const ManPose& pose, const Mat4& world, uint8_t mask) {
     man.firstRecord = (uint32_t)mManRecords.size();
     for (const Geometry& g : *pose.geometries) {
         if (g.indexCount < 3) continue;
-        uint32_t slot = 0;
-        if (g.cutOut) slot = TextureSlot(g.texture);
-        if (slot == UINT32_MAX) slot = 0;
+        uint32_t slot = TextureSlot(g.texture), flags = 0;
+        if (slot == UINT32_MAX) slot = 0, flags = kRecordNoTexture;
         const VkDeviceAddress first = indices + (VkDeviceAddress)g.firstIndex * sizeof(uint32_t);
-        mManRecords.push_back({(uint32_t)uvs, (uint32_t)(uvs >> 32), (uint32_t)first, (uint32_t)(first >> 32), slot, 2u, 0u, 0u});
+        // (his positions: where Build poses him)
+        mManRecords.push_back({(uint32_t)uvs, (uint32_t)(uvs >> 32), (uint32_t)first, (uint32_t)(first >> 32), slot, 2u, 0u,
+                               flags, 0u, 0u, 3u, 0u});
     }
     if ((uint32_t)mManRecords.size() == man.firstRecord) return;
     mMen.push_back(man);
@@ -396,6 +401,11 @@ bool RayScene::Build() {
         VkDeviceSize offset = 0;
         const VkDeviceAddress target = TakeSlot(slot.men, (VkDeviceSize)p.vertexCount * 12, 256, kMenUsage, buffer, offset);
         if (!target) continue;
+        for (uint32_t r = man.firstRecord; r < (uint32_t)mManRecords.size(); ++r) {
+            if (i + 1 < mMen.size() && r >= mMen[i + 1].firstRecord) break;
+            mManRecords[r].positionLo = (uint32_t)target;
+            mManRecords[r].positionHi = (uint32_t)(target >> 32);
+        }
         if (!posed) vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, mPosePipeline);
         posed = true;
         const VkDeviceAddress frames = device.BufferAddress(p.frameBuffer);

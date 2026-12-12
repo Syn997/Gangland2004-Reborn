@@ -10,14 +10,14 @@ pixel-identical).
 | S.2 | Motion vectors and temporal anti-aliasing on OpenGL | done 2026-12-11 |
 | S.3 | A Vulkan backend for Modern, next to the OpenGL one (the same GLSL, compiled to SPIR-V) | S.3a (device, frames, menus) and S.3b (the world, both looks) done 2026-12-12 |
 | S.4 | DLSS, FSR and XeSS on Vulkan (they need what S.2 made: jitter, velocity, depth) | done 2026-12-12 (S.4a FSR 3.1, S.4b XeSS, S.4c DLSS) |
-| S.5 | Ray-traced shadows, then reflections, then global illumination | S.5a (shadows) done 2026-12-12; reflections next |
+| S.5 | Ray-traced shadows, then reflections, then global illumination | S.5a (shadows), S.5b (reflections) done 2026-12-12; global illumination next |
 
 ## S.5 - ray tracing on Vulkan
 
 | Step | What | Status |
 |---|---|---|
 | S.5a | The sun's and the lamps' shadows by ray queries | done 2026-12-12 |
-| S.5b | Reflections (wet streets, puddles, car paint, glass) in place of the screen-space ones | |
+| S.5b | Reflections (wet streets, puddles, car paint, glass) in place of the screen-space ones | done 2026-12-12 |
 | S.5c | Global illumination (light bouncing off the street and the walls) | |
 
 **S.5a - shadows.** On a card with `VK_KHR_ray_query` (and acceleration structures, buffer addresses, an array of
@@ -48,6 +48,26 @@ shadow maps stay. `render/backend/vk/vk_raytracing.cpp` keeps the scene:
   4.8 ms instead of 13.3 (crowded city), 4.2 instead of 11.7 (night), 4.2 instead of 14.5 (day), panning.
 * Panning with TAA and DLSS: no noise or smearing. Multisampled (no temporal smoothing): smooth by day, faint
   speckle in the lamps' half shadows at night.
+* `--raytracing off`: pixel-identical to S.4; OpenGL pixel-identical; the regression run.
+
+**S.5b - reflections.** With ray tracing on, `lit.frag` traces what a surface mirrors itself and the screen-space pass
+(post/ssr.frag) gets nothing to do: car paint and glass (on every face, not only those facing the sky), wet streets
+and puddles along their ripples, the water.
+* One ray per pixel in a cone as wide as the surface is rough (its own roughness: the specular anti-aliasing's
+  widening would blur the wet street's mirror). It sees the hit's texture (a coarser mip the farther it is) lit by
+  the ambient sky and the sun, with a shadow ray of its own; lit windows and lit lamp heads glow as they are drawn.
+* What the shadows do not see is in the scene for the reflections only (instance mask 8): the glass of solid items,
+  see-through items and the additive glows. Those glows are never solid: the ray gathers the light of each it passes
+  before the surface it ends on.
+* Every geometry record now also carries the address of its positions (the model's vertex buffer, or the man's
+  posed one), for the hit's face normal.
+
+**Tested (S.5b)** (RTX 5080):
+* Little Italy at night in the rain: the lamp heads, the lit windows and the city mirrored in the wet street and the
+  puddles, also what is off the screen (SSR loses it at the edges). By day the taxi's paint and windscreen, the
+  water at the docks mirroring the pier.
+* Drawing per frame at 1440p (take a car): 10.6 ms at the 95th percentile instead of 22.3 with shadow maps and SSR.
+* Multisampled (one ray, no temporal smoothing): a faint grain in the wet street.
 * `--raytracing off`: pixel-identical to S.4; OpenGL pixel-identical; the regression run.
 
 ## S.4 - the GPU makers' upscalers on Vulkan

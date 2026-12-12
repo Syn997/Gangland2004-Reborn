@@ -345,6 +345,7 @@ void main() {
         vec3 view = normalize(uEye - vWorld);
         vec3 albedo = ToLinear(tex.rgb * uColor.rgb);
         float rough = water ? 0.12 : mix(uMaterial.x, 0.08, clamp(max(puddle, wet * 0.75), 0.0, 1.0));
+        float mirrorRough = rough;   // the surface's own (the traced reflection blurs over time, it needs no widening)
         {   // milestone Q.3: specular anti-aliasing - a normal that turns within the pixel (the relief of the cobbles, the
             // ripples) widens the highlight instead of sparkling in motion (Kaplanyan & Hoffman's filter)
             vec3 dx = dFdx(n), dy = dFdy(n);
@@ -392,10 +393,35 @@ void main() {
             // (the lamps' own mirror images are the GGX highlights of TileLights, sharp where the puddles are smooth -
             // milestone Q.3: the original look's broad PointShine on top of them burnt the puddles under a lamp white)
         }
+#ifdef RAYTRACED
+        // milestone S.5b: the reflections traced here, on every face and of what is off the screen too - car paint
+        // and glass, wet streets and puddles (along the ripples), the water; the screen-space pass gets nothing to do
+        float mirroredAlpha = uBlendMode > 0.5 ? tex.a * uColor.a : 0.0;
+        if (uBlendMode < 1.5) {
+            float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(normal, view), 0.0), 5.0);
+            if (uMaterial.w > 0.0 && !water) reflectivity = max(reflectivity, uMaterial.w * (0.25 + fresnel));
+            if (water) reflectivity = 0.25 + 0.6 * fresnel;
+            if (reflectivity > 0.01) {
+                vec3 r = reflect(-view, shineNormal);
+                float above = dot(r, normal);   // a bent normal may send it under the surface: along it instead
+                if (above < 0.02) r = normalize(r + normal * (0.02 - above));
+                vec3 origin = vWorld + normal * (0.02 + 0.0005 * length(vWorld - uEye));
+                vec3 glow;
+                vec4 seen = RayReflect(origin, RayCone(r, mirrorRough * mirrorRough * 0.5, RayRandom(9)), 400.0, glow);
+                float amount = clamp(reflectivity, 0.0, 0.9);
+                if (seen.a > 0.0) {
+                    color = mix(color, seen.rgb, amount);
+                    mirroredAlpha = uBlendMode > 0.5 ? max(mirroredAlpha, amount) : 0.0;
+                }
+                color += glow * amount;   // the glows in front of it (or against the sky)
+            }
+        }
+#else
         if (uMaterial.w > 0.0 && !water) {   // glossy car paint and glass mirror the street (upward faces: the SSR plane)
             float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(normal, view), 0.0), 5.0);
             reflectivity = max(reflectivity, uMaterial.w * (0.25 + fresnel) * smoothstep(0.6, 0.9, normal.y));
         }
+#endif
         float fog = Haze();
         float seen = Explored();
         if (uBlendMode > 1.5) {
@@ -406,7 +432,11 @@ void main() {
         vec3 hazeColor = ToLinear(uFogColor) * uLightScale * 0.75;
         color = pow(mix(pow(max(color, vec3(0.0)), vec3(1.0 / 2.2)), pow(hazeColor, vec3(1.0 / 2.2)), fog), vec3(2.2)) * seen;
         // opaque: the alpha carries how much the surface mirrors (SSR); blended ones keep their alpha
+#ifdef RAYTRACED
+        oColor = vec4(color, mirroredAlpha);   // (mirrored already: no screen-space reflection)
+#else
         oColor = vec4(color, uBlendMode > 0.5 ? tex.a * uColor.a : reflectivity);
+#endif
         return;
     }
 #endif

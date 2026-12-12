@@ -133,7 +133,7 @@ Reborn/
 --render-scale <percent>   draw the world smaller and upscale (FSR 1 after Reborn's TAA, or FSR 3)
 --aa temporal|msaa|fsr3|dlss|xess   how the Modern look smooths edges in this run (fsr3 / dlss / xess: Vulkan,
                            with their DLLs next to the exe)
---raytracing on|off        ray-traced shadows in this run (Vulkan, Modern look, a card with ray tracing)
+--raytracing on|off        ray-traced shadows and reflections in this run (Vulkan, Modern look, a card with ray tracing)
 --weather clear|fog|rain|snow   force the weather for this run
 --language auto|english    this run in the copy's language or in English
 --list                     list all levels
