@@ -306,7 +306,7 @@ void ConquestMode::Update(GameContext& ctx, float dt) {
         if (mTestRun && mRealTime - mModalOpened > kTestAnswerSeconds) AnswerForTest();
         return;
     }
-    if (DialogOpen()) return;   // the store manager / shop / hire dialog: the families and scripts wait (P.4)
+    if (DialogOpen() || Paused()) return;   // the store manager / shop / hire dialog: the families and scripts wait (P.4); P too
     mGameTime += dt;
     probe::Mark("conquest");
     mRuntime->Update();

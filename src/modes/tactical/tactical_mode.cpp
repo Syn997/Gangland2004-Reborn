@@ -109,6 +109,7 @@ bool TacticalMode::Start(GameContext& ctx) {
         mWorld.Relations().Load(ctx.restore->Get("world", "alliances"));
         mCapoXpCap = ctx.restore->GetInt("world", "capoxpcap", -1);
         RestoreGuards(SaveValue(*ctx.restore, "world", "guards"));
+        RestoreEmpire(*ctx.restore);   // T.3
     }
     mFogOfWar = ini.GetInt("scenario", "fogofwar", 1) != 0 && ctx.fogOfWar;
     if (mFeatures.economy) StartEconomy(ctx, ctx.restore);
@@ -192,8 +193,9 @@ bool TacticalMode::Start(GameContext& ctx) {
     mEconomy.onOwnerChanged = [this](const Business& b, int previous) {   // T.7
         if (mModEvents.size() < 256) mModEvents.push_back({"buildingtaken", b.Name(), b.owner, previous});
     };
-    mWorld.onHit = [this](Agent& victim, Agent&) {
+    mWorld.onHit = [this](Agent& victim, Agent& attacker) {
         if (mDynastyStarted) mDynasty.OnHit(victim, mWorldTime);
+        NoteAttack(victim, attacker);   // T.3: the empire's "last attack"
     };
     // your men's level-ups are announced with the reward sound (0x4c9d60)
     mWorld.onLevelUp = [this](Agent& agent, const char* kind, int level) {
@@ -249,6 +251,7 @@ void TacticalMode::WriteSave(SaveWriter& out) {
     out.Set("Wanted", wanted);
     out.Set("CapoXpCap", mCapoXpCap);
     out.Set("Guards", SaveGuards());   // T.2
+    WriteEmpire(out);                  // T.3
 
     // the gang first (in order: the first one leads), then everybody else who matters
     std::vector<const Agent*> units;
@@ -560,7 +563,10 @@ void TacticalMode::SpawnPlayerCar(GameContext& ctx, const IniFile& ini) {
 // ================================================================================================ frame
 
 void TacticalMode::Update(GameContext& ctx, float dt) {
-    mTime += dt;
+    // T.4: at 2x / 3x the App calls this two or three times a frame (ctx.drawStep on the last): mTime stays real time
+    // (messages, markers, double clicks), the world's time runs faster
+    if (ctx.drawStep) mTime += dt;
+    mPaused = ctx.paused;   // P: the world stands still like behind a dialog, orders can still be given
     mKeysTurnMen = ctx.keysTurnMen;
     if (DialogOpen()) {
         if (mDialogSince < 0) mDialogSince = mTime;
@@ -575,7 +581,7 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
         }
     }
     if (!DialogOpen()) mDialogSince = -1;
-    const float scale = DialogOpen() ? 0.f : TimeScale();   // a dialog stops the game (P.4)
+    const float scale = DialogOpen() || mPaused ? 0.f : TimeScale();   // a dialog stops the game (P.4), so does P
     mWorldTime += dt * scale;
     mWorld.SetListener(ctx.camera.target, ctx.camera.yaw);   // the sounds are heard from where the camera looks
     probe::Mark("start");
@@ -838,6 +844,7 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
             }
     }
     probe::Mark("tests");
+    if (!ctx.drawStep) return;   // T.4: a faster game's extra steps draw nothing (the App clears the lists before each)
     Renderer& renderer = ctx.renderer;
     mWorld.AppendDraws(renderer, IsNight(ctx.clock.hour), mTime);
     probe::Mark("draw lists");
@@ -895,7 +902,10 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
 
 bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
     if (!PlayerInputEnabled()) return false;
+    // T.4: the game speed's keys work everywhere (behind the map and the roster too)
+    if (e.type == SDL_KEYDOWN && !(e.key.keysym.mod & KMOD_CTRL) && SpeedKey(e.key.keysym.sym)) return true;
     if (mCityMapOpen) return CityMapEvent(ctx, e);
+    if (mRoster != RosterPage::Closed) return RosterEvent(ctx, e);
     switch (e.type) {
     case SDL_MOUSEBUTTONDOWN:
         if (OverEconomyPanel(ctx, e.button.x, e.button.y)) return false;   // the panel's buttons get it
@@ -995,6 +1005,14 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
         }
         if (KeyIs(KeyAction::CityMap, key)) {   // T.1
             ToggleCityMap(ctx);
+            return true;
+        }
+        if (KeyIs(KeyAction::Roster, key) && !(e.key.keysym.mod & KMOD_ALT)) {   // T.3: your men, again: your businesses (not Alt + Tab)
+            OpenRoster(mRosterLast);
+            return true;
+        }
+        if (KeyIs(KeyAction::IdleMan, key)) {   // T.3: the next man without an order
+            NextIdleMan(ctx);
             return true;
         }
         if (KeyIs(KeyAction::LastAction, key)) {   // General_MoveToLastAction

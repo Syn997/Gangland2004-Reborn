@@ -55,20 +55,69 @@ moves to Backspace).
   tooltip: "Guards: 2 of 3") until new guards are posted there.
 * Code: `modes/tactical/tactical_orders.cpp`; test clicks can be right clicks (`--click r:x,y@s`).
 
-## T.3 The roster and the empire screen
+## T.3 The roster and the empire screen - done (2026-12-13)
 
-The management overview the original never had.
+The management overview the original never had (Reborn's own; nothing in it changes how the game plays).
 
-* **Roster** (Tab or a HUD button): every man - type, level, health, weapon, bullets, where he is, his order
-  (idle / guard of X / in car ...). Click selects, double-click goes there. Filter "idle".
-* **Idle men key** (period, as in most strategy games): the next man without an order.
-* **Empire**: every business of yours - type, income a day, guards, last attack, police heat; totals. The same
-  data as the map's hover, as a list.
+* **Roster** (Tab, or MEN on the HUD's new strip under the minimap; Settings, Keys and mouse: "Your men / your
+  businesses"): every man of yours - his icon, name, type, level, health (bar and numbers), weapon, bullets (in the
+  magazine | the family's stock of his kind, red when he cannot reload), where he is (the business he is in, "Near
+  ..." within 30 m of a door, else "Street"), his order (Idle / Guards X / Guard post / Patrol (n stops) / In a car /
+  Fighting / Walking / Healing / In the office / Bribing / Bomb job ...). A click selects him (Shift: adds or takes
+  him out), a double click sends the camera to him and closes the list. "Only idle men" filters; a click on a
+  column's title sorts by it (again: the other way). The wheel, the arrow keys, Page Up / Down, Home / End scroll.
+* **Idle men key** (period; the keypad's too): selects the next man without an order (on foot, not walking,
+  fighting, healing, guarding, patrolling, getting into a car or on a special's job) and the camera goes to him;
+  pressed again, the next one.
+* **Empire** (Tab again, or EMPIRE on the HUD): every business you own or extort - what you hold of it (owned,
+  extorted (25%), owned and extorted by another family), customers in it now, **income a day**, guards (the map's
+  "2 of 3" when guards died), **last attack**, **police**; the totals, your money and the police's wanted level of
+  your family. A double click sends the camera there. Tab a third time or Esc closes.
+* What the economy tracks and what was added:
+  * Income: the economy only kept a 10-minute statistics period (the business panel's "Made (10 min)", reset every
+    10 minutes) and an all-time sum. Reborn now counts your share of each credit (`EconomyEvent::business`) in 24
+    slots of 30 s of world time: the last game day of the original (its clock runs 1/30 hour a second: a day is 12
+    minutes). The day is that fixed length whatever a scenario's clock speed is.
+  * Last attack: not tracked before. `World::onHit` now marks a business of yours when one of your men in it or
+    within 8 m of its door, its store manager, his muscle or its workers is hit by a man of another family or the
+    police; a guard counts for the business he guards wherever he is. "Now" (red) for a minute, then "n min ago".
+  * Police: the original keeps no heat per business or district, only the family's wanted level (Family+0x160,
+    0-999; `World::Wanted`), shown with the totals. Per business the list shows the Chief of Police's visit
+    (P.8): "The chief is coming" / "The chief waits" at your safehouse, "Police raid" at the business he raids.
+    (A heat display per district is T.8's.)
+* Saved with the game: `[World] Attacked` (business:world time), `Income` (business:24 slots), `IncomeSlot`. Games
+  saved before have none (the lists start empty).
+* The game runs on behind the lists (P still pauses), the HUD is not drawn meanwhile, as for the city map. The
+  Settings' Keys and mouse screen got lower rows (22 general keys now) and its "Fixed:" note moved to the right
+  column so it fits at 1600 x 900.
+* Code: `modes/tactical/tactical_roster.cpp`; the HUD strip's boxes `SpeedDown`, `SpeedLabel`, `SpeedUp`,
+  `RosterButton`, `EmpireButton` in `hud/hud_layout.cpp` (a mod can move them).
+* Tested: chapter 1 (empire after the arms dealer's extortion), a 30-man test scenario owning 17 restaurants (the
+  roster scrolled, sorted, filtered; click, double click; the idle key three times, the keypad's period; an
+  attack at a business's door; income after 3 minutes at 3x; F6 and --load keep income and attacks), 1600 x 900,
+  1920 x 1080, 2560 x 1440, German.
 
-## T.4 Game speed and orders while paused
+## T.4 Game speed and orders while paused - done (2026-12-13)
 
-* Speeds 1x / 2x / 3x (keys + / -, a HUD indicator); the simulation steps stay at most 0.1 s (Q.4).
-* Orders can be given while paused (P): the men carry them out when it runs again.
+* **Speeds 1x / 2x / 3x** (+ and -, the keypad's too, and = on a US keyboard while + is bound; Settings: "Game
+  faster" / "Game slower"; the HUD strip's - 2x + buttons). The App runs the whole simulation (the mode's update,
+  the clock, the mods' scripts) two or three times a frame, each step the same at most 0.1 s as at 1x (Q.4: `App::Run`
+  caps dt at 0.1 s, `TacticalMode::Update` scales it by `TimeScale()` and stops it for dialogs), so paths, fights and
+  scripts behave as at 1x; only the last step fills the renderer's lists (`GameContext::drawStep`). The mode's real
+  time (`mTime`: messages, markers, double clicks) stays real time. During cut scenes and dialogs it runs at 1x; the
+  speed is not saved (a loaded game runs at 1x). Before T.4 there was no game speed: `TimeScale()` was only the
+  scripted modes' slow motion and modal stop, Ctrl + T only the clock's (a test key).
+* **Orders while paused (P)**: nothing blocked the input - the mode got the clicks and keys while P held the game -
+  but the App did not update the mode at all while paused, so the picture froze: selection rings, the order marker
+  and the highlighted man did not change, and the world under the HUD looked dead. Now a mode that
+  `RunsWhilePaused()` (TacticalMode and its derived modes) gets one update a frame with `ctx.paused`: its world
+  stands still as behind a dialog (world time 0), the missions' clocks and scripts, the conquest's families and
+  scripts, the shootout's script and the balance duels wait; selections, orders (right click, the city map's
+  orders, the roster) and the HUD work, and the men carry the orders out when P is pressed again. The mods'
+  scripts do not run while paused.
+* Tested: P, a man selected in the roster, a right click order while paused (he stays), P again (he walks there);
+  chapter 1 and the 30-man scenario at 3x for 60 s (no errors; chapter 1's autopilot loses the restaurant fight
+  after 82 s of world time - the same at 1x and with the code before T.3 / T.4, so not the speed).
 
 ## T.5 Balance (user) - done (2026-12-12)
 

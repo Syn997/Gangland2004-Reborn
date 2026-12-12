@@ -64,6 +64,10 @@ public:
     }
 
     void Update(GameContext& ctx, float dt) override {
+        if (ctx.paused) {   // T.4: P holds the script and the slow motion too
+            TacticalMode::Update(ctx, dt);
+            return;
+        }
         mScriptTime += dt;
         mSlowMotionLeft = std::max(0.f, mSlowMotionLeft - dt);
         if (mScripted) {

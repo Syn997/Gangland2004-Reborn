@@ -109,6 +109,7 @@ void TacticalMode::UpdateEconomy(GameContext& ctx, float dt) {
     for (const EconomyEvent& e : mEconomy.TakeEvents()) {
         if (e.family != kPlayerFamily) continue;
         const bool big = e.kind == EconomyEvent::Kind::Collected;
+        if (!big) NoteIncome(e.business, e.amount);   // T.3: the empire's income a day
         mMoneyPops.push_back({e.position + Vec3(0, big ? 2.4f : 2.0f, 0), "+" + Dollars(e.amount), mTime, big});
         if (big) {
             GetAudio().PlaySound(kCollectSound, 0.7f);

@@ -922,7 +922,7 @@ void Economy::Credit(Business& b, int amount, const Vec3& where) {
     b.earnedPeriod += toOwner + toExtortioner;
     b.earnedTotal += toOwner + toExtortioner;
     const int playerShare = (b.owner == kPlayerFamily ? toOwner : 0) + (b.extortioner == kPlayerFamily ? toExtortioner : 0);
-    if (playerShare > 0) mEvents.push_back({EconomyEvent::Kind::Spent, where, playerShare, kPlayerFamily});
+    if (playerShare > 0) mEvents.push_back({EconomyEvent::Kind::Spent, where, playerShare, kPlayerFamily, b.index});
 }
 
 void Economy::UpdateCollection(float time) {

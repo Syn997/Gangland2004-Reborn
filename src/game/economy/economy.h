@@ -180,6 +180,7 @@ struct EconomyEvent {
     Vec3 position;
     int amount = 0;
     int family = kNoFamily;
+    int business = -1;   // the business it was spent in (T.3: the empire's income a day)
 };
 
 /// What the store manager's dialog offers.

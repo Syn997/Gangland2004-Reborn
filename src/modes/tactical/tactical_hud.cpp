@@ -92,8 +92,13 @@ void TacticalMode::DrawCursorAction(GameContext& ctx) {
 void TacticalMode::DrawHud(GameContext& ctx) {
     Ui& ui = ctx.ui;
     if (mCityMapOpen && !PlayerInputEnabled()) mCityMapOpen = false;   // a cut scene or a dialog of the script
+    if (!PlayerInputEnabled()) mRoster = RosterPage::Closed;
     if (mCityMapOpen) {   // T.1: the map covers the screen, the HUD under it is not drawn (its buttons not pressed)
         DrawCityMap(ctx);
+        return;
+    }
+    if (mRoster != RosterPage::Closed) {   // T.3: the roster and the empire, like the map
+        DrawRoster(ctx);
         return;
     }
     DrawHealthBars(ctx);
@@ -105,6 +110,7 @@ void TacticalMode::DrawHud(GameContext& ctx) {
     FillHud(ctx, state);
     const HudActions actions = mHud.Draw(ui, state, ctx.hudScale);
     if (PlayerInputEnabled()) HandleHudActions(ctx, actions);
+    if (PlayerInputEnabled()) DrawTimeBar(ctx);   // T.3 / T.4: under the minimap
 
     if (PlayerInputEnabled()) DrawCarPanel(ctx);
     mInfoRect = mDealRect = mHireRect = mShopRect = mProposalRect = mCharInfoRect = Rect{};

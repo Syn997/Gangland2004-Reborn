@@ -116,7 +116,7 @@ Every module has subfolders by topic; includes always name the full path from `s
 | | `shootout_mode` | tactical mode + a cinematic script (camera keys, captions, orders, slow motion) |
 | | `mission_mode` | tactical mode + a mission script: splash screens, boss dialogs, objectives, timer, marker, win / lose |
 | | `view_helpers` | world ⇄ window ⇄ UI canvas conversions |
-| `modes/tactical/` | `tactical_mode` (+ `_hud`, `_economy`, `_police`, `_bombs`, `_dynasty`, `_specials`, `_city_map`, `_orders`, `_test`, `_internal`) | select, move, drive, fight; the city map and its orders (guard, patrol); the base for the scripted modes |
+| `modes/tactical/` | `tactical_mode` (+ `_hud`, `_economy`, `_police`, `_bombs`, `_dynasty`, `_specials`, `_city_map`, `_orders`, `_roster`, `_test`, `_internal`) | select, move, drive, fight; the city map and its orders (guard, patrol); the roster of your men and businesses, the idle men key, the game speed (`_roster`); the base for the scripted modes |
 | `modes/conquest/` | `conquest_mode` (+ `_ai`, `_boss`, `_hud`, `_rules`, `_test`, `_internal`) | the campaign and free mode: families, jobs, rival AI |
 
 ## A frame
@@ -124,7 +124,9 @@ Every module has subfolders by topic; includes always name the full path from `s
 ```
 App::Frame
  ├─ GameMode::Update        simulate; fill the renderer's lists (dynamics, characters, sprites, lights, portraits)
- ├─ ModScripts::Update      the mods' scripts get the frame's events, then their turn
+ │                          T.4: GameSpeed() steps a frame (2x / 3x: the whole simulation again, each step at most
+ │                          0.1 s; only the last fills the lists); P: one step with ctx.paused if RunsWhilePaused()
+ ├─ ModScripts::Update      the mods' scripts get the frame's events, then their turn (each step; not while paused)
  ├─ ComputeLighting         level daylight colour + hour → sun, ambient, haze; ApplyWeather on top
  ├─ Renderer::Draw
  │   ├─ rain map, trails    once per level: what is under a roof; footprints and tyre tracks

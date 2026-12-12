@@ -84,6 +84,7 @@ public:
     }
 
     void Update(GameContext& ctx, float dt) override {
+        if (ctx.paused) return TacticalMode::Update(ctx, dt);   // T.4: P holds the duels
         for (int step = 0; step < mSpeed && !mDone; ++step) Step(ctx, dt);   // [Balance] Speed steps a frame
     }
 

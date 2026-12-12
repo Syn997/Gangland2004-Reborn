@@ -75,6 +75,10 @@ struct GameContext {
     bool keysTurnMen = false;    // Settings "W A S D with men selected": the scroll keys turn the men (Q.10)
     bool damageNumbers = false;  // Settings "Damage numbers": each hit's damage rises over the man (T.5)
     bool reinforce = false;      // Settings "Reinforcements": idle men run to a guarded business in a fight (T.2)
+    /// T.4: P holds the game (a mode that RunsWhilePaused gets Update calls whose world stands still).
+    bool paused = false;
+    /// T.4: at 2x / 3x the App calls Update several times a frame; only the last one feeds the renderer's lists.
+    bool drawStep = true;
     /// Milestone P.2: how the buildings are shown this frame (for picking a building under the cursor).
     const BuildingVisibility* buildings = nullptr;
 };
@@ -101,6 +105,11 @@ public:
     /// True: the mode draws the original's HUD (hud/hud.h) and the App leaves out its own top and bottom
     /// bars (scenario name, clock, help line) unless the debug overlay is on (F11).
     virtual bool OwnsHud() const { return false; }
+    /// T.4: true if the mode still wants Update calls while P holds the game (ctx.paused: its world must stand
+    /// still); false: the App does not update it while paused.
+    virtual bool RunsWhilePaused() const { return false; }
+    /// T.4: simulation steps a frame (1 normal, 2 or 3 faster); each step is at most 0.1 s, as always.
+    virtual int GameSpeed() const { return 1; }
     /// False hands the keyboard camera controls to the mode.
     virtual bool CameraControlsEnabled() const { return true; }
     /// True while W A S D / the arrows drive a car instead of scrolling (Q.10).

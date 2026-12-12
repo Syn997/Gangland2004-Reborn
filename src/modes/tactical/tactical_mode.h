@@ -84,8 +84,11 @@ public:
     void DrawHud(GameContext& ctx) override;
     std::string HelpLine() const override;
     bool OwnsHud() const override { return true; }
-    /// The city map takes the mouse and the keys while it is open (subclasses: this and their own conditions).
-    bool CameraControlsEnabled() const override { return !mCityMapOpen; }
+    /// The city map and the roster take the mouse and the keys while open (subclasses: this and their own conditions).
+    bool CameraControlsEnabled() const override { return !mCityMapOpen && mRoster == RosterPage::Closed; }
+    /// T.4: P holds the world but not the player: orders given meanwhile are carried out when it runs again.
+    bool RunsWhilePaused() const override { return true; }
+    int GameSpeed() const override;
 
     // saved games: player units, enemies, allies and the player's cars (civilians and traffic are
     // spawned fresh), opened buildings; see game/campaign/save_game.h
@@ -120,6 +123,8 @@ protected:
     virtual bool PlayerInputEnabled() const { return true; }
     /// Simulation speed (1 = normal); derived modes use it for slow motion.
     virtual float TimeScale() const { return 1.f; }
+    /// T.4: P holds the game (set by every Update; derived modes stop their own clocks and scripts while it does).
+    bool Paused() const { return mPaused; }
     /// The store manager's dialog, the weapon shop or the hire dialog is open: the game waits for it as in
     /// the original (P.4). The world, the economy and the derived modes' clocks stand still.
     bool DialogOpen() const {
@@ -569,6 +574,56 @@ private:
     bool CityMapEvent(GameContext& ctx, const SDL_Event& e);
     void DrawCityMap(GameContext& ctx);
     void CityMapCanvas(int windowX, int windowY, float& x, float& y) const;
+
+    // T.3: the roster of your men and the list of your businesses, the idle men key (tactical_roster.cpp);
+    // T.4: the game speed and its HUD strip
+    enum class RosterPage { Closed, Men, Empire };
+    RosterPage mRoster = RosterPage::Closed;
+    RosterPage mRosterLast = RosterPage::Men;   // the page Tab / the HUD opens next time
+    bool mRosterIdleOnly = false;               // the men page: only those without an order
+    int mRosterScroll = 0;                      // the first row shown
+    int mRosterRows = 0, mRosterFits = 1;       // rows of the list and how many fit (last drawing)
+    std::array<int, 2> mRosterSort{{-1, -1}};   // per page: the column sorted by (-1: the game's order) ...
+    std::array<bool, 2> mRosterSortDown{};      // ... and which way
+    int mRosterPicked = -1;                     // the row clicked last (agent id / business index) ...
+    float mRosterPickedAt = -10;                // ... and when (mTime): a second click soon after is a double click
+    int mLastIdleMan = 0;                       // the idle men key goes on after him
+    int mGameSpeed = 1;                         // T.4: 1x / 2x / 3x
+    bool mPaused = false;
+    /// Business index -> world time it was last attacked (one of your men, its store manager, muscle or workers hit by
+    /// another family's man or the police there). Saved with the game.
+    std::map<int, float> mAttackedAt;
+    /// Your takings of each business in the last game day: kIncomeSlots slots of kIncomeSlotSeconds world seconds in a
+    /// ring (slot n % kIncomeSlots holds world time [n, n + 1) x kIncomeSlotSeconds). Saved with the game.
+    static constexpr int kIncomeSlots = 24;
+    static constexpr float kIncomeSlotSeconds = 30.f;   // 24 x 30 s = 12 minutes: the original's day (1/30 h a second)
+    std::map<int, std::array<int, kIncomeSlots>> mIncome;
+    int mIncomeSlot = 0;                        // the newest slot (absolute number)
+    void OpenRoster(RosterPage page);
+    /// Events while the roster is open (keys and the wheel end here; the left button goes on to the Ui).
+    bool RosterEvent(GameContext& ctx, const SDL_Event& e);
+    void DrawRoster(GameContext& ctx);
+    void DrawRosterMen(GameContext& ctx, float x, float y, float w, float h);
+    void DrawRosterEmpire(GameContext& ctx, float x, float y, float w, float h);
+    /// The HUD's strip under the minimap: the game speed (- 2x +) and the buttons for the two pages.
+    void DrawTimeBar(GameContext& ctx);
+    /// A man without an order: on foot, not walking, fighting, healing, guarding, patrolling or on a special's job.
+    bool IdleMan(const Agent& a) const;
+    /// What he does, for the roster: "Idle", "Guards the Bar", "Patrol (3 stops)", "In a car" ...
+    std::string OrderText(const Agent& a) const;
+    /// Where he is: the business he is in or near, else "Street".
+    std::string WhereText(const Agent& a);
+    /// The idle men key: selects the next idle man and the camera goes to him.
+    void NextIdleMan(GameContext& ctx);
+    bool SpeedKey(SDL_Keycode key);
+    void SetGameSpeed(int speed);
+    void NoteIncome(int business, int amount);
+    int IncomePerDay(int business);
+    void RotateIncome();
+    /// World::onHit: an attack on one of your businesses (mAttackedAt).
+    void NoteAttack(const Agent& victim, const Agent& attacker);
+    void WriteEmpire(SaveWriter& out) const;   // [World] Attacked, Income, IncomeSlot
+    void RestoreEmpire(const IniFile& save);
 
     // T.2: orders over the map (tactical_orders.cpp) - go there, guard a business, a patrol over several stops
     enum MapAction { kMapGo, kMapGuard, kMapPatrolStop, kMapStartPatrol, kMapClearPatrol };

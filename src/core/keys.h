@@ -35,6 +35,10 @@ enum class KeyAction {
     RotateWorld,   // held: the mouse turns the view
     ForceAttack,   // held: a right click attacks whatever is under it (also a bomb thrown at the ground)
     ToggleSelect,  // held: a left click adds a man to the selection or takes him out
+    Roster,        // T.3: the list of your men, again: your businesses (Tab)
+    IdleMan,       // T.3: the next man without an order (period)
+    SpeedUp,       // T.4: game speed 1x / 2x / 3x (+ and -; the keypad's too)
+    SpeedDown,
     // character
     Stamina, MedKit, Reload, SitStand, Secondary,
     // vehicle
@@ -56,7 +60,7 @@ SDL_Keycode BoundKey(KeyAction action);
 void BindKey(KeyAction action, SDL_Keycode key);
 void ResetKeys();
 
-/// True when `pressed` is the action's key (a left modifier key also matches the right one).
+/// True when `pressed` is the action's key (a left modifier key also matches the right one, + - . the keypad's).
 bool KeyIs(KeyAction action, SDL_Keycode pressed);
 /// True while the action's key is held down.
 bool KeyHeld(KeyAction action);

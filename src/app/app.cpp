@@ -857,28 +857,39 @@ void App::Frame(float dt, bool draw) {
     UpdateAutoRenderScale(dt, drawableW, drawableH);
 
     // --- simulate
-    if (mScreen == Screen::InGame && mMode && mHeldPause) {   // P: the world stands still, the camera still moves
-        UpdateCameraFromInput(dt);
+    if (mScreen == Screen::InGame && mMode && mHeldPause && !mMode->RunsWhilePaused()) {
+        UpdateCameraFromInput(dt);   // P: the world stands still, the camera still moves
     } else if (mScreen == Screen::InGame && mMode) {
         UpdateCameraFromInput(dt);
-        if (mClock.hour + mClock.speed * dt >= 24.f) ++mClock.day;
-        mClock.hour = WrapHour(mClock.hour + mClock.speed * dt);
-        mRenderSettings.time += dt;
-        mRenderer->dynamics.clear();     // the mode refills the lists every frame
-        mRenderer->sprites.clear();
-        mRenderer->lights.clear();
-        mRenderer->characters.clear();
-        mRenderer->portraits.clear();
-        mRenderer->modelViews.clear();
-        GameContext ctx = Context();
+        // T.4: P holds the game - a mode that runs while paused gets one update with its world standing still (the
+        // selection, the order marks and the HUD go on); 2x / 3x run the whole simulation two or three times a
+        // frame, every step at most 0.1 s as always (dt is capped in Run), so nothing goes faster than at 1x
+        const bool paused = mHeldPause;
+        const int steps = paused ? 1 : std::clamp(mMode->GameSpeed(), 1, 3);
         const Uint64 start = SDL_GetPerformanceCounter();
         probe::Begin();
-        mMode->Update(ctx, dt);
-        if (mModScripts.Running()) {   // milestone T.7: what happened for the mods' scripts, then their turn
-            std::vector<ModEvent> events;
-            mMode->TakeModEvents(events);
-            for (const ModEvent& event : events) mModScripts.Event(event);
-            mModScripts.Update(dt);
+        for (int step = 0; step < steps; ++step) {
+            if (!paused) {
+                if (mClock.hour + mClock.speed * dt >= 24.f) ++mClock.day;
+                mClock.hour = WrapHour(mClock.hour + mClock.speed * dt);
+                mRenderSettings.time += dt;
+            }
+            mRenderer->dynamics.clear();     // the mode refills the lists every frame (the last step's are drawn)
+            mRenderer->sprites.clear();
+            mRenderer->lights.clear();
+            mRenderer->characters.clear();
+            mRenderer->portraits.clear();
+            mRenderer->modelViews.clear();
+            GameContext ctx = Context();
+            ctx.paused = paused;
+            ctx.drawStep = step == steps - 1;
+            mMode->Update(ctx, dt);
+            if (mModScripts.Running() && !paused) {   // milestone T.7: what happened for the mods' scripts, then their turn
+                std::vector<ModEvent> events;
+                mMode->TakeModEvents(events);
+                for (const ModEvent& event : events) mModScripts.Event(event);
+                mModScripts.Update(dt);
+            }
         }
         probe::Mark("rest");
         mSimMs = 1000.f * (float)(SDL_GetPerformanceCounter() - start) / (float)SDL_GetPerformanceFrequency();

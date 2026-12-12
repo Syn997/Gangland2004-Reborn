@@ -34,6 +34,10 @@ const KeyActionInfo kInfo[kCount] = {
     {"RotateWorld", "Turn the world (hold)", KeyGroup::General, SDLK_LALT},
     {"ForceAttack", "Force attack (hold)", KeyGroup::General, SDLK_LCTRL},
     {"ToggleSelect", "Add to selection (hold)", KeyGroup::General, SDLK_LSHIFT},
+    {"Roster", "Your men / your businesses", KeyGroup::General, SDLK_TAB},        // T.3 (Reborn's)
+    {"IdleMan", "Next man without an order", KeyGroup::General, SDLK_PERIOD},
+    {"SpeedUp", "Game faster", KeyGroup::General, SDLK_PLUS},                   // T.4 (Reborn's)
+    {"SpeedDown", "Game slower", KeyGroup::General, SDLK_MINUS},
     {"Stamina", "Show stamina", KeyGroup::Character, SDLK_q},
     {"MedKit", "Medikit", KeyGroup::Character, SDLK_e},
     {"Reload", "Reload", KeyGroup::Character, SDLK_r},
@@ -48,9 +52,15 @@ std::array<SDL_Keycode, kCount> gKeys = [] {
     return keys;
 }();
 
-// the right-hand twin of a left modifier
+// the right-hand twin of a left modifier; the keypad's twin of + - . (T.4)
 SDL_Keycode Twin(SDL_Keycode key) {
     switch (key) {
+    case SDLK_PLUS: return SDLK_KP_PLUS;
+    case SDLK_MINUS: return SDLK_KP_MINUS;
+    case SDLK_PERIOD: return SDLK_KP_PERIOD;
+    case SDLK_KP_PLUS: return SDLK_PLUS;
+    case SDLK_KP_MINUS: return SDLK_MINUS;
+    case SDLK_KP_PERIOD: return SDLK_PERIOD;
     case SDLK_LCTRL: return SDLK_RCTRL;
     case SDLK_LSHIFT: return SDLK_RSHIFT;
     case SDLK_LALT: return SDLK_RALT;

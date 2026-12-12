@@ -53,6 +53,12 @@ const std::vector<std::pair<const char*, HudBox>>& Defaults() {
         {"Goods", {A::TopRight, 38, 252, 32, 32}},         // first good; the next ones 40 px lower
         {"GoodsStep", {A::TopRight, 0, 40, 0, 0}},
         {"GoodsText", {A::TopRight, 54, 7, 0, 0}},         // right end of the number (x from the right edge)
+        // T.3 / T.4 (Reborn): under the minimap, left of the goods - the game speed (- 2x +) and the roster's pages
+        {"SpeedDown", {A::TopRight, 250, 256, 24, 24}},
+        {"SpeedLabel", {A::TopRight, 224, 256, 40, 24}},
+        {"SpeedUp", {A::TopRight, 182, 256, 24, 24}},
+        {"RosterButton", {A::TopRight, 250, 284, 74, 24}},
+        {"EmpireButton", {A::TopRight, 174, 284, 78, 24}},
         // --- bottom left: the selected man
         {"SelectedPortrait", {A::BottomLeft, 4, 179, 128, 128}},
         {"SelectedFace", {A::BottomLeft, 7, 176, 86, 86}},

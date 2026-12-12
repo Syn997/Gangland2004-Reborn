@@ -291,14 +291,15 @@ void App::DrawControls() {
     mUi->Text(mUi->Font("impact", 50), Tr("KEYS AND MOUSE"), 34, 22, kGold, 0.9f);
 
     constexpr float kLeft = 34, kRight = 520, kTop = 92;
-    const float w = 470, keyH = 25, keyGap = 3, rowH = 34, gap = 5;
+    // (T.3 / T.4 made the general keys a column of 22: the rows are a little lower than the settings screen's)
+    const float w = 470, keyH = 22, keyGap = 2, rowH = 32, gap = 5;
     float x = kLeft, y = kTop;
     const UiFont* group = mUi->Font("impact", 21);
     const UiFont* font = mUi->Font("impact", 17);
     auto heading = [&](const char* text) {
         mUi->Text(group, Tr(text), x, y + 6, kCyan);
-        mUi->Rect(x, y + 32, w, 2, {0.1f, 0.75f, 0.95f, 0.5f});
-        y += 40;
+        mUi->Rect(x, y + 30, w, 2, {0.1f, 0.75f, 0.95f, 0.5f});
+        y += 38;
     };
     auto keyRow = [&](KeyAction action) {
         const bool waiting = mRebinding == (int)action;
@@ -322,10 +323,6 @@ void App::DrawControls() {
     heading("GENERAL KEYS");
     for (int i = 0; i < (int)KeyAction::Count; ++i)
         if (KeyInfo((KeyAction)i).group == KeyGroup::General) keyRow((KeyAction)i);
-    y += 6;
-    const UiFont* small = mUi->Font("impact", 15);
-    mUi->Text(small, Tr("Fixed: arrows scroll, 0 - 9 select a group (Ctrl + number: make one),"), x, y, kDim);
-    mUi->Text(small, Tr("F1 - F4 the function bar, F6 quick save, F9 quick load, Esc the menu"), x, y + 19, kDim);
 
     // --- the men's and the car's keys, the mouse (right column)
     x = kRight;
@@ -356,6 +353,10 @@ void App::DrawControls() {
     y += rowH + gap;
     if (mUi->Selector("Invert turning", OnOff(mSettings.invertRotation), x, y, w, rowH))
         mSettings.invertRotation = !mSettings.invertRotation;
+    y += rowH + gap + 6;
+    const UiFont* note = mUi->Font("impact", 15);
+    mUi->Text(note, Tr("Fixed: arrows scroll, 0 - 9 select a group (Ctrl + number: make one),"), x, y, kDim);
+    mUi->Text(note, Tr("F1 - F4 the function bar, F6 quick save, F9 quick load, Esc the menu"), x, y + 19, kDim);
 
     if (mUi->Button("DEFAULT KEYS", 790, 700, 200, 48) && mRebinding < 0) ResetKeys();
     if (mUi->Button("BACK", 34, 700, 200, 48) && mRebinding < 0) GoBack();
