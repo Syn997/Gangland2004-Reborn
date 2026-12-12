@@ -15,7 +15,7 @@ Ground rules as for Q and T:
 * Each package is delivered and tested on its own, warning-free, on Vulkan (the default) and OpenGL.
 * Say "Ghidra" where the original's code was looked at; nothing in V needs it so far.
 
-Order: V is independent of T and U. It touches the character loader and the two character shaders, nothing in
+Order (the user, 2026-12-12): **V comes before T and U.** It touches the character loader and the two character shaders, nothing in
 the game rules. **Do V.0 - V.3 first; V.4 onwards only after the user has seen V.3's result.**
 
 ## Why a skeleton has to be recovered
