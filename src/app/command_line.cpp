@@ -37,7 +37,10 @@ AppOptions ParseCommandLine(int argc, char** argv) {
         else if (arg == "--mouse") o.testMouse = value();
         else if (arg == "--dump-shaders") o.dumpShaders = true;
         else if (arg == "--vk-shader-test") o.vkShaderTest = true;
-        else if (arg == "--renderer") o.renderer = value();
+        else if (arg == "--renderer") {
+            o.renderer = value();
+            if (o.renderer.empty()) o.renderer = "(nothing)";   // "--renderer" last: said in the log, OpenGL runs
+        }
         else if (arg == "--look") o.look = value();
         else if (arg == "--aa") o.antiAliasing = value();
         else if (arg == "--render-scale") o.renderScale = std::atoi(value().c_str());

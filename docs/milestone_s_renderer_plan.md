@@ -39,6 +39,8 @@ asks it for the window's size, the swap interval and the present instead of call
 * Vulkan (RTX 5080, driver 621.47, Vulkan 1.4): skirmish screen pixel-identical to OpenGL; settings, controls and
   campaign the same apart from 1-pixel divider lines that land a row apart (the two APIs round half pixels
   differently) and the Modern choice, which is greyed out on Vulkan for now.
+* On screen (a real window, the swap chain, vsync): the menus run on Vulkan, and starting a level returns to the
+  menu with its message. The FPS line names the renderer that runs (`Vulkan` / `OpenGL`).
 
 ## S.2 - temporal anti-aliasing
 

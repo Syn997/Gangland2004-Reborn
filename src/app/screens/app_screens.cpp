@@ -10,6 +10,7 @@
 
 #include "audio/audio.h"
 #include "core/localization.h"
+#include "render/gpu.h"
 #include "ui/hud/splash_screen.h"
 
 #include <algorithm>
@@ -350,13 +351,14 @@ void App::DrawToastAndFps() {
         mUi->TextCentered(font, Tr("PAUSED  -  P to go on"), 512, 300, {1, 0.85f, 0.4f, 0.6f + 0.4f * std::fabs(std::sin(mTime * 2.f))});
     }
     if (mSettings.showFps) {
-        char fps[160];
+        char fps[180];
+        const char* api = gpu::ActiveApi() == gpu::Api::Vulkan ? "Vulkan" : "OpenGL";   // which renderer runs
         if (mScreen == Screen::InGame || mScreen == Screen::Paused)   // with the frame's times and the people drawn
-            std::snprintf(fps, sizeof(fps), "%d FPS   sim %.1f ms   draw %.1f ms   people %zu / %zu   calls %zu + %zu",
-                          (int)std::lround(mFps.Fps()), mSimMs, mDrawMs, mRenderer->CharactersDrawn(),
+            std::snprintf(fps, sizeof(fps), "%s   %d FPS   sim %.1f ms   draw %.1f ms   people %zu / %zu   calls %zu + %zu",
+                          api, (int)std::lround(mFps.Fps()), mSimMs, mDrawMs, mRenderer->CharactersDrawn(),
                           mRenderer->CharactersDrawn() + mRenderer->CharactersCulled(), mRenderer->DrawCalls(), mUi->DrawCalls());
         else
-            std::snprintf(fps, sizeof(fps), "%d FPS", (int)std::lround(mFps.Fps()));
+            std::snprintf(fps, sizeof(fps), "%s   %d FPS", api, (int)std::lround(mFps.Fps()));
         const UiFont* font = mUi->Font(kHeadingFont, 17);
         // in the game at the top in the middle, clear of the minimap (top right) and the leader bar (top left)
         const bool game = mScreen == Screen::InGame || mScreen == Screen::Paused;

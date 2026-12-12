@@ -39,7 +39,10 @@ bool App::CreateWindowAndContext() {
     const int width = test ? mOptions.width : mSettings.resolution.width;
     const int height = test ? mOptions.height : mSettings.resolution.height;
     // milestone S.3: --renderer vulkan (so far the menus; the world still needs OpenGL)
-    if (ToLower(mOptions.renderer) == "vulkan") {
+    const std::string renderer = ToLower(mOptions.renderer);
+    if (!renderer.empty() && renderer != "vulkan" && renderer != "opengl")
+        LogWarn("--renderer %s: unknown, OpenGL (choices: opengl, vulkan)", mOptions.renderer.c_str());
+    if (renderer == "vulkan") {
         Uint32 flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
         if (test) flags |= SDL_WINDOW_HIDDEN;
         mWindow = SDL_CreateWindow(kWindowTitle, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
