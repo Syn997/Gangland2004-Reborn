@@ -416,7 +416,7 @@ int ExportCharacter(const AppOptions& options) {
     std::vector<int> parents(bones);
     std::vector<std::array<float, 3>> restPositions(bones);
     for (size_t b = 0; b < bones; ++b) {
-        char name[16];
+        char name[32];   // room for any size_t (gcc checks the format against the buffer)
         std::snprintf(name, sizeof(name), "bone_%02zu", b);
         names[b] = name;
         parents[b] = s.bones[b].parent;

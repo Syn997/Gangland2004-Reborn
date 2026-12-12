@@ -1,6 +1,7 @@
 # Builds every push and pull request on Windows (MSVC) and Linux (gcc) with every warning an error, and checks the
 # module rules of docs/architecture.md (tools/check_includes.py). Nothing is published: release.yml does that.
-# The compiler's errors and warnings are also shown as annotations of the run (tools/ci_annotate.py).
+# The compiler's errors and warnings are also shown as annotations of the run (tools/ci_annotate.py); the
+# build goes on after an error (-k 0), so one run shows them all.
 name: Build
 
 on:
@@ -32,7 +33,7 @@ jobs:
         run: |
           cmake --preset ninja-release -DREBORN_WARNINGS_AS_ERRORS=ON
           set -o pipefail
-          cmake --build --preset ninja-release 2>&1 | tee build.log || { python tools/ci_annotate.py build.log; exit 1; }
+          cmake --build --preset ninja-release -- -k 0 2>&1 | tee build.log || { python tools/ci_annotate.py build.log; exit 1; }
 
   linux:
     runs-on: ubuntu-latest
@@ -46,4 +47,4 @@ jobs:
         run: |
           cmake --preset linux-release -DREBORN_WARNINGS_AS_ERRORS=ON -DREBORN_USE_SYSTEM_SDL2=ON
           set -o pipefail
-          cmake --build --preset linux-release 2>&1 | tee build.log || { python3 tools/ci_annotate.py build.log; exit 1; }
+          cmake --build --preset linux-release -- -k 0 2>&1 | tee build.log || { python3 tools/ci_annotate.py build.log; exit 1; }
