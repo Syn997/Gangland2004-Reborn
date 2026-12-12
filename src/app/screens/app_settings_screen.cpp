@@ -336,6 +336,13 @@ void App::DrawControls() {
     // cars driven by a right click (Reborn) or with W A S D (the original; the click works too)
     if (mUi->Selector("Car driving", mSettings.keyDriving ? "W A S D keys" : "Click", x, y, w, rowH))
         mSettings.keyDriving = !mSettings.keyDriving;
+    y += rowH + gap;
+    // milestone T.6: what a car driven with the keys does to people in its way; your men shooting out of your cars
+    static const char* const kRunOver[3] = {"Off", "Not your men", "Everybody"};
+    if (const int step = mUi->Selector("Run people over", kRunOver[std::clamp(mSettings.runOver, 0, 2)], x, y, w, rowH))
+        mSettings.runOver = (mSettings.runOver + step + 3) % 3;
+    y += rowH + gap;
+    if (mUi->Selector("Drive-by shooting", OnOff(mSettings.driveBy), x, y, w, rowH)) mSettings.driveBy = !mSettings.driveBy;
     y += rowH + gap + 4;
 
     heading("MOUSE");
@@ -358,7 +365,8 @@ void App::DrawControls() {
     mUi->Text(note, Tr("Fixed: arrows scroll, 0 - 9 select a group (Ctrl + number: make one),"), x, y, kDim);
     mUi->Text(note, Tr("F1 - F4 the function bar, F6 quick save, F9 quick load, Esc the menu"), x, y + 19, kDim);
 
-    if (mUi->Button("DEFAULT KEYS", 790, 700, 200, 48) && mRebinding < 0) ResetKeys();
+    // beside BACK: the right column runs down to the bottom since the CARS rows of T.6
+    if (mUi->Button("DEFAULT KEYS", 254, 700, 200, 48) && mRebinding < 0) ResetKeys();
     if (mUi->Button("BACK", 34, 700, 200, 48) && mRebinding < 0) GoBack();
 }
 

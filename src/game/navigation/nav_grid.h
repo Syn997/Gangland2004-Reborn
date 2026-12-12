@@ -24,6 +24,8 @@
 
 #include <cmath>
 #include <cstdint>
+#include <functional>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -48,6 +50,17 @@ public:
         return InGrid(cellX, cellZ) && mWalkable[cellZ * mCellsX + cellX] && !mObstacle[cellZ * mCellsX + cellX];
     }
     bool WalkableAt(const Vec3& p) const { return Walkable(CellOf(p.x), CellOf(p.z)); }
+    /// The map's own walk grid, without the obstacles on top (parked cars, chairs): what a driven car cannot cross
+    /// is !GroundWalkable (milestone T.6).
+    bool GroundWalkable(int cellX, int cellZ) const { return InGrid(cellX, cellZ) && mWalkable[cellZ * mCellsX + cellX]; }
+    /// Milestone T.6: the accessory (index into Level::Objects()) whose "path" footprint blocks the cell; -1 none
+    /// (or the ground itself blocks it), -2 two of them.
+    int AccessoryOwner(int cellX, int cellZ) const;
+    /// The cell is blocked by accessories only, and `which` says yes to every one of them.
+    bool AccessoriesOnly(int cellX, int cellZ, const std::function<bool(int)>& which) const;
+    /// A knocked-over accessory: the cells within `radius` of `centre` it alone blocked become walkable. Returns
+    /// how many.
+    int ReleaseAccessory(int object, const Vec3& centre, float radius);
     /// The whole segment is walkable with 0.3 m clearance.
     bool LineWalkable(const Vec3& a, const Vec3& b) const;
     /// Nothing blocks a shot from a to b: no wall, building or furniture cell between them
@@ -100,6 +113,8 @@ private:
     int mCellsX = 0, mCellsZ = 0, mTilesX = 0, mTilesZ = 0;
     std::vector<uint8_t> mWalkable;      // per cell
     std::vector<uint8_t> mObstacle;      // per cell: how many obstacles cover it (AddObstacle)
+    std::vector<int> mAccessoryOwner;    // per cell: the accessory that blocks it (AccessoryOwner)
+    std::unordered_map<size_t, std::vector<int>> mSharedOwners;   // the cells two or more block (owner -2)
     std::vector<uint8_t> mRoad;          // per tile
     std::vector<float> mTileHeight;      // per tile
     std::vector<float> mFloor;           // per cell: an opened building's floor height (NaN = none)

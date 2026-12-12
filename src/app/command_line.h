@@ -29,6 +29,7 @@
 //      --screen main|player|newprofile|campaign|load|settings|controls|scenarios|freeroam|loading
 //                               which menu to capture
 //      --seconds <s>            simulated time before the screenshot
+//      --test-fps <n>           the automated run steps at n frames a second instead of 30 (frame-rate checks)
 //      --dump-shaders           write the built-in shaders to shaders/*.vert / *.frag (edit them there)
 //      --render-scale <percent> the world drawn at this share of the window, FSR 1 upscales (0 = auto)
 //      --raytracing on|off|full ray-traced shadows and reflections; full: also global illumination (Vulkan, modern
@@ -42,7 +43,7 @@
 //      --shot-every <s>         also save numbered frames (out_000.bmp ...) every s simulated seconds
 //      --shot-from <s>          ... starting at s simulated seconds
 //      --key <s>:<key>          press a key at s simulated seconds (SDL key names: F5, Escape, Ctrl+1 ...)
-//      --hold <s>:<key>:<d>     hold a key down from s for d simulated seconds (KeyHeld; e.g. 20:Left Alt:5)
+//      --hold <s>:<key>:<t>     hold a key down from s simulated seconds for t seconds (driving tests; repeatable)
 //      --pan-speed r,f          the camera glides right / forward, metres per second (motion tests)
 // =====================================================================================================
 #pragma once
@@ -89,6 +90,7 @@ struct AppOptions {
     // automated test run
     std::string shotPath, shotScreen;
     float shotSeconds = 0.f;
+    float testFps = 0.f;   // --test-fps: the automated run's fixed frame rate (default 30)
     float shotEvery = 0.f;         // > 0: frame sequence
     float shotFrom = 0.f;          // --shot-from <s>: the frame sequence starts there (trailer captures)
     std::vector<std::string> shotClicks;
@@ -102,7 +104,7 @@ struct AppOptions {
     std::string weather;        // --weather clear|fog|rain (milestone G.10)
     std::string testMouse;   // --mouse x,y: the cursor rests there (window pixels) during the test, no click
     std::vector<std::string> shotKeys;   // "seconds:KeyName"
-    std::vector<std::string> shotHolds;  // --hold "seconds:KeyName:duration"
+    std::vector<std::string> holdKeys;   // "seconds:KeyName:seconds held" (--hold)
     int msaa = 0;               // --msaa N: multisampling in an automated run (normal play always asks for 4x)
     bool noFogOfWar = false;    // --no-fog-of-war: the city is not black where your men have not been (captures)
     bool noAutopilot = false;   // --no-autopilot: nobody plays the chapter in the test run (Q.0 captures)

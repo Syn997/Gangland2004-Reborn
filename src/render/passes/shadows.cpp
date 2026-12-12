@@ -20,6 +20,9 @@ uint64_t Renderer::StaticShadowKey(bool night) const {
     add(0xff);
     for (size_t i = 0; i < mRuins.size(); ++i)
         if (mRuins[i]) add(i + 7);
+    add(0xfe);
+    for (size_t i = 0; i < mHidden.size(); ++i)   // milestone T.6: props knocked over
+        if (mHidden[i]) add(i + 3);
     add(night ? 3 : 5);
     add(mOpenAll ? 11 : 13);
     add((uint64_t)(int64_t)std::lround(mDarkness * 50.f));   // the lamps switch one by one

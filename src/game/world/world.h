@@ -18,6 +18,10 @@
 //  * Cars follow chains of road tiles on the right-hand lane, steer with the bicycle model of
 //    game/world/vehicles.h and brake for people and cars ahead. Traffic cars pick a new destination when
 //    they arrive (or when stuck for a while).
+//  * Milestone T.6 (world_driving.cpp, Reborn's own): the car driven with the keys is a body that slides, bounces
+//    off walls and cars, takes kerbs with a bump, knocks over lamps, trees and hydrants (game/world/street_props.h)
+//    and runs people over (WorldTuning::runOver); a car it hits is pushed. Your men in a car shoot out of it
+//    (WorldTuning::driveBy, the car type's FiringPositions).
 //
 //  The world does not draw itself; AppendDraws() fills the renderer's per-frame lists.
 // =====================================================================================================
@@ -30,6 +34,7 @@
 #include "game/navigation/nav_grid.h"
 #include "game/world/particles.h"
 #include "game/world/speech.h"
+#include "game/world/street_props.h"
 #include "game/navigation/spatial_grid.h"
 #include "game/world/vehicles.h"
 
@@ -201,6 +206,9 @@ struct Agent {
     bool seated = false;            // on his chair (the boss in office, World::SitDown): nobody pushes him and
                                     // nobody walks through him until he stands up (any MoveTo)
     int boardRetries = 0;           // walking after a car that was still rolling when he reached it
+    // milestone T.6 (world_driving.cpp)
+    float carHitUntil = 0;          // world clock: a car that hit him does not hit him again before this
+    float driveByReady = 0;         // world clock: in a car, his next shot out of it (or the end of his reload)
 
     bool IsMoving() const { return pathIndex < path.size(); }
     bool Paralyzed() const { return paralyzed > 0; }
@@ -249,6 +257,21 @@ struct Car {
     float burnLeft = -1;             // > 0: on fire, explodes at 0
     bool wrecked = false;            // burnt out: a black wreck that stays
     float smokeDue = 0, lastSpeed = 0, skidSoundAt = -10, crashSoundAt = -10;
+    // milestone T.6 (world_driving.cpp): the car moves as a body - driven with the keys, rolling out after them, or
+    // pushed by a crash - with collisions instead of its route
+    bool physics = false;
+    float stallLeft = 0;             // seconds a car of the AI, hit hard, stands still before it drives on
+    // T.6: one crash = the speed its contacts took within kImpactWindow (however many steps and passes that took, so the
+    // force, the noise and the damage do not depend on the frame rate); where it began and what it hit
+    Vec3 impactSum, impactAt, impactNormal;
+    float impactLeft = 0;
+    bool impactMetal = false;
+    int impactCarId = 0;
+    bool frontOnRoad = true, rearOnRoad = true, axlesKnown = false;   // kerbs: an axle crossed road <-> pavement
+    float tyreSmokeDue = 0;
+    float lookAheadIn = 0;           // seconds until it looks for people in its way again
+    float flashLeft = 0;             // a drive-by shot's flash at ...
+    Vec3 flashAt;                    // ... this point
 };
 
 struct WorldTuning {
@@ -259,6 +282,10 @@ struct WorldTuning {
     float personalSpace = 0.6f;     // metres agents keep between each other
     float laneOffset = 1.3f;        // metres right of the road centre
     float wanderRadius = 35.f;
+    // milestone T.6 (Settings, Keys and mouse): what a car driven with the keys does to people in its way -
+    // 0 nobody is hit (it stops for them), 1 everybody but your men, 2 everybody; and men in your cars shoot
+    int runOver = 1;
+    bool driveBy = true;
 };
 
 class World {
@@ -534,6 +561,14 @@ public:
     static constexpr float kHitNumberSeconds = 1.2f;
     const std::vector<HitNumber>& HitNumbers() const { return mHitNumbers; }
 
+    /// Milestone T.6: the props a car can knock over.
+    StreetProps& Props() { return mProps; }
+    const StreetProps& Props() const { return mProps; }
+    /// Saved games: the props knocked over before are gone (StreetProps::Save's list).
+    void RestoreProps(const std::string& list) { mProps.Restore(list, mNav); }
+    /// How hard the view shakes now (metres; crashes of the car driven with the keys), dying away.
+    float CameraShake() const { return mShake; }
+
     /// Blood pools left by the dead (drawn by AppendDraws).
     struct BloodPool {
         Vec3 position;
@@ -606,9 +641,34 @@ private:
         Agent* pedestrian = nullptr;
     };
     Obstacle FindObstacle(const Car& car, bool reverse);
-    /// Q.10: the car driven with the keys - gas, brake / reverse, steering; it stops at walls, cars and people.
-    void DriveByKeys(Car& car, float dt);
-    bool CarBlockedAt(const Car& car, const Vehicle& pose);
+    // milestone T.6 (world_driving.cpp): the car as a body
+    /// One frame of a car moving as a body (sub-steps of at most 1/120 s): the handling (Vehicle::Handle), then the
+    /// city, the props, other cars and people.
+    void DrivePhysics(Car& car, float throttle, float steer, bool brake, float dt);
+    struct Contact {
+        Vec3 point, normal;          // normal: out of what was hit, towards the car
+        float depth = 0;
+        Car* car = nullptr;          // another car
+        StreetProp* prop = nullptr;  // a prop
+    };
+    /// The car at `pose` overlaps a wall, water or a building (the walk grid without its obstacles); props apart.
+    bool CarHitsCity(const Vehicle& pose, Contact& contact) const;
+    bool CarHitsProp(const Vehicle& pose, Contact& contact);
+    /// Moves the car out of what its new pose overlaps (props it does not knock over, the city, cars) and bounces it;
+    /// false when it is still wedged after every pass.
+    bool ResolveContacts(Car& car, float wallBounce, float carBounce, bool& touched);
+    /// The end of a crash's window: its noise, damage (to the other car too), sparks and shake.
+    void FinishImpact(Car& car);
+    bool CarHitsCar(const Car& car, const Vehicle& pose, Contact& contact);
+    /// Bounces the car off a contact (`other` moves too: another car); returns the change of speed (m/s).
+    float Bounce(Car& car, const Contact& contact, float restitution, Car* other);
+    /// The noise, sparks, damage and shake of a crash of `force` m/s at `at`.
+    void CrashEffects(Car& car, const Vec3& at, const Vec3& normal, float force, bool metal);
+    /// People in the way: run over, pushed aside or the car stops against them; nobody is left inside its body.
+    void CarMeetsPeople(Car& car);
+    void KerbBumps(Car& car);
+    /// Your men in a car shoot at enemies in reach (WorldTuning::driveBy).
+    void UpdateDriveBy(Car& car, float dt);
     /// True if `point` lies in the strip the car is about to drive through.
     bool CarPathHits(const Car& car, bool reverse, const Vec3& point, float clearance) const;
     bool CarPathHitsCar(const Car& car, bool reverse, const Car& other) const;
@@ -678,6 +738,8 @@ private:
     };
     std::vector<Seat> mSeats;             // the obstacles of World::SitDown
     std::vector<Vec3> mDriversToSpawn;    // car thieves' victims, spawned after the agents' update (deque safety)
+    StreetProps mProps;                   // milestone T.6
+    float mShake = 0;
     void UpdateGas(float dt);
     int mNextId = 1;
     Random mRandom;

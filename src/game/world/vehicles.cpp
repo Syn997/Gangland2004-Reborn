@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <cmath>
+#include <cstdlib>
 
 namespace reborn {
 
@@ -31,6 +32,26 @@ Vec3 LayerCentre(const MmoModel& model, const std::string& layerName, float* rad
         }
     if (radius) *radius = (hi[1] - lo[1]) * 0.5f;
     return {(lo[0] + hi[0]) * 0.5f, (lo[1] + hi[1]) * 0.5f, (lo[2] + hi[2]) * 0.5f};
+}
+
+/// "(PosX=-0.24, PosY=1.29, PosZ=-0.872, Dir=270, Arc=140, ShotDelayMs=90, Damage=25)" ([GameLogic] FiringPositionN)
+VehicleType::FiringPosition ParseFiringPosition(const std::string& text) {
+    VehicleType::FiringPosition f;
+    std::string list = text;
+    std::replace(list.begin(), list.end(), '(', ' ');
+    std::replace(list.begin(), list.end(), ')', ' ');
+    for (const std::string& part : SplitList(list, ',')) {
+        const size_t eq = part.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = ToLower(Trim(part.substr(0, eq)));
+        const float value = (float)std::atof(Trim(part.substr(eq + 1)).c_str());
+        if (key == "posx") f.position.x = value;
+        else if (key == "posy") f.position.y = value;
+        else if (key == "posz") f.position.z = value;
+        else if (key == "dir") f.direction = value;
+        else if (key == "arc") f.arc = value;
+    }
+    return f;
 }
 
 }  // namespace
@@ -141,6 +162,17 @@ VehicleType* VehicleLibrary::Get(const std::string& idIn, ModelCache& models) {
             type->exhaustDecay = ini.GetFloat("visual", "exhaustdecayspeed", 2.f);
             type->exhaustRaise = ini.GetFloat("visual", "exhaustraisetime", 0.3f);
             type->exhaustVertical = ini.GetFloat("visual", "exhaustvertical", 0.f) != 0.f;
+            type->mass = std::max(50.f, ini.GetFloat("physics", "mass", type->mass));
+            type->slide = std::clamp(ini.GetFloat("steering", "slide", type->slide), 0.f, 1.f);
+            type->banking = std::clamp(ini.GetFloat("visual", "banking", type->banking), 0.f, 1.f);
+            type->rolling = std::clamp(ini.GetFloat("visual", "rolling", type->rolling), 0.f, 1.f);
+            type->roadDampening = std::clamp(ini.GetFloat("collision", "roadenginespeeddampening", type->roadDampening), 0.f, 1.f);
+            type->carDampening = std::clamp(ini.GetFloat("collision", "vehicleenginespeeddampening", type->carDampening), 0.f, 1.f);
+            for (int seat = 1; seat <= 8; ++seat) {
+                const std::string text = ini.Get("gamelogic", "firingposition" + std::to_string(seat));
+                if (text.empty()) break;
+                type->firingPositions.push_back(ParseFiringPosition(text));
+            }
         }
         type->gpu = models.Get(type->model);
         MeasureModel(*type);
@@ -174,6 +206,16 @@ void VehicleLibrary::MeasureModel(VehicleType& type) {
         }
         type.halfWidth = (hi - lo) * 0.5f;
         if (front > back) type.halfLength = std::max(std::fabs(back), std::fabs(front));
+        // T.6: the body as it is drawn, for crashes and people - the footprint is not centred on the car's origin
+        // (towncar: 2.1 m behind it, 3.1 m ahead) and the painted body is a little wider (yellowcab: 1.21 to 1.01 m)
+        if (front > back) {
+            type.bodyHalfLength = (front - back) * 0.5f;
+            type.bodyCentre = (front + back) * 0.5f;
+        }
+        type.bodyHalfWidth = type.halfWidth;
+        if (const MmoLayer* body = mmo.FindLayer("day"))
+            for (const MmoVertex& v : body->vertices)
+                type.bodyHalfWidth = std::max(type.bodyHalfWidth, std::fabs(v.pos[2]));
     }
 }
 
@@ -185,6 +227,64 @@ void Vehicle::Integrate(float dt) {
     wheelSpin -= speed / std::max(0.1f, type->wheelRadius) * dt;
 }
 
+void Vehicle::Handle(float throttle, float steer, bool brake, float drag, float dt) {
+    if (!type) return;
+    const VehicleType& t = *type;
+    const float top = std::max(1.f, t.maxSpeed) * drag, back = std::min(-0.5f, t.minSpeed) * drag;
+    const float brakeHard = std::max(9.f, t.slowDown * 4.f);
+    const float before = speed;
+    // steering: nearly full lock when slow, half of it at top speed; the wheels turn in quickly
+    const float pace = std::min(1.f, std::fabs(speed) / std::max(1.f, t.maxSpeed));
+    const float lock = t.maxSteerAngle * (0.85f - 0.35f * pace);
+    steerAngle += (steer * lock - steerAngle) * std::min(1.f, dt * 9.f);
+    // along the car: gas (falling off towards top speed), the brakes, reverse; with nothing pressed it rolls out
+    auto towardsZero = [&](float rate) { speed = speed > 0 ? std::max(0.f, speed - rate * dt) : std::min(0.f, speed + rate * dt); };
+    if (brake) {
+        towardsZero(brakeHard);
+    } else if (throttle > 0) {
+        if (speed < -0.2f) towardsZero(brakeHard);
+        else if (speed < top) speed = std::min(top, speed + t.acceleration * throttle * (1.f - 0.85f * (speed / top) * (speed / top)) * dt);
+        else towardsZero(t.slowDown * 2.f);   // faster than this ground allows (off the road)
+    } else if (throttle < 0) {
+        if (speed > 0.2f) towardsZero(brakeHard);
+        else if (speed > back) speed = std::max(back, speed + t.acceleration * 0.6f * throttle * dt);
+        else towardsZero(t.slowDown * 2.f);
+    } else {
+        towardsZero(t.slowDown);
+    }
+    // the turn the wheels ask for (bicycle model), less of it while the car slides; reached quickly
+    const float wheelBase = std::max(1.f, t.frontLeftPivot.x - t.rearPivot.x);
+    const float wanted = speed * std::tan(steerAngle * kPi / 180.f) / wheelBase / (1.f + 0.3f * std::fabs(sideSpeed));
+    yawRate += (wanted - yawRate) * std::min(1.f, dt * 10.f);
+    // the car turns, its motion goes on: the part of it that is now sideways ...
+    const float turn = yawRate * dt;
+    yaw += turn;
+    const float forward = speed - sideSpeed * turn;
+    sideSpeed += speed * turn;
+    speed = forward;
+    // ... is taken away by the tyres, as far as they grip (about 1.5 g for a car that hardly slides, 0.8 g for the
+    // towncar); what is left is a slide, which also scrubs speed
+    const float grip = 9.81f * std::clamp(1.55f - t.slide * 2.5f, 0.6f, 1.6f) * dt;
+    sideSpeed = std::fabs(sideSpeed) <= grip ? 0.f : sideSpeed - (sideSpeed > 0 ? grip : -grip);
+    if (sideSpeed != 0) towardsZero(std::fabs(sideSpeed) * 0.5f);
+    sliding = std::fabs(sideSpeed) > 1.f || (brake && std::fabs(speed) > 5.f) ||
+              (throttle * speed < 0 && std::fabs(speed) > 5.f);   // braking hard at speed: the tyres squeal too
+    position += (Forward() * speed + Right() * sideSpeed) * dt;
+    wheelSpin -= speed / std::max(0.1f, t.wheelRadius) * dt;
+    Settle(speed * yawRate, dt > 0 ? (speed - before) / dt : 0.f, dt);
+}
+
+void Vehicle::Settle(float lateral, float longitudinal, float dt) {
+    const float leanBy = type ? 0.004f + type->banking * 0.02f : 0.006f;
+    const float dipBy = type ? 0.002f + type->rolling * 0.008f : 0.003f;
+    const float rollTarget = std::clamp(lateral * leanBy, -0.07f, 0.07f);   // out of the curve
+    const float pitchTarget = std::clamp(longitudinal * dipBy, -0.06f, 0.05f);   // braking: the nose goes down
+    roll += (rollTarget - roll) * std::min(1.f, dt * 7.f);
+    pitch += (pitchTarget - pitch) * std::min(1.f, dt * 7.f);
+    liftSpeed += (-60.f * lift - 7.f * liftSpeed) * dt;   // a spring, a little bouncy (1.2 Hz)
+    lift = std::max(-0.04f, lift + liftSpeed * dt);
+}
+
 void Vehicle::AppendDraws(std::vector<DynamicDraw>& out, bool night, uint32_t motion) const {
     if (!type || !type->gpu) return;
     const GpuModel* model = type->gpu;
@@ -192,7 +292,10 @@ void Vehicle::AppendDraws(std::vector<DynamicDraw>& out, bool night, uint32_t mo
 
     DynamicDraw bodyDraw;
     bodyDraw.model = model;
-    bodyDraw.world = body;
+    // milestone T.6: the body on its springs (a kerb's bump, the lean in a curve); wheels and lights stay put
+    bodyDraw.world = lift != 0 || pitch != 0 || roll != 0
+                         ? body * Mat4::Translate(Vec3(0, lift, 0)) * Mat4::RotateZ(pitch) * Mat4::RotateX(roll)
+                         : body;
     bodyDraw.tint = tint;
     bodyDraw.motion = motion;
     if (const GpuLayer* layer = model->Layer(night ? "night" : "day")) bodyDraw.layers.push_back(layer);

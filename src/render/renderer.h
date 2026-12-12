@@ -140,6 +140,9 @@ public:
     void SetBuildingViews(const std::vector<BuildingView>& views) { mBuildingViews = views; }
     /// Buildings a time bomb blew up (milestone 9D.9): drawn open - no roof, no upper floors - and burnt dark.
     void SetRuins(const std::vector<int>& buildings);
+    /// Milestone T.6: static objects (indices into SetStaticScene's list) not drawn any more - street props a car
+    /// knocked over (the game draws them falling as dynamics). Cheap when nothing changed: call it every frame.
+    void SetHiddenObjects(const std::vector<int>& objects);
     /// Polish milestone: the buildings whose street door stands open (somebody is in the doorway) - the
     /// "door closed" layer is not drawn then, the "door open" leaf inside shows.
     void SetDoorsOpen(const std::vector<uint8_t>& open) { mDoorsOpen = open; }
@@ -215,6 +218,7 @@ private:
         bool lampLit = false;                       // a lamp post's lit parts (true) or its dark head
         float lampSwitch = -1;                      // >= 0: a lamp post's part, shown as LampLit says
         bool classicOnly = false;                   // drawn in Classic only (a lamp's dark drop_shadow blob)
+        int object = -1;                            // index of its StaticObject (SetHiddenObjects)
         Vec3 centre;                                // bounding sphere in the world (frustum culling, milestone 9.6)
         float radius = 1e6f;
     };
@@ -248,7 +252,9 @@ private:
     static bool IsVisible(Visibility v, bool night) {
         return v == Visibility::Always || (v == Visibility::NightOnly) == night;
     }
+    bool Hidden(int object) const { return object >= 0 && object < (int)mHidden.size() && mHidden[(size_t)object]; }
     bool ItemVisible(const Item& item, bool night) const {
+        if (Hidden(item.object)) return false;
         if (item.lampSwitch >= 0) return LampLit(item.lampSwitch, mDarkness) == item.lampLit;
         return IsVisible(item.visibility, night);
     }
@@ -322,6 +328,7 @@ private:
     struct Lamp {
         Vec3 position;            // the light, 3.8 m above the lamp's foot (0x524af0)
         float lampSwitch = 0;
+        int object = -1;          // its StaticObject (a lamp knocked over gives no light)
     };
     std::vector<Lamp> mLamps;
     float mDarkness = 0;
@@ -334,6 +341,7 @@ private:
     std::vector<StaticObject> mScene;
     std::vector<BuildingView> mBuildingViews;
     std::vector<bool> mRuins;
+    std::vector<bool> mHidden;   // by static object (SetHiddenObjects)
     std::vector<uint8_t> mDoorsOpen;
     std::vector<int> mFocusBuildings;
     std::vector<std::array<float, 4>> mFocusAreas;

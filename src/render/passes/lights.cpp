@@ -72,7 +72,7 @@ void Renderer::ChooseLights(const Vec3& target, float viewRadius) {
     lamp.constant = kLampConstant;
     lamp.quadratic = kLampQuadratic;
     for (const Lamp& l : mLamps)
-        if (LampLit(l.lampSwitch, mDarkness)) {
+        if (LampLit(l.lampSwitch, mDarkness) && !Hidden(l.object)) {
             lamp.position = l.position;
             consider(lamp);
         }
@@ -118,7 +118,7 @@ void Renderer::BuildModernLights(const Mat4& viewProj, int width, int height, co
     lamp.constant = kLampConstant;
     lamp.quadratic = kLampQuadratic;
     for (const Lamp& l : mLamps)
-        if (LampLit(l.lampSwitch, mDarkness)) {
+        if (LampLit(l.lampSwitch, mDarkness) && !Hidden(l.object)) {
             lamp.position = l.position;
             ModernLight m = fromOriginal(lamp, kLampColor);
             m.castsShadow = true;

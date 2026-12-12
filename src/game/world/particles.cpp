@@ -126,6 +126,19 @@ const ParticleStyle& RuinFire() {
     return s;
 }
 
+const ParticleStyle& TyreSmoke() {
+    static const ParticleStyle s = Make(kPuff, false, -0.6f, 2.f, 0.5f, 0.4f, 2.2f, true, {0.8f, 0.8f, 0.8f}, 0.45f);
+    return s;
+}
+const ParticleStyle& Dust() {
+    static const ParticleStyle s = Make(kRagged, false, -0.4f, 2.5f, 0.45f, 0.35f, 3.f, true, {0.55f, 0.5f, 0.42f}, 0.6f);
+    return s;
+}
+const ParticleStyle& Water() {   // drops that fall back: a positive gravity, white-blue, fading
+    static const ParticleStyle s = Make(kPuff, false, 9.81f, 0.3f, 1.4f, 0.15f, 1.6f, true, {0.75f, 0.85f, 1.f}, 0.55f);
+    return s;
+}
+
 }  // namespace particles
 
 }  // namespace reborn

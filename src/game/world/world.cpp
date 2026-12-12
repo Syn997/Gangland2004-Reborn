@@ -76,6 +76,7 @@ World::~World() {
 void World::Init(const Level& level) {
     Clear();
     mNav.Build(level);
+    mProps.Init(level);   // milestone T.6: after the walk grid, which knows their footprints
     mCover.Load(level.Info().Get("maps", "seekcovermap"), level.Map().width, level.Map().height);
 
     // Q.6: the buildings' footprints for the sounds (axis aligned, whole tiles)
@@ -141,6 +142,8 @@ void World::Clear() {
     for (const Seat& seat : mSeats) mNav.AddObstacle(seat.position, kChairRadius, -1);
     mSeats.clear();
     mDriversToSpawn.clear();
+    mProps.Clear();
+    mShake = 0;
     mGrid.Clear();
     mRelations.Clear();
     mWanted.clear();
@@ -479,12 +482,15 @@ void World::Update(float dt) {
     }
     for (Agent& a : mAgents) UpdateAgent(a, dt);
     probe::Mark("people");
+    mShake = std::max(0.f, mShake - dt * std::max(0.6f, mShake * 4.f));   // T.6: a crash's shake dies away in 0.3 s
     for (Car& c : mCars) {
         UpdateCar(c, dt);
         UpdateCarDamage(c, dt);
         UpdateCarObstacle(c, dt);
         UpdateCarSound(c);
+        UpdateDriveBy(c, dt);
     }
+    mProps.Update(dt, mParticles, mListener);
     probe::Mark("cars");
     UpdateParticles(dt);
     // drivers thrown out of their cars run away, scared
@@ -526,9 +532,10 @@ void World::DamageCar(Car& car, float amount, Agent* by) {
 void World::UpdateCarDamage(Car& car, float dt) {
     Vehicle& v = car.vehicle;
     if (!v.type) return;
-    // a crash: the car lost a lot of speed at once (driven cars only; traffic brakes in time)
+    // a crash: the car lost a lot of speed at once (driven cars only; traffic brakes in time). A car moving as a body
+    // (T.6, world_driving.cpp) has its crashes and skids told by its collisions instead.
     const float lost = std::fabs(car.lastSpeed) - std::fabs(v.speed);
-    if (!car.traffic && !car.wrecked && lost > 4.f && mClock - car.crashSoundAt > 1.f) {
+    if (!car.physics && !car.traffic && !car.wrecked && lost > 4.f && mClock - car.crashSoundAt > 1.f) {
         car.crashSoundAt = mClock;
         const char* crash = lost > 8.f ? "data/sound/vehicle/car_crash3.wav" : lost > 6.f ? "data/sound/vehicle/car_crash2.wav"
                                                                                           : "data/sound/vehicle/car_crash1.wav";
@@ -536,7 +543,7 @@ void World::UpdateCarDamage(Car& car, float dt) {
         DamageCar(car, lost * lost * 4.f * v.type->collisionArmor / std::max(0.05f, v.type->armor));
     }
     // skidding: a driven car turning hard at speed
-    if (!car.traffic && std::fabs(v.speed) > 6.f && std::fabs(v.steerAngle) > v.type->maxSteerAngle * 0.5f &&
+    if (!car.physics && !car.traffic && std::fabs(v.speed) > 6.f && std::fabs(v.steerAngle) > v.type->maxSteerAngle * 0.5f &&
         mClock - car.skidSoundAt > 2.f) {
         car.skidSoundAt = mClock;
         PlaySoundAt("data/sound/vehicle/car_wheels.wav", v.position, SoundKind::Engine, 1.f, false);
@@ -1157,18 +1164,33 @@ void World::UpdateCarSound(Car& car) {
 
 void World::UpdateCar(Car& car, float dt) {
     Vehicle& v = car.vehicle;
-    if (car.wrecked || car.burnLeft > 0) {   // a burning car or a wreck does not drive
-        v.speed = 0;
-        return;
-    }
     if (car.keyDriven) {
         car.keyDriven = false;
         if (car.HasDriver() && (car.throttle != 0 || car.steer != 0 || car.routeIndex >= car.route.size())) {
             car.route.clear();   // the keys take over from a clicked destination
             car.routeIndex = 0;
-            DriveByKeys(car, dt);
+            car.stallLeft = 0;
+            DrivePhysics(car, car.throttle, car.steer, false, dt);   // milestone T.6 (world_driving.cpp)
             return;
         }
+    }
+    // T.6: a car moving as a body without the keys - rolling out after them, pushed by a crash, or a car of the AI
+    // standing a moment after a hard hit - goes on so (with its collisions) until it stands
+    if (car.physics) {
+        car.stallLeft = std::max(0.f, car.stallLeft - dt);
+        const bool moving = std::fabs(v.speed) > 0.05f || std::fabs(v.sideSpeed) > 0.05f || std::fabs(v.yawRate) > 0.02f;
+        const bool ownWay = car.routeIndex < car.route.size() && car.HasDriver() && !car.wrecked && car.burnLeft <= 0;
+        if (moving || car.stallLeft > 0) {
+            // with nobody at the wheel, or a car of the AI that was hit: the brakes; a car you let go of rolls out
+            DrivePhysics(car, 0.f, 0.f, !car.HasDriver() || ownWay || car.stallLeft > 0, dt);
+            return;
+        }
+        car.physics = false;
+        v.speed = v.sideSpeed = v.yawRate = 0;
+    }
+    if (car.wrecked || car.burnLeft > 0) {   // a burning car or a wreck does not drive
+        v.speed = 0;
+        return;
     }
     if (car.routeIndex >= car.route.size() || !car.HasDriver()) {
         if (car.traffic && car.routeIndex >= car.route.size()) PlanTrafficRoute(car);
@@ -1257,68 +1279,6 @@ void World::UpdateCar(Car& car, float dt) {
     } else {
         car.stuckTime = 0;
     }
-}
-
-void World::DriveByKeys(Car& car, float dt) {
-    // the original's Vehicle_Up / Down / Left / Right (W S A D): Reborn's own feel on the car's [Engine] values
-    Vehicle& v = car.vehicle;
-    const VehicleType& t = *v.type;
-    if (car.throttle > 0)
-        v.speed = v.speed < 0 ? std::min(0.f, v.speed + t.slowDown * 4.f * dt) : std::min(t.maxSpeed, v.speed + t.acceleration * dt);
-    else if (car.throttle < 0)   // brake, then back up
-        v.speed = v.speed > 0 ? std::max(0.f, v.speed - t.slowDown * 4.f * dt) : std::max(t.minSpeed, v.speed - t.acceleration * 0.6f * dt);
-    else
-        v.speed = v.speed > 0 ? std::max(0.f, v.speed - t.slowDown * dt) : std::min(0.f, v.speed + t.slowDown * dt);
-    const float lock = t.maxSteerAngle * (std::fabs(v.speed) < 4.f ? 0.8f : 0.45f);
-    v.steerAngle += (car.steer * lock - v.steerAngle) * std::min(1.f, dt * 8.f);
-    if (std::fabs(v.speed) < 0.01f) {
-        v.Integrate(dt);   // the wheels still turn on the spot
-        return;
-    }
-    if (car.obstacleOn) {   // it was parked: its own footprint on the walk grid goes before it moves
-        mNav.AddObstacleBox(car.obstaclePosition, car.obstacleForward, t.halfLength, t.halfWidth, -1);
-        car.obstacleOn = false;
-    }
-    Vehicle next = v;
-    next.Integrate(dt);
-    if (CarBlockedAt(car, next)) {
-        v.speed = 0;   // a crash: UpdateCarDamage hears and charges it by the speed lost
-        return;
-    }
-    v = next;
-}
-
-bool World::CarBlockedAt(const Car& car, const Vehicle& pose) {
-    const VehicleType& t = *pose.type;
-    const float direction = pose.speed >= 0 ? 1.f : -1.f;
-    const Vec3 forward = pose.Forward(), side(-forward.z, 0, forward.x);
-    // the bumper in front (or behind): three points must stay on ground people can walk
-    for (const float s : {-0.85f, 0.f, 0.85f}) {
-        const Vec3 p = pose.position + forward * (direction * t.halfLength) + side * (s * t.halfWidth);
-        if (!mNav.WalkableAt(p)) return true;
-        for (const Car& other : mCars) {
-            if (&other == &car || !other.vehicle.type) continue;
-            const Vehicle& o = other.vehicle;
-            const Vec3 of = o.Forward();
-            const float dx = p.x - o.position.x, dz = p.z - o.position.z;
-            if (std::fabs(dx) > 8.f || std::fabs(dz) > 8.f) continue;
-            if (std::fabs(dx * of.x + dz * of.z) < o.type->halfLength && std::fabs(dx * -of.z + dz * of.x) < o.type->halfWidth)
-                return true;
-        }
-    }
-    // people: they jump aside; nobody is run over - one in front of the bumper stops the car
-    bool blocked = false;
-    for (Agent& a : mAgents) {
-        if (!a.alive || a.InVehicle() || a.removed) continue;
-        Vec3 d = a.position - pose.position;
-        d.y = 0;
-        if (std::fabs(d.x) > 9.f || std::fabs(d.z) > 9.f) continue;
-        const float along = Dot(d, forward) * direction, across = std::fabs(Dot(d, side));
-        if (along < 0 || across > t.halfWidth + 0.6f) continue;
-        if (along < t.halfLength + 0.4f) blocked = true;
-        else if (along < t.halfLength + 4.f && a.team == Team::Civilian && !a.IsMoving()) StepAside(a, car);
-    }
-    return blocked;
 }
 
 // ------------------------------------------------------------------------------------------ queries
@@ -1652,8 +1612,19 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
             renderer.dynamics.push_back(d);
         }
     }
+    mProps.AppendDraws(renderer.dynamics, renderer.Models());   // T.6: the props knocked over, falling
     for (Car& car : mCars) {
         car.vehicle.AppendDraws(renderer.dynamics, night, MotionKey(MotionKind::Car, car.id));
+        if (car.flashLeft > 0) {   // T.6: a drive-by shot's flash at the window and its light
+            renderer.sprites.push_back({"data/effect_textures/particles/emission_0000.dds", car.flashAt, car.flashAt, 0.5f,
+                                        {1.f, 0.8f, 0.45f}, std::min(1.f, car.flashLeft * 12.f)});
+            PointLight flash;
+            flash.position = car.flashAt;
+            flash.color = Vec3(1.f, 0.75f, 0.4f);
+            flash.constant = 0.5f;
+            flash.quadratic = 0.5f;
+            renderer.lights.push_back(flash);
+        }
         // its headlights light the street while they are on and somebody drives (0x4ddf20): white, 1 / (0.5 + 0.3 d^2)
         if ((night || car.vehicle.lightsOn) && car.HasDriver()) {
             PointLight headlights;

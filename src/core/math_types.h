@@ -88,6 +88,15 @@ struct Mat4 {
         return r;
     }
 
+    /// Rotation around the X axis (positive turns +Y towards +Z).
+    static Mat4 RotateX(float angle) {
+        Mat4 r = Identity();
+        float c = std::cos(angle), s = std::sin(angle);
+        r.m[5] = c;  r.m[6] = s;
+        r.m[9] = -s; r.m[10] = c;
+        return r;
+    }
+
     /// Rotation around the Z axis (used for wheels, whose axle is the model's Z axis).
     static Mat4 RotateZ(float angle) {
         Mat4 r = Identity();

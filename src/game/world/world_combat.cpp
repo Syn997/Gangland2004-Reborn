@@ -513,6 +513,10 @@ float World::AimError(const Agent& shooter, const Agent& target) const {
     // crouching behind cover or at a guard post he aims better (general.ini [Balancing], 0x4ab3a6 / 0x4ab3c4)
     if (shooter.sitting || BehindCover(shooter, target)) error *= Balancing().sittingAccuracy / 100.f;
     if (shooter.guarding) error *= Balancing().fortifyingAccuracy / 100.f;
+    // milestone T.6: out of a moving car (a drive-by) he aims worse, the faster it goes the worse (x 1.7 at 9 m/s)
+    if (shooter.InVehicle())
+        if (const Car* car = mCarById.count(shooter.vehicleId) ? mCarById.at(shooter.vehicleId) : nullptr)
+            error *= 1.f + 0.08f * std::fabs(car->vehicle.speed);
     return error;
 }
 

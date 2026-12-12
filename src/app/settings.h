@@ -102,6 +102,10 @@ struct Settings {
     bool sharpText = true;     // milestone R: text from the system's TrueType fonts at the screen's pixel size (ui/ui.h)
     // milestone Q.10: the controls (the CONTROLS screen; the keys themselves are in core/keys.h, [Keys])
     bool keyDriving = false;   // a selected car of yours is driven with W A S D (the original's way)
+    // milestone T.6: what the car driven with the keys does to people in its way (0 nobody is hit, 1 all but your
+    // men, 2 everybody), and whether your men shoot out of your cars
+    int runOver = 1;
+    bool driveBy = true;
     bool keysTurnMen = false;  // the scroll keys turn the selected men (the original's W A S D) instead of scrolling
     float borderScroll = 0.5f; // 0 = off; 0.5 = the speed of the scroll keys
     float dragSpeed = 0.5f;    // Space + mouse (0.5 = the world follows the mouse)

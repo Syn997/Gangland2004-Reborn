@@ -191,10 +191,7 @@ void ConquestMode::UpdateWinLose() {
 void ConquestMode::UpdateShake(GameContext& ctx) {
     // gangland.exe shakes the camera with each slam (0x4827c0); Reborn: 0.4 s, up to 0.25 m, dying away
     const float left = mShakeUntil - mRealTime;
-    if (left <= 0) {
-        ctx.camera.shake = Vec3(0, 0, 0);
-        return;
-    }
+    if (left <= 0) return;   // TacticalMode::Update set it (T.6: a crash's shake, else none)
     const float amount = 0.25f * left / kShakeSeconds;
     ctx.camera.shake = Vec3(mRandom.Range(-amount, amount), mRandom.Range(-amount, amount) * 0.5f, mRandom.Range(-amount, amount));
 }

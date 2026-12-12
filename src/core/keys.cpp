@@ -91,19 +91,30 @@ bool KeyIs(KeyAction action, SDL_Keycode pressed) {
 }
 
 namespace {
-SDL_Keycode gTestHeld = SDLK_UNKNOWN;   // --hold
+std::array<Uint8, SDL_NUM_SCANCODES> gTestHeld{};   // --hold
+std::array<Uint8, SDL_NUM_SCANCODES> gMerged{};
+bool gAnyTestHeld = false;
 }  // namespace
 
-void SetTestKeyHeld(SDL_Keycode key, bool held) {
-    if (held) gTestHeld = key;
-    else if (gTestHeld == key) gTestHeld = SDLK_UNKNOWN;
+const Uint8* KeyboardState() {
+    int count = 0;
+    const Uint8* state = SDL_GetKeyboardState(&count);
+    if (!gAnyTestHeld) return state;
+    for (int i = 0; i < SDL_NUM_SCANCODES; ++i) gMerged[(size_t)i] = (Uint8)((i < count && state[i]) || gTestHeld[(size_t)i]);
+    return gMerged.data();
+}
+
+void SetTestKeyHeld(SDL_Scancode key, bool held) {
+    if (key <= SDL_SCANCODE_UNKNOWN || key >= SDL_NUM_SCANCODES) return;
+    gTestHeld[(size_t)key] = held ? 1 : 0;
+    gAnyTestHeld = false;
+    for (Uint8 k : gTestHeld) gAnyTestHeld = gAnyTestHeld || k;
 }
 
 bool KeyHeld(KeyAction action) {
     const SDL_Keycode key = BoundKey(action);
     if (key == SDLK_UNKNOWN) return false;
-    if (gTestHeld != SDLK_UNKNOWN && (gTestHeld == key || gTestHeld == Twin(key))) return true;
-    const Uint8* state = SDL_GetKeyboardState(nullptr);
+    const Uint8* state = KeyboardState();
     if (state[SDL_GetScancodeFromKey(key)]) return true;
     const SDL_Keycode twin = Twin(key);
     return twin != SDLK_UNKNOWN && state[SDL_GetScancodeFromKey(twin)];

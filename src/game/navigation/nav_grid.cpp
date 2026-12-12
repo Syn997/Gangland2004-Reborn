@@ -21,8 +21,11 @@ namespace reborn {
 
 namespace {
 
-/// Marks every cell whose centre lies inside the triangle (x/z plane) as blocked.
-void BlockTriangle(std::vector<uint8_t>& grid, int cellsX, int cellsZ, const Vec3& a, const Vec3& b, const Vec3& c) {
+/// Marks every cell whose centre lies inside the triangle (x/z plane) as blocked. Milestone T.6: `owner` (when given)
+/// records which accessory blocked a cell (`object`; -2 where two share it), so a knocked-over one can free its cells.
+void BlockTriangle(std::vector<uint8_t>& grid, int cellsX, int cellsZ, const Vec3& a, const Vec3& b, const Vec3& c,
+                   std::vector<int>* owner = nullptr, int object = -1,
+                   std::unordered_map<size_t, std::vector<int>>* shared = nullptr) {
     const float cell = NavGrid::kCellSize;
     const int x0 = std::max(0, (int)std::floor(std::min({a.x, b.x, c.x}) / cell));
     const int x1 = std::min(cellsX - 1, (int)std::floor(std::max({a.x, b.x, c.x}) / cell));
@@ -36,7 +39,22 @@ void BlockTriangle(std::vector<uint8_t>& grid, int cellsX, int cellsZ, const Vec
             const float px = (x + 0.5f) * cell, pz = (z + 0.5f) * cell;
             const float e0 = edge(a, b, px, pz), e1 = edge(b, c, px, pz), e2 = edge(c, a, px, pz);
             const bool inside = (e0 >= 0 && e1 >= 0 && e2 >= 0) || (e0 <= 0 && e1 <= 0 && e2 <= 0);
-            if (inside) grid[z * cellsX + x] = 0;
+            if (!inside) continue;
+            const size_t index = (size_t)z * cellsX + x;
+            if (owner && shared) {
+                int& who = (*owner)[index];
+                if (grid[index]) {   // walkable until now: this accessory blocks it
+                    who = object;
+                    shared->erase(index);
+                } else if (who >= 0 && who != object) {   // another one blocks it too
+                    (*shared)[index] = {who, object};
+                    who = -2;
+                } else if (who == -2) {
+                    std::vector<int>& list = (*shared)[index];
+                    if (std::find(list.begin(), list.end(), object) == list.end()) list.push_back(object);
+                }
+            }
+            grid[index] = 0;
         }
 }
 
@@ -74,6 +92,8 @@ void NavGrid::Build(const Level& level) {
     mCellsZ = (int)(mTilesZ * kTileSize / kCellSize);
     mWalkable.assign((size_t)mCellsX * mCellsZ, 0);
     mObstacle.assign((size_t)mCellsX * mCellsZ, 0);
+    mAccessoryOwner.assign((size_t)mCellsX * mCellsZ, -1);
+    mSharedOwners.clear();
     mRoad.assign((size_t)mTilesX * mTilesZ, 0);
     mTileHeight.assign((size_t)mTilesX * mTilesZ, 0.f);
     mRoadTiles.clear();
@@ -144,7 +164,9 @@ void NavGrid::OpenBorder(const Level& level) {
 
 void NavGrid::BlockAccessoryFootprints(const Level& level) {
     std::unordered_map<std::string, std::vector<Vec3>> trianglesByModel;
-    for (const LevelObject& object : level.Objects()) {
+    const std::vector<LevelObject>& objects = level.Objects();
+    for (size_t index = 0; index < objects.size(); ++index) {
+        const LevelObject& object = objects[index];
         if (object.kind != LevelObjectKind::Accessory) continue;
         auto it = trianglesByModel.find(object.render.model);
         if (it == trianglesByModel.end())
@@ -153,7 +175,8 @@ void NavGrid::BlockAccessoryFootprints(const Level& level) {
         const Mat4& world = object.render.world;
         for (size_t i = 0; i + 2 < triangles.size(); i += 3)
             BlockTriangle(mWalkable, mCellsX, mCellsZ, world.TransformPoint(triangles[i]),
-                          world.TransformPoint(triangles[i + 1]), world.TransformPoint(triangles[i + 2]));
+                          world.TransformPoint(triangles[i + 1]), world.TransformPoint(triangles[i + 2]),
+                          &mAccessoryOwner, (int)index, &mSharedOwners);
     }
 }
 
@@ -400,6 +423,45 @@ bool NavGrid::OpenBuilding(const LevelBuilding& building) {
     LogInfo("NavGrid: opened building %d (%s), %d cells", building.id, building.name.c_str(), opened);
     AddFloorHeights(building);
     return opened > 0;
+}
+
+int NavGrid::AccessoryOwner(int cellX, int cellZ) const {
+    return InGrid(cellX, cellZ) && !mAccessoryOwner.empty() ? mAccessoryOwner[(size_t)cellZ * mCellsX + cellX] : -1;
+}
+
+bool NavGrid::AccessoriesOnly(int cellX, int cellZ, const std::function<bool(int)>& which) const {
+    const int owner = AccessoryOwner(cellX, cellZ);
+    if (owner >= 0) return which(owner);
+    if (owner != -2) return false;
+    auto it = mSharedOwners.find((size_t)cellZ * mCellsX + cellX);
+    if (it == mSharedOwners.end()) return false;
+    return std::all_of(it->second.begin(), it->second.end(), which);
+}
+
+int NavGrid::ReleaseAccessory(int object, const Vec3& centre, float radius) {
+    if (object < 0 || mAccessoryOwner.empty()) return 0;
+    const int x0 = std::max(0, CellOf(centre.x - radius)), x1 = std::min(mCellsX - 1, CellOf(centre.x + radius));
+    const int z0 = std::max(0, CellOf(centre.z - radius)), z1 = std::min(mCellsZ - 1, CellOf(centre.z + radius));
+    int freed = 0;
+    for (int z = z0; z <= z1; ++z)
+        for (int x = x0; x <= x1; ++x) {
+            const size_t index = (size_t)z * mCellsX + x;
+            if (mAccessoryOwner[index] == -2) {   // shared: the others still block it
+                auto it = mSharedOwners.find(index);
+                if (it == mSharedOwners.end()) continue;
+                std::vector<int>& list = it->second;
+                list.erase(std::remove(list.begin(), list.end(), object), list.end());
+                if (list.size() == 1) mAccessoryOwner[index] = list.front();
+                if (list.size() <= 1) mSharedOwners.erase(it);
+                continue;
+            }
+            if (mAccessoryOwner[index] != object) continue;
+            mAccessoryOwner[index] = -1;
+            mWalkable[index] = 1;
+            ++freed;
+        }
+    if (freed) ++mVersion;
+    return freed;
 }
 
 void NavGrid::AddObstacle(const Vec3& centre, float radius, int delta) {

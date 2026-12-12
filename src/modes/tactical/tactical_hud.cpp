@@ -601,7 +601,7 @@ void TacticalMode::UpdateKeyDriving(GameContext& ctx, float dt) {
     for (const Agent& a : mWorld.Agents())
         if (a.selected && a.alive && !a.InVehicle() && a.team == Team::Player) return;   // men selected too: they come first
     mKeyDrivenCar = driven->id;
-    const Uint8* keys = SDL_GetKeyboardState(nullptr);
+    const Uint8* keys = KeyboardState();
     const bool typing = (SDL_GetModState() & (KMOD_CTRL | KMOD_ALT)) != 0;
     // the scroll keys (CONTROLS screen) and the arrows
     auto held = [&](KeyAction action, SDL_Scancode arrow) { return !typing && (keys[arrow] || KeyHeld(action)); };
@@ -616,6 +616,9 @@ void TacticalMode::UpdateKeyDriving(GameContext& ctx, float dt) {
     }
     // the camera keeps the car in the middle (and, with E, looks the way it drives)
     const Vehicle& v = driven->vehicle;
+    if (ctx.automatedTest && (int)(mWorldTime * 2.f) != (int)((mWorldTime - dt) * 2.f))   // T.6: the drive, twice a second
+        LogInfo("autotest: drive %.1f s: car at %.1f, %.1f, heading %.0f, speed %.1f, slide %.1f m/s, health %.0f", mWorldTime,
+                v.position.x, v.position.z, v.yaw * 180.f / kPi, v.speed, v.sideSpeed, driven->health);
     if (std::fabs(v.speed) > 0.3f || driven->throttle != 0) ctx.camera.LookAtMan(v.position);
     if (mCameraTurnsWithCar && !ctx.camera.turning) {
         const float wanted = v.yaw - kPi * 0.5f;   // the camera looks along -sin / -cos of its yaw; the car along +X of its own

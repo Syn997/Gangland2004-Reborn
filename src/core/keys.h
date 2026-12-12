@@ -66,8 +66,11 @@ void ResetKeys();
 bool KeyIs(KeyAction action, SDL_Keycode pressed);
 /// True while the action's key is held down.
 bool KeyHeld(KeyAction action);
-/// Automated tests (--hold): the key counts as held down until it is released again.
-void SetTestKeyHeld(SDL_Keycode key, bool held);
+/// SDL's keyboard state, with the keys an automated test holds (--hold) added: read this instead of
+/// SDL_GetKeyboardState wherever a held key matters.
+const Uint8* KeyboardState();
+/// Automated tests (--hold S:KEY:seconds): the key counts as held until released.
+void SetTestKeyHeld(SDL_Scancode key, bool held);
 /// "E", "Left Ctrl", "Space", "None".
 std::string KeyName(SDL_Keycode key);
 /// Another action of the same group (or a general one) already has `action`'s key.

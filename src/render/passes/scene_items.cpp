@@ -110,6 +110,7 @@ void Renderer::SetStaticScene(const std::vector<StaticObject>& objects) {
     mScene = objects;
     mBuildingViews.clear();
     mRuins.clear();
+    mHidden.clear();
     ResetHistory();   // milestone S.2: a new level - nothing of the last frame's picture is used
     BuildItems(RenderSettings{});
 }
@@ -127,10 +128,12 @@ void Renderer::BuildItems(const RenderSettings& settings) {
     mBuildingTops.clear();
     mItemsShowHelpers = settings.showHelperLayers;
 
-    for (const StaticObject& object : mScene) {
+    for (size_t objectIndex = 0; objectIndex < mScene.size(); ++objectIndex) {
+        const StaticObject& object = mScene[objectIndex];
         const GpuModel* model = mModels->Get(object.model);
         if (!model) continue;
         Item base;
+        base.object = (int)objectIndex;
         base.model = model;
         base.world = object.world;
         base.blend = object.blend;
@@ -179,7 +182,7 @@ void Renderer::BuildItems(const RenderSettings& settings) {
             Item& item = parts[(int)selected.part];
             (IsWaterLayer(selected.layer->name) ? item.waterLayers : item.layers).push_back(selected.layer);
         }
-        if (object.lamp) mLamps.push_back({object.world.TransformPoint(Vec3(0, 3.8f, 0)), object.lampSwitch});
+        if (object.lamp) mLamps.push_back({object.world.TransformPoint(Vec3(0, 3.8f, 0)), object.lampSwitch, (int)objectIndex});
         // milestone M.2: the rooms' lamps are made from the building's box (MakeRoomLights)
         if (object.buildingId >= 0 && !parts[(int)Part::Interior].layers.empty()) {
             Vec3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
@@ -253,6 +256,17 @@ void Renderer::SetInteriorFocus(const std::vector<int>& buildings, const std::ve
     mFocusBuildings = buildings;
     mFocusAreas = areas;
     mOutsideShade = buildings.empty() ? 1.f : 1.f - kOutsideDarkening * std::clamp(darkness, 0.f, 1.f);
+}
+
+void Renderer::SetHiddenObjects(const std::vector<int>& objects) {
+    if (objects.empty() && mHidden.empty()) return;
+    std::vector<bool> hidden(mScene.size(), false);
+    for (int o : objects)
+        if (o >= 0 && o < (int)hidden.size()) hidden[(size_t)o] = true;
+    if (std::find(hidden.begin(), hidden.end(), true) == hidden.end()) hidden.clear();
+    if (hidden == mHidden) return;
+    mHidden = std::move(hidden);
+    mRainMapValid = false;   // a fallen tree no longer keeps the rain off the pavement (the shadow key changes too)
 }
 
 void Renderer::SetRuins(const std::vector<int>& buildings) {

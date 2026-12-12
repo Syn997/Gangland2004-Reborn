@@ -29,7 +29,7 @@ namespace reborn {
 namespace {
 const char* const kMenuMusic = "data/streams/theme.ogg";
 const char* const kWindowTitle = "Gangland Reborn";
-constexpr float kTestStep = 1.f / 30.f;   // automated tests run at a fixed 30 fps
+float gTestStep = 1.f / 30.f;   // automated tests run at a fixed 30 fps (--test-fps: another rate)
 constexpr float kKeyRotateDeadZone = 12.f;   // T.8: window pixels the mouse moves with Alt held before the view turns
 constexpr size_t kMaxNameInput = ProfileStore::kMaxNameLength;
 }  // namespace
@@ -363,6 +363,8 @@ GameContext App::Context() {
     ctx.debugOverlay = mDebugOverlay;
     ctx.keyDriving = mSettings.keyDriving;
     ctx.keysTurnMen = mSettings.keysTurnMen;
+    ctx.runOver = mSettings.runOver;
+    ctx.driveBy = mSettings.driveBy;
     ctx.damageNumbers = mSettings.damageNumbers;
     ctx.reinforce = mSettings.reinforce;
     ctx.autopilot = !mOptions.noAutopilot;
@@ -516,6 +518,9 @@ void App::UpdateBuildingViews() {
     std::vector<int> ruins;
     if (mMode) mMode->AppendRuins(ruins);
     mRenderer->SetRuins(ruins);
+    std::vector<int> hidden;   // milestone T.6: street props knocked over
+    if (mMode) mMode->AppendHiddenObjects(hidden);
+    mRenderer->SetHiddenObjects(hidden);
     // the street doors (polish milestone): open while somebody stands in them, with the original's door sounds
     if (mMode && mLevelLoaded) {
         if (mDoorPoints.size() != mLevel.Buildings().size()) {
@@ -693,7 +698,7 @@ void App::ApplyOriginalCameraLimits() {
 void App::UpdateCameraFromInput(float dt) {
     mCamera.Update(dt);   // milestone Q.4 / Q.10: the eased zoom and quarter turns (also in the automated runs)
     if (!mMode->CameraControlsEnabled() || mOptions.AutomatedTest()) return;
-    const Uint8* keys = SDL_GetKeyboardState(nullptr);
+    const Uint8* keys = KeyboardState();
     const bool fast = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
     const float pan = mCamera.distance * 1.2f * dt * (fast ? 3.f : 1.f);
 
@@ -1060,18 +1065,19 @@ std::string App::SequenceFramePath(int index) const {
 
 int App::RunAutomatedTest() {
     // fixed 30 fps steps; the injected clicks are spread evenly over the run, keys at their times
-    const int steps = std::max(1, (int)(mOptions.shotSeconds / kTestStep));
+    if (mOptions.testFps > 0) gTestStep = 1.f / std::clamp(mOptions.testFps, 10.f, 500.f);
+    const int steps = std::max(1, (int)(mOptions.shotSeconds / gTestStep));
     // clicks without a time ("x,y") are spread evenly over the run, "x,y@seconds" happen at that time
     std::vector<std::pair<int, std::string>> clicks;
     const size_t clickCount = mOptions.shotClicks.size();
     for (size_t i = 0; i < clickCount; ++i) {
         const std::string& c = mOptions.shotClicks[i];
         const size_t at = c.find('@');
-        const int step = at != std::string::npos ? (int)(std::atof(c.c_str() + at + 1) / kTestStep)
+        const int step = at != std::string::npos ? (int)(std::atof(c.c_str() + at + 1) / gTestStep)
                                                  : (int)((i + 1) * steps / (clickCount + 1));
         clicks.push_back({std::max(1, step), c.substr(0, at)});
     }
-    const int frameEvery = mOptions.shotEvery > 0 ? std::max(1, (int)(mOptions.shotEvery / kTestStep)) : 0;
+    const int frameEvery = mOptions.shotEvery > 0 ? std::max(1, (int)(mOptions.shotEvery / gTestStep)) : 0;
     int frameNumber = 0;
     struct TimedKey {
         int step;
@@ -1089,27 +1095,26 @@ int App::RunAutomatedTest() {
             name = name.substr(5);
         }
         const SDL_Keycode code = SDL_GetKeyFromName(name.c_str());
-        if (code != SDLK_UNKNOWN) keys.push_back({(int)(std::atof(k.c_str()) / kTestStep), code, mod});
+        if (code != SDLK_UNKNOWN) keys.push_back({(int)(std::atof(k.c_str()) / gTestStep), code, mod});
     }
-
-    // --hold s:key:d: the key counts as held down (KeyHeld) from s for d seconds
+    // --hold S:KEY:seconds: the key goes down at S and stays held that long (driving in automated runs, T.6)
     struct HeldKey {
         int from, to;
         SDL_Keycode key;
     };
     std::vector<HeldKey> holds;
-    for (const std::string& h : mOptions.shotHolds) {
-        const size_t first = h.find(':'), last = h.rfind(':');
-        if (first == std::string::npos || last == first) continue;
-        const SDL_Keycode code = SDL_GetKeyFromName(h.substr(first + 1, last - first - 1).c_str());
-        const float from = (float)std::atof(h.c_str()), seconds = (float)std::atof(h.c_str() + last + 1);
-        if (code != SDLK_UNKNOWN) holds.push_back({(int)(from / kTestStep), (int)((from + seconds) / kTestStep), code});
+    for (const std::string& k : mOptions.holdKeys) {
+        const std::vector<std::string> parts = SplitList(k, ':');
+        if (parts.size() != 3) continue;
+        const SDL_Keycode code = SDL_GetKeyFromName(parts[1].c_str());
+        const int from = (int)(std::atof(parts[0].c_str()) / gTestStep);
+        if (code != SDLK_UNKNOWN) holds.push_back({from, from + std::max(1, (int)(std::atof(parts[2].c_str()) / gTestStep)), code});
     }
 
     // --pan right,forward[@seconds]: the camera moves once, after the scenario's own scripts placed it (0.5 s)
     float panRight = 0, panForward = 0, panAt = 0.5f;
     const bool pan = std::sscanf(mOptions.shotPan.c_str(), "%f,%f@%f", &panRight, &panForward, &panAt) >= 2;
-    const int panStep = (int)(panAt / kTestStep);
+    const int panStep = (int)(panAt / gTestStep);
     // --pan-speed right,forward: the camera glides from then on (metres per second; motion tests, milestone S.2)
     float glideRight = 0, glideForward = 0;
     const bool glide = std::sscanf(mOptions.shotPanSpeed.c_str(), "%f,%f", &glideRight, &glideForward) == 2;
@@ -1117,11 +1122,17 @@ int App::RunAutomatedTest() {
     if (!mOptions.testMouse.empty()) std::sscanf(mOptions.testMouse.c_str(), "%d,%d", &mMouseX, &mMouseY);
     for (int step = 0; step < steps + 2; ++step) {
         if (pan && step == panStep) mCamera.Pan(panRight, panForward);
-        if (glide && step >= panStep) mCamera.Pan(glideRight * kTestStep, glideForward * kTestStep);
-        for (const HeldKey& h : holds) {
-            if (h.from == step) SetTestKeyHeld(h.key, true);
-            if (h.to == step) SetTestKeyHeld(h.key, false);
-        }
+        if (glide && step >= panStep) mCamera.Pan(glideRight * gTestStep, glideForward * gTestStep);
+        for (const HeldKey& k : holds)
+            if (k.from == step || k.to == step) {
+                const bool down = k.from == step;
+                SetTestKeyHeld(SDL_GetScancodeFromKey(k.key), down);
+                SDL_Event e{};
+                e.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+                e.key.keysym.sym = k.key;
+                e.key.keysym.scancode = SDL_GetScancodeFromKey(k.key);
+                HandleEvent(e);
+            }
         for (const TimedKey& k : keys)
             if (k.step == step) {
                 SDL_Event e{};
@@ -1156,10 +1167,10 @@ int App::RunAutomatedTest() {
                 }
             }
         }
-        const bool capture = frameEvery && step % frameEvery == 0 && step * kTestStep >= mOptions.shotFrom - 1e-4f;
+        const bool capture = frameEvery && step % frameEvery == 0 && step * gTestStep >= mOptions.shotFrom - 1e-4f;
         // --throughput: every frame drawn and shown from --shot-from (at least a second in), none saved
-        const bool measure = mOptions.throughput && step * kTestStep >= std::max(1.f, mOptions.shotFrom);
-        Frame(kTestStep, capture || measure || step >= steps);   // the last frames feed the final screenshot
+        const bool measure = mOptions.throughput && step * gTestStep >= std::max(1.f, mOptions.shotFrom);
+        Frame(gTestStep, capture || measure || step >= steps);   // the last frames feed the final screenshot
         if (capture) SaveScreenshot(SequenceFramePath(frameNumber++));
     }
     SaveScreenshot(mOptions.shotPath);

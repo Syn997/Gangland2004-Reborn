@@ -17,6 +17,7 @@
 //      PlayerStart   = 222,150                    world x,z (units stand three abreast)
 //      PlayerFacing  = 90                         degrees, 0 = north (-z), 90 = west ...
 //      PlayerCar     = towncar,236,140,0          type,x,z,yaw in degrees (optional, parked)
+//      ParkedCar1    = chrysler,152,82,0          more parked cars, the same way (ParkedCar2 ...; T.6 tests)
 //      Enemy1        = HOODLUM,80,46,90[,WEAPON]  type,x,z,facing[,weapon]; Enemy2, Enemy3 ...
 //      Civilians     = 70
 //      CivilianTypes = CIVILIAN_FEMALE,...        optional (default: World::DefaultCivilianTypes)
@@ -100,6 +101,7 @@ public:
     void AppendViewers(std::vector<Vec3>& out) const override;
     void AppendShownRooms(std::vector<int>& out) const override;
     void AppendRuins(std::vector<int>& out) const override;
+    void AppendHiddenObjects(std::vector<int>& out) const override { mWorld.Props().AppendHidden(out); }
     /// Your goods or ammunition were stolen (a rival's THIEF): the skirmish counts it for the Hall of Shame.
     virtual void ResourcesLost(int amount) { (void)amount; }
     void DoorsInUse(const std::vector<Vec3>& doors, const std::vector<uint8_t>& has, std::vector<uint8_t>& open) const override;

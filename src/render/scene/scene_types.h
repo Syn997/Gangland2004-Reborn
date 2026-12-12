@@ -101,7 +101,7 @@ struct DynamicDraw {
 /// Indices of one material of a character mesh.
 /// Milestone S.2: names a moving thing from frame to frame, so the temporal anti-aliasing knows where it was: what it is
 /// (MotionKind), the game's id of it and which of its parts (a car's wheel, a man's second gun).
-enum class MotionKind : uint32_t { Character = 1, Weapon = 2, Car = 3 };
+enum class MotionKind : uint32_t { Character = 1, Weapon = 2, Car = 3, Prop = 4 };   // Prop: a street prop knocked over (T.6)
 inline uint32_t MotionKey(MotionKind kind, int id, int part = 0) {
     return ((uint32_t)kind << 28) | (((uint32_t)id & 0xffffffu) << 4) | ((uint32_t)part & 0xfu);
 }

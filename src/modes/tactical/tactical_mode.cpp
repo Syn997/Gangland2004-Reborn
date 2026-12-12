@@ -107,6 +107,7 @@ bool TacticalMode::Start(GameContext& ctx) {
         mWorldTime = ctx.restore->GetFloat("world", "worldtime", mTime);
         mRestoredFog = ctx.restore->Get("world", "explored");
         mWorld.Relations().Load(ctx.restore->Get("world", "alliances"));
+        mWorld.RestoreProps(ctx.restore->Get("world", "knockeddown"));   // T.6
         mCapoXpCap = ctx.restore->GetInt("world", "capoxpcap", -1);
         RestoreGuards(SaveValue(*ctx.restore, "world", "guards"));
         RestoreEmpire(*ctx.restore);   // T.3
@@ -253,6 +254,7 @@ void TacticalMode::WriteSave(SaveWriter& out) {
     out.Set("CapoXpCap", mCapoXpCap);
     out.Set("Guards", SaveGuards());   // T.2
     WriteEmpire(out);                  // T.3
+    if (const std::string knocked = mWorld.Props().Save(); !knocked.empty()) out.Set("KnockedDown", knocked);   // T.6
 
     // the gang first (in order: the first one leads), then everybody else who matters
     std::vector<const Agent*> units;
@@ -557,12 +559,18 @@ void TacticalMode::SpawnEnemies(const IniFile& ini) {
 }
 
 void TacticalMode::SpawnPlayerCar(GameContext& ctx, const IniFile& ini) {
-    const std::vector<std::string> parts = SplitList(ini.Get("units", "playercar"));
-    if (parts.size() < 3) return;
-    const float x = (float)std::atof(parts[1].c_str()), z = (float)std::atof(parts[2].c_str());
-    const float yawDegrees = parts.size() > 3 ? (float)std::atof(parts[3].c_str()) : 0.f;
-    if (Car* car = mWorld.SpawnCar(parts[0], Vec3(x, 0, z), yawDegrees * kDegrees, false, ctx.renderer.Models()))
-        car->parked = true;
+    // PlayerCar = type, x, z, yaw; T.6: ParkedCarN = the same for cars standing in the street (driving tests)
+    auto spawn = [&](const std::string& text) {
+        const std::vector<std::string> parts = SplitList(text);
+        if (parts.size() < 3) return false;
+        const float x = (float)std::atof(parts[1].c_str()), z = (float)std::atof(parts[2].c_str());
+        const float yawDegrees = parts.size() > 3 ? (float)std::atof(parts[3].c_str()) : 0.f;
+        if (Car* car = mWorld.SpawnCar(parts[0], Vec3(x, 0, z), yawDegrees * kDegrees, false, ctx.renderer.Models()))
+            car->parked = true;
+        return true;
+    };
+    spawn(ini.Get("units", "playercar"));
+    for (int n = 1; spawn(ini.Get("units", "parkedcar" + std::to_string(n))); ++n) {}
 }
 
 // ================================================================================================ frame
@@ -591,8 +599,13 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
     mWorld.SetListener(ctx.camera.target, ctx.camera.yaw);   // the sounds are heard from where the camera looks
     probe::Mark("start");
     UpdateMarches();
+    mWorld.Tuning().runOver = ctx.runOver;   // T.6 (Settings, Keys and mouse)
+    mWorld.Tuning().driveBy = ctx.driveBy;
     UpdateKeyDriving(ctx, dt * scale);
     mWorld.Update(dt * scale);
+    // T.6: a crash near the camera shakes the view (ConquestMode adds its slams' shake after this)
+    const float shake = scale > 0 ? mWorld.CameraShake() : 0.f;
+    ctx.camera.shake = Vec3(std::sin(mTime * 53.f), 0.5f * std::sin(mTime * 71.f), std::sin(mTime * 61.f)) * shake;
     UpdateGuards(ctx);
     UpdateLeaders(ctx);
     probe::Mark("leaders");

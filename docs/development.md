@@ -176,11 +176,13 @@ across modules: `python tools/check_includes.py` checks it, and so does every pu
                            automated test: render off-screen, save a screenshot, exit
 --screen skirmish:M:B:L,L   with --shot: start skirmish map M (0 = first of the list) as boss B (0 Mario, 1 Sonny,
                            2 Romano, 3 Angelo) with these computer levels (0 none, 1 weak ... 4 hard)
---hold S:KEY:D             with --shot: the key counts as held down from S for D seconds (e.g. `--hold "20:Left Alt:5"`;
-                           what KeyHeld sees - the bars of every man, a held key action)
 --shot-every S             with --shot: also save numbered frames every S seconds (also: draw every frame, so a
                            temporal method has its history - a plain --shot draws only the last two)
 --shot-from S              with --shot-every: the numbered frames start at S seconds
+--hold S:KEY:seconds       with --shot: hold a key from S seconds on for that long (e.g. --hold 4:W:6 drives a
+                           car with W A S D, --hold "20:Left Alt:5" shows every health bar; several may overlap)
+--test-fps N               with --shot: step the run at N frames a second instead of 30 (frame-rate checks: the
+                           same [Test] KeyDrive at 15 / 30 / 60 / 144 fps must tell the same story)
 --pan-speed R,F            with --shot: the camera glides R / F metres per second (motion tests)
 --pan R,F[@S]              with --shot: move the camera R m right and F m forward at S s (default 0.5)
 --no-autopilot             with --shot: an automated chapter run keeps its camera and men (no autopilot)

@@ -75,6 +75,10 @@ const ParticleStyle& ExplosionSmoke();
 const ParticleStyle& Sparks();
 const ParticleStyle& RuinSmoke();
 const ParticleStyle& RuinFire();
+// milestone T.6 (Reborn): a sliding car's tyre smoke, the dust of a crash or a falling tree, a broken hydrant's water
+const ParticleStyle& TyreSmoke();
+const ParticleStyle& Dust();
+const ParticleStyle& Water();
 }  // namespace particles
 
 }  // namespace reborn

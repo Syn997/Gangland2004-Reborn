@@ -73,6 +73,8 @@ struct GameContext {
     bool debugOverlay = false;   // F11: Reborn's information bars on top of the original HUD
     bool keyDriving = false;     // Settings "Car driving": W A S D drive the selected car (Q.10)
     bool keysTurnMen = false;    // Settings "W A S D with men selected": the scroll keys turn the men (Q.10)
+    int runOver = 1;             // Settings "Run people over": 0 nobody, 1 all but your men, 2 everybody (T.6)
+    bool driveBy = true;         // Settings "Drive-by": your men shoot out of your cars (T.6)
     bool damageNumbers = false;  // Settings "Damage numbers": each hit's damage rises over the man (T.5)
     bool reinforce = false;      // Settings "Reinforcements": idle men run to a guarded business in a fight (T.2)
     /// T.4: P holds the game (a mode that RunsWhilePaused gets Update calls whose world stands still).
@@ -127,6 +129,8 @@ public:
     virtual void AppendShownRooms(std::vector<int>& out) const { (void)out; }
     /// Buildings blown up (milestone 9D.9): drawn as burnt-out shells.
     virtual void AppendRuins(std::vector<int>& out) const { (void)out; }
+    /// Milestone T.6: the level's static objects not to draw (street props knocked over; Renderer::SetHiddenObjects).
+    virtual void AppendHiddenObjects(std::vector<int>& out) const { (void)out; }
     /// Polish milestone: whether somebody stands in each door (doors[i] valid where has[i]); fills `open`.
     virtual void DoorsInUse(const std::vector<Vec3>& doors, const std::vector<uint8_t>& has, std::vector<uint8_t>& open) const {
         (void)doors; (void)has; (void)open;

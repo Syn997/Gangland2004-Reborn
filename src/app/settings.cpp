@@ -78,6 +78,11 @@ bool Settings::Load(const std::string& diskPath) {
     sharpText = ini.GetInt("interface", "sharptext", sharpText) != 0;
     keyDriving = ToLower(Trim(ini.Get("controls", "cardriving", "click"))) == "keys";
     keysTurnMen = ini.GetInt("controls", "keysturnmen", keysTurnMen) != 0;
+    {
+        const std::string runOverText = ToLower(Trim(ini.Get("controls", "runover", "others")));
+        runOver = runOverText == "off" ? 0 : runOverText == "all" ? 2 : 1;
+    }
+    driveBy = ini.GetInt("controls", "driveby", driveBy) != 0;
     borderScroll = std::clamp(ini.GetFloat("controls", "borderscroll", borderScroll), 0.f, 1.f);
     dragSpeed = std::clamp(ini.GetFloat("controls", "dragspeed", dragSpeed), 0.f, 1.f);
     rotateSpeed = std::clamp(ini.GetFloat("controls", "rotatespeed", rotateSpeed), 0.f, 1.f);
@@ -126,6 +131,8 @@ bool Settings::Save(const std::string& diskPath) const {
         << "[Controls]\n"
         << "CarDriving = " << (keyDriving ? "keys" : "click") << "\n"
         << "KeysTurnMen = " << (keysTurnMen ? 1 : 0) << "\n"
+        << "RunOver = " << (runOver == 0 ? "off" : runOver == 2 ? "all" : "others") << "\n"
+        << "DriveBy = " << (driveBy ? 1 : 0) << "\n"
         << "BorderScroll = " << borderScroll << "\n"
         << "DragSpeed = " << dragSpeed << "\n"
         << "RotateSpeed = " << rotateSpeed << "\n"

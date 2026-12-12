@@ -87,6 +87,7 @@ Every module has subfolders by topic; includes always name the full path from `s
 | `game/world/` | `world`, `balance` | agents and cars that move: orders, wandering, traffic, getting in and out of cars; Reborn's balance rules (Settings: Balance) |
 | | `world_combat`, `world_police` | attacks, hits, reloading, cover, wounds, death, civilians fleeing; the police |
 | | `vehicles`, `particles`, `weather`, `speech` | vehicle types and driving; effects; rain and snow; voices |
+| | `world_driving`, `street_props` | a car driven with the keys as a body: crashes, kerbs, people run over, drive-by (T.6); lamps, trees and hydrants a car knocks over |
 | `game/characters/` | `character_library` | character types, morph animations, clothing variants, stats, hand sockets |
 | | `character_smooth` | rounder people: the meshes and every key frame subdivided when loading |
 | | `character_levels`, `ai_settings` | experience levels; AI tuning |

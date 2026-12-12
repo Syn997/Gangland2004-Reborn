@@ -221,7 +221,7 @@ What the table says (prices are the RecruitCost; the hero and the named men are 
 Open for a later pass, by the user's choice: the Gunman's weapon or price, and the specialists' worth
 measured in their own jobs (a raid, a theft) rather than in a duel.
 
-## T.6 Driving that is fun (user)
+## T.6 Driving that is fun (user) - done (2026-12-13)
 
 Builds on Q.10 "Driving yourself" (W A S D, the [Engine] values) and the car damage of milestone 11.
 
@@ -236,6 +236,97 @@ Builds on Q.10 "Driving yourself" (W A S D, the [Engine] values) and the car dam
 * **Drive-by**: men in the car shoot at enemies in reach while it drives (the original's men only
   get out).
 * The AI's cars keep the original's rules (roads only).
+
+What was built (`game/world/world_driving.cpp`, `game/world/street_props.*`):
+
+* **The car is a body** while you drive it with W A S D, while it rolls out after you let go, and when another
+  car pushed it (`Car::physics`): forward and sideways speed and a turn rate (`Vehicle::Handle`), grip from the
+  type's `[Steering] Slide`, steering lock that narrows with speed, body lean from `Banking`, the nose dipping
+  from `Rolling`, a sprung lift for kerbs. Steps of at most 1/120 s whatever the frame rate (up to 24 a frame),
+  so the result is the same from 15 to 144 fps (measured with `--test-fps`, see below) and a car at full speed
+  moves a sixth of a walk-grid cell a step (no tunnelling).
+* **Sidewalks**: solid is only what the walk grid itself blocks (buildings, walls, water, fixed furniture), not
+  the obstacles on top of it; the car may drive over pavement and grass (top speed 80 % off the road). Leaving or
+  entering the road bounces the body (`KerbBumps`). The car's outline is tested every 0.3 m. A contact (wall, a
+  prop it does not knock over, another car) is resolved where the step left the car (`World::ResolveContacts`,
+  up to 4 passes a step for corners): it is moved out along the normal (from the solid cells around the contact)
+  by as far as it went in - measured, not a fixed amount - keeping its motion along the surface, and it bounces
+  with friction only while it still moves into it. So a car at an angle slides along a wall, a car that brushes
+  a pole slides past it, and only a gap narrower than the car sends it back to the step before.
+* **Street props** (`StreetProps`): street accessories outside buildings whose model is a lamp, tree, bush,
+  hydrant, parking meter, mailbox, bin, newspaper stand or barrel (285 in Little Italy). Hit at or above their
+  break speed (bush 1, mailbox / bin etc. 2, lamp 2.5, tree 5 m/s) they fall over in the direction of the hit
+  (a tilt about the foot over 0.6 - 1.4 s, then they lie 25 s and sink away in 2 s); the car keeps 40 - 90 % of its
+  speed. Slower they are a wall. A broken hydrant spouts water for 15 s, a fallen lamp gives no more light. The
+  static object is hidden through `Renderer::SetHiddenObjects` (both renderers; shadows and lights too) and its
+  walk-grid cells are freed (`NavGrid::ReleaseAccessory`).
+* **The body's box** is measured from the model: the length of the `collisioncar` layer, its middle (the towncar's
+  reaches 2.1 m behind the origin and 3.1 m ahead) and the width of the drawn body (`VehicleType::bodyHalfLength`,
+  `bodyHalfWidth`, `bodyCentre`). The walk grid and the traffic keep the old box centred on the origin.
+* **Crashes**: cars against cars as boxes (separating axes) with an impulse by `[Physics] Mass`, pushed apart by
+  their masses (a car of the AI on its way is not shoved; the driven car gives way); the other car is
+  pushed and turned and damaged too; an AI car hit hard (more than 2.5 m/s) stands 2 s, then drives on along its
+  route. Force = the change of speed that the contacts make within 0.1 s of the first one (`Car::impactSum`,
+  `World::FinishImpact`): one crash, however many steps and passes it takes, so its noise and its damage (which
+  grows with the square of the force) are the same at any frame rate. `car_crash1/2/3` from 2 / 4 / 7 m/s,
+  damage force^2 x 4 x CollisionArmor (milestone 11's crash rule), sparks off metal, dust off trees and walls, the view shakes (`World::CameraShake`,
+  applied by the tactical camera) and the car jolts on its springs. Sliding (more than 1 m/s sideways, or braking
+  hard) squeals `car_wheels.wav` and smokes at the rear wheels.
+* **People**: moving towards a man at 3.5 m/s or more runs him over - damage 15 (v - 2)^2 + 20 v (a man is dead
+  from about 6 m/s), the driver is the attacker (experience, the wanted level for a civilian, revenge), he is
+  thrown aside and stunned 0.8 s or dies with the existing death animations. Between 1.2 and 3.5 m/s he is pushed
+  aside; slower the car stops against him (Q.10). Nobody is left inside the car's body: a man it brushes in
+  passing is moved out to its side (with a wall behind him, the car gives way). Idle civilians ahead of a slow
+  car step aside; men the setting spares jump out of the way of a fast one.
+* **Drive-by**: your men in a car other than the driver shoot at enemies in reach (their weapon's range, at most
+  40 m) inside their seat's arc - the type's `[GameLogic] FiringPositionN` (window position, direction and arc),
+  else left / right by seat - from the window, at the pace of their attack animation, reloading from the
+  family's stock in 1.5 s. Melee weapons and grenades are not used. The aim error grows with the car's speed
+  (x (1 + 0.08 |v|)). Hold fire (F5) and the no-auto-attack rule are respected.
+* The AI's cars are unchanged (roads only, Q.10's rules); only a car hit by yours moves as a body until it stops.
+
+Switches:
+
+* Settings -> Keys and mouse -> CARS: **Run people over** (`[Controls] RunOver = off | others | all`; default
+  `others`: everybody but your own men, who jump aside), **Drive-by shooting** (`[Controls] DriveBy`, default on).
+  Everything above applies only to cars driven with W A S D (`CarDriving = keys`); clicked driving is the
+  original's.
+* Saved with the game: `[World] KnockedDown` (the props knocked over; on loading they are gone - cleared away -
+  rather than lying). Old saves have none.
+* Tests: `--hold S:KEY:seconds` holds a key in an automated run (e.g. `--hold 4:W:6 --hold 7:D:1`); a scenario's
+  `[Units] ParkedCarN = type,x,z,yaw` places cars in the street; `scenarios/16_behind_the_wheel.ini` is the
+  package's own scenario (its `[Test]` drives through four hoodlums with `KeyDrive`). Automated runs log the
+  driven car twice a second ("autotest: drive ...").
+
+Second round (2026-12-13, after the review): a car whose side brushed a lamp below its break speed froze in
+place at full speed (it was put back to the step before and the bounce did nothing, because it was not moving
+into the lamp; the same could happen along a wall or another car). Contacts are now resolved by separation as
+described above, the crash force is summed over its window, and the body's box was corrected (it reached 0.9 m
+behind the towncar's real rear). The same drives at four frame rates (`--test-fps`, Little Italy, the
+towncar):
+
+| Drive | Before (15 / 30 fps vs 60 / 144 fps) | After (15 / 30 / 60 / 144 fps) |
+| --- | --- | --- |
+| wall.ini: right turn onto the pavement, into the parked chrysler | 15/30: tree, then lamp; 60/144: brushes a lamp, frozen 0.5 s at 144.7, 84.0 with 8.1 m/s, then a mailbox | all: tree at 150.4, 87.8 (7.5 m/s), lamp at 159.2, 93.6, against the chrysler; end within 0.5 m; health 909 / 907 / 907 / 907; no overlap of the two cars at any frame end |
+| slide.ini: left onto the pavement, into a building at 18 degrees | not measured | all: no prop, the building at 164, 74; ends at 161.6 - 162.1, 76.5 - 77.1; crash 7.7 / 6.7 / 5.9 / 5.9 m/s, health 905 / 927 / 937 / 937 |
+| brush.ini: straight along the kerb past a lamp | (the freeze above) | all: past the lamp at full speed; 30 / 60 touch it and turn 2 degrees, 144 misses it by millimetres |
+| scenario 16: through four hoodlums | 30: one run over, three seemed to stand in the car | all: the same hoodlum run over at 8.5 m/s, crash at the street's end 5.3 / 6.5 / 6.1 / 6.2 m/s |
+
+At 15 fps the `[Test] KeyDrive` phases switch on whole frames (67 ms, half a metre at full speed), so its drive
+starts each phase a little late - not the physics: 30, 60 and 144 fps agree to a few centimetres until a
+contact that is decided by millimetres (a corner, a lamp's edge). In scenario 16 the three hoodlums are 0.5 m
+beside the car's side at every frame end (their bodies are drawn above the car from the camera's angle); none
+was inside it.
+
+Assumptions (not taken from gangland.exe - the original has none of this):
+
+* `[Collision] RoadEnginespeedDampening` / `VehicleEnginespeedDampening` are read as how lively a car bounces off
+  walls / cars (restitution 0.1 + 0.3 x the value); `[Steering] Slide` as the loss of grip
+  (grip (1.55 - 2.5 Slide) g, 0.6 - 1.6 g); `Banking` / `Rolling` as body lean and nose dip; `[Physics] Mass` in kg.
+* `FiringPositionN` exists in the car types but the original never used it (its men get out to shoot); the
+  N-th position is taken as the N-th seat's window (seat 0 the driver), `Dir` in degrees from the car's front
+  towards its right, `Arc` its width.
+* The props' break speeds, fall times and the speed thresholds for people are tuned by hand.
 
 ## T.7 Mods that run scripts (user) - done (2026-12-12)
 
