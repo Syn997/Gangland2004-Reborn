@@ -9,11 +9,11 @@
 <meta property="og:description" content="A new engine for the 2004 mafia classic. Needs your own copy of Gangland.">
 <meta property="og:image" content="assets/emblem-512.png">
 <link rel="icon" href="assets/favicon.png">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <!-- The screenshot gallery (section "screens"): data-screens="on" shows it, "off" hides it. To remove it for good, delete
-     the block between the SCREENSHOTS markers below, the "screenshots" part at the end of style.css and the folder
-     assets/shots/. -->
+     the block between the SCREENSHOTS markers below, the gallery script at the end, the "screenshots" part at the end of
+     style.css and the folder assets/shots/. -->
 <body data-screens="on">
 
 <header class="hero">
@@ -31,7 +31,8 @@
         <span class="btn-label">Source code</span><span class="btn-detail">GitHub</span>
       </a>
     </div>
-    <p class="note">Free. Needs your own copy of <strong>Gangland</strong> (CD or digital) - no game files are included.</p>
+    <p class="note">A free, unofficial fan project. Needs your own copy of <strong>Gangland</strong> (CD or digital) - no game
+    files are included.</p>
   </div>
   <a class="scroll" href="#family" aria-label="Read on">&#8964;</a>
 </header>
@@ -76,27 +77,46 @@
   </section>
 
   <!-- SCREENSHOTS: start -->
+  <!-- One <a class="shot"> per picture: href = the full picture, the <img> = its thumbnail (assets/shots/thumbs/, any
+       640 x 400 jpg). With data-before the picture opens as a slider: data-before on the left, href on the right.
+       The pictures of the original game are the two "-original.jpg" files; without them, delete those two entries. -->
   <section id="screens" class="section section-dark">
-    <h2><span>In pictures.</span> Classic and modern.</h2>
-    <p class="lead">Little Italy at dusk. Drag across the picture: the classic look on the left, the modern look with
-    ray-traced reflections on the right. Every picture is taken in Reborn at 2560 x 1440.</p>
-    <div class="compare" id="compare">
-      <img src="assets/shots/new.jpg" alt="Little Italy at dusk in the modern look with ray tracing" width="1920" height="1080">
-      <img class="compare-top" src="assets/shots/classic.jpg" alt="The same street in the classic look" width="1920" height="1080">
-      <div class="compare-bar" aria-hidden="true"></div>
-      <span class="compare-tag compare-left">Classic</span><span class="compare-tag compare-right">Modern + ray tracing</span>
+    <h2><span>In pictures.</span> The original and Reborn.</h2>
+    <p class="lead">Click a picture to see it in full size. The ones marked <em>Compare</em> open as a slider: the
+    same moment in the original game of 2004 on the left and in Reborn on the right.</p>
+    <div class="shots" id="shots">
+      <a class="shot" href="assets/shots/noon-reborn.jpg" data-before="assets/shots/noon-original.jpg"
+         data-before-label="Original (2004)" data-after-label="Reborn, modern look" data-w="1600" data-h="1200">
+        <img src="assets/shots/thumbs/noon.jpg" alt="Little Italy at noon: the original on the left, Reborn on the right" loading="lazy" width="640" height="400">
+        <span class="shot-badge">Compare</span><span class="shot-cap">Noon in Little Italy</span></a>
+      <a class="shot" href="assets/shots/street-reborn.jpg" data-before="assets/shots/street-original.jpg"
+         data-before-label="Original (2004)" data-after-label="Reborn, modern look" data-w="1600" data-h="1200">
+        <img src="assets/shots/thumbs/street.jpg" alt="The street from far above: the original on the left, Reborn on the right" loading="lazy" width="640" height="400">
+        <span class="shot-badge">Compare</span><span class="shot-cap">The street from above</span></a>
+      <a class="shot" href="assets/shots/new.jpg" data-before="assets/shots/classic.jpg"
+         data-before-label="Reborn, classic look" data-after-label="Reborn, modern look + ray tracing" data-w="1920" data-h="1080">
+        <img src="assets/shots/thumbs/looks.jpg" alt="The same street at dusk in Reborn's classic and modern look" loading="lazy" width="640" height="400">
+        <span class="shot-badge">Compare</span><span class="shot-cap">Reborn's two looks at dusk</span></a>
+      <a class="shot" href="assets/shots/neon.jpg" data-w="1920" data-h="1080">
+        <img src="assets/shots/thumbs/neon.jpg" alt="Neon signs and lit windows on a rainy night" loading="lazy" width="640" height="400">
+        <span class="shot-cap">Neon in the rain</span></a>
+      <a class="shot" href="assets/shots/wet.jpg" data-w="1920" data-h="1080">
+        <img src="assets/shots/thumbs/wet.jpg" alt="Rain on the cobbles, the puddles reflecting the street" loading="lazy" width="640" height="400">
+        <span class="shot-cap">Wet streets, ray-traced puddles</span></a>
+      <a class="shot" href="assets/shots/rainday.jpg" data-w="1920" data-h="1080">
+        <img src="assets/shots/thumbs/rainday.jpg" alt="Little Italy at noon in the rain" loading="lazy" width="640" height="400">
+        <span class="shot-cap">A rainy day</span></a>
+      <a class="shot" href="assets/shots/menu.jpg" data-w="1920" data-h="1080">
+        <img src="assets/shots/thumbs/menu.jpg" alt="The campaign screen of the new main menu" loading="lazy" width="640" height="400">
+        <span class="shot-cap">The new main menu (in progress)</span></a>
     </div>
-    <input class="compare-range" id="compare-range" type="range" min="0" max="100" value="50" aria-label="Compare the classic and the modern look">
-    <div class="shots">
-      <figure><a href="assets/shots/neon.jpg"><img src="assets/shots/neon.jpg" alt="Neon signs and lit windows on a rainy night" loading="lazy" width="1920" height="1080"></a>
-        <figcaption>Neon in the rain</figcaption></figure>
-      <figure><a href="assets/shots/street.jpg"><img src="assets/shots/street.jpg" alt="Rain on the cobbles, the puddles reflecting the street" loading="lazy" width="1920" height="1080"></a>
-        <figcaption>Wet streets, ray-traced puddles</figcaption></figure>
-      <figure><a href="assets/shots/rainday.jpg"><img src="assets/shots/rainday.jpg" alt="Little Italy at noon in the rain" loading="lazy" width="1920" height="1080"></a>
-        <figcaption>A rainy day</figcaption></figure>
-      <figure><a href="assets/shots/menu.jpg"><img src="assets/shots/menu.jpg" alt="The campaign screen of the new main menu" loading="lazy" width="1920" height="1080"></a>
-        <figcaption>The new main menu (in progress)</figcaption></figure>
-    </div>
+    <dialog class="lightbox" id="lightbox" aria-label="Picture in full size">
+      <div class="lb-stage" id="lb-stage"></div>
+      <p class="lb-cap" id="lb-cap"></p>
+      <button class="lb-btn lb-close" id="lb-close" type="button" aria-label="Close" autofocus>&times;</button>
+      <button class="lb-btn lb-prev" id="lb-prev" type="button" aria-label="Previous picture">&lsaquo;</button>
+      <button class="lb-btn lb-next" id="lb-next" type="button" aria-label="Next picture">&rsaquo;</button>
+    </dialog>
   </section>
   <!-- SCREENSHOTS: end -->
 
@@ -116,11 +136,11 @@
   <section id="project" class="section">
     <h2><span>Original game.</span> New engine.</h2>
     <ul class="facts">
-      <li><strong>Clean room.</strong> The original was studied with Ghidra and written down as notes; the engine was
-        written from those notes. No original code, no original files.</li>
+      <li><strong>Written from notes.</strong> The original was studied with Ghidra and written down as notes; the
+        engine was written from scratch, from those notes. No original code, no original files.</li>
       <li><strong>Data driven.</strong> Reborn reads the game's own ini files, Lua scripts and texts, so the original
         data still decides how the city looks and behaves.</li>
-      <li><strong>Open.</strong> C++17, SDL2, OpenGL, Lua 5.0, free under the GPL-3.0: take it, change it, share it.
+      <li><strong>Open.</strong> C++17, SDL2, Vulkan and OpenGL, Lua 5.0, free under the GPL-3.0: take it, change it, share it.
         The whole source and every decision are on GitHub.</li>
       <li><strong>Work in progress.</strong> Everything is playable; the graphics and the feel are still being
         polished against the original.</li>
@@ -146,20 +166,59 @@
   </p>
   <p class="legal">Gangland Reborn is an unofficial fan project. It is not affiliated with, endorsed by or sponsored by
   the developers, publishers or rights holders of Gangland. Gangland and its content belong to their respective
-  owners; the screenshots show it running in Reborn, and the download contains none of it.</p>
+  owners. The screenshots show the game's own artwork, in the original and in Reborn, to compare the two; the
+  download contains none of it. If you hold rights in Gangland and have a concern, please
+  <a href="https://github.com/Syn997/Gangland2004-Reborn/issues">open an issue</a>.</p>
 </footer>
 
 <script>
-  // the classic / modern slider: drag across the picture or use the range below it
+  // the gallery: a thumbnail opens its picture in full size; one with data-before opens as a slider between the two
   (function () {
-    var box = document.getElementById('compare'), range = document.getElementById('compare-range'), drag = false;
-    if (!box || !range) return;   // the gallery was removed
-    function set(v) { v = Math.max(0, Math.min(100, v)); box.style.setProperty('--x', v + '%'); range.value = v; }
-    function at(e) { var r = box.getBoundingClientRect(); set((e.clientX - r.left) / r.width * 100); }
-    box.addEventListener('pointerdown', function (e) { drag = true; box.setPointerCapture(e.pointerId); at(e); });
-    box.addEventListener('pointermove', function (e) { if (drag) at(e); });
-    box.addEventListener('pointerup', function () { drag = false; });
-    range.addEventListener('input', function () { set(+range.value); });
+    var shots = [].slice.call(document.querySelectorAll('#shots .shot')), box = document.getElementById('lightbox');
+    if (!shots.length || !box || !box.showModal) return;   // the gallery was removed, or a very old browser: plain links
+    var stage = document.getElementById('lb-stage'), cap = document.getElementById('lb-cap'), current = 0;
+    function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
+    function picture(src, alt, cls) { var i = el('img', cls); i.src = src; i.alt = alt; i.draggable = false; return i; }
+    function show(index) {
+      current = (index + shots.length) % shots.length;
+      var a = shots[current], d = a.dataset, alt = a.querySelector('img').alt;
+      stage.textContent = '';
+      stage.style.setProperty('--ratio', d.w / d.h);
+      if (d.before) {
+        var c = el('div', 'compare'), range = el('input', 'compare-range'), drag = false;
+        c.append(picture(a.href, alt), picture(d.before, '', 'compare-top'), el('div', 'compare-bar'),
+                 el('span', 'compare-tag compare-left', d.beforeLabel), el('span', 'compare-tag compare-right', d.afterLabel));
+        range.type = 'range'; range.min = 0; range.max = 100; range.value = 50;
+        range.setAttribute('aria-label', 'Move the line between ' + d.beforeLabel + ' and ' + d.afterLabel);
+        var set = function (v) { v = Math.max(0, Math.min(100, v)); c.style.setProperty('--x', v + '%'); range.value = v; };
+        var at = function (e) { var r = c.getBoundingClientRect(); set((e.clientX - r.left) / r.width * 100); };
+        c.addEventListener('pointerdown', function (e) { drag = true; c.setPointerCapture(e.pointerId); at(e); });
+        c.addEventListener('pointermove', function (e) { if (drag) at(e); });
+        c.addEventListener('pointerup', function () { drag = false; });
+        c.addEventListener('pointercancel', function () { drag = false; });
+        range.addEventListener('input', function () { set(+range.value); });
+        stage.append(c, range);
+      } else {
+        stage.append(picture(a.href, alt));
+      }
+      cap.textContent = a.querySelector('.shot-cap').textContent + '  \u00b7  ' + (current + 1) + ' / ' + shots.length;
+    }
+    shots.forEach(function (a, i) {
+      a.addEventListener('click', function (e) {
+        if (e.ctrlKey || e.metaKey || e.shiftKey) return;   // a new tab stays a new tab
+        e.preventDefault(); show(i); box.showModal();
+      });
+    });
+    document.getElementById('lb-close').addEventListener('click', function () { box.close(); });
+    document.getElementById('lb-prev').addEventListener('click', function () { show(current - 1); });
+    document.getElementById('lb-next').addEventListener('click', function () { show(current + 1); });
+    box.addEventListener('click', function (e) { if (e.target === box) box.close(); });   // a click beside the picture
+    box.addEventListener('close', function () { stage.textContent = ''; shots[current].focus(); });
+    box.addEventListener('keydown', function (e) {
+      if (e.target.type === 'range') return;   // the arrows move the slider there
+      if (e.key === 'ArrowLeft') show(current - 1);
+      if (e.key === 'ArrowRight') show(current + 1);
+    });
   })();
 </script>
 </body>

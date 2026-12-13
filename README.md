@@ -18,6 +18,14 @@ if you want one.
 > **You need your own copy of Gangland.** Reborn contains no game files. It reads the files of your installed game
 > and will not start without them.
 
+<p align="center">
+  <a href="https://syn997.github.io/Gangland2004-Reborn/#screens"><img src="site/assets/shots/thumbs/noon.jpg" width="32%" alt="Little Italy at noon: the original on the left, Reborn on the right"></a>
+  <a href="https://syn997.github.io/Gangland2004-Reborn/#screens"><img src="site/assets/shots/thumbs/looks.jpg" width="32%" alt="The same street at dusk in Reborn's classic and modern look"></a>
+  <a href="https://syn997.github.io/Gangland2004-Reborn/#screens"><img src="site/assets/shots/thumbs/neon.jpg" width="32%" alt="Neon signs and lit windows on a rainy night"></a>
+  <br><sub>The original and Reborn at noon · Reborn's classic and modern look · a rainy night.
+  <a href="https://syn997.github.io/Gangland2004-Reborn/#screens">Full size, with a slider between the two</a></sub>
+</p>
+
 ## Install
 
 1. Install Gangland from your CD or your digital copy.
@@ -99,8 +107,9 @@ With your car selected, W A S D drive it yourself (if *Car driving* is set to ke
 
 ## Status
 
-Everything of the original is playable. The current work is **quality**: matching the original's colours and light
-frame by frame.
+Everything of the original is playable. The current work is **quality**: matching the original's colours and
+light, checking the game's systems against the original (police, people in the streets, businesses, rival families:
+[plan](docs/milestone_w_systems_plan.md)), and a new main menu.
 
 The new renderer is finished. Vulkan is the default (OpenGL where a PC cannot run it, or by choice: *Settings →
 Graphics → Renderer*). On Vulkan the Modern look has temporal anti-aliasing, AMD FSR 3, NVIDIA DLSS and Intel XeSS,
@@ -172,7 +181,11 @@ developers, publishers or rights holders of Gangland. Gangland and its content b
 
 This project contains **no** game files: no archives, executable, scripts, models, textures, maps, sounds or texts
 of the original. Reborn loads them from your own installation, and you are responsible for obtaining your copy
-lawfully.
+lawfully. The screenshots on the website and above show the game's own artwork, in the original and in Reborn, only
+to compare the two.
+
+If you hold rights in Gangland and have a concern about this project, please
+[open an issue](https://github.com/Syn997/Gangland2004-Reborn/issues); it will be answered quickly.
 
 Reborn uses SDL2 (zlib), Lua 5.0 (MIT), stb (MIT / public domain), glslang (BSD / MIT / Apache-2.0), AMD FSR 1 and
 the AMD FidelityFX SDK (MIT), and the API headers of Intel XeSS and NVIDIA Streamline (MIT; their closed DLLs are

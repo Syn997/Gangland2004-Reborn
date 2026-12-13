@@ -257,28 +257,57 @@ h2 span { color: var(--blood-2); display: block; font-size: 0.55em; letter-spaci
 .footer .links a { text-decoration: none; }
 .footer .legal { max-width: 720px; margin: 1.6rem auto 0; opacity: 0.8; }
 
-/* the screenshots: a classic / modern slider and a grid (index.html: body data-screens="on" / "off") */
+/* the screenshots: thumbnails that open in full size, pairs as a slider (index.html: body data-screens="on" / "off") */
 [data-screens="off"] #screens { display: none; }
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 1rem; max-width: 1100px; margin: 0 auto; }
+.shot {
+  position: relative; display: block; overflow: hidden; border-radius: 6px; border: 1px solid rgba(201, 164, 92, 0.25);
+  color: var(--paper); text-decoration: none; background: #000; cursor: zoom-in;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+.shot:hover, .shot:focus-visible { transform: translateY(-3px); border-color: var(--gold); }
+.shot img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; }
+.shot-cap { display: block; padding: 0.5rem 0.7rem; font-size: 0.88rem; color: var(--muted); background: var(--ink-2); }
+.shot-badge {
+  position: absolute; top: 8px; left: 8px; padding: 0.1rem 0.55rem; border-radius: 3px; background: var(--blood);
+  font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase;
+}
+
+.lightbox {
+  width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 3.2rem 0.6rem 0.6rem; border: 0;
+  background: rgba(5, 3, 3, 0.94); color: var(--paper); overflow: hidden;
+}
+.lightbox[open] { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.lightbox::backdrop { background: #000; }
+/* as large as the window allows at the picture's own shape (--ratio = width / height, set by the script) */
+.lb-stage { --ratio: 1.7778; width: min(100%, calc((100vh - 9.5rem) * var(--ratio))); }
+.lb-stage > img { display: block; width: 100%; height: auto; border-radius: 4px; }
+.lb-cap { margin: 0.5rem 0 0; color: var(--muted); font-size: 0.9rem; text-align: center; white-space: pre-wrap; }
+.lb-btn {
+  position: absolute; width: 44px; height: 44px; padding: 0; border: 1px solid rgba(201, 164, 92, 0.45); border-radius: 50%;
+  background: rgba(11, 8, 7, 0.8); color: var(--paper); font: 1.7rem/1 var(--body); cursor: pointer;
+}
+.lb-btn:hover, .lb-btn:focus-visible { background: var(--blood); border-color: transparent; }
+.lb-close { top: 0.5rem; right: 0.6rem; }
+.lb-prev { top: 0.5rem; right: calc(0.6rem + 104px); }
+.lb-next { top: 0.5rem; right: calc(0.6rem + 52px); }
+
 .compare {
-  position: relative; max-width: 1100px; margin: 0 auto; aspect-ratio: 16 / 9; overflow: hidden;
-  border-radius: 6px; border: 1px solid rgba(201, 164, 92, 0.3); cursor: ew-resize; touch-action: pan-y; user-select: none;
+  position: relative; aspect-ratio: var(--ratio); overflow: hidden;
+  border-radius: 4px; cursor: ew-resize; touch-action: pan-y; user-select: none;
   --x: 50%;
 }
-.compare img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.compare img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
 .compare-top { clip-path: inset(0 calc(100% - var(--x)) 0 0); }
 .compare-bar { position: absolute; top: 0; bottom: 0; left: var(--x); width: 3px; margin-left: -1.5px; background: var(--gold); }
 .compare-bar::after {
   content: ""; position: absolute; top: 50%; left: 50%; width: 38px; height: 38px; margin: -19px;
   border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.45);
 }
-.compare-tag { position: absolute; bottom: 12px; padding: 0.2rem 0.7rem; background: rgba(11, 8, 7, 0.75); border-radius: 3px; font-size: 0.85rem; }
+.compare-tag { position: absolute; bottom: 12px; padding: 0.2rem 0.7rem; background: rgba(11, 8, 7, 0.8); border-radius: 3px; font-size: 0.85rem; }
 .compare-left { left: 12px; }
 .compare-right { right: 12px; color: var(--gold); }
-.compare-range { display: block; width: 100%; max-width: 1100px; margin: 0.8rem auto 0; height: 44px; accent-color: var(--gold); }
-.shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 1.4rem; max-width: 1100px; margin: 2.4rem auto 0; }
-.shots figure { margin: 0; }
-.shots img { width: 100%; height: auto; display: block; border-radius: 6px; border: 1px solid rgba(201, 164, 92, 0.2); }
-.shots figcaption { margin-top: 0.5rem; color: var(--muted); font-size: 0.95rem; text-align: center; }
+.compare-range { display: block; width: 100%; margin: 0.4rem 0 0; height: 32px; accent-color: var(--gold); }
 
 @media (prefers-reduced-motion: reduce) {
   .hero-bg, .hero-inner, .scroll { animation: none; }
