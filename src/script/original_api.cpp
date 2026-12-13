@@ -326,6 +326,27 @@ int MissionSetDescription(lua_State* L) {
     return 0;
 }
 
+int MissionLockEdge(lua_State* L) {
+    // mission.lockedge(family, edge name) (0x5a3c20): the edge of the family's boss graph is not taken any more
+    if (FamilyArg(L, 1) && lua_isstring(L, 2)) Host(L).HostLockEdge(OptFamily(L, 1), StringArg(L, 2), true);
+    return 0;
+}
+
+int MissionUnlockEdge(lua_State* L) {
+    // mission.unlockedge(family, edge name) (0x5a3d80): a locked edge ("Locked = true" in _bossgraph.ini) opens
+    if (FamilyArg(L, 1) && lua_isstring(L, 2)) Host(L).HostLockEdge(OptFamily(L, 1), StringArg(L, 2), false);
+    return 0;
+}
+
+int MissionInjectNode(lua_State* L) {
+    // mission.injectnode(family, script, guard script, extra arguments, weight) (0x5a4700): all five checked, then
+    // EventEngine::injectDynamicNode (0x5a2dc0) - a job after the current one (reactive_1_protect_prospect.lua)
+    if (!FamilyArg(L, 1) || !lua_isstring(L, 2) || !lua_isstring(L, 3) || !lua_isstring(L, 4) || !lua_isnumber(L, 5))
+        return 0;
+    Host(L).HostInjectJob(OptFamily(L, 1), StringArg(L, 2), StringArg(L, 3), StringArg(L, 4), (float)lua_tonumber(L, 5));
+    return 0;
+}
+
 int MissionRegisterContract(lua_State*) { return 0; }   // the contract marker is set by charactercmd.setcontract
 
 int MissionSetWarMode(lua_State* L) {
@@ -1687,7 +1708,8 @@ void OriginalApi::Register(lua_State* L, OriginalRuntime& runtime) {
         {"mission", "endmission", MissionEndMission}, {"mission", "endscript", MissionEndScript},
         {"mission", "setdescription", MissionSetDescription}, {"mission", "registercontract", MissionRegisterContract},
         {"mission", "setwarmode", MissionSetWarMode}, {"mission", "addbuildingmarker", MissionAddBuildingMarker},
-        {"mission", "removebuildingmarker", MissionRemoveBuildingMarker}, {"mission", "injectnode", CmdNothing},
+        {"mission", "removebuildingmarker", MissionRemoveBuildingMarker}, {"mission", "injectnode", MissionInjectNode},
+        {"mission", "lockedge", MissionLockEdge}, {"mission", "unlockedge", MissionUnlockEdge},
         {"family", "getfamilies", FamilyGetFamilies}, {"family", "getplayerinfo", FamilyGetPlayerInfo},
         {"family", "getcapo", FamilyGetCapo}, {"family", "setcapo", FamilySetCapo},
         {"family", "getcaposottos", FamilyGetCaposottos}, {"family", "getkillcount", FamilyGetKillCount},

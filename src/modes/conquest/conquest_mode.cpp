@@ -138,6 +138,7 @@ bool ConquestMode::Start(GameContext& ctx) {
     if (restore) {
         // the job that was running starts again from its offer (the scripts' world-state tags keep
         // rewards and splash screens from coming twice - the original restarts them the same way)
+        mGraph.Restore(SaveValue(*restore, "conquest", "graphlocks"), SaveValue(*restore, "conquest", "graphinjections"));
         const std::string job = SaveValue(*restore, "conquest", "job"), next = SaveValue(*restore, "conquest", "nextjob");
         mNextJob = !job.empty() ? mGraph.Find(job) : !next.empty() ? mGraph.Find(next) : nullptr;
         mRestartingJob = !job.empty() && mNextJob;
@@ -175,6 +176,8 @@ void ConquestMode::WriteSave(SaveWriter& out) {
     out.Set("NextJob", mNextJob ? mNextJob->id : std::string());
     out.Set("JobPath", join(mJobPath));
     out.Set("JobsPlayed", join(mJobsPlayed));
+    out.Set("GraphLocks", mGraph.SavedLocks());             // mission.lockedge / unlockedge
+    out.Set("GraphInjections", mGraph.SavedInjections());   // mission.injectnode
     out.Set("ChooseNext", mChooseNext && !mNextJob ? 1 : 0);
     out.Set("GameTime", mGameTime);
     out.Set("Description", mDescription);
@@ -452,6 +455,21 @@ void ConquestMode::HostSelect(int unit) {
 
 void ConquestMode::HostJobEnded(int family) {
     if (family == 0) mJobEnded = true;
+}
+
+void ConquestMode::HostLockEdge(int family, const std::string& edge, bool locked) {
+    // only your family has a boss graph in Reborn (the original: every family's MissionManager, 0x5806f0)
+    if (family != 0) return;
+    if (mGraph.SetLocked(edge, locked)) LogInfo("conquest: boss graph edge '%s' %s", edge.c_str(), locked ? "locked" : "unlocked");
+    else LogWarn("conquest: mission.%s: no edge '%s' in the boss graph", locked ? "lockedge" : "unlockedge", edge.c_str());
+}
+
+void ConquestMode::HostInjectJob(int family, const std::string& script, const std::string& guard,
+                                 const std::string& arguments, float weight) {
+    // 0x5a2dc0: from the current node - the job running or the last one played; none yet: "Current node is NULL"
+    if (family != 0) return;
+    if (mJobPath.empty() || !mGraph.Inject(mJobPath.back(), script, guard, arguments, weight))
+        LogWarn("conquest: mission.injectnode: no current job - %s not injected", script.c_str());
 }
 
 void ConquestMode::HostSetSpouse(int family, int unit) {

@@ -46,8 +46,8 @@ original's skirmish lobby, 0x45dab5; `StartDelay` is not read by the exe at all)
 | # | Finding | Status |
 |---|---|---|
 | 2.1 | Chapters 2 - 4 start with the setup script's warning "Trying to add more soldiers than capo can handle" (2 henchmen of yours in chapters 2 and 3, one per rival in chapter 4) - also with the capo's experience from chapter 1. Whether the original warns too needs a run of the original. | to check |
-| 3.1 | **Side jobs behind locked edges never come.** The boss graphs of chapters 3 and 4 put all side jobs (chapter 4: nine of them, Mission3_1 - 3_9) on edges with `Locked = true`; Reborn's BossGraph skips locked edges for good, so only the main missions run. The original parses `Locked` at 0x5a251f; what unlocks such an edge during play is still to be read. | small (agent) |
-| 3.2 | `mission.injectnode` is a no-op in Reborn; data/lua/npcboss/reactive_1_protect_prospect.lua calls it (a reactive job put into the graph). Belongs with 3.1. | small (agent) |
+| 3.1 | **Side jobs behind locked edges never come.** The boss graphs of chapters 3 and 4 put all side jobs (chapter 4: nine of them, Mission3_1 - 3_9) on edges with `Locked = true`; Reborn's BossGraph skips locked edges for good, so only the main missions run. | fixed: the original does the same. Its advance (0x5a1b72) skips locked edges, retreat (0x5a1e35) locks the edge it goes back over, and only `mission.unlockedge` (0x5a3d80) opens one - no shipped script calls it (nor `mission.lockedge`, 0x5a3c20), so chapters 3 and 4 offer no side jobs in the original either. Reborn now has both functions (edges by key name, saved in `[Conquest] GraphLocks`). |
+| 3.2 | `mission.injectnode` is a no-op in Reborn; data/lua/npcboss/reactive_1_protect_prospect.lua calls it (a reactive job put into the graph). Belongs with 3.1. | fixed: 0x5a4700 -> EventEngine::injectDynamicNode (0x5a2dc0) adds a node (script, guard, arguments) and an open edge with the weight from the current job; Reborn does the same (job `injected<n>`, saved in `[Conquest] GraphInjections`). No shipped boss graph names the reactive jobs. |
 
 ## Process
 

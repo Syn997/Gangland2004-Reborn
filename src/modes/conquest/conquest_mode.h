@@ -123,6 +123,9 @@ public:
     void HostTimer(bool on, float milliseconds, bool countUp) override;
     void HostSelect(int unit) override;
     void HostJobEnded(int family) override;
+    void HostLockEdge(int family, const std::string& edge, bool locked) override;
+    void HostInjectJob(int family, const std::string& script, const std::string& guard, const std::string& arguments,
+                       float weight) override;
     void HostSetSpouse(int family, int unit) override;
     int HostGetSpouse(int family, bool& married) override;
     std::vector<int> HostCapoChildren(int family) override;

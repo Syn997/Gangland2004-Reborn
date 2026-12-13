@@ -92,6 +92,13 @@ public:
     virtual void HostTimer(bool on, float milliseconds, bool countUp) = 0;
     /// The job script ended (mission.endscript): the boss can give the next job.
     virtual void HostJobEnded(int family) = 0;
+    /// mission.lockedge / unlockedge (0x5a3c20 / 0x5a3d80): an edge of the family's boss graph closed / opened.
+    virtual void HostLockEdge(int family, const std::string& edge, bool locked) { (void)family; (void)edge; (void)locked; }
+    /// mission.injectnode (0x5a4700): a job added to the family's boss graph after the current one.
+    virtual void HostInjectJob(int family, const std::string& script, const std::string& guard, const std::string& arguments,
+                               float weight) {
+        (void)family; (void)script; (void)guard; (void)arguments; (void)weight;
+    }
     /// family.setspouse / getspouse / getcapochildren: the Dynasty (game/families/dynasty.h). The defaults keep
     /// the spouse in ScriptFamily::spouse (married) and know no children.
     virtual void HostSetSpouse(int family, int unit) { (void)family; (void)unit; }
