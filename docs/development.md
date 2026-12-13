@@ -14,7 +14,8 @@ time, so no GL or Vulkan SDK is needed either.
 The result is a single executable, `GanglandReborn(.exe)`, that needs no DLLs beside it (the upscalers' DLLs are
 optional, see below). A post-build step copies `scenarios/` next to it.
 
-Every push is built by `.github/workflows/build.yml`: Windows (MSVC) and Linux (gcc), both with
+Every release tag (`v*`) is built by `.github/workflows/build.yml` (or by hand from the Actions tab; not on every push,
+to save Actions minutes - build and check locally before pushing): Windows (MSVC) and Linux (gcc), both with
 `-DREBORN_WARNINGS_AS_ERRORS=ON`, and `tools/check_includes.py` checks the module rules. A failing build shows the
 compiler's messages as annotations of the run. The release workflow builds the Windows package when a tag is pushed.
 FSR 3, DLSS and XeSS are built on Windows only; elsewhere `upscalers_unavailable.cpp` offers none of them.
@@ -128,7 +129,7 @@ Reborn/
 ```
 
 Which module may include which is in [architecture.md](architecture.md#modules). Check it before adding an include
-across modules: `python tools/check_includes.py` checks it, and so does every push.
+across modules: `python tools/check_includes.py` checks it, and so does the build of every release tag.
 
 ## Command line
 

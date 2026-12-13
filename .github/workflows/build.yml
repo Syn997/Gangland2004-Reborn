@@ -1,13 +1,13 @@
-# Builds every push and pull request on Windows (MSVC) and Linux (gcc) with every warning an error, and checks the
+# Builds a release tag (v*) on Windows (MSVC) and Linux (gcc) with every warning an error, and checks the
 # module rules of docs/architecture.md (tools/check_includes.py). Nothing is published: release.yml does that.
 # The compiler's errors and warnings are also shown as annotations of the run (tools/ci_annotate.py); the
 # build goes on after an error (-k 0), so one run shows them all.
+# Only on tags and by hand (Actions minutes): every commit is built and checked locally before it is pushed.
 name: Build
 
 on:
   push:
-    branches: ["**"]
-  pull_request:
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:

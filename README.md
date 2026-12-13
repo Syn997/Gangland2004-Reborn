@@ -147,7 +147,7 @@ DLLs from the exe's folder when they are there ([details](docs/development.md#fs
 `cmake --install build/vs2022 --config Release --prefix <Gangland>/Reborn` puts it where the game expects it.
 
 On Linux: `cmake --preset linux-release && cmake --build --preset linux-release` (needs the usual SDL2 development
-packages). Every push is built on Windows and Linux with warnings as errors; the game is tested on Windows. FSR 3,
+packages). Every release is built on Windows and Linux with warnings as errors; the game is tested on Windows. FSR 3,
 DLSS and XeSS are Windows only.
 
 More for developers (layout, command line, test switches, scenarios, conventions, releases):
