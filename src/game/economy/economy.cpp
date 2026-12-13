@@ -39,9 +39,13 @@ constexpr float kScoreRandom = 0.3f, kScoreDistanceRandom = 8.f, kScoreDistance 
 // --- Reborn's pacing (not in the data files)
 constexpr float kCustomerCheckSeconds = 0.6f; // how often the idle civilians are looked at
 constexpr float kWalkInSeconds = 40.f;        // give up if the way in takes longer
-constexpr float kManagerRespawnSeconds = 120.f;
 constexpr float kCollectionCheckSeconds = 0.5f;
 constexpr float kRecruitSeconds = 20.f;        // a free table gets a new man for hire this often
+// --- the original's (W.3)
+constexpr float kManagerChance = 0.003f;       // a missing store manager comes back: per 64 ms world tick (0x574a40,
+                                               // random > 0.997: about 21 s on average) ...
+constexpr float kChurchManagerChance = 0.001f; // ... a church's (business kind 4) random > 0.999: about 64 s
+constexpr float kCollectorPause = 40.f;        // the next collector 40000 ms after the last is gone (0x577010)
 // --- the store manager's muscle and respect (gangland.exe 0x494c40, 0x493100, 0x4954f0, 0x495620, 0x4f6370)
 constexpr float kMuscleHireSeconds = 60.f;     // a new man 60000 ms after the last one is gone
 constexpr int kMuscleMen = 1;                  // one man per business (the original's first jobs; MaxHoodlums is the
@@ -707,6 +711,13 @@ void Economy::UpdateBoosts() {
 
 void Economy::UpdateStoreManagers(float time) {
     if (mNoStoreManagers) return;   // [Logic] NoStoreManagers (the challenge maps)
+    // the area update (0x574a40, every world tick of 64 ms): a business without its store manager gets him back by
+    // chance (random > 0.997; a church, kind 4, 0.999 - the original's second test, for its manager types 0x2b /
+    // 0x2c), at the start at once
+    constexpr float kWorldTick = 0.064f;
+    const long long tick = (long long)(time / kWorldTick);
+    const int ticks = (int)std::clamp<long long>(tick - mManagerTick, 0, 16);
+    mManagerTick = tick;
     for (Business& b : mBusinesses) {
         if (!b.hasCounter) continue;
         Agent* manager = mWorld->FindAgent(b.storeManagerId);
@@ -718,8 +729,12 @@ void Economy::UpdateStoreManagers(float time) {
                 manager->yaw = b.counterYaw;
             continue;
         }
-        if (manager && !manager->alive && b.storeManagerRespawn <= 0) b.storeManagerRespawn = time + kManagerRespawnSeconds;
-        if (manager && time < b.storeManagerRespawn) continue;
+        if (manager) {   // dead or gone: each tick the chance
+            bool back = false;
+            const float chance = b.kind == BusinessKind::Church ? kChurchManagerChance : kManagerChance;
+            for (int k = 0; k < ticks && !back; ++k) back = mRandom.Next01() < chance;
+            if (!back) continue;
+        }
         Agent* a = mWorld->Spawn(b.frontPart->storeManagerType, Team::Civilian, b.counter, b.counterYaw);
         if (!a) {
             b.hasCounter = false;   // character missing from the game files: no manager here
@@ -730,7 +745,6 @@ void Economy::UpdateStoreManagers(float time) {
         a->yaw = b.counterYaw;
         a->stationary = true;
         b.storeManagerId = a->id;
-        b.storeManagerRespawn = 0;
     }
 }
 
@@ -1079,7 +1093,8 @@ void Economy::UpdateCollectors(float time) {
             const Agent* c = mWorld->FindAgent(b.collectorId);
             if (!c || !c->alive || c->removed || c->collectorOf != b.index) {
                 mCollectors.erase(b.collectorId);
-                b.collectorId = 0;   // dead: the business calls a new one when there is money again
+                b.collectorId = 0;   // dead: the business calls a new one when there is money again,
+                b.collectorCallAt = std::max(b.collectorCallAt, time + kCollectorPause);   // 40 s on (0x577010)
             } else if (family == kNoFamily || b.destroyed || c->family != family) {
                 DismissCollector(b);
             }

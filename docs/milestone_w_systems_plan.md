@@ -63,6 +63,28 @@ wanted level x 0.0001 (Reborn's beat still skips men in cars). Test: `[Test] Pol
 Reborn: the civilians and the traffic in `game/world/world.cpp` / `world_driving.cpp`, the panic and the witnesses in
 `world_combat.cpp`, the numbers from `[Logic] NumCivilians` / `NumVehicles`.
 
+Research (main session, 2026-12-13):
+* The start (0x5be550): `[Logic] NumCivilians` (default: map width x height / 4) x a day curve - 50, 75, 95, 100, 75,
+  65 % for the six 4-hour slots of the day, blended between the slots - x 0.01 people (World::ActivateCivilian
+  0x5bb5e0 each), then one ActivateCharacter type 0x25 per 10 of them (which type is open).
+* ActivateCivilian (0x5bb5e0): random >= 0.2 - 80 % - a PROSPECT (type 0x32: the townsman's model, constructor
+  0x496d10 on the civilian base with look 0x30); else random < 0.63 an ordinary civilian (25 % female), else a
+  Civilian Beauty (1/3 each look). So most people in the streets are men for hire.
+* The prospect's hidden type (0x497600, "random prospect chosen"): weights 11 each for the types 0, 1, 2, 3 (GUNMAN,
+  HENCHMAN, BOUNCER, STREETGIRL) and 0x3f (the type that becomes a business's COLLECTER, 0x57792f), plus, for each
+  business near the spot, the Attraction of its Recruit1..3 types (0x577c40) that are allowed (0x578870).
+* The prospect thinks like a civilian (0x48f440 at the end of 0x4970b0): he walks, goes into businesses as a customer
+  and pays. Inside a part with room (0x578e20 / 0x578f60, TableRecruitSize) he takes a table; in a business with an
+  owner or extortioner he offers himself to that family's boss (speech 37, 0x49725b). Hired or won by a hit he
+  becomes his hidden type on the spot (0x497a65: a new character of that type, the prospect goes). Workers and
+  collectors are called from them (W.3). A free one of type 0-2 may offer himself at a family's place (W.3c; the
+  minimap has data/user_interface/minimap/prospect_notice.png).
+* Hit to hire (W.4b) is the prospect's take-damage: in the original it works on every prospect in the street, not
+  only on the men at the tables.
+* Reborn today: plain townspeople (World::SpawnCivilians, the scenario's [Units] Civilians), beauties 7.4 % (= 20 % x
+  37 %, as the original), a new man for hire seated every 20 s, workers / collectors called from townsmen within
+  50 m. W.2a turns 80 % of the street people into prospects and lets the tables, workers and hit to hire use them.
+
 To compare: how many walk at once and where (the level's 300 against what is on screen), what they do when shots
 fall (event 20 at 0x48f412: who runs, how far, when they come back), who calls the police and how, the traffic's
 reaction to shots and to your cars, civilians' cars parking and leaving, day and night.
@@ -77,6 +99,23 @@ Known "Reborn" rules:
 * workers: one at a time, the nearest within reach (0x579200 calls a free prospect at once)
 * the collector stands 1.5 s after a hit (Reborn has no hit state)
 * the people leaving a taken-over business become ordinary passers-by (0x492e50)
+
+Research (main session, 2026-12-13):
+* The store manager (area update 0x574a40, every world tick from 0x5bc17c): a business (not a safehouse) without its
+  store manager (0x5784f0) gets him back when random > 0.997 (0x6732c0) - about 21 s on average - and at once in the
+  first two ticks; `[Logic] NoStoreManagers` turns it off. A church (business kind 4 of the list at 0x690b68,
+  safehouse = 1 is the kind the first test skips) whose manager type is 0x2b / 0x2c uses 0.999 (about 64 s; Reborn:
+  every church). Reborn waited a fixed 120 s: W.3a, done.
+* The collector (+0xc0 of the business): when he dies or is removed (0x4a7d40 -> 0x577010) the next one is called
+  40000 ms later (+0x28, read at 0x5777bf). Reborn called the next one within 8 s: W.3b, done.
+* Workers and collectors come from the men for hire (PROSPECT 0x32, a hidden grow-into type +0x8c): 0x579200 runs
+  every 32 ms and sends the nearest free one of the wanted type in the whole city (no reach). The men at the tables
+  are prospects too: they walk in like customers and sit down when the part has room (0x4970b0 -> 0x578e20 /
+  0x578f60, TableRecruitSize). Reborn has no prospects in the streets: it calls townsmen within 50 m and seats a new
+  man for hire every 20 s - that waits for W.2 (the people in the streets).
+* A free prospect may also offer himself to a family (0x497282: random < 0.001 per think, the nearest family place
+  0x572b50 whose family has no pending man +0xc8): he walks there and waits (state 1); family command 0x2c takes him
+  (state 3, 160 s to join) or sends him off (0x497d70). Reborn has no such offer yet (W.3c, with W.2).
 
 To compare as well: extortion and takeover step by step (the store manager's answers, the muscle's warning and
 attack), the income and when it is paid, the businesses' own production (ICM simulator), what a business costs and

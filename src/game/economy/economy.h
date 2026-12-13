@@ -127,7 +127,6 @@ struct Business {
     float nextRecruit = 0;                     // mission time when the next one sits down
 
     int storeManagerId = 0;
-    float storeManagerRespawn = 0;             // mission time when a dead manager is replaced
 
     // goods (game/economy/goods.h)
     bool serveLiquor = false;                  // the owner's "use liquor" switch (speak-easies, gambling dens)
@@ -350,6 +349,7 @@ private:
     std::unordered_map<int, float> mRespect;   // family -> respect
     float mTime = 0;
     std::vector<int> mHiringFamilies{kPlayerFamily};   // families whose tables fill (SetHires)
+    long long mManagerTick = 0;   // the last world tick the store managers were looked at (UpdateStoreManagers)
     long long mRecruitTick = 0;   // the last world tick (64 ms) the men for hire thought in (UpdateRecruits)
 };
 
