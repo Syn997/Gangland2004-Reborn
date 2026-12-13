@@ -29,7 +29,8 @@ Chief of Police's visits).
 
 Known "Reborn" rules:
 * the wanted level falls by 1 a second - the original's way down is bribing the Chief of Police; whether it also
-  falls with time is not known
+  falls with time is not known. The user's observation in the original (chapter 2): the cops lose interest after a
+  few minutes - so it does fall with time, much slower than 1 a second; find the original's timer and rate
 * a pair of street cops per police station - the number per station (mPoliceStationID / mFollowCopID) is not known
 * a cop's tick is taken as 0.1 s (the beat: every 45 - 52 ticks) - the original's world tick is a fixed 64 ms
   (timer 0x6aff88 set to 0x40 at 0x5ba1c8 / 0x556664; 0x4efb80 runs a tick after 64 ms x the game speed; every

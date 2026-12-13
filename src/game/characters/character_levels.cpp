@@ -98,8 +98,12 @@ int Loyalty(const Agent& agent) {
 }
 
 // 0x4ac8e0: stamina -= ms x StaminaDecreaseN x 0.00001 (+= ... StaminaIncreaseN) - per second x 0.01
+// Reborn (the user's request): your hired men - not the heroes - have half as much breath again as the original's,
+// so running costs them only 2/3 of it; resting fills them up as fast as before
 float StaminaDecrease(const Agent& agent) {
-    return agent.type->Stats().staminaDecrease[(size_t)std::clamp(agent.level, 0, 5)] * 0.01f;
+    constexpr float kHiredCost = 2.f / 3.f;
+    const bool hiredMan = agent.team == Team::Player && !leaders::CanLead(agent.type);
+    return agent.type->Stats().staminaDecrease[(size_t)std::clamp(agent.level, 0, 5)] * 0.01f * (hiredMan ? kHiredCost : 1.f);
 }
 
 float StaminaIncrease(const Agent& agent) {
