@@ -108,7 +108,7 @@ void TacticalMode::DrawHud(GameContext& ctx) {
         return;
     }
     DrawHealthBars(ctx);
-    DrawSpeechTexts(ctx);
+    if (!ctx.menuOpen) DrawSpeechTexts(ctx);
     if (ctx.damageNumbers) DrawDamageNumbers(ctx);
     if (mDragging && IsDragBox()) DrawSelectionBox(ctx);
 

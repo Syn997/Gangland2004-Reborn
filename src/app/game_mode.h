@@ -80,6 +80,8 @@ struct GameContext {
     bool reinforce = false;      // Settings "Reinforcements": idle men run to a guarded business in a fight (T.2)
     /// T.4: P holds the game (a mode that RunsWhilePaused gets Update calls whose world stands still).
     bool paused = false;
+    /// W.5: the pause menu is drawn over the HUD this frame (the men's speech texts stay hidden under it).
+    bool menuOpen = false;
     /// T.4: at 2x / 3x the App calls Update several times a frame; only the last one feeds the renderer's lists.
     bool drawStep = true;
     /// Milestone P.2: how the buildings are shown this frame (for picking a building under the cursor).

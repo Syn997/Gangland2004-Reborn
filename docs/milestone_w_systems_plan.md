@@ -216,8 +216,10 @@ CapoPassive and the modifiers change that, what it does when its boss is under a
 ## W.5 Leftovers and the player's notes
 
 What the player notices while playing chapters 1 - 4 in both games goes here first and is sorted into W.1 - W.4 or
-fixed on its own. Already open from the review: 2.1 (the start soldiers of chapters 2 - 4), whether speech texts
-show behind the pause menu.
+fixed on its own. From the review: 2.1 (the start soldiers of chapters 2 - 4) is the original's own setup script
+(include/setuplib logs through mm.cdebug when family.canaddmember says no; the original's check 0x586e50 -> 0x4f6960
+is Reborn's), so it stays. The men's speech texts showed through the pause menu's dimming: they are not drawn while
+it is open (GameContext::menuOpen).
 
 ## Order
 

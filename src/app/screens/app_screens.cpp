@@ -290,6 +290,7 @@ void App::DrawHud() {
 
     if (mMode) {
         GameContext ctx = Context();
+        ctx.menuOpen = mScreen == Screen::Paused;
         mMode->DrawHud(ctx);
     }
 
