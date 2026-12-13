@@ -21,14 +21,17 @@ int RayDebug() { return int(uRayDebug + 0.5); }
 // milestone X.A.1: the most one reflection ray may bring (luminance): so many times the scene's ambient light plus the
 // lamps' light where the ray starts (tuned on the night shots: 4 x left a lamp in a puddle a grey smudge)
 const float kRayCeilingAmbient = 12.0, kRayCeilingLamps = 1.0;
+// milestone X.A.3: how much more strongly a wet surface mirrors at night what gives its own light (RayHitGlows)
+const float kRayGlowGain = 2.5;
 const vec3 kLuminance = vec3(0.2126, 0.7152, 0.0722);
 // what the last RayReflect met (for --ray-debug 5): 0 nothing traced, 1 a miss, 2 an opaque surface, 3 a solid item's
-// glass, 4 a see-through item, 5 a lit window, 6 a lit lamp, 7 untextured
+// glass, 4 a see-through item, 5 a lit window, 6 a lit lamp, 7 untextured, 8 an unlit item (a neon sign)
 int gRayHit = 0;
+bool RayHitGlows(int hit) { return hit == 5 || hit == 6 || hit == 8; }   // milestone X.A.3: it gives its own light
 vec3 RayDebugColor(int hit) {
-    const vec3 colors[8] = vec3[](vec3(0.0), vec3(0.08), vec3(0.0, 0.6, 0.0), vec3(0.0, 0.2, 1.0), vec3(0.0, 0.8, 0.8),
-                                  vec3(1.0, 0.8, 0.0), vec3(1.0, 0.0, 0.0), vec3(1.0, 0.0, 1.0));
-    return colors[clamp(hit, 0, 7)];
+    const vec3 colors[9] = vec3[](vec3(0.0), vec3(0.08), vec3(0.0, 0.6, 0.0), vec3(0.0, 0.2, 1.0), vec3(0.0, 0.8, 0.8),
+                                  vec3(1.0, 0.8, 0.0), vec3(1.0, 0.0, 0.0), vec3(1.0, 0.0, 1.0), vec3(1.0, 1.0, 1.0));
+    return colors[clamp(hit, 0, 8)];
 }
 const uint kRayWorld = 1u, kRayLamps = 2u, kRayMen = 4u, kRayGlass = 8u;   // the instance masks (vk::RayScene)
 const uint kRayShadow = kRayWorld | kRayLamps | kRayMen;   // what casts the sun's shadow
@@ -149,7 +152,9 @@ vec4 RayReflect(vec3 origin, vec3 dir, float far, uint mask, out vec3 glow) {
         uint g = RayCandidateRecord(q);
         if ((uRayGeometry[g * 3u + 1u].w & 2u) != 0u) {   // glass: lit windows and lamps end the ray as solid
             if (instanceFlags == 1u || instanceFlags == 2u) rayQueryConfirmIntersectionEXT(q);
-            else if (paneCount < 4) {
+            else if (instanceFlags == 3u) {   // a see-through neon sign: its tubes, not the clear between them
+                if (RayBlocked(q)) rayQueryConfirmIntersectionEXT(q);
+            } else if (paneCount < 4) {
                 vec4 tex = RayCandidateTexel(q);
                 float opacity = clamp(tex.a * uintBitsToFloat(uRayGeometry[g * 3u + 2u].w), 0.0, 1.0);
                 panes[paneCount++] = vec4(mix(vec3(1.0), ToLinear(tex.rgb), opacity), rayQueryGetIntersectionTEXT(q, false));
@@ -193,10 +198,19 @@ vec4 RayReflect(vec3 origin, vec3 dir, float far, uint mask, out vec3 glow) {
     vec3 albedo = (b.w & 1u) != 0u ? vec3(0.2)
                 : ToLinear(textureLod(uRayTextures[nonuniformEXT(b.x)], uv, clamp(log2(max(t, 1.0)) - 1.0, 0.0, 6.0)).rgb);
     uint flags = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(q, true);
-    gRayHit = flags == 1u ? 5 : flags == 2u ? 6 : (b.w & 4u) != 0u ? 4 : (b.w & 2u) != 0u ? 3 : (b.w & 1u) != 0u ? 7 : 2;
-    // lit windows and lit lamp heads glow as DrawStaticItems draws them (their emissive mix, near enough)
-    if (flags == 1u || flags == 2u)
-        return vec4(albedo * (1.5 + 0.7 * uNight) * mix(vec3(1.0), uWindowTint, uNight) * gRayPass, 1.0);
+    gRayHit = flags == 1u ? 5 : flags == 2u ? 6 : flags == 3u ? 8
+            : (b.w & 4u) != 0u ? 4 : (b.w & 2u) != 0u ? 3 : (b.w & 1u) != 0u ? 7 : 2;
+    // milestone X.A.2: lit like the world - the haze between it and the mirror (mixed as the primary shading mixes it,
+    // in its gamma space) and the fog of war where it stands
+    vec3 hazeColor = ToLinear(uFogColor) * uLightScale * 0.75;
+    float haze = HazeAt(hit, origin), explored = ExploredAt(hit);
+    // lit windows and lit lamp heads glow as DrawStaticItems draws them (their emissive mix, near enough), the neon
+    // signs at their texture's colour (milestone X.A.3: in the haze too, as the primary shading draws them)
+    if (flags >= 1u && flags <= 3u) {
+        vec3 glowing = flags == 3u ? albedo : albedo * (1.5 + 0.7 * uNight) * mix(vec3(1.0), uWindowTint, uNight);
+        glowing = pow(mix(pow(glowing, vec3(1.0 / 2.2)), pow(hazeColor, vec3(1.0 / 2.2)), haze), vec3(2.2)) * explored;
+        return vec4(glowing * gRayPass, 1.0);
+    }
     vec3 amb = ToLinear(uAmbient) * uLightScale * uOutdoorLight;
     vec3 light = mix(amb * 0.34, amb * uSkyTint, n.y * 0.5 + 0.5);
     float nl = max(dot(n, -uSunDirection), 0.0);
@@ -204,11 +218,8 @@ vec4 RayReflect(vec3 origin, vec3 dir, float far, uint mask, out vec3 glow) {
         light += ToLinear(uSunColor) * uLightScale * 1.6 * uOutdoorLight * nl *
                  RayVisible(hit + n * 0.03, -uSunDirection, 2000.0, kRayShadow);
     light += RayLampsAt(hit, n);   // milestone S.5c: the street lamps' light on it too
-    // milestone X.A.2: lit like the world - the haze between it and the mirror (mixed as the primary shading mixes it,
-    // in its gamma space) and the fog of war where it stands
-    vec3 hazeColor = ToLinear(uFogColor) * uLightScale * 0.75;
-    vec3 shaded = pow(mix(pow(max(albedo * light, vec3(0.0)), vec3(1.0 / 2.2)), pow(hazeColor, vec3(1.0 / 2.2)),
-                          HazeAt(hit, origin)), vec3(2.2)) * ExploredAt(hit);
+    vec3 shaded = pow(mix(pow(max(albedo * light, vec3(0.0)), vec3(1.0 / 2.2)), pow(hazeColor, vec3(1.0 / 2.2)), haze),
+                      vec3(2.2)) * explored;
     return vec4(shaded * gRayPass, 1.0);
 }
 

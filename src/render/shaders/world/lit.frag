@@ -391,7 +391,7 @@ void main() {
         vec3 view = normalize(uEye - vWorld);
         vec3 albedo = ToLinear(tex.rgb * uColor.rgb);
         float rough = water ? 0.12 : mix(uMaterial.x, 0.08, clamp(max(puddle, wet * 0.75), 0.0, 1.0));
-        float mirrorRough = rough;   // the surface's own (the traced reflection blurs over time, it needs no widening)
+        float mirrorRough = rough;   // the surface's own (where the traced reflection fades out)
         {   // milestone Q.3: specular anti-aliasing - a normal that turns within the pixel (the relief of the cobbles, the
             // ripples) widens the highlight instead of sparkling in motion (Kaplanyan & Hoffman's filter)
             vec3 dx = dFdx(n), dy = dFdy(n);
@@ -472,23 +472,31 @@ void main() {
                 if (above < 0.02) r = normalize(r + normal * (0.02 - above));
                 vec3 origin = vWorld + normal * (0.02 + 0.0005 * length(vWorld - uEye));
                 vec3 glow;
-                vec4 seen = RayReflect(origin, RayCone(r, mirrorRough * mirrorRough * 0.5, RayRandom(9)), 400.0, 0xFFu, glow);
+                // milestone X.A.3: along the mirror direction itself - a cone spread by a random number per pixel and
+                // frame scattered a lamp head (smaller than the cone) into dots that the smoothing over time could not
+                // gather (the lamps nearly gone from the wet street, the lit windows beige smudges with a dotted rim)
+                vec4 seen = RayReflect(origin, r, 400.0, 0xFFu, glow);
                 rayHit = gRayHit;
                 // one ray brings no more than the scene's light: rare bright hits among dark ones are what the smoothing
-                // over time evens out worst (the sky and the lamps here set the ceiling; lit windows still read as lit)
+                // over time evens out worst (the sky and the lamps here set the ceiling). Milestone X.A.3: not what gives
+                // its own light - the lamp heads, lit windows, neon and the additive glows on the way: their brightness
+                // is their texture's, as on the screen; at night they mirror kRayGlowGain times as strongly, as bright in
+                // the wet as the screen-space reflection shows them (by day a sign is no brighter than the street)
                 float ceiling = kRayCeilingAmbient * dot(ToLinear(uAmbient) * uLightScale, kLuminance) +
                                 kRayCeilingLamps * dot(lamps, kLuminance);
-                glow *= min(1.0, ceiling / max(dot(glow, kLuminance), 1e-4));
+                float glowWeight = min(amount * mix(1.0, kRayGlowGain, uNight), 0.9);
                 // a miss keeps the sky the wet surfaces already mix in above (X.A.1 tried the sky at `amount`: the
                 // rainy day's streets came out half again as bright, the night's blue - see the milestone X guide)
                 if (seen.a > 0.0) {
-                    vec3 mirrored = seen.rgb * min(1.0, ceiling / max(dot(seen.rgb, kLuminance), 1e-4));
-                    color = mix(color, mirrored, amount);
-                    mirroredAlpha = uBlendMode > 0.5 ? max(mirroredAlpha, amount) : 0.0;
-                    rayTerm = mirrored * amount;
+                    bool glowing = RayHitGlows(rayHit);
+                    vec3 mirrored = glowing ? seen.rgb : seen.rgb * min(1.0, ceiling / max(dot(seen.rgb, kLuminance), 1e-4));
+                    float weight = glowing ? glowWeight : amount;
+                    color = mix(color, mirrored, weight);
+                    mirroredAlpha = uBlendMode > 0.5 ? max(mirroredAlpha, weight) : 0.0;
+                    rayTerm = mirrored * weight;
                 }
-                color += glow * amount;   // the glows in front of it (or against the sky)
-                rayTerm += glow * amount;
+                color += glow * glowWeight;   // the glows in front of it (or against the sky)
+                rayTerm += glow * glowWeight;
             }
         }
 #else

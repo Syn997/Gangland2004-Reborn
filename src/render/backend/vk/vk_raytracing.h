@@ -45,7 +45,8 @@ public:
     static constexpr uint8_t kMaskWorld = 1, kMaskLamp = 2, kMaskMen = 4, kMaskGlass = 8;
     static constexpr uint32_t kMaxTextures = 8192;   // fewer where the card's limits are lower (mTextureLimit)
     // instance flags (the shaders read them as the instance's shader binding table offset)
-    static constexpr uint32_t kGlowWindow = 1, kGlowLamp = 2, kGlowAdditive = 4;
+    // (milestone X.A.3: kGlowSign, an unlit item - the neon signs - mirrored at its texture's colour)
+    static constexpr uint32_t kGlowWindow = 1, kGlowLamp = 2, kGlowSign = 3, kGlowAdditive = 4;
 
     using Geometry = RayGeometry;
     /// A man's pose as the crowd's vertex shader makes it: key frames A to B, faded into C to D by oldWeight.

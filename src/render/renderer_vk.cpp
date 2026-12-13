@@ -161,8 +161,10 @@ bool Renderer::BuildRayScene(bool night, const Vec3& centre, float radius) {
     rays.BeginFrame();
     for (const Item& item : mItems) {
         if (item.classicOnly || !ItemVisible(item, night) || !PartVisible(item)) continue;
-        // what glows in a reflection (milestone S.5b): the lit windows, the lit lamps' heads
+        // what glows in a reflection (milestone S.5b): the lit windows, the lit lamps' heads; milestone X.A.3: the
+        // unlit items (neon signs), drawn at their texture's colour (not the rooms: Modern lights them)
         uint32_t flags = 0;
+        if (item.emissive >= 0.95f && item.part != Part::Interior) flags = vk::RayScene::kGlowSign;
         if (item.visibility == Visibility::NightOnly) flags = vk::RayScene::kGlowWindow;
         if (item.lampSwitch >= 0 && item.lampLit) flags = vk::RayScene::kGlowLamp;
         if (item.blend != BlendMode::Opaque) {   // seen in the reflections only

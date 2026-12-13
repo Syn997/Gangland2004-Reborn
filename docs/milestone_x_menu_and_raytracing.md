@@ -156,6 +156,25 @@ gone. GPU time on the night shot 7.47 -> 7.09 ms (-5 %, interleaved runs, other 
 pixel by one level from run to run, with the old build too). Validation: nothing new (the vertex attribute warning of
 before).
 
+**X.A.3 (lamp reflections).** Chapter 1 at 21:00 in the rain (`--cam 0,0,-1.5708,0.75,13 --pan 0,-8`): with
+`RayTracing = 1` the lamp heads were nearly gone from the wet street, with beige smudges and a fine speckle around them.
+Not the ceiling (taken out, the picture hardly changed). `--ray-debug 5` showed the lamp heads hit (red) only as a
+cloud of dots: the reflection ray was spread over a cone of `mirrorRough`^2 x 0.5 (about 0.03 rad on the wet street)
+by a random number per pixel and frame, wider than a lamp head, and the smoothing over time could not gather the dots.
+The beige smudges are the lit windows of the facades across the street (hit as lit windows, 15 - 20 m away) blurred
+the same way, the speckle their dotted rims. Done: the ray goes along the mirror direction itself (the ripples still
+bend it in the puddles); what gives its own light - lamp heads, lit windows, the unlit items (neon signs: new instance
+flag `kGlowSign` = 3, white in N = 5) and the additive glows on the way - is not capped and at night mirrors
+`kRayGlowGain` (2.5) x as strongly (`min(amount x 2.5, 0.9)`), as bright as the screen-space reflection shows the lamps;
+the glowing hits get the haze and the fog of war too. Lamp heads in the wet: brightest fifth 92 / 81 / 47 -> 151 / 137 /
+71 (`RayTracing = 0`: 160 / 139 / 42); the windows are now sharp mirrored windows, the BISTRO sign shows pink in the
+puddles. Lamp pool grain (night) 3.02 -> 3.02, the night with rain 4.85 -> 4.90, the rainy day 9.04 -> 9.02 (mean
+59.4 / 59.4); no blue or cyan in N = 5; `--pan-speed 2,0` no trails; GPU time on the street 5.72 -> 5.75 ms.
+`RayTracing = 0`, classic and OpenGL byte-identical (but the minimap's blinking marker, which differs from run to run
+too). Left as it was: a speckle on the pavement round a lamp post's foot - the lamp's own shadow rays in the half
+shadow of its post (stays with N = 1, gone with N = 2), the point X.A.1 skipped; twelve rays there instead of four did
+not help (likely the two-ray shortcut: two rays that agree in the half shadow answer 0 or 1 at once).
+
 ---
 
 
