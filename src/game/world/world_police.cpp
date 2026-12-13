@@ -7,12 +7,22 @@
 //      shot at        a civilian or a cop a family's man attacks: +20 for his family (0x49c380, 0x49fae0)
 //      hurt           a civilian hurt by a family's man: +1000, i.e. at once the highest level (0x49c250)
 //      a cop is hit   he goes after the man who hit him (0x49fc00 -> 0x49f9f0)
-//      the beat       every 45 - 52 ticks a cop looks at the men of all families within 4 tiles and goes
-//                     after one with the chance  wanted level x 0.0005  (0x4a0d10; 999 -> one in two)
+//      a tick         the world thinks every 64 ms of game time
+//      the beat       every 45 + rand(0..7) ticks (2.88 - 3.33 s) a cop looks at the men of all families within
+//                     4 tiles and goes after one with the chance  wanted level x 0.0005  (StreetCop update
+//                     0x4a0d10, at 0x4a0f0a; 999 -> one in two)
+//      the give-up    his state machine 0x4a02a0 (attack state 0x4a07b8): while he is after a man (Character+0x1B8)
+//                     he keeps where and when he last saw him (+0x1C0, +0x1C8), updated each think while he has a
+//                     line of sight to him (0x50df60). He drops him (0x4a09f6: target cleared, he stops) when the
+//                     man is dead, not seen for 300 ticks (19.2 s), or when he stands within 1 m of the last-seen
+//                     spot and the man is more than 10 m from it. Then he walks his beat again.
 //  Reborn's choices until more is known:
 //      * a pair of street cops (STREETCOP) walks from every police station; the second follows the first
 //        (the original keeps mPoliceStationID and mFollowCopID per cop, the number per station is not known)
-//      * a tick is 0.1 s; cops who see a civilian being hurt within their VisualRange step in at once
+//      * cops who see a civilian being hurt within their VisualRange step in at once
+//      * the chase: "seen" is his VisualRange and the walk grid's line of sight (as for the witnesses); a cop
+//        who does not see his man walks to where he last saw him. Not yet: a man inside the cop's own police
+//        station attacked at once, and the smaller chance (x 0.0001) for a man in a car (Reborn skips those)
 //      * the wanted level falls by 1 a second (the original's way down - bribing the Chief of Police - is
 //        not in Reborn yet)
 // =====================================================================================================
@@ -29,8 +39,11 @@ namespace {
 constexpr float kMaxWanted = 999.f;
 constexpr float kEngageChancePerWanted = 0.0005f;   // 0x4a0d10: [0x6703f0]
 constexpr float kBeatRadius = 20.f;                 // 4 tiles
-constexpr float kTick = 0.1f;
-constexpr int kScanTicks = 45, kScanTicksRandom = 8;
+constexpr float kTick = 0.064f;                     // the original's world tick: 64 ms
+constexpr int kScanTicks = 45, kScanTicksRandom = 8;  // 45 + rand(0..7) ticks (0x4a0f0a)
+constexpr float kGiveUpSeconds = 300 * kTick;       // 0x4a07b8: not seen for 300 ticks (19.2 s)
+constexpr float kLostSpot = 1.f;                    // ... or he stands within 1 m of the last-seen spot ...
+constexpr float kLostDistance = 10.f;               // ... and the man is more than 10 m from it
 constexpr float kWantedFallPerSecond = 1.f;         // Reborn
 constexpr float kPartnerDistance = 4.f;
 constexpr float kWitnessRadius = 40.f;              // nobody sees further (world_combat.cpp kMaxEngageDistance)
@@ -79,7 +92,44 @@ void World::PoliceEngage(Agent& cop, Agent& offender) {
     LogInfo("police: %s goes after %s", cop.name.c_str(), offender.name.c_str());
     cop.stationary = false;
     cop.fleeing = false;
-    Attack(cop, offender, true);   // ordered: he follows the man until one of them is down
+    Attack(cop, offender, true);   // ordered: he follows the man until he is down or lost (UpdatePoliceChase)
+    if (cop.targetId == offender.id) {
+        cop.chaseId = offender.id;
+        cop.chaseSpot = offender.position;
+        cop.chaseSeenAt = mClock;
+        cop.chaseSees = true;
+    }
+}
+
+void World::UpdatePoliceChase(Agent& cop) {
+    Agent* man = FindAgent(cop.targetId);
+    if (cop.chaseId != cop.targetId) {   // a target he did not get through PoliceEngage (he saw him just now)
+        cop.chaseId = cop.targetId;
+        cop.chaseSpot = man ? man->position : cop.position;
+        cop.chaseSeenAt = mClock;
+        cop.chaseSees = true;
+    }
+    const auto drop = [&](const char* why) {   // 0x4a09f6: target cleared, he stops
+        if (why) LogInfo("police: %s gives up on %s (%s)", cop.name.c_str(), man->name.c_str(), why);
+        cop.targetId = cop.chaseId = 0;
+        cop.orderedAttack = false;
+        cop.chaseSees = true;
+        cop.path.clear();
+        cop.pathIndex = 0;
+    };
+    if (!man || !man->alive || man->removed) return drop(nullptr);
+    // the original thinks every 64 ms: a look about every 4th frame, staggered by his id
+    if (((mFrame ^ (uint32_t)cop.id) & 3u) != 0) return;
+    const Vec3 at = man->position;   // in a car: the car's (World::UpdateAgent)
+    cop.chaseSees = !man->hidden && DistanceXZ(cop.position, at) <= cop.type->Stats().visualRange &&
+                    mNav.LineOfSight(cop.position, at);
+    if (cop.chaseSees) {
+        cop.chaseSpot = at;
+        cop.chaseSeenAt = mClock;
+    }
+    if (cop.chaseSeenAt < mClock - kGiveUpSeconds) return drop("not seen 19 s");
+    if (DistanceXZ(cop.position, cop.chaseSpot) <= kLostSpot && DistanceXZ(at, cop.chaseSpot) > kLostDistance)
+        return drop("lost him");
 }
 
 void World::ReportCrime(Agent& offender, Agent& victim, float wanted, bool hurt) {
@@ -114,6 +164,7 @@ void World::ReportCrime(Agent& offender, Agent& victim, float wanted, bool hurt)
 
 void World::UpdatePolice(Agent& cop, float dt) {
     if (cop.InVehicle()) return;
+    if (cop.targetId) UpdatePoliceChase(cop);
     // walking the beat: now and then a look at the families' men around him
     cop.policeScan -= dt;
     if (cop.policeScan <= 0) {

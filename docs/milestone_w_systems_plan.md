@@ -32,7 +32,7 @@ Known "Reborn" rules:
   falls with time is not known. The user's observation in the original (chapter 2): the cops lose interest after a
   few minutes - so it does fall with time, much slower than 1 a second; find the original's timer and rate
 * a pair of street cops per police station - the number per station (mPoliceStationID / mFollowCopID) is not known
-* a cop's tick is taken as 0.1 s (the beat: every 45 - 52 ticks) - the original's world tick is a fixed 64 ms
+* (fixed 2026-12-13, see the table below) a cop's tick was taken as 0.1 s (the beat: every 45 - 52 ticks) - the original's world tick is a fixed 64 ms
   (timer 0x6aff88 set to 0x40 at 0x5ba1c8 / 0x556664; 0x4efb80 runs a tick after 64 ms x the game speed; every
   character's update 0x4ac8e0 once per tick from 0x5bc081), so the beat is about 2.9 - 3.4 s, not 4.5 - 5.2 s. Every
   other "N ticks" rule Reborn took as 0.1 s needs the same correction (search the code for kTick)
@@ -41,6 +41,21 @@ Known "Reborn" rules:
   (what that value counts is not known)
 * one chief at a time
 * the FBI after the sixth dead cop: the original counts per station, Reborn all stations together
+
+Done (2026-12-13):
+
+| Rule | The original's code | Reborn before | Now |
+| --- | --- | --- | --- |
+| The world tick | 64 ms of game time | a cop's tick taken as 0.1 s | 0.064 s (`kTick`, world_police.cpp) |
+| The beat: every 45 + rand(0..7) ticks a look at the families' men within 4 tiles | StreetCop update 0x4a0d10, at 0x4a0f0a | every 4.5 - 5.2 s | every 2.88 - 3.33 s (the first look of a new cop within 0 - 2.88 s) |
+| The chase: where and when he last saw his man, updated while he has a line of sight | state machine 0x4a02a0, attack state 0x4a07b8 (+0x1B8 target, +0x1C0 spot, +0x1C8 tick, sight 0x50df60) | an ordered attack: he followed the man until one of them was down | kept per cop (`Agent::chaseSpot` / `chaseSeenAt`); "seen" is his VisualRange and the walk grid's line of sight (Reborn); not seeing him, he walks to the spot (Reborn) |
+| He gives up: not seen for 300 ticks | 0x4a07b8 -> 0x4a09f6 | never | after 19.2 s; log "police: <cop> gives up on <man> (not seen 19 s)" |
+| He gives up: within 1 m of the last-seen spot and the man more than 10 m from it | 0x4a07b8 -> 0x4a09f6 | never | the same; log "... (lost him)" |
+| A dead man | 0x4a07b8 | dropped (UpdateCombat) | the same |
+
+Still open for W.1: a man inside the cop's own police station attacked at once, and a man in a car with the chance
+wanted level x 0.0001 (Reborn's beat still skips men in cars). Test: `[Test] PoliceChase = seconds, x, z`
+(docs/modding.md).
 
 ## W.2 The people in the streets
 

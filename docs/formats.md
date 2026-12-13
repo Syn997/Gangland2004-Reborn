@@ -629,13 +629,22 @@ The role is Character+0x210 (FUN_004ccc30 sets it).
   fail (the police got involved) when it is above 0.
 - **Raised by**: a civilian (vtable 0x670338) or a cop shot at: +20 for the shooter's family (0x49c380, 0x49fae0);
   a civilian hurt: +1000, i.e. at once the highest level (0x49c250).
-- **The cop** (update 0x4a0d10): every 45 + rand(8) ticks he looks at the families' men within 4 tiles; one inside the
+- **The cop** (update 0x4a0d10, at 0x4a0f0a): every 45 + rand(0..7) ticks - the world ticks every 64 ms of game time,
+  so every 2.88 - 3.33 s - he looks at the families' men within 4 tiles; one inside the
   same police station is attacked at once, otherwise with the chance wanted level x 0.0005 ([0x6703f0]; in a car
   x 0.0001, [0x670580]). Hit, he attacks the man who hit him (0x49fc00 -> 0x49f9f0); shot at, only when he is not
   already after somebody (0x49fae0). Each cop keeps his police station (mPoliceStationID) and a partner he follows
   (mFollowCopID). Character type STREETCOP (`streetcop.ini`: 400 hit points, handgun).
-- Reborn's choices until more is known: a pair of cops per police station, a tick of 0.1 s, cops who see a civilian
-  hurt step in at once, and the wanted level falls by 1 a second (no bribing yet).
+- **The cop gives up** (state machine 0x4a02a0, attack state 0x4a07b8): while he is after a man (Character+0x1B8) he
+  keeps where and when he last saw him (+0x1C0 position, +0x1C8 tick), updated each think while he has a line of
+  sight to him (0x50df60). He drops him (0x4a09f6: the target cleared, he stops) when the man is dead, when he has
+  not seen him for 300 ticks (19.2 s; `lastSeenTick < now - 300`), or when he stands within 1 m of the last-seen
+  spot and the man is more than 10 m from it. Then he walks his beat again, and the next look may pick a man anew.
+- Reborn's choices until more is known: a pair of cops per police station, cops who see a civilian hurt step in at
+  once, and the wanted level falls by 1 a second (no bribing yet). (Reborn) "Seen" in the chase is the cop's
+  VisualRange and the walk grid's line of sight; a cop who does not see his man walks to where he last saw him. Not
+  in Reborn yet: the man inside the cop's own police station attacked at once, and the chance for a man in a car
+  (Reborn's beat skips men in cars).
 
 ## Speech (data/text/speech/NN.ini, 2026-10-31)
 

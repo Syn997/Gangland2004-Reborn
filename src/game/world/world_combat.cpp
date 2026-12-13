@@ -382,7 +382,9 @@ void World::UpdateCombat(Agent& a, float dt) {
                 const bool leftPost = a.leftPost || defends;
                 if (defends && !a.leftPost && !a.orderedAttack)
                     LogInfo("%s leaves his post for %s (defensive)", a.name.c_str(), target->name.c_str());
-                MoveKeepingOrder(a, target->position, true);
+                // a cop who lost sight of his man goes to where he last saw him (World::UpdatePoliceChase)
+                const bool blind = a.police && a.chaseId == target->id && !a.chaseSees;
+                MoveKeepingOrder(a, blind ? a.chaseSpot : target->position, true);
                 a.leftPost = leftPost && !a.orderedAttack;   // he goes back after the fight (World::UpdateStance)
                 a.nextCloseIn = mClock + (a.path.empty() ? 1.f : 0.5f);
             }

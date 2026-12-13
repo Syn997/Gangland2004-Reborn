@@ -74,6 +74,10 @@ bool TacticalMode::Start(GameContext& ctx) {
         mTestAttackCivilianAt = ini.GetFloat("test", "attackcivilian", -1);
         for (const std::string& t : SplitList(ini.Get("test", "extort"))) mTestExtortAt.push_back((float)std::atof(t.c_str()));
         mTestCrouchAt = ini.GetFloat("test", "crouch", -1);
+        if (const std::vector<std::string> v = SplitList(ini.Get("test", "policechase")); v.size() == 3) {
+            mTestPoliceChaseAt = (float)std::atof(v[0].c_str());
+            mTestPoliceRunTo = Vec3((float)std::atof(v[1].c_str()), 0, (float)std::atof(v[2].c_str()));
+        }
         if (const std::vector<std::string> v = SplitList(ini.Get("test", "cardamage")); v.size() == 2) {
             mTestCarDamageAt = (float)std::atof(v[0].c_str());
             mTestCarDamage = (float)std::atof(v[1].c_str());
@@ -711,6 +715,38 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
             LogInfo("test: the gang attacks %s", victim->name.c_str());
             for (int id : mPlayerIds)
                 if (Agent* a = mWorld.FindAgent(id)) mWorld.Attack(*a, *victim, true);
+        }
+    }
+    // [Test] PoliceChase = seconds, x, z: the family is wanted (999), the gang walks to the nearest cop, holds its
+    // fire and runs to x, z as soon as a cop goes after one of them (automated runs: the cops give up the chase)
+    if (mTestPoliceChaseAt >= 0 && mWorldTime > mTestPoliceChaseAt && !mPlayerIds.empty()) {
+        Agent* lead = mWorld.FindAgent(mPlayerIds.front());
+        if (mTestPoliceStep == 0 && lead) {
+            const Agent* cop = nullptr;
+            for (const Agent& a : mWorld.Agents())
+                if (a.police && a.alive && (!cop || DistanceXZ(a.position, lead->position) < DistanceXZ(cop->position, lead->position)))
+                    cop = &a;
+            mWorld.SetWanted(kPlayerFamily, 999.f);
+            mTestPoliceStep = 1;
+            if (cop) {
+                LogInfo("test: wanted 999, the gang walks to %s", cop->name.c_str());
+                for (int id : mPlayerIds)
+                    if (Agent* a = mWorld.FindAgent(id)) {
+                        a->holdFire = true;
+                        mWorld.MoveTo(*a, cop->position, false);
+                    }
+            }
+        } else if (mTestPoliceStep == 1) {
+            for (const Agent& cop : mWorld.Agents())
+                if (cop.police && cop.alive && cop.targetId &&
+                    std::find(mPlayerIds.begin(), mPlayerIds.end(), cop.targetId) != mPlayerIds.end()) {
+                    LogInfo("test: %s is after the gang, it runs to %.0f,%.0f", cop.name.c_str(), mTestPoliceRunTo.x,
+                            mTestPoliceRunTo.z);
+                    for (int id : mPlayerIds)
+                        if (Agent* a = mWorld.FindAgent(id)) mWorld.MoveTo(*a, mTestPoliceRunTo, true);
+                    mTestPoliceStep = 2;
+                    break;
+                }
         }
     }
     // [Test] Crouch = seconds: the whole gang crouches (F3)

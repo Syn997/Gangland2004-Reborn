@@ -216,6 +216,9 @@ protected:
     float mTime = 0;
     float mTestHurtAt = -1, mTestHurtDamage = 0;   // [Test] HurtLeader
     float mTestAttackCivilianAt = -1;              // [Test] AttackCivilian
+    float mTestPoliceChaseAt = -1;                 // [Test] PoliceChase = seconds, x, z ...
+    Vec3 mTestPoliceRunTo;                         // ... where the gang runs once a cop is after one of them
+    int mTestPoliceStep = 0;                       // 1: walking to the cops, 2: running away
     std::vector<float> mTestExtortAt;              // [Test] Extort = seconds, ...
     float mTestCrouchAt = -1;                      // [Test] Crouch = seconds
     float mTestCarDamageAt = -1, mTestCarDamage = 0;   // [Test] CarDamage = seconds, amount: the car nearest your gang

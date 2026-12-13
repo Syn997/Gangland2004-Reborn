@@ -203,6 +203,11 @@ struct Agent {
     bool Muscle() const { return muscleOf >= 0; }
     bool Fights() const { return team != Team::Civilian || police || muscleOf >= 0; }
     float policeScan = 0;           // seconds until he looks around for wanted men again
+    // a cop's chase (World::UpdatePoliceChase; the original's Character+0x1B8 target, +0x1C0 / +0x1C8)
+    int chaseId = 0;                // the man the bookkeeping below is about
+    Vec3 chaseSpot;                 // where he last saw him ...
+    float chaseSeenAt = 0;          // ... and when (world clock)
+    bool chaseSees = true;          // he sees him now (else he walks to chaseSpot)
     bool seated = false;            // on his chair (the boss in office, World::SitDown): nobody pushes him and
                                     // nobody walks through him until he stands up (any MoveTo)
     int boardRetries = 0;           // walking after a car that was still rolling when he reached it
@@ -620,6 +625,7 @@ private:
     void AlertEnemies(const Agent& shooter, float radius);
     // the police (world_police.cpp)
     void UpdatePolice(Agent& cop, float dt);
+    void UpdatePoliceChase(Agent& cop);
     void DecayWanted(float dt);
     /// A family's man attacked a civilian or a cop: the family's wanted level rises, the police answer.
     void ReportCrime(Agent& offender, Agent& victim, float wanted, bool hurt);
