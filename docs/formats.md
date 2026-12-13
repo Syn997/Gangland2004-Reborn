@@ -107,6 +107,9 @@ i32 extra
 ```
 i32 n; n x { i32 objectId; f32 dx, dz; f32 yaw }     usually 10 slots: ground + up to 9 accessories, -1 = empty
 ```
+The accessories' models face -z at yaw 0, so the game turns them by yaw + 180° (a bench's backrest and the wall side
+of `rubbish_wall` / `grass_wall` then point to the tile edge they stand at: 2672 of 2974 placements in the shipped maps,
+55 with the yaw as stored). Ground pieces are laid with the yaw as stored.
 **Building tile (class 1):**
 ```
 i32 bparams[4]

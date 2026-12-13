@@ -50,7 +50,11 @@ void BuildStreetTile(const FmpTile& tile, const TileCatalog& catalog, std::vecto
         object.kind = TileCatalog::IsGroundCatalogue(TileCatalog::CatalogueOf(o.id)) ? LevelObjectKind::Ground
                                                                                     : LevelObjectKind::Accessory;
         object.render.model = def->model;
-        object.render.world = Mat4::Translate({tile.x + o.dx, tile.height, tile.z + o.dz}) * Mat4::RotateY(o.rotation);
+        // an accessory's models face -z at yaw 0 (a bench's backrest, the wall side of rubbish_wall / grass_wall
+        // point to the edge of the tile they stand at only so: 2672 of 2974 placements in the shipped maps, against
+        // 55 with the yaw as stored); the ground pieces are laid as stored
+        const float yaw = object.kind == LevelObjectKind::Accessory ? o.rotation + kPi : o.rotation;
+        object.render.world = Mat4::Translate({tile.x + o.dx, tile.height, tile.z + o.dz}) * Mat4::RotateY(yaw);
         ApplyObjectType(*def, object.render);
         if (def->type == "lightpost") {   // 0x524af0: each lamp goes on at its own moment, from its tile
             object.render.lamp = true;
