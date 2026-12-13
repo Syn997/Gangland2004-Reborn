@@ -165,8 +165,16 @@ Panic (main session, 2026-12-13): W.2c.
   runs 25 m and screams, whatever the walls. W.2c: the same area only, the coin, the original's spot and the
   14 s of fear for those who stay; radii as above (the cars' scare has no counterpart found yet - kept).
 
-Still to compare: who calls the police and how, the traffic's reaction to shots and to your cars, civilians' cars
-parking and leaving.
+Who calls the police (main session, 2026-12-13): nobody in the original. A civilian hurt sets the family's wanted
+level to 1000 at once (0x49c250), shot at +20 (0x49c380); the cops on the beat then attack with wanted x 0.0005 per
+look (W.1). Reborn's "cops who see a civilian hurt step in" and his line 55 stay a Reborn extra (formats.md, police).
+
+Leads for a later pass: the civilian class (field names at 0x689cd4 - 0x689e00, update 0x48f440) keeps mTalkTarget /
+mNextTalkCheck / mTalkEnd ("Civilian/Talk": civilians stop and talk to each other), mLastDeadTime /
+mLastDeadWatchTile (they react to dead bodies), mIdleProbability, mHomeSpot / mBackBuilding, mDeactivating /
+mNextDeactivateCheck (W.2b's leaving). Reborn has none of the talking or the dead-body watch yet.
+
+Still to compare: the traffic's reaction to shots and to your cars, civilians' cars parking and leaving.
 
 ## W.3 The businesses
 
