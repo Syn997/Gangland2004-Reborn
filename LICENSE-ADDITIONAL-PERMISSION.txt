@@ -1,0 +1,17 @@
+Gangland Reborn - additional permission under GNU GPL version 3 section 7
+
+Gangland Reborn is licensed under the GNU General Public License, version 3 or (at your option) any later version
+(see LICENSE). The following additional permission applies to Gangland Reborn's own code:
+
+  If you modify this Program, or any covered work, by linking or combining it with NVIDIA DLSS (the NVIDIA
+  Streamline and NGX libraries, for example sl.interposer.dll, sl.common.dll, sl.dlss.dll and nvngx_dlss.dll) or
+  with Intel XeSS (libxess.dll), or with modified versions of those libraries, containing parts covered by the
+  terms of those libraries' own licenses, the licensors of this Program grant you additional permission to convey
+  the resulting work. The Corresponding Source for a non-source form of such a combination shall include the source
+  code for the parts of this Program, but need not include the source code of those libraries.
+
+This permission adds to the license and takes nothing away from it. As section 7 of the license says, you may
+remove this permission from a copy you convey, or from your own changes to it.
+
+Gangland Reborn does not include these libraries. It loads them at run time when the player has put them next to
+GanglandReborn.exe.

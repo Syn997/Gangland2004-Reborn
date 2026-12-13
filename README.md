@@ -170,6 +170,10 @@ More for developers (layout, command line, test switches, scenarios, conventions
 Gangland Reborn is free software under the **GNU General Public License v3.0 or later** ([LICENSE](LICENSE)): take
 it, change it, share it - as long as what you share stays open under the same license, with its source.
 
+One additional permission goes with it ([LICENSE-ADDITIONAL-PERMISSION.txt](LICENSE-ADDITIONAL-PERMISSION.txt)):
+Reborn may be combined with the closed NVIDIA DLSS and Intel XeSS libraries, which it loads when you put them next
+to the exe, without their source having to be provided.
+
 The license covers Gangland Reborn's own, independently written code. It does not cover Gangland or any of its
 content (data, texts, sounds, music, models, the executable), which remain the property of their rights holders.
 The third-party parts keep their own licenses ([src/licenses](src/licenses)).

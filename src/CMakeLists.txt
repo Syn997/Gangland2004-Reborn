@@ -108,3 +108,5 @@ endif()
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/licenses DESTINATION .)
 # Reborn's own license (GPL-3.0-or-later)
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../LICENSE DESTINATION . RENAME LICENSE.txt OPTIONAL)
+# its additional permission (GPL section 7): combining with the closed DLSS and XeSS libraries
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../LICENSE-ADDITIONAL-PERMISSION.txt DESTINATION . OPTIONAL)
