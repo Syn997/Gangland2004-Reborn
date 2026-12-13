@@ -54,6 +54,11 @@ Done (2026-12-13):
 | He gives up: within 1 m of the last-seen spot and the man more than 10 m from it | 0x4a07b8 -> 0x4a09f6 | never | the same; log "... (lost him)" |
 | A dead man | 0x4a07b8 | dropped (UpdateCombat) | the same |
 
+W.1b facts (main session, 2026-12-13, StreetCop beat 0x4a0f0a - 0x4a10de): a cop whose area is of kind 9 (+0x1c,
+0x572fc0; Reborn reads it as the police station - the hit also alerts the cop's station) attacks a family man in
+that same area at once, no chance (0x4a1159 -> 0x49f9f0) and alerts his station (0x57d080: at most every 30000 ms,
+every living cop of the station not in state 4 goes to state 3, +0x1cc). Cars in the beat area (list +0x18) with a
+driver of a family: chance wanted x 0.0001 (0x670580), the men on foot wanted x 0.0005 (0x6703f0).
 Still open for W.1: a man inside the cop's own police station attacked at once, and a man in a car with the chance
 wanted level x 0.0001 (Reborn's beat still skips men in cars). Test: `[Test] PoliceChase = seconds, x, z`
 (docs/modding.md).
@@ -107,6 +112,13 @@ W.2a, done (2026-12-13): the prospects.
   The hidden types come from the businesses' Recruit lists, so a few prospects of chapter 1 are STOREMANAGERs.
 * Test: `[Test] Prospects = seconds` (street mix, the table places of the next minute, a hit on the nearest street
   prospect until he joins).
+
+During play (main session, 2026-12-13): every world tick (0x5bc0a0) target = NumCivilians x day curve(hour) x 0.01
+(0x5bdc90); with the chance (target - count) / count one more person comes (ActivateCivilian, the 80 % mix) at a
+queued spot (World +0x64) or a random one. A civilian or prospect too many (0x48fa2f) walks into the nearest
+building with the chance (count - target) / count and is gone (+0x1cc). So the crowd follows the day and the men
+for hire never run out: W.2b. W.3c: Reborn's favour (Q.7) is the original's prospect offer; it should take a street
+prospect and make him his hidden type when he joins.
 
 To compare: how many walk at once and where (the level's 300 against what is on screen), what they do when shots
 fall (event 20 at 0x48f412: who runs, how far, when they come back), who calls the police and how, the traffic's
