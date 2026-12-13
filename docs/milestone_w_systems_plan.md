@@ -120,9 +120,22 @@ building with the chance (count - target) / count and is gone (+0x1cc). So the c
 for hire never run out: W.2b. W.3c: Reborn's favour (Q.7) is the original's prospect offer; it should take a street
 prospect and make him his hidden type when he joins.
 
-To compare: how many walk at once and where (the level's 300 against what is on screen), what they do when shots
-fall (event 20 at 0x48f412: who runs, how far, when they come back), who calls the police and how, the traffic's
-reaction to shots and to your cars, civilians' cars parking and leaving, day and night.
+Panic (main session, 2026-12-13): W.2c.
+* The alarm 0x4aa710 (character, kind, radius in m) goes round the character over the grid (0x50dcf0) and calls
+  vtable +0x34 of every living character in the cells of the same area (+0x1c) - not through walls into another
+  area. Senders: the attack 0x4ab6b0 (kind 2, 20 m at 0x4ab7ee; kind 1, 10 m at 0x4abc7f / 0x4abd36 / 0x4abe79;
+  25 m at 0x4abb69), 0x48d3cc (kind 1, 10 m), an explosion 0x4e1cab (kind 2, radius x 5).
+* The civilians' +0x34 (0x48f220; the news boy's directly, others through 0x4925e0 / 0x497070 unless busy): a coin
+  (0x4f0260 & 1) decides. Run: the spot 20 m away from the alarm (0x66e788) plus a random offset of +-r/2 on each
+  axis, r = 20, 25 ... 45 until the spot lies in another area that is not of kind 1; he runs there (0x4a95c0,
+  speed 5). Stay: he screams (speech event 20, 0x48f412) and stands in fear: 2 s (state 0xB), 10 s (state 3),
+  2 s (state 0xC), then he is calm again (0x48f51d); he does not panic again meanwhile (+0x1d0).
+* Reborn (World::ScareCivilians): every civilian in the radius (shots 20 m, explosions 40 / 30 m, cars 20 / 30 m)
+  runs 25 m and screams, whatever the walls. W.2c: the same area only, the coin, the original's spot and the
+  14 s of fear for those who stay; radii as above (the cars' scare has no counterpart found yet - kept).
+
+Still to compare: who calls the police and how, the traffic's reaction to shots and to your cars, civilians' cars
+parking and leaving.
 
 ## W.3 The businesses
 
