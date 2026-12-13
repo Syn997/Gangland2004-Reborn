@@ -231,9 +231,18 @@ Reborn (W.2d):
 Leads for a later pass: the civilian class (field names at 0x689cd4 - 0x689e00, update 0x48f440) keeps mTalkTarget /
 mNextTalkCheck / mTalkEnd ("Civilian/Talk": civilians stop and talk to each other), mLastDeadTime /
 mLastDeadWatchTile (they react to dead bodies), mIdleProbability, mHomeSpot / mBackBuilding, mDeactivating /
-mNextDeactivateCheck (W.2b's leaving). The talking is W.2d (above); Reborn has no dead-body watch yet.
+mNextDeactivateCheck (W.2b's leaving). The talking is W.2d (above).
 
-Still to compare: the traffic's reaction to shots and to your cars, civilians' cars parking and leaving.
+The dead-body watch (main session, 2026-12-13): not in the shipped game. mLastDeadWatchTile (+0x190, a tile x, z)
+and mLastDeadTime (+0x198) are only set by the constructor (0x48ee30: -1, -1 and 0) and written / read by the save
+code (0x48ebd0, 0x490b91); nothing in the civilian class (0x48e000 - 0x4917ff) uses them. Reborn adds nothing.
+
+The traffic and shots (main session, 2026-12-13): no reaction found. A shot sends only the alarm 0x4aa710
+(0x4ab7ee), which reaches the living characters in the grid's lists (vtable +0x34); cars are not characters, the
+forwarding handlers (0x4925e0, 0x497070 the priest's) belong to people on foot, and the cars save no fields of their
+own. Traffic drives on; Reborn keeps its scare of people near a burning (20 m) or exploding (30 m) car.
+
+Still to compare: the traffic's reaction to your cars, civilians' cars parking and leaving.
 
 ## W.3 The businesses
 
