@@ -934,8 +934,33 @@ void TacticalMode::UpdateFavor(GameContext& ctx) {
         const Vec3 door = home->entrance;
         // the original's prospect (0x4970b0): a man on a block of your family. Reborn: a man for hire in one of your
         // businesses who has the words for it, else a passer-by near one of them, who is a GUNMAN from now on
+        // W.3c: first a free prospect in the street near one of your businesses (0x497282: of the hidden types 0 - 2,
+        // GUNMAN, HENCHMAN, BOUNCER); the others are for maps without prospects
+        const auto nearYours = [&](const Agent& a) {
+            for (const Business& b : economy->Businesses())
+                if (Economy::CanHireIn(b, kPlayerFamily) && !b.destroyed && DistanceXZ(a.position, b.entrance) < 40.f) return true;
+            return false;
+        };
+        const auto freeInStreet = [&](const Agent& a) {
+            return a.alive && !a.removed && a.team == Team::Civilian && !a.stationary && !a.fleeing && !a.police && !a.busy &&
+                   !a.InVehicle() && a.muscleOf < 0 && a.workerOf < 0 && a.collectorOf < 0 && a.family < 0 && !a.targetId &&
+                   a.type && !economy->At(a.position);
+        };
         Agent* man = nullptr;
+        {
+            std::vector<Agent*> prospects;
+            for (Agent& a : mWorld.Agents())
+                if ((a.prospectType == "GUNMAN" || a.prospectType == "HENCHMAN" || a.prospectType == "BOUNCER") &&
+                    freeInStreet(a) && a.id != mHireAgent && !HitHirePending(a.id) && nearYours(a))
+                    prospects.push_back(&a);
+            for (int attempt = 0; attempt < 5 && !man && !prospects.empty(); ++attempt) {   // a way to your door
+                const size_t pick = (size_t)mFavorRandom.Index((int)prospects.size());
+                if (!mWorld.Nav().FindPath(prospects[pick]->position, door, 40000).empty()) man = prospects[pick];
+                else prospects.erase(prospects.begin() + (std::ptrdiff_t)pick);
+            }
+        }
         for (const Business& b : economy->Businesses()) {
+            if (man) break;
             if (!Economy::CanHireIn(b, kPlayerFamily) || b.destroyed) continue;
             for (const Business::Recruit& r : b.recruits)
                 if (Agent* a = mWorld.FindAgent(r.agentId); !man && a && a->alive && mWorld.CanSay(*a, speech::kAskFavor)) {
@@ -946,16 +971,10 @@ void TacticalMode::UpdateFavor(GameContext& ctx) {
         if (!man) {
             std::vector<Agent*> passers;
             for (Agent& a : mWorld.Agents()) {
-                if (!a.alive || a.removed || a.team != Team::Civilian || a.stationary || a.fleeing || a.police || a.busy ||
-                    a.InVehicle() || a.muscleOf >= 0 || a.workerOf >= 0 || a.collectorOf >= 0 || !a.type ||
-                    ToUpper(a.type->Id()) != "CIVILIAN_MALE" || economy->At(a.position) ||
+                if (!freeInStreet(a) || ToUpper(a.type->Id()) != "CIVILIAN_MALE" || !nearYours(a) ||
                     mWorld.Nav().FindPath(a.position, door, 40000).empty())   // out on the street, a way to your door
                     continue;
-                for (const Business& b : economy->Businesses())
-                    if (Economy::CanHireIn(b, kPlayerFamily) && !b.destroyed && DistanceXZ(a.position, b.entrance) < 40.f) {
-                        passers.push_back(&a);
-                        break;
-                    }
+                passers.push_back(&a);
             }
             if (passers.empty()) return;
             Agent* passer = passers[(size_t)mFavorRandom.Index((int)passers.size())];
@@ -975,7 +994,11 @@ void TacticalMode::UpdateFavor(GameContext& ctx) {
         mFavor.prospectId = man->id;
         mFavor.door = door;
         mFavor.until = mWorldTime + 120.f;
-        LogInfo("favour: a %s walks to your safehouse to ask for a favour", man->type->Id().c_str());
+        if (!man->prospectType.empty())
+            LogInfo("favour: the street prospect %d (a %s to be) walks to your safehouse to ask for a favour", man->id,
+                    man->prospectType.c_str());
+        else
+            LogInfo("favour: a %s walks to your safehouse to ask for a favour", man->type->Id().c_str());
         return;
     }
     case Favor::State::Walking:
@@ -1001,7 +1024,14 @@ void TacticalMode::UpdateFavor(GameContext& ctx) {
         for (int id : mFavor.targets)
             if (const Agent* a = mWorld.FindAgent(id); a && a->alive && !a->removed) ++left;
         if (left == 0) {
-            // done: he owes you (86) and joins your gang without pay
+            // done: he owes you (86) and joins your gang without pay - W.3c: a prospect as his hidden type (0x497a65)
+            if (!prospect->prospectType.empty()) {
+                const int before = prospect->id;
+                Agent* joined = economy->TakeHired(*prospect);
+                if (joined) prospect = joined;
+                else prospect->prospectType.clear();   // Reborn: his type is missing from the game files - he joins as he is
+                LogInfo("favour: the prospect %d becomes a %s (%d)", before, prospect->type->Id().c_str(), prospect->id);
+            }
             const CharacterStats& stats = prospect->type->Stats();
             prospect->team = Team::Player;
             prospect->stationary = false;

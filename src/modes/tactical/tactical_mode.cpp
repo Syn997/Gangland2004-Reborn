@@ -80,6 +80,8 @@ bool TacticalMode::Start(GameContext& ctx) {
         }
         mTestHitToHireAt = ini.GetFloat("test", "hittohire", -1);
         mTestProspectsAt = ini.GetFloat("test", "prospects", -1);
+        mTestCrowdAt = ini.GetFloat("test", "crowd", -1);
+        mTestStationAlarmAt = ini.GetFloat("test", "stationalarm", -1);
         if (const std::vector<std::string> v = SplitList(ini.Get("test", "cardamage")); v.size() == 2) {
             mTestCarDamageAt = (float)std::atof(v[0].c_str());
             mTestCarDamage = (float)std::atof(v[1].c_str());
@@ -140,6 +142,7 @@ bool TacticalMode::Start(GameContext& ctx) {
                               ListOrDefault(ini.Get("units", "civiliantypes"), World::DefaultCivilianTypes()),
                               prospects ? kProspectShare / (1.f - Dynasty::kBeautyShare) : 0.f,
                               [this](const Vec3& at) { return mEconomy.PickProspectType(at, true); });
+        StartCrowd(ctx, prospects);   // W.2b
     }
     if (mFeatures.dynasty) SpawnBeauties(ctx);   // before the traffic: it reseeds the world's dice again
     if (ini.GetInt("units", "newsboys", 1) != 0) SpawnNewsBoys(ctx);   // the same
@@ -459,6 +462,14 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
     LogInfo("restored %zu gang members, %zu enemies", mPlayerIds.size(), mEnemyIds.size());
 }
 
+float TacticalMode::DayCurvePercent(float hour) {
+    static const float kDayCurve[6] = {50.f, 75.f, 95.f, 100.f, 75.f, 65.f};
+    hour = std::clamp(hour, 0.f, 23.999f);
+    const int slot = std::clamp((int)(hour / 4.f), 0, 5);
+    const float t = (hour - 4.f * (float)slot) / 4.f;
+    return kDayCurve[slot] + (kDayCurve[(slot + 1) % 6] - kDayCurve[slot]) * t;
+}
+
 int TacticalMode::StreetPeople(GameContext& ctx) const {
     const int civilians = ctx.scenario.ini.GetInt("units", "civilians", 40);
     // 0x5be550: at the start of a level [Logic] NumCivilians x the day curve of the hour x 0.01 - the six 4-hour slots
@@ -466,11 +477,7 @@ int TacticalMode::StreetPeople(GameContext& ctx) const {
     // not known). Reborn: only for the original's maps (their Civilians is NumCivilians); its own scenarios keep their
     // count.
     if (ctx.scenario.chapter.empty()) return civilians;
-    static const float kDayCurve[6] = {50.f, 75.f, 95.f, 100.f, 75.f, 65.f};
-    const float hour = std::clamp(ctx.clock.hour, 0.f, 23.999f);
-    const int slot = std::clamp((int)(hour / 4.f), 0, 5);
-    const float t = (hour - 4.f * (float)slot) / 4.f;
-    const float percent = kDayCurve[slot] + (kDayCurve[(slot + 1) % 6] - kDayCurve[slot]) * t;
+    const float percent = DayCurvePercent(ctx.clock.hour);
     const int people = (int)std::lround(civilians * percent * 0.01f);
     LogInfo("World: %d people in the streets at %.1f h (%d civilians x %.1f %%)", people, ctx.clock.hour, civilians, percent);
     return people;
@@ -478,13 +485,29 @@ int TacticalMode::StreetPeople(GameContext& ctx) const {
 
 void TacticalMode::SpawnPolice(GameContext& ctx) {
     // a pair of street cops at the door of every police station (game/world/world_police.cpp)
+    const Economy* economy = ActiveEconomy();
     int cops = 0;
     for (const LevelBuilding& b : ctx.level.Buildings()) {
         if (!StartsWith(ToLower(b.name), "policestation") || ToLower(b.name).find("front") == std::string::npos) continue;
         Vec3 door;
-        if (ctx.level.BuildingEntrance(b.id, door)) cops += mWorld.SpawnPolicePatrol(door);
+        // W.1b: their station (mPoliceStationID) is the economy's police station business
+        const Business* station = economy ? economy->OfBuilding(b.id) : nullptr;
+        if (ctx.level.BuildingEntrance(b.id, door)) cops += mWorld.SpawnPolicePatrol(door, station ? station->index : -1);
     }
     if (cops) LogInfo("police: %d street cops", cops);
+    // W.1b: where the police stations are (the original's area kind 9): the economy's businesses of that kind
+    mPoliceStations.clear();
+    if (economy)
+        for (const Business& b : economy->Businesses())
+            if (b.kind == BusinessKind::PoliceStation) mPoliceStations.push_back(b.index);
+    if (mPoliceStations.empty()) return;
+    mWorld.policeStationAt = [this](const Vec3& at) {
+        const Economy* e = ActiveEconomy();
+        if (!e) return -1;
+        for (int i : mPoliceStations)
+            if (!e->Businesses()[(size_t)i].destroyed && e->InsideBusiness(e->Businesses()[(size_t)i], at)) return i;
+        return -1;
+    };
 }
 
 // Q.7: World::UpdateNewspaperBoys (gangland.exe 0x5bdd90) puts a NEWSPAPERBOY on every point of the map's helper
@@ -663,6 +686,7 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
     if (ActiveEconomy()) UpdateEconomy(ctx, dt * scale);
     if (ActiveEconomy()) UpdatePolice(ctx);
     if (ActiveEconomy() && mFeatures.recruiting) UpdateFavor(ctx);
+    if (mCrowdOn && ActiveEconomy()) UpdateCrowd(ctx, dt * scale);   // W.2b
     if (ActiveEconomy()) UpdateLocks();
     probe::Mark("economy");
     UpdateBombs();
@@ -819,6 +843,8 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
         }
     }
     if (mTestProspectsAt >= 0 && mWorldTime > mTestProspectsAt) TestProspects();
+    if (mTestCrowdAt >= 0 && mWorldTime > mTestCrowdAt) TestCrowd(ctx);
+    if (mTestStationAlarmAt >= 0 && mWorldTime > mTestStationAlarmAt) TestStationAlarm();
     // [Test] Crouch = seconds: the whole gang crouches (F3)
     if (mTestCarDamageAt >= 0 && mWorldTime > mTestCarDamageAt && !mPlayerIds.empty()) {
         mTestCarDamageAt = -1;

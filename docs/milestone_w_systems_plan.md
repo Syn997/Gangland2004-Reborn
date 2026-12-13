@@ -59,9 +59,21 @@ W.1b facts (main session, 2026-12-13, StreetCop beat 0x4a0f0a - 0x4a10de): a cop
 that same area at once, no chance (0x4a1159 -> 0x49f9f0) and alerts his station (0x57d080: at most every 30000 ms,
 every living cop of the station not in state 4 goes to state 3, +0x1cc). Cars in the beat area (list +0x18) with a
 driver of a family: chance wanted x 0.0001 (0x670580), the men on foot wanted x 0.0005 (0x6703f0).
-Still open for W.1: a man inside the cop's own police station attacked at once, and a man in a car with the chance
-wanted level x 0.0001 (Reborn's beat still skips men in cars). Test: `[Test] PoliceChase = seconds, x, z`
-(docs/modding.md).
+W.1b, done (2026-12-13): the cops in their station and the men in cars (world_police.cpp).
+* A cop standing in a police station (the economy's PoliceStation businesses, `World::policeStationAt`) attacks a
+  family's man (any CombatFamily, alive, on foot) in the same station at once, no chance, and alerts his station
+  (`World::AlertStation`): at most every 30 s per station, every living cop of the station who is not after somebody
+  goes after the same man. Logs "police: <cop> finds <man> (family N) in the police station S" and "police: station S
+  alerted - N more cops go after <man>".
+* The beat: a car with a driver of a family in the beat area is suspected with the chance wanted x 0.0001 (log
+  "police: <cop> suspects the driver <man>"), the men on foot keep x 0.0005. The cop goes after the driver.
+* Reborn's choices: a cop's station is the one he spawned at (`Agent::policeStation`, the economy's business index),
+  else the one he first stands in; any police station counts for the attack, the alarm goes to his own; "at once" is
+  a look every world tick (64 ms) while he stands in a station and is after nobody, at the men within 40 m who are in
+  the same station; "state 3" is read as "goes after the man" (PoliceEngage); only the driver of a car is looked at
+  (the passengers not); a cop after a man in a car runs after it on foot and shoots at the car (World::UpdateCombat's
+  car target, an ordered attack), and gives up by the 19 s / lost-him rules. Without an economy there are no stations.
+* Tests: `[Test] PoliceChase = seconds, x, z`, `[Test] StationAlarm = seconds` (docs/modding.md).
 
 ## W.2 The people in the streets
 
@@ -105,7 +117,7 @@ W.2a, done (2026-12-13): the prospects.
 * Reborn's choices: prospects only in scenarios with the economy and recruiting; the day curve only for the original's
   maps (Reborn's own scenarios keep their count); the curve blended by (hour - 4 x slot) / 4; "at the level start every
   business" counts for the hidden type (all prospects spawn at the start; Reborn adds none later, so they get fewer as
-  they are hired - the original's ActivateCivilian during play is not done); the table place needs the type in the part's
+  they are hired - the original's ActivateCivilian during play: W.2b); the table place needs the type in the part's
   Recruit1..3 list (and as before a part with tables and recruits); no free table place: a
   spot inside as before; a hit hire joins after the agents' update (the conversion spawns); a worker without a
   WorkerReplacement looks for a prospect of the worker type itself; a called prospect has 60 s + 1 s a metre to come.
@@ -119,6 +131,25 @@ queued spot (World +0x64) or a random one. A civilian or prospect too many (0x48
 building with the chance (count - target) / count and is gone (+0x1cc). So the crowd follows the day and the men
 for hire never run out: W.2b. W.3c: Reborn's favour (Q.7) is the original's prospect offer; it should take a street
 prospect and make him his hidden type when he joins.
+
+W.2b, done (2026-12-13): the crowd follows the day (`modes/tactical/tactical_crowd.cpp`).
+* Every world tick (64 ms of game time) the target is `[Units] Civilians` (NumCivilians) x the day curve of the hour
+  (`TacticalMode::DayCurvePercent`, the start's curve) x 0.01; with the chance (target - count) / count one more person
+  comes, with (count - target) / count one person too many walks to the nearest building door and is removed there
+  (his door is queued: the next new person comes out of it).
+* Reborn's choices: only with prospects (economy + recruiting) on the original's maps; the crowd is the townspeople
+  and prospects spawned at the start or by it (mission and other civilians are never touched), alive, on foot,
+  customers inside and men at the tables included (left out, chapter 1's crowd would grow by about a hundred at once),
+  not the favour's man; only those not stationary are ever sent away; the target loses
+  the beauties' 7.4 % (as the start); the beauties keep their start number - a new person is a prospect with 80 / 92.6 %
+  (his hidden type for his spot, within 50 m), else a townsman of the scenario's civilian types; "too many" is tried
+  once a tick for the whole crowd and sends one person, picked at random among the free ones; people on their way in
+  count as gone; a free person is nobody's target, not fleeing, unhurt, never attacked, not bribed, no contract on him,
+  not in a dialog / info window / test, not about to join by a hit; who stops being free on his way stays; the door
+  queue keeps the last 16; with none, a random pavement spot the camera does not show, else any; the door is the
+  nearest of all the map's buildings (Level::BuildingEntrance), he is in within 1.5 m, not there after 90 s he stays.
+  Removed people stay in the world's list as removed (as every Remove).
+* Test: `[Test] Crowd = seconds` (the clock to 20 h, 12 game hours in 3 minutes, target and count every 30 s).
 
 Panic (main session, 2026-12-13): W.2c.
 * The alarm 0x4aa710 (character, kind, radius in m) goes round the character over the grid (0x50dcf0) and calls
@@ -164,7 +195,12 @@ Research (main session, 2026-12-13):
   W.2a the prospects come first (anywhere) and the tables fill from the prospects who shop there.
 * A free prospect may also offer himself to a family (0x497282: random < 0.001 per think, the nearest family place
   0x572b50 whose family has no pending man +0xc8): he walks there and waits (state 1); family command 0x2c takes him
-  (state 3, 160 s to join) or sends him off (0x497d70). Reborn has no such offer yet (W.3c, with W.2).
+  (state 3, 160 s to join) or sends him off (0x497d70). W.3c, done (2026-12-13): Reborn's favour (Q.7) takes a free
+  street prospect of the hidden types GUNMAN, HENCHMAN, BOUNCER (0x497282's types 0 - 2) within 40 m of one of your
+  businesses first (a way to your safehouse door, up to 5 picks), and when the favour is done he joins as his hidden
+  type (`Economy::TakeHired` -> `World::ConvertProspect`, 0x497a65). Without prospects the old way stays: a man at your
+  tables who has the line, else a passer-by who becomes a GUNMAN. Reborn: the favour's own timing (every 60 s a 35 %
+  chance) stays instead of 0x497282's 0.001 per think and the family's pending man.
 
 To compare as well: extortion and takeover step by step (the store manager's answers, the muscle's warning and
 attack), the income and when it is paid, the businesses' own production (ICM simulator), what a business costs and

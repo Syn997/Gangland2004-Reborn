@@ -20,7 +20,8 @@
 //      ParkedCar1    = chrysler,152,82,0          more parked cars, the same way (ParkedCar2 ...; T.6 tests)
 //      Enemy1        = HOODLUM,80,46,90[,WEAPON]  type,x,z,facing[,weapon]; Enemy2, Enemy3 ...
 //      Civilians     = 70                         the people (W.2a: with economy and recruiting 80 % prospects;
-//                                                 the original's maps: x the day curve of the start hour)
+//                                                 the original's maps: x the day curve of the start hour, and
+//                                                 W.2b: during play the crowd follows the day, tactical_crowd.cpp)
 //      CivilianTypes = CIVILIAN_FEMALE,...        optional (default: World::DefaultCivilianTypes)
 //      Traffic       = 8
 //      TrafficTypes  = chrysler,yellowcab,...     optional (default: World::DefaultTrafficTypes)
@@ -71,8 +72,10 @@
 
 #include <algorithm>
 #include <array>
+#include <deque>
 #include <map>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace reborn {
@@ -231,6 +234,17 @@ protected:
     int mTestProspectTarget = 0;
     std::vector<int> mTestTableMen;                // the men at the tables already reported
     void TestProspects();
+    // [Test] Crowd = seconds (W.2b): from then on the clock runs from 20 h at 12 game hours in 3 minutes; target and
+    // count every 30 s
+    float mTestCrowdAt = -1;
+    float mTestCrowdNext = 0, mTestCrowdEnd = 0, mTestCrowdSpeed = 0;
+    void TestCrowd(GameContext& ctx);
+    // [Test] StationAlarm = seconds (W.1b): the family wanted, your first man walks into the nearest police station,
+    // then the station's nearest cop
+    float mTestStationAlarmAt = -1;
+    int mTestStationLooks = 0;                     // ... then every 5 s for 2 minutes: who stands in the station
+    int mTestStationCop = 0;
+    void TestStationAlarm();
     std::vector<float> mTestExtortAt;              // [Test] Extort = seconds, ...
     float mTestCrouchAt = -1;                      // [Test] Crouch = seconds
     float mTestCarDamageAt = -1, mTestCarDamage = 0;   // [Test] CarDamage = seconds, amount: the car nearest your gang
@@ -275,6 +289,36 @@ protected:
     }
     /// W.2a: the people in the streets at the start ([Logic] NumCivilians x the day curve of the start hour, 0x5be550).
     int StreetPeople(GameContext& ctx) const;
+    /// The day curve (0x5bdc90): the share of [Logic] NumCivilians in the streets at this hour, in percent.
+    static float DayCurvePercent(float hour);
+    // W.2b (tactical_crowd.cpp): the crowd follows the day during play (World tick 0x5bc0a0)
+    bool mCrowdOn = false;                    // prospects (economy + recruiting) and the day curve (original's maps)
+    int mCrowdCivilians = 0;                  // [Units] Civilians (the original's [Logic] NumCivilians)
+    std::vector<std::string> mCrowdTypes;     // the scenario's civilian types (the townspeople)
+    float mCrowdPoor = 0;                     // the level's PoorPercentage
+    float mCrowdTicks = 0;                    // world seconds not yet ticked (64 ms ticks)
+    std::deque<Vec3> mCrowdDoors;             // where people went in (World +0x64): the next ones come out there
+    std::unordered_set<int> mCrowdIds;        // the townspeople and prospects of the crowd (spawned at the start or here)
+    struct CrowdLeaver {
+        int agentId = 0;
+        Vec3 door;
+        float since = 0;                      // world time he set off
+    };
+    std::vector<CrowdLeaver> mCrowdLeavers;   // people too many on their way into a building
+    std::vector<Vec3> mCrowdEntrances;        // the level's building doors (Level::BuildingEntrance)
+    int mCrowdCame = 0, mCrowdWent = 0;       // since the last report ([Test] Crowd)
+    Random mCrowdRandom{0x2b2b};              // its own dice: the fights' stay as they were
+    void StartCrowd(GameContext& ctx, bool prospects);
+    void UpdateCrowd(GameContext& ctx, float dt);
+    /// A townsman or prospect of the crowd: counted against the day's target.
+    bool CrowdMember(const Agent& a) const;
+    /// ... and nobody needs him: he may be sent away.
+    bool CrowdFree(const Agent& a) const;
+    int CrowdTarget(GameContext& ctx) const;
+    int CrowdCount() const;
+    void CrowdArrive(GameContext& ctx);
+    void CrowdLeave();
+    std::vector<int> mPoliceStations;         // W.1b: the economy's police station businesses (World::policeStationAt)
     std::vector<int> mOpenBuildings;
 
     // T.8 (tactical_alerts.cpp): every minimap alert is kept in a list (the last 20, key L or the HUD's button
@@ -556,7 +600,8 @@ private:
     int mHireAgent = 0;                      // recruit whose "hire" dialog is open
     /// Q.7: a favour (the original's Prospect FavorCycle, gangland.exe 0x4985e0): a man for hire walks to your
     /// safehouse, asks the boss for a favour (40) - kill one or two men of a rival family within 160 s - and joins
-    /// you for nothing when it is done (86).
+    /// you for nothing when it is done (86). W.3c: the man is a free street prospect (0x497282) where the map has them,
+    /// and he joins as his hidden type (World::ConvertProspect, 0x497a65).
     struct Favor {
         enum class State { None, Walking, Asking, Waiting } state = State::None;
         int prospectId = 0;

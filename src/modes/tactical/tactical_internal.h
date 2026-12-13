@@ -7,6 +7,7 @@
 //      tactical_hud.cpp        the HUD: leader bar, resource bar, health bars, selection panel
 //      tactical_economy.cpp    businesses, store manager dialog, hiring, the weapon shop
 //      tactical_dynasty.cpp    beauties, the proposal, wedding and children (game/families/dynasty.h)
+//      tactical_crowd.cpp      the people in the streets follow the day (W.2b)
 //      tactical_test.cpp       automated test runs ([Test] keys)
 //  Only these files include this header.
 // =====================================================================================================

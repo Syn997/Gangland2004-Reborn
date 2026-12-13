@@ -128,6 +128,7 @@ void World::Clear() {
     mNews.clear();
     mNewsBoys.clear();
     mCopsKilled = 0;
+    mStationAlarmAt.clear();
     mAgentById.clear();
     mCarById.clear();
     mBlood.clear();

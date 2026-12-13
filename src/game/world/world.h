@@ -178,6 +178,8 @@ struct Agent {
     // the police (world_police.cpp): a street cop is a neutral man who walks the streets with his partner
     bool police = false;
     int partnerId = 0;              // the cop he walks with (the original's mFollowCopID)
+    int policeStation = -1;         // W.1b: his police station (the original's mPoliceStationID; World::policeStationAt's
+                                    // numbers, -1: not known yet - the one he first stands in)
     // a store manager's muscle (game/economy/economy.h, the original's HOODLUM / HOODLUM_LEADER of a business): a neutral
     // armed man who defends the business; -1 = none, else the business index
     int muscleOf = -1;
@@ -330,8 +332,12 @@ public:
     /// The weapon a man of this type starts with (Spawn), or null.
     static const WeaponDef* StartWeapon(const CharacterType& type);
     void SpawnTraffic(int count, uint32_t seed, ModelCache& models, const std::vector<std::string>& types);
-    /// Two street cops at a police station's door, who walk the streets together (world_police.cpp).
-    int SpawnPolicePatrol(const Vec3& station);
+    /// Two street cops at a police station's door, who walk the streets together (world_police.cpp). `stationId`:
+    /// their station (policeStationAt's number; -1: the one they first stand in).
+    int SpawnPolicePatrol(const Vec3& station, int stationId = -1);
+    /// W.1b: the police station a point lies in (any number >= 0 the game mode chooses, -1: none). Unset: nobody is
+    /// in a police station.
+    std::function<int(const Vec3&)> policeStationAt;
 
     // --- speech (game/world/speech.h): the man says the original's line for the situation, if his type has one
     bool Say(const Agent& speaker, int event, bool forPlayer = false);
@@ -648,6 +654,10 @@ private:
     /// A family's man attacked a civilian or a cop: the family's wanted level rises, the police answer.
     void ReportCrime(Agent& offender, Agent& victim, float wanted, bool hurt);
     void PoliceEngage(Agent& cop, Agent& offender);
+    /// W.1b: a cop in a police station finds a family's man in it (0x4a1159) - true if he goes after him.
+    bool PoliceStationCheck(Agent& cop);
+    /// W.1b: the station's alarm (0x57d080): its free cops go after the man, at most every 30 s.
+    void AlertStation(int station, Agent& man);
     /// Picks the variant of an animation that fits the agent: "_SITTING" behind cover, "_DETERIORATED"
     /// when wounded, falling back to the plain state.
     std::string AnimationVariant(const Agent& agent, const std::string& state, bool crouch) const;
@@ -760,6 +770,7 @@ private:
     std::vector<NewsItem> mNews;
     std::vector<NewsBoy> mNewsBoys;
     int mCopsKilled = 0;                  // the sixth brings the FBI into the papers (0x57cfe0, per station there)
+    std::unordered_map<int, float> mStationAlarmAt;   // W.1b: station -> mClock of its last alarm (0x57d080)
     void UpdateNews(float dt);
     std::vector<int16_t> mBuildingTiles;   // Q.6: per 5 m tile, the building on it (-1: none)
     int BuildingTileAt(float x, float z) const;   // the building on the 5 m tile at x, z (-1: none)

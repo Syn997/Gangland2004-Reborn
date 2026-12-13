@@ -265,4 +265,88 @@ void TacticalMode::TestDynasty() {
     }
 }
 
+// [Test] Crowd = seconds (W.2b): the clock is put to 20 h and runs 12 game hours in 3 minutes (the dusk and the night
+// thin the crowd out, the morning fills it again); every 30 s the target, the count and who came and went
+void TacticalMode::TestCrowd(GameContext& ctx) {
+    constexpr float kLength = 180.f, kEvery = 30.f;
+    if (mTestCrowdEnd <= 0) {
+        if (!mCrowdOn) {
+            LogInfo("test: crowd - off here (no prospects or not one of the original's maps)");
+            mTestCrowdAt = -1;
+            return;
+        }
+        mTestCrowdSpeed = ctx.clock.speed;
+        ctx.clock.hour = 20.f;
+        ctx.clock.speed = 12.f / kLength;   // game hours per second
+        mTestCrowdEnd = mWorldTime + kLength;
+        mTestCrowdNext = mWorldTime;
+        mCrowdCame = mCrowdWent = 0;
+        LogInfo("test: crowd - the clock at 20 h, 12 hours in %.0f s", kLength);
+    }
+    if (mWorldTime < mTestCrowdNext) return;
+    mTestCrowdNext = mWorldTime + kEvery;
+    LogInfo("test: crowd at %.1f h - target %d, count %d (%d came, %d went in, %zu on their way in, %zu doors queued)",
+            ctx.clock.hour, CrowdTarget(ctx), CrowdCount(), mCrowdCame, mCrowdWent, mCrowdLeavers.size(), mCrowdDoors.size());
+    mCrowdCame = mCrowdWent = 0;
+    if (mWorldTime >= mTestCrowdEnd) {
+        ctx.clock.speed = mTestCrowdSpeed;
+        mTestCrowdAt = -1;
+    }
+}
+
+// [Test] StationAlarm = seconds (W.1b): the family's wanted level 20, your first man (holding his fire) walks into the
+// police station nearest to him; once he is in, the station's nearest cop walks in too - the cop attacks him there
+// and alerts his station. Every 5 s for 2 minutes: who stands in the station
+void TacticalMode::TestStationAlarm() {
+    Agent* lead = mPlayerIds.empty() ? nullptr : mWorld.FindAgent(mPlayerIds.front());
+    if (mTestStationLooks > 0) {   // every 5 s: where the man and the cop are
+        Agent* cop = mWorld.FindAgent(mTestStationCop);
+        const auto in = [&](const Agent* a) { return a && mWorld.policeStationAt ? mWorld.policeStationAt(a->position) : -1; };
+        Vec3 copSpot;   // he is in: the cop comes in after him (a cop strolls out again by himself)
+        if (in(lead) >= 0 && cop && cop->alive && !cop->targetId && in(cop) < 0 &&
+            mEconomy.SpotInside(mEconomy.Businesses()[(size_t)in(lead)], false, copSpot)) {
+            mWorld.MoveTo(*cop, copSpot, false);
+            LogInfo("test: station alarm - %s is in, the cop %s walks in", lead->name.c_str(), cop->name.c_str());
+        }
+        LogInfo("test: station alarm - %s in station %d (%s), the cop in station %d (%s, after %d), wanted %.0f",
+                lead ? lead->name.c_str() : "-", in(lead), lead && lead->alive ? "alive" : "down", in(cop),
+                cop && cop->alive ? "alive" : "down", cop ? cop->targetId : 0, mWorld.Wanted(kPlayerFamily));
+        mTestStationAlarmAt = --mTestStationLooks > 0 ? mWorldTime + 5.f : -1.f;
+        return;
+    }
+    mTestStationAlarmAt = -1;
+    if (!lead || !lead->alive || mPoliceStations.empty()) {
+        LogInfo("test: station alarm - %s", lead ? "no police station here" : "no man of yours");
+        return;
+    }
+    const Business* station = nullptr;
+    for (int i : mPoliceStations) {
+        const Business& b = mEconomy.Businesses()[(size_t)i];
+        if (!b.destroyed && (!station || DistanceXZ(b.entrance, lead->position) < DistanceXZ(station->entrance, lead->position)))
+            station = &b;
+    }
+    Vec3 spot;
+    if (!station || !mEconomy.SpotInside(*station, false, spot)) {
+        LogInfo("test: station alarm - no way into the police station");
+        return;
+    }
+    mWorld.SetWanted(kPlayerFamily, 20.f);
+    Agent* cop = nullptr;
+    for (Agent& a : mWorld.Agents())
+        if (a.police && a.alive && !a.removed && a.policeStation == station->index &&
+            (!cop || DistanceXZ(a.position, station->entrance) < DistanceXZ(cop->position, station->entrance)))
+            cop = &a;
+    lead->holdFire = true;
+    mWorld.MoveTo(*lead, spot, true);
+    LogInfo("test: station alarm - wanted 20, %s walks into the police station %d (%s); its nearest cop: %s", lead->name.c_str(),
+            station->index, station->Name().c_str(), cop ? cop->name.c_str() : "none");
+    int cops = 0;
+    for (const Agent& a : mWorld.Agents())
+        if (a.police && a.alive && a.policeStation == station->index) ++cops;
+    LogInfo("test: station alarm - the station has %d cops", cops);
+    mTestStationCop = cop ? cop->id : 0;
+    mTestStationLooks = 24;
+    mTestStationAlarmAt = mWorldTime + 5.f;
+}
+
 }  // namespace reborn
