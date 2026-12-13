@@ -308,6 +308,14 @@ void Hud::DrawStock(const HudState& state, HudActions& actions) {
     // T.8 (Reborn): the police's wanted level of your family - a street cop's icon and a bar, yellow to red
     if (state.wanted >= 0) {
         const HudBox& icon = mLayout.Box("Wanted");
+        if (state.wanted >= 1) {   // wanted: a police light flashes red and blue behind the cop, faster the higher the level
+            const float rate = 1.5f + 2.5f * std::min(1.f, state.wanted / 999.f);
+            const bool red = std::fmod(mTime * rate, 1.f) < 0.5f;
+            HudBox glow = icon.Moved(-3, -3);
+            glow.w += 6;
+            glow.h += 6;
+            mLayout.Rect(glow, red ? UiColor{0.9f, 0.1f, 0.1f, 0.75f} : UiColor{0.15f, 0.35f, 1.f, 0.75f});
+        }
         mLayout.Image(std::string(kUi) + "functionbar/character_icons_32x32/streetcop.png", icon);
         mLayout.Text(font, std::to_string((int)std::lround(state.wanted)), icon.Moved(textAt.x, 1), HudAlign::Left,
                      state.wanted >= 1 ? UiColor{1.f, 0.85f - 0.7f * std::min(1.f, state.wanted / 999.f), 0.3f, 1} : kWhite);

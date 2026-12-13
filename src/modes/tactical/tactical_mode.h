@@ -498,6 +498,9 @@ private:
     };
     void StartPolice();
     void UpdatePolice(GameContext& ctx);
+    /// The police's interest in your family as a message when it starts and when it jumps to the top (Reborn).
+    void NoteWanted();
+    float mWantedNoted = -1;   // the level the last NoteWanted saw (-1: not yet - no message for a loaded level)
     void StartChiefVisit(ChiefVisit& v);
     void ChiefGoTo(ChiefVisit& v, int business);
     void ChiefRaid(ChiefVisit& v);

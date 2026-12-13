@@ -462,6 +462,19 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
     LogInfo("restored %zu gang members, %zu enemies", mPlayerIds.size(), mEnemyIds.size());
 }
 
+void TacticalMode::NoteWanted() {
+    // Reborn: the HUD's police light (hud.cpp) and a message - from nothing to wanted, and the jump to the top (a civilian
+    // hurt: 1000 at once, 0x49c250)
+    const float level = mWorld.Wanted(kPlayerFamily);
+    if (mWantedNoted >= 0) {
+        if (level >= 999.f && mWantedNoted < 900.f)
+            Notice(Tr("Your family is most wanted - cops near your men will come after them!"));
+        else if (level >= 1.f && mWantedNoted < 1.f)
+            Notice(Tr("The police have an eye on your family."));
+    }
+    mWantedNoted = level;
+}
+
 float TacticalMode::DayCurvePercent(float hour) {
     static const float kDayCurve[6] = {50.f, 75.f, 95.f, 100.f, 75.f, 65.f};
     hour = std::clamp(hour, 0.f, 23.999f);
@@ -685,6 +698,7 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
     probe::Mark("leaders");
     if (ActiveEconomy()) UpdateEconomy(ctx, dt * scale);
     if (ActiveEconomy()) UpdatePolice(ctx);
+    if (mFeatures.family) NoteWanted();
     if (ActiveEconomy() && mFeatures.recruiting) UpdateFavor(ctx);
     if (mCrowdOn && ActiveEconomy()) UpdateCrowd(ctx, dt * scale);   // W.2b
     if (ActiveEconomy()) UpdateLocks();
