@@ -68,6 +68,13 @@ inline constexpr uint32_t kXpToNext = 0x686c8c;         // label: experience to 
 inline constexpr uint32_t kCombatLevelTitle = 0x686c7c;   // title: combat level
 inline constexpr uint32_t kLeadershipLevelTitle = 0x686c68;
 inline constexpr uint32_t kBusinessLevelTitle = 0x686c58;
+inline constexpr uint32_t kValueOfTotal = 0x686d98;     // "%d / %d" (health, experience)
+// the level descriptions under the bars (0x4569ae ...): combat 6 (lousy ... extremely good), leadership 7 (the boss
+// controls 2 ... 8 units), business 7 (income boost 0 ... 120 %); each list in the file from its last entry down
+inline constexpr uint32_t kCombatLevelText[6] = {0x686fb0, 0x686f8c, 0x686f68, 0x686f44, 0x686f1c, 0x686ef0};
+inline constexpr uint32_t kLeadershipLevelText[7] = {0x686ed4, 0x686eb8, 0x686e9c, 0x686e80, 0x686e64, 0x686e48, 0x686e2c};
+inline constexpr uint32_t kBusinessLevelText[7] = {0x686e18, 0x686e04, 0x686df0, 0x686ddc, 0x686dc8, 0x686db4, 0x686da0};
+inline constexpr uint32_t kDrivingLabel = 0x684964;     // "DRIVING" over the capo's picture while he is in a car
 inline constexpr uint32_t kDisableRecruit = 0x685670;   // recruitment off (the man's type filled in)
 inline constexpr uint32_t kEnableRecruit = 0x68568c;    // recruitment on (the man's type filled in)
 // the Chief of Police (milestone P.8; his update 0x49c970, the talk 0x4ba5b0, the answer 0x49ea90)
@@ -118,6 +125,13 @@ inline constexpr uint32_t kBountyPaid = 0x68e008;       // a bounty was paid (am
 // goods (game/economy/goods.h)
 inline constexpr uint32_t kHelpLiquor = 0x6856bc;       // [F4] the speak-easy uses liquor or not
 inline constexpr uint32_t kDeliverPerMinute = 0x684744; // deliveries per minute (the weapon shop)
+// the weapon shop's window (0x406300; campaign review 2.5)
+inline constexpr uint32_t kShopTitle = 0x6846f0;        // "STOCK & ORDERS", BuyWeapons*Headline over the window
+inline constexpr uint32_t kShopLeave = 0x6846c4;        // button: never mind, I'm leaving
+inline constexpr uint32_t kShopBuy = 0x684690;          // button: buy
+inline constexpr uint32_t kShopBuyAndExit = 0x684654;   // button: buy and leave
+inline constexpr uint32_t kShopBought = 0x68475c;       // a card's price line: bought (red)
+inline constexpr uint32_t kShopPrice = 0x684764;        // a card's price line: "Price: $%d"
 inline constexpr uint32_t kStoleLiquor = 0x68a684;      // liquor stolen (amount)
 inline constexpr uint32_t kStoleAmmo = 0x68a640;        // ammunition stolen (amount)
 inline constexpr uint32_t kNothingToSteal = 0x68a698;   // nothing to steal

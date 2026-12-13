@@ -27,6 +27,7 @@
 
 #include <array>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace reborn {
@@ -64,6 +65,10 @@ struct HudState {
     std::vector<HudMan> caposottos;              // the leaders under the capo (game/families/leaders.h), at most 3 shown
     std::vector<unsigned> caposottoPortraits;    // their live portraits, as capoPortrait
     std::vector<HudMan> crew;
+    // the capo sits in a car (campaign review 2.9): the car's other seats lead his men's grid (nullptr = an empty seat,
+    // a black box in a grey frame, as the original); his portrait carries the "DRIVING" label
+    bool capoInCar = false;
+    std::vector<const Agent*> capoCarSeats;
     // left column (family stock): shown when `showStock`
     bool showStock = false;
     int money = 0;
@@ -86,6 +91,14 @@ struct HudState {
     HudMix crouching = HudMix::None;      // the selected men crouch (F3)
     HudMix secondary = HudMix::None;      // ... use their secondary attack (F4)
     HudMix holdFire = HudMix::None;       // ... hold their fire (F5, as in the original)
+    bool anySecondary = true;             // one of them has a secondary attack (the original shows place 3 only then)
+    // a car of yours selected (campaign review 2.9, the original's bar for a car): place 0 lets everybody out, places
+    // 1 - 3 stay empty, the people inside follow as icons
+    bool car = false;
+    std::vector<const Agent*> carPassengers;
+    std::string carTooltip;               // the get-out button's help line
+    // live portraits (agent id, texture) for the small icons of men whose type has no 32 x 32 icon (the heroes)
+    std::vector<std::pair<int, unsigned>> iconPortraits;
     // T.8 (Reborn): the first selected man's stance (0 normal, 1 aggressive, 2 defensive; game/world/world.h
     // AgentStance) and the share of health below which he uses a medikit by himself (0: never)
     int stance = 0;
@@ -113,6 +126,7 @@ struct HudActions {
     bool stanceClicked = false;      // T.8: the stance button (next stance) ...
     bool autoMedikitClicked = false; // ... the medikit-by-himself button
     bool alertsClicked = false;      // ... the alert history's button
+    bool carLeaveClicked = false;    // the selected car's get-out button
 };
 
 class Hud {
@@ -133,6 +147,10 @@ private:
     void DrawGoods(const HudState& state);
     void DrawMinimap(const HudState& state, HudActions& actions);
     void DrawSelected(const HudState& state, HudActions& actions);
+    void DrawCarBar(const HudState& state, HudActions& actions);
+    /// A function bar place: its picture (empty: the place's dark box), pressed = the white corners; true when clicked.
+    bool FunctionButton(const HudBox& box, const std::string& icon, const std::string& tooltip, bool pressed);
+    void CrewCell(const Agent& agent, const HudBox& icon, const HudBox& health, const std::string& status, HudActions& actions);
     void DrawFunctionBar(const HudState& state, HudActions& actions);
     void DrawStanceButtons(const HudState& state, HudActions& actions);   // T.8
     void DrawAlertButton(const HudState& state, HudActions& actions);     // T.8
@@ -151,6 +169,7 @@ private:
     HudLayout mLayout;
     Ui* mUi = nullptr;
     std::string mTooltip;
+    const HudState* mState = nullptr;   // while Draw runs
     const Agent* mLastClicked = nullptr;
     float mLastClickTime = -10, mTime = 0;
     float mNextBlink = 3, mBlinkStart = -10;

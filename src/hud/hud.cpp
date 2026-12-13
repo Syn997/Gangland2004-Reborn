@@ -24,6 +24,8 @@ const char* const kUi = "data/user_interface/";
 const UiColor kWhite{1, 1, 1, 1};
 const UiColor kRed{0.95f, 0.08f, 0.05f, 1};
 const UiColor kGold{0.91f, 0.70f, 0.24f, 1};   // the info line and messages
+const UiColor kYellow{1, 250.f / 255.f, 0, 1};   // the help line and the "DRIVING" label (the original's screenshots)
+const UiColor kCyan{0, 210.f / 255.f, 1, 1};     // the experience bars: 0x6a8650 = (0, 210, 255) as RGBA
 constexpr float kDoubleClickSeconds = 0.4f;
 
 bool FileExists(const std::string& path) {
@@ -73,6 +75,7 @@ std::string Hud::WeaponIcon(const WeaponDef* weapon) {
 
 HudActions Hud::Draw(Ui& ui, const HudState& state, float userScale) {
     mUi = &ui;
+    mState = &state;
     mTime = state.time;
     mLayout.Begin(ui, userScale);
     mTooltip.clear();
@@ -86,7 +89,8 @@ HudActions Hud::Draw(Ui& ui, const HudState& state, float userScale) {
     DrawSelected(state, actions);
     DrawBossCorner(state, actions);
     if (!mTooltip.empty())
-        mLayout.Text(GetFontTable().Get("HUD", "HelpBar"), Tr(mTooltip), mLayout.Box("Tooltip"), HudAlign::Left, kWhite);
+        mLayout.Text(GetFontTable().Get("HUD", "HelpBar"), Tr(mTooltip), mLayout.Box("Tooltip"), HudAlign::Left, kYellow);
+    mState = nullptr;
     return actions;
 }
 
@@ -134,13 +138,14 @@ void Hud::StanceMark(const Agent& agent, const HudBox& box) {
 }
 
 void Hud::LevelMarks(const Agent& agent, const HudBox& bar, const HudBox& star) {
-    // the way to the next level: a yellow bar (0x4524c0, colour 0xffd200), full at the top level
+    // the way to the next level: a cyan bar (0x4524c0, colour 0x6a8650: the bytes 00 d2 ff ff are RGBA - the
+    // original's screenshots show it cyan; campaign review 2.6), full at the top level
     int done = 0, needed = 0;
     levels::Progress(agent, done, needed);
     mLayout.Rect(bar, {0, 0, 0, 0.8f});
     HudBox fill = bar;
     fill.w *= needed > 0 ? (float)done / (float)needed : 1.f;
-    mLayout.Rect(fill, {1.f, 0.82f, 0.f, 1.f});
+    mLayout.Rect(fill, kCyan);
     // the level as stars: one from level 2, a second from level 4; white, gold or orange by level
     if (agent.level <= 0) return;
     const int l = agent.level;
@@ -152,8 +157,13 @@ void Hud::LevelMarks(const Agent& agent, const HudBox& bar, const HudBox& star) 
 
 void Hud::ManIcon(const Agent& agent, const HudBox& box, bool selected) {
     const std::string icon = CharacterIcon(agent.type);
-    if (icon.empty()) mLayout.Rect(box, {0.05f, 0.12f, 0.2f, 1});   // the frame's blue, empty
-    else mLayout.Image(icon, box, selected ? kWhite : UiColor{0.82f, 0.82f, 0.82f, 1});
+    unsigned portrait = 0;
+    if (icon.empty() && mState)
+        for (const auto& [id, texture] : mState->iconPortraits)
+            if (id == agent.id) portrait = texture;
+    if (!icon.empty()) mLayout.Image(icon, box, selected ? kWhite : UiColor{0.82f, 0.82f, 0.82f, 1});
+    else if (portrait) mLayout.Texture(portrait, box, true);   // (Reborn) his live portrait, as the original's small faces
+    else mLayout.Rect(box, {0.05f, 0.12f, 0.2f, 1});            // the frame's blue, empty
     if (selected) {   // a light-blue outline (the original's selected frames)
         const UiColor edge{0.55f, 0.85f, 1.f, 1};
         HudBox line = box;
@@ -183,6 +193,16 @@ void Hud::DrawLeaderBar(const HudState& state, HudActions& actions) {
     const HudBox& box = mLayout.Box("CapoPortrait");
     Portrait(capo, state.capoPortrait, "boss", box, mLayout.Box("CapoFace"), mLayout.Box("CapoHealth"), capo.selected);
     LevelMarks(capo, mLayout.Box("CapoXp"), mLayout.Box("CapoStar"));
+    if (state.capoInCar) {   // the original's yellow "DRIVING" (0x684964) over the lower edge of his picture
+        const HudBox& label = mLayout.Box("DrivingLabel");
+        const FontSpec font{"impact", 12};
+        const std::string text = OriginalText(text::kDrivingLabel);
+        HudBox back = label;
+        back.w = std::max(label.w, mLayout.TextWidth(font, text) + 4);
+        back.x = label.x + (label.w - back.w) * 0.5f;
+        mLayout.Rect(back, kYellow);
+        mLayout.Text(font, text, back.Moved(back.w * 0.5f, -1), HudAlign::Centre, {0, 0, 0, 1}, false);
+    }
     HudBox clickArea = box;
     clickArea.w = 92;   // the frame fills the left part of its 128 x 128 picture
     if (mLayout.Hover(clickArea)) mTooltip = ManTooltip(capo);
@@ -208,25 +228,41 @@ void Hud::DrawLeaderBar(const HudState& state, HudActions& actions) {
         shift += leaderStep;
     }
 
-    const float step = mLayout.Box("CrewStep").x;
-    for (size_t i = 0; i < state.crew.size(); ++i) {
-        const HudMan& man = state.crew[i];
-        if (!man.agent) continue;
-        const Agent& a = *man.agent;
-        const float dx = shift + step * (float)i;
-        const HudBox icon = mLayout.Box("CrewIcon").Moved(dx, 0);
-        ManIcon(a, icon, a.selected);
-        HudBox bar = mLayout.Box("CrewHealth").Moved(dx, 0);
-        mLayout.Rect(bar, {0, 0, 0, 0.8f});
-        bar.w *= HealthOf(a);
-        mLayout.Rect(bar, HealthColor(HealthOf(a)));
-        const HudBox status = mLayout.Box("CrewStatus").Moved(dx, 0);
-        mLayout.Rect(status, {0, 0, 0, 0.85f});
-        if (a.busy) mLayout.Image(std::string(kUi) + "leaderbar/donotdisturb.png", status);
-        else if (!man.status.empty()) mLayout.Image(std::string(kUi) + "leaderbar/statusicons/" + man.status + ".png", status);
-        if (mLayout.Hover(icon) || mLayout.Hover(status)) mTooltip = ManTooltip(a);
-        if (mLayout.Clicked(icon)) ManClicked(&a, actions);
+    // his men in a grid of two rows, filled down first; the car's other seats first while he drives
+    const HudBox& stepBox = mLayout.Box("CrewStep");
+    size_t cell = 0;
+    auto place = [&](size_t n) { return std::pair{shift + stepBox.x * (float)(n / 2), stepBox.y * (float)(n % 2)}; };
+    for (const Agent* seat : state.capoCarSeats) {
+        const auto [dx, dy] = place(cell++);
+        const HudBox icon = mLayout.Box("CrewIcon").Moved(dx, dy);
+        if (seat) {
+            CrewCell(*seat, icon, mLayout.Box("CrewHealth").Moved(dx, dy), "", actions);
+        } else {   // an empty seat: a black box in a grey frame
+            mLayout.Rect(icon, {0.5f, 0.48f, 0.47f, 1});
+            mLayout.Rect(icon.Moved(1, 1).Sized(icon.w - 2, icon.h - 2), {0, 0, 0, 1});
+        }
     }
+    for (const HudMan& man : state.crew) {
+        if (!man.agent) continue;
+        if (std::find(state.capoCarSeats.begin(), state.capoCarSeats.end(), man.agent) != state.capoCarSeats.end()) continue;
+        const auto [dx, dy] = place(cell++);
+        CrewCell(*man.agent, mLayout.Box("CrewIcon").Moved(dx, dy), mLayout.Box("CrewHealth").Moved(dx, dy), man.status, actions);
+    }
+}
+
+void Hud::CrewCell(const Agent& a, const HudBox& icon, const HudBox& health, const std::string& status, HudActions& actions) {
+    ManIcon(a, icon, a.selected);
+    // the original's strip: dark green (0, 119, 0), the bar (0, 255, 0 when well) inset by a pixel
+    mLayout.Rect(health, {0, 119.f / 255.f, 0, 1});
+    const float fraction = HealthOf(a);
+    const HudBox bar = health.Moved(1, 1).Sized((health.w - 2) * fraction, health.h - 2);
+    mLayout.Rect(bar, fraction > 0.5f ? UiColor{0, 1, 0, 1} : HealthColor(fraction));
+    // (Reborn) busy or a status: its icon small in the corner
+    const HudBox mark = mLayout.Box("CrewStatus").Moved(icon.x - mLayout.Box("CrewIcon").x, icon.y - mLayout.Box("CrewIcon").y);
+    if (a.busy) mLayout.Image(std::string(kUi) + "leaderbar/donotdisturb.png", mark);
+    else if (!status.empty()) mLayout.Image(std::string(kUi) + "leaderbar/statusicons/" + status + ".png", mark);
+    if (mLayout.Hover(icon)) mTooltip = ManTooltip(a);
+    if (mLayout.Clicked(icon)) ManClicked(&a, actions);
 }
 
 // ------------------------------------------------------------------------------------------- left column
@@ -261,7 +297,9 @@ void Hud::DrawStock(const HudState& state, HudActions& actions) {
                                                {"AmmoPool2", "bulletlo", "Explosive bullets: x 2 damage - click: your men fire these"}};
     for (int pool = 0; pool < 3; ++pool) {
         const bool active = pool == state.activePool;
-        row(kBullets[pool][0], kBullets[pool][1], std::to_string(state.ammo[pool]), active ? kWhite : kRed, active, kBullets[pool][2]);
+        // the original (0x402ea7): under 100 rounds the number is red, else white - whichever kind is fired
+        row(kBullets[pool][0], kBullets[pool][1], std::to_string(state.ammo[pool]), state.ammo[pool] < 100 ? kRed : kWhite, active,
+            kBullets[pool][2]);
         if (mLayout.Clicked(mLayout.Box(kBullets[pool][0]))) actions.bulletPoolClicked = pool;   // Q.10: the bullets to fire
     }
     // T.8 (Reborn): the police's wanted level of your family - a street cop's icon and a bar, yellow to red
@@ -332,6 +370,10 @@ void Hud::DrawGoods(const HudState& state) {
 // ------------------------------------------------------------------------------------------- bottom left
 
 void Hud::DrawSelected(const HudState& state, HudActions& actions) {
+    if (state.car) {
+        DrawCarBar(state, actions);
+        return;
+    }
     if (state.selected.empty()) return;
     const Agent& a = *state.selected.front();
     const FontSpec& font = GetFontTable().Get("CharacterInfo", "Text");
@@ -391,32 +433,64 @@ void Hud::DrawFunctionBar(const HudState& state, HudActions& actions) {
                                crouch,
                                state.secondary == HudMix::All    ? Button{HudFunction::PrimaryAttack, "secondaryattack", text::kHelpPrimaryAttack}
                                : state.secondary == HudMix::Some ? Button{HudFunction::PrimaryAttack, "primary_slash_secondaryattack", text::kHelpPrimaryAll}
-                                                                 : Button{HudFunction::PrimaryAttack, "primaryattack", text::kHelpSecondaryAttack},
-                               // place 4: hold fire / auto attack (the icon shows what they do now)
-                               state.holdFire == HudMix::All    ? Button{HudFunction::HoldFire, "hold_fire", text::kHelpAutoAttack}
-                               : state.holdFire == HudMix::Some ? Button{HudFunction::HoldFire, "attack_hold", text::kHelpHoldFireAll}
-                                                                : Button{HudFunction::HoldFire, "attack", text::kHelpHoldFire}};
-    const std::string folder = std::string(kUi) + "functionbar/";
+                                                                 : Button{HudFunction::PrimaryAttack, "primaryattack", text::kHelpSecondaryAttack}};
+    // place 4: hold fire / auto attack (the icon shows what they do now). (Campaign review 2.6: the original's
+    // screenshots show places 0 - 3 and one crosshair at place 5's x, the target button; place 4 was not shown there.)
+    const Button holdFire = state.holdFire == HudMix::All    ? Button{HudFunction::HoldFire, "hold_fire", text::kHelpAutoAttack}
+                            : state.holdFire == HudMix::Some ? Button{HudFunction::HoldFire, "attack_hold", text::kHelpHoldFireAll}
+                                                             : Button{HudFunction::HoldFire, "attack", text::kHelpHoldFire};
     const float step = mLayout.Box("FunctionStep").x;
-    auto button = [&](const HudBox& box, const std::string& icon, const std::string& tooltip, bool pressed) {
-        const bool hover = mLayout.Hover(box);
-        mLayout.Image(folder + icon + ".png", box, hover ? kWhite : UiColor{0.88f, 0.88f, 0.88f, 1});
-        if (pressed) {
-            HudBox around = box.Moved(-3, -3);
-            around.w += 6;
-            around.h += 6;
-            mLayout.Image(std::string(kUi) + "ammobar/ammomarker.png", around);
-        }
-        if (hover) mTooltip = tooltip;
-        return hover && mUi->Clicked();
-    };
     for (size_t i = 0; i < std::size(kButtons); ++i) {
+        if (i == 3 && !state.anySecondary) continue;   // place 3 only when one of them has a secondary attack (vfunc +0x94)
         const std::string tip = OriginalTextRaw(kButtons[i].tooltip);
-        if (button(mLayout.Box("FunctionBar").Moved(step * (float)i, 0), kButtons[i].icon, tip, false))
+        if (FunctionButton(mLayout.Box("FunctionBar").Moved(step * (float)i, 0), kButtons[i].icon, tip, false))
             actions.function = kButtons[i].function;
     }
-    if (button(mLayout.Box("TargetButton"), "attack", "Attack: click the target", state.targetMode)) actions.function = HudFunction::Target;
+    if (FunctionButton(mLayout.Box("HoldFireButton"), holdFire.icon, OriginalTextRaw(holdFire.tooltip), false))
+        actions.function = holdFire.function;
     DrawStanceButtons(state, actions);
+    // the target button (place 5): the next left click names the man to attack
+    if (FunctionButton(mLayout.Box("TargetButton"), "attack", "Attack: click the target", state.targetMode))
+        actions.function = HudFunction::Target;
+}
+
+bool Hud::FunctionButton(const HudBox& box, const std::string& icon, const std::string& tooltip, bool pressed) {
+    const bool hover = mLayout.Hover(box);
+    if (icon.empty()) {   // an empty place: functionbar/frame.png (the light blue frame, dark inside)
+        mLayout.Image(std::string(kUi) + "functionbar/frame.png", box);
+    } else {
+        mLayout.Image(std::string(kUi) + "functionbar/" + icon + ".png", box, hover ? kWhite : UiColor{0.88f, 0.88f, 0.88f, 1});
+    }
+    if (pressed) {
+        HudBox around = box.Moved(-3, -3);
+        around.w += 6;
+        around.h += 6;
+        mLayout.Image(std::string(kUi) + "ammobar/ammomarker.png", around);
+    }
+    if (hover && !tooltip.empty()) mTooltip = tooltip;
+    return hover && !icon.empty() && mUi->Clicked();
+}
+
+void Hud::DrawCarBar(const HudState& state, HudActions& actions) {
+    // campaign review 2.9, the original's screenshot of a car: its bar has the get-out icon in place 0 and three empty
+    // places, the people inside follow where place 4 stands; no portrait panel
+    const float step = mLayout.Box("FunctionStep").x;
+    for (int i = 0; i < 4; ++i) {
+        const HudBox box = mLayout.Box("FunctionBar").Moved(step * (float)i, 0);
+        if (i == 0) {
+            if (FunctionButton(box, state.carPassengers.empty() ? "" : "vehicle_leave_all", state.carTooltip, false))
+                actions.carLeaveClicked = true;
+        } else {
+            FunctionButton(box, "", "", false);
+        }
+    }
+    const HudBox& first = mLayout.Box("CarPassengers");
+    for (size_t i = 0; i < state.carPassengers.size() && i < 8; ++i) {
+        const Agent& a = *state.carPassengers[i];
+        const HudBox icon = first.Moved(step * (float)i, 0);
+        ManIcon(a, icon, false);
+        if (mLayout.Hover(icon)) mTooltip = ManTooltip(a);
+    }
 }
 
 void Hud::DrawStanceButtons(const HudState& state, HudActions& actions) {

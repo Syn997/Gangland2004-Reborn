@@ -890,12 +890,28 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
             view.pitch = 0.35f;
             renderer.modelViews.push_back(view);
         }
+    // the weapon shop's store manager (campaign review 2.5: his portrait in the window's top left box)
+    if (mShopBusiness >= 0 && mShopBusiness < (int)mEconomy.Businesses().size())
+        if (const Agent* manager = mWorld.FindAgent(mEconomy.Businesses()[(size_t)mShopBusiness].storeManagerId))
+            mWorld.AppendPortrait(renderer, *manager);
+    if (mShopBusiness >= 0)   // (the men's types without a 32 x 32 icon show a man's portrait)
+        for (int id : mShopTypeMen)
+            if (const Agent* a = mWorld.FindAgent(id); a && a->alive && !a->removed) mWorld.AppendPortrait(renderer, *a);
     // the HUD's live portraits: the capo (top left) and the first selected man (bottom left)
     if (const Agent* capo = HudCapo()) mWorld.AppendPortrait(renderer, *capo);
     for (int i = 0; i < leaders::kShownCaposottos; ++i)   // the leader bar's caposottos
         if (const Agent* a = mWorld.FindAgent(mFamily.caposottos[(size_t)i]); a && a->alive && !a->removed)
             mWorld.AppendPortrait(renderer, *a);
     if (const Agent* first = FirstSelected(); first && first != HudCapo()) mWorld.AppendPortrait(renderer, *first);
+    // the people in your selected car and in the capo's car (the car bar and the crew boxes; campaign review 2.9)
+    for (const Car& car : mWorld.Cars()) {
+        const Agent* capo = HudCapo();
+        const bool capoInside = capo && std::find(car.passengers.begin(), car.passengers.end(), capo->id) != car.passengers.end();
+        if (car.traffic || !(car.selected || capoInside)) continue;
+        for (int id : car.passengers)
+            if (const Agent* a = mWorld.FindAgent(id); a && a != capo && Hud::CharacterIcon(a->type).empty())
+                mWorld.AppendPortrait(renderer, *a);
+    }
     probe::Mark("portraits");
     UpdateMinimap(ctx);
     probe::Mark("minimap");
@@ -1021,8 +1037,8 @@ bool TacticalMode::HandleEvent(GameContext& ctx, const SDL_Event& e) {
             return true;
         }
         if ((key == SDLK_F4 && !(e.key.keysym.mod & KMOD_SHIFT)) || KeyIs(KeyAction::Secondary, key)) {   // Shift+F4: the helper layers
-            // F: Character_ToggleSecondaryAttack; with a car selected that has people in it, they get out (the car's
-            // panel shows that key)
+            // F: Character_ToggleSecondaryAttack; with a car selected that has people in it, they get out (the car
+            // bar's get-out button says that key)
             if (KeyIs(KeyAction::Secondary, key) && CarWithPassengersSelected())
                 UnloadSelectedCars();
             else

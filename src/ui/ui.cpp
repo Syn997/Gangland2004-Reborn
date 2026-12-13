@@ -529,29 +529,33 @@ void Ui::TextCentered(const UiFont* font, const std::string& text, float centreX
     TextRaw(font, shown, centreX - TextWidthRaw(font, shown, scale) * 0.5f, y, color, scale);
 }
 
-float Ui::TextBox(const UiFont* font, const std::string& text, float x, float y, float width, UiColor color,
-                  float scale, float wantedLineHeight) {
-    if (!font) return 0;
-    const float lineHeight = wantedLineHeight > 0 ? wantedLineHeight : font->size * 1.25f * scale;
-    float cursorY = y;
+std::vector<std::string> Ui::WrapText(const UiFont* font, const std::string& text, float width, float scale) const {
+    std::vector<std::string> lines;
+    if (!font) return lines;
     std::istringstream words(Tr(text));
     std::string word, line;
-    auto flush = [&] {
-        if (line.empty()) return;
-        TextRaw(font, line, x, cursorY, color, scale);
-        cursorY += lineHeight;
-        line.clear();
-    };
     while (words >> word) {
         const std::string candidate = line.empty() ? word : line + " " + word;
         if (!line.empty() && TextWidthRaw(font, candidate, scale) > width) {
-            flush();
+            lines.push_back(line);
             line = word;
         } else {
             line = candidate;
         }
     }
-    flush();
+    if (!line.empty()) lines.push_back(line);
+    return lines;
+}
+
+float Ui::TextBox(const UiFont* font, const std::string& text, float x, float y, float width, UiColor color,
+                  float scale, float wantedLineHeight) {
+    if (!font) return 0;
+    const float lineHeight = wantedLineHeight > 0 ? wantedLineHeight : font->size * 1.25f * scale;
+    float cursorY = y;
+    for (const std::string& line : WrapText(font, text, width, scale)) {
+        TextRaw(font, line, x, cursorY, color, scale);
+        cursorY += lineHeight;
+    }
     return cursorY - y;
 }
 

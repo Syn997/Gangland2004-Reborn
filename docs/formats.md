@@ -331,9 +331,11 @@ Interiors are drawn without lighting; their textures carry the lamp light.
 * **Closed** otherwise: the full building.
 
 **Reborn (7.7b, user request):** interiors are always drawn (a closed building's open sides showed the light-blue
-background - "blue shapes"); a cut-away building your units have been inside during this session is shown cut open
-(Open, with its interior) instead of with its lid; under a cut-open building's rooms the `ground` plate is drawn dark
+background - "blue shapes"); under a cut-open building's rooms the `ground` plate is drawn dark
 (where the footprint has no room); the background colour is a dark shade of the fog instead of the sky blue.
+A building stays closed (CutAway with its lid when in the way or under the cursor) until one of your men is inside and
+closes again when he leaves, as in the original (campaign review 2.4: 7.7b's rule that showed every building your units
+had been inside as Open from then on was removed at the player's request).
 
 ## Businesses and income
 

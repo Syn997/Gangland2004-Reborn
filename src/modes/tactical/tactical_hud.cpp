@@ -119,7 +119,6 @@ void TacticalMode::DrawHud(GameContext& ctx) {
     if (PlayerInputEnabled()) HandleHudActions(ctx, actions);
     if (PlayerInputEnabled()) DrawTimeBar(ctx);   // T.3 / T.4: under the minimap
 
-    if (PlayerInputEnabled()) DrawCarPanel(ctx);
     mInfoRect = mDealRect = mHireRect = mShopRect = mProposalRect = mCharInfoRect = mAlertRect = Rect{};
     if (PlayerInputEnabled() && mAlertListOpen) DrawAlertHistory(ctx);   // T.8
     if (PlayerInputEnabled()) DrawCharacterInfo(ctx);
@@ -196,6 +195,13 @@ void TacticalMode::FillHud(GameContext& ctx, HudState& state) {
     if (capo) {
         state.capo = {capo, status(*capo)};
         state.capoPortrait = ctx.renderer.PortraitTexture(capo->id);
+        // campaign review 2.9: in a car the original shows its other seats first in his men's grid
+        if (const Car* car = capo->InVehicle() ? mWorld.FindCar(capo->vehicleId) : nullptr) {
+            state.capoInCar = true;
+            for (int id : car->passengers)
+                if (const Agent* a = mWorld.FindAgent(id); a && a != capo) state.capoCarSeats.push_back(a);
+            while ((int)state.capoCarSeats.size() < car->seats - 1) state.capoCarSeats.push_back(nullptr);
+        }
     }
     if (mDynastyStarted)
         for (const Dynasty::Child& c : mDynasty.Children())
@@ -241,6 +247,25 @@ void TacticalMode::FillHud(GameContext& ctx, HudState& state) {
     state.crouching = sitting == 0 ? HudMix::None : sitting == selected ? HudMix::All : HudMix::Some;
     state.secondary = secondary == 0 ? HudMix::None : secondary == armed ? HudMix::All : HudMix::Some;
     state.holdFire = holding == 0 ? HudMix::None : holding == selected ? HudMix::All : HudMix::Some;
+    state.anySecondary = armed > 0;
+    // a car of yours selected (no man): the original's car bar - get out, and who is inside
+    if (state.selected.empty())
+        for (Car& car : mWorld.Cars()) {
+            if (!car.selected || car.traffic) continue;
+            state.car = true;
+            for (int id : car.passengers)
+                if (const Agent* a = mWorld.FindAgent(id)) state.carPassengers.push_back(a);
+            state.carTooltip = TrF("[%1] Get out", {KeyName(BoundKey(KeyAction::Secondary))});
+            break;
+        }
+    // (Reborn) the men without a 32 x 32 icon (the heroes) show their live portrait in the small boxes
+    auto portraitFor = [&](const Agent* a) {
+        if (a && Hud::CharacterIcon(a->type).empty())
+            if (const unsigned texture = ctx.renderer.PortraitTexture(a->id)) state.iconPortraits.push_back({a->id, texture});
+    };
+    for (const Agent* a : state.capoCarSeats) portraitFor(a);
+    for (const Agent* a : state.carPassengers) portraitFor(a);
+    for (const HudMan& man : state.crew) portraitFor(man.agent);
     // T.8: the first selected man's stance and medikit; the police's wanted level; the alert history's button
     if (!state.selected.empty()) {
         state.stance = (int)state.selected.front()->stance;
@@ -276,9 +301,9 @@ void TacticalMode::FillHud(GameContext& ctx, HudState& state) {
 }
 
 void TacticalMode::DrawCharacterInfo(GameContext& ctx) {
-    // Milestone P.6: the original's "XP PROGRESS" window (0x455670, stats/top / middle / bottom_window.png, 600 wide):
-    // Health, XP and XP To Next Level, then COMBAT, LEADERSHIP and BUSINESS LEVEL with a 60 x 7 bar per level
-    // (0x457fb0). Leadership and business only for the heroes, who have those tables (game/families/leaders.h).
+    // Milestone P.6: the original's character window (0x455670, stats/top / middle / bottom_window.png, 600 wide):
+    // Health, XP and XP To Next Level, then COMBAT, LEADERSHIP and BUSINESS LEVEL with six bars each and the level's
+    // description (0x457fb0). Leadership and business only for the heroes, who have those tables (game/families/leaders.h).
     const Agent* a = mCharInfoAgent ? mWorld.FindAgent(mCharInfoAgent) : nullptr;
     if (!a || !a->alive || a->removed) {
         mCharInfoAgent = 0;
@@ -287,46 +312,78 @@ void TacticalMode::DrawCharacterInfo(GameContext& ctx) {
     Ui& ui = ctx.ui;
     const std::string stats = "data/user_interface/stats/";
     const bool hero = leaders::KindOf(a->type) == leaders::Kind::Hero || leaders::HeroThreshold(a->type, 0, 0) >= 0;
-    const float w = 600.f, h = hero ? 340.f : 220.f;
-    const float x = ui.VisibleLeft() + (ui.VisibleWidth() - w) * 0.5f, y = ui.VisibleTop() + (ui.VisibleHeight() - h) * 0.5f;
+    // in the original's pixels at its size next to the HUD (layout box "CharInfo", 600 x 340; 220 high for a man with
+    // the combat level only)
+    const HudBox& layoutBox = HudBoxes().Box("CharInfo");
+    const HudBox sized = layoutBox.Moved(0, hero ? 0.f : 60.f).Sized(layoutBox.w, hero ? layoutBox.h : 220.f);
+    const HudLayout::CanvasRect box = HudBoxes().ToCanvas(sized);
+    HudBoxes().Claim(sized);
+    const float k = box.w / 600.f;   // canvas units per pixel of the original
+    const float x = box.x, y = box.y, w = box.w, h = box.h;
+    auto X = [&](float v) { return x + v * k; };
+    auto Y = [&](float v) { return y + v * k; };
     mCharInfoRect = {x, y, w, h};
     const float u = 600.f / 1024.f;
-    ui.Draw(ui.Image(stats + "top_window.png"), x, y, w, 40, {}, 0, 0, u, 40.f / 64.f);
-    ui.Draw(ui.Image(stats + "middle_window.png"), x, y + 40, w, h - 80, {}, 0, 0, u, 1);
-    ui.Draw(ui.Image(stats + "bottom_window.png"), x, y + h - 40, w, 40, {}, 0, 0, u, 40.f / 64.f);
+    ui.Draw(ui.Image(stats + "top_window.png"), x, y, w, 40 * k, {}, 0, 0, u, 40.f / 64.f);
+    ui.Draw(ui.Image(stats + "middle_window.png"), x, y + 40 * k, w, h - 80 * k, {}, 0, 0, u, 1);
+    ui.Draw(ui.Image(stats + "bottom_window.png"), x, y + h - 40 * k, w, 40 * k, {}, 0, 0, u, 40.f / 64.f);
+    // campaign review 2.8, laid out as the original's screenshot (key G, 1600 x 1200): the man's name centred at the
+    // top, health and experience in a dark strip, then a dark box per level with its six bars and the level's
+    // description under them. Labels cyan (0, 210, 255), values and level titles cream (230, 235, 200), the
+    // descriptions orange (255, 150, 0); a reached bar has a cyan frame and fills cyan, the others a grey frame.
     const UiFont* title = ui.Font("impact", 24);
-    const UiFont* font = ui.Font("impact", 19);
-    const UiColor gold{1, 0.82f, 0.35f, 1}, white{0.95f, 0.93f, 0.88f, 1}, dim{0.7f, 0.75f, 0.78f, 1};
-    ui.Text(title, OriginalText(text::kXpProgress), x + 21, y + 8, gold);
-    ui.Text(font, a->name, x + 230, y + 11, white);
+    const UiFont* font = ui.Font("impact", 17);
+    const UiColor cyan{0, 210.f / 255.f, 1, 1}, cream{230.f / 255.f, 235.f / 255.f, 200.f / 255.f, 1};
+    const UiColor orange{1, 150.f / 255.f, 0, 1}, grey{100.f / 255.f, 100.f / 255.f, 100.f / 255.f, 1};
+    const UiColor dark{7.f / 255.f, 17.f / 255.f, 19.f / 255.f, 0.85f}, boxEdge{54.f / 255.f, 67.f / 255.f, 69.f / 255.f, 1};
+    // (the original's letters are about 1.3 times as wide as Impact 17's; its level titles 1.2, its descriptions 1.17 times)
+    const float big = 1.3f * k, small = 1.17f * k;
+    ui.TextCentered(title, a->name, x + w * 0.5f, Y(14), cream, big);
     // close (profileclosewindow2.png)
-    const float cx = x + w - 34, cy = y + 12;
-    const bool closeHover = ui.Pressable(cx - 4, cy - 4, 24, 24);
-    ui.Draw(ui.Image("data/user_interface/preplay/profileview/profileclosewindow2.png"), cx, cy, 16, 16,
+    const float cx = X(566), cy = Y(20);
+    const bool closeHover = ui.Pressable(cx - 4 * k, cy - 4 * k, 24 * k, 24 * k);
+    ui.Draw(ui.Image("data/user_interface/preplay/profileview/profileclosewindow2.png"), cx, cy, 16 * k, 16 * k,
             closeHover ? UiColor{1, 1, 1, 1} : UiColor{0.8f, 0.8f, 0.8f, 1});
     if (closeHover && ui.Clicked()) mCharInfoAgent = 0;
 
+    auto frame = [&](float bx, float by, float bw, float bh, UiColor edge) {   // original pixels
+        ui.Rect(X(bx), Y(by), bw * k, k, edge);
+        ui.Rect(X(bx), Y(by + bh - 1), bw * k, k, edge);
+        ui.Rect(X(bx), Y(by), k, bh * k, edge);
+        ui.Rect(X(bx + bw - 1), Y(by), k, bh * k, edge);
+    };
     auto pair = [&](uint32_t label, const std::string& value, float px, float py) {
         const std::string text = OriginalText(label);
-        ui.Text(font, text, px, py, gold);
-        ui.Text(font, value, px + ui.TextWidth(font, text) + 12, py, white);
+        ui.Text(font, text, X(px), Y(py - 3), cyan, big);
+        ui.Text(font, value, X(px) + ui.TextWidth(font, text, big) + 10 * k, Y(py - 3), cream, big);
     };
-    pair(text::kHealthLabel, std::to_string((int)std::ceil(a->health)) + " / " + std::to_string((int)a->maxHealth), x + 21, y + 60);
+    const float inner = 518;
+    ui.Rect(X(38), Y(54), inner * k, 60 * k, dark);
+    pair(text::kHealthLabel, OriginalFormat(text::kValueOfTotal, {std::to_string((int)std::ceil(a->health)), std::to_string((int)a->maxHealth)}),
+         48, 60);
     int done = 0, needed = 0;
     levels::Progress(*a, done, needed);
-    pair(text::kXpLabel, std::to_string(a->xp), x + 21, y + 90);
-    pair(text::kXpToNext, needed > 0 ? std::to_string(needed - done) : "-", x + 230, y + 90);
+    const int next = needed > 0 ? a->xp - done + needed : a->xp;   // the experience the next level needs
+    pair(text::kXpLabel, OriginalFormat(text::kValueOfTotal, {std::to_string(a->xp), std::to_string(next)}), 48, 89);
+    pair(text::kXpToNext, std::to_string(next), 288, 89);
 
-    // a level row: the label, a bar per level (full when passed, the next one filling up), the level number
-    auto row = [&](uint32_t label, float py, int bars, int passed, float progress) {
-        ui.Text(font, OriginalText(label), x + 21, py, gold);
+    // a level: its box, the title, six bars (64 px apart, 62 x 9; full when passed, the next one filling up) and the
+    // level's description
+    auto row = [&](uint32_t label, float py, int bars, int passed, float progress, const std::string& description) {
+        ui.Rect(X(38), Y(py), inner * k, 50 * k, dark);
+        frame(38, py, inner, 50, boxEdge);
+        ui.Text(font, OriginalText(label), X(46), Y(py + 6), cream, 1.2f * k);
         for (int i = 0; i < bars; ++i) {
-            const float bx = x + 230 + (float)i * 50, by = py + 7;
-            ui.Rect(bx, by, 44, 7, {0, 0, 0, 0.67f});
+            const float bx = 168 + (float)i * 64, by = py + 10;
             const float fill = i < passed ? 1.f : i == passed ? std::clamp(progress, 0.f, 1.f) : 0.f;
-            if (fill > 0) ui.Rect(bx, by, 44 * fill, 7, {1.f, 0.82f, 0.f, 1});
+            ui.Rect(X(bx), Y(by), 62 * k, 9 * k, {0, 0, 0, 1});
+            if (fill > 0) {
+                ui.Rect(X(bx + 1), Y(by + 1), 60 * fill * k, 7 * k, {0, 154.f / 255.f, 187.f / 255.f, 1});
+                ui.Rect(X(bx + 1), Y(by + 3), 60 * fill * k, 2 * k, cyan);
+            }
+            frame(bx, by, 62, 9, i < passed || (i == passed && fill > 0) ? cyan : grey);
         }
-        ui.Text(font, TrF("Level %1", {std::to_string(passed + 1)}), x + w - 110, py, passed > 0 ? white : dim);
+        ui.Text(font, description, X(176), Y(py + 28), orange, small);
     };
     if (hero) {
         static const uint32_t kLabels[3] = {text::kCombatLevelTitle, text::kLeadershipLevelTitle, text::kBusinessLevelTitle};
@@ -335,11 +392,15 @@ void TacticalMode::DrawCharacterInfo(GameContext& ctx) {
             const int from = passed > 0 ? leaders::HeroThreshold(a->type, track, passed - 1) : 0;
             const int to = passed < 6 ? leaders::HeroThreshold(a->type, track, passed) : from;
             const float progress = to > from ? (float)(a->xp - from) / (float)(to - from) : 0.f;
-            row(kLabels[track], y + 140 + 60.f * (float)track, 6, passed, progress);
+            // the original's description of the level reached (0x4569ae: lists of 6 / 7 / 7 texts)
+            const uint32_t described = track == 0   ? text::kCombatLevelText[std::clamp(passed, 0, 5)]
+                                       : track == 1 ? text::kLeadershipLevelText[std::clamp(passed, 0, 6)]
+                                                    : text::kBusinessLevelText[std::clamp(passed, 0, 6)];
+            row(kLabels[track], 138 + 61.f * (float)track, 6, passed, progress, OriginalText(described));
         }
     } else {
-        row(text::kCombatLevelTitle, y + 140, std::max(1, levels::LevelCount(a->type) - 1), a->level,
-            needed > 0 ? (float)done / (float)needed : 0.f);
+        row(text::kCombatLevelTitle, 138, std::max(1, levels::LevelCount(a->type) - 1), a->level,
+            needed > 0 ? (float)done / (float)needed : 0.f, OriginalText(text::kCombatLevelText[std::clamp(a->level, 0, 5)]));
     }
 }
 
@@ -378,6 +439,7 @@ void TacticalMode::HandleHudActions(GameContext& ctx, const HudActions& actions)
     if (actions.stanceClicked) StanceSelected();             // T.8
     if (actions.autoMedikitClicked) AutoMedikitSelected();
     if (actions.alertsClicked) ToggleAlertList();
+    if (actions.carLeaveClicked && CarWithPassengersSelected()) UnloadSelectedCars();   // the car bar's get-out button
     if (actions.bossClicked) HudBossClicked();
     if (actions.phoneClicked) HudPhoneClicked();
     if (actions.bulletPoolClicked >= 0) SetBulletPool(actions.bulletPoolClicked, false);
@@ -820,31 +882,6 @@ void TacticalMode::DrawDamageNumbers(GameContext& ctx) {
         const std::string text = std::to_string((int)std::lround(std::max(1.f, h.amount)));
         ui.TextRaw(font, text, x - ui.TextWidthRaw(font, text) * 0.5f + 1, y + 1, {0, 0, 0, alpha * 0.8f});
         ui.TextRaw(font, text, x - ui.TextWidthRaw(font, text) * 0.5f, y, color);
-    }
-}
-
-void TacticalMode::DrawCarPanel(GameContext& ctx) {
-    Ui& ui = ctx.ui;
-    const UiFont* font = ui.Font("impact", 19);
-    const UiFont* small = ui.Font("impact", 17);
-
-    // selected car (bottom right of the screen - milestone Q.5: its corner on wide screens too): who is inside
-    for (const Car& car : mWorld.Cars()) {
-        if (!car.selected || car.traffic) continue;
-        const float x = ui.VisibleLeft() + ui.VisibleWidth() - 310, y = 640 - 22.f * std::max<size_t>(car.passengers.size(), 1);
-        ui.Rect(x - 10, y - 6, 310, 22.f * (car.passengers.size() + 1) + 12, {0, 0, 0, 0.55f});
-        const char* state = !car.HasDriver() ? "parked - nobody inside"
-                            : car.routeIndex < car.route.size() ? "driving" : "waiting";
-        ui.Text(font, car.vehicle.type->id, x, y, {1, 0.85f, 0.4f, 1});
-        ui.Text(small, state, x + 120, y + 2, {0.85f, 0.85f, 0.85f, 1});
-        float row = y + 22;
-        for (int id : car.passengers)
-            if (const Agent* a = mWorld.FindAgent(id)) {
-                ui.Text(small, "  " + a->name, x, row, {0.85f, 0.85f, 0.85f, 1});
-                row += 22;
-            }
-        if (!car.passengers.empty()) ui.Text(small, TrF("[%1] Get out", {KeyName(BoundKey(KeyAction::Secondary))}), x + 200, y + 2, {1, 0.85f, 0.4f, 1});
-        break;
     }
 }
 

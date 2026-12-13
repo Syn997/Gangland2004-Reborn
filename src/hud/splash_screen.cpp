@@ -12,7 +12,10 @@ namespace reborn {
 namespace {
 
 constexpr float kToCanvas = Ui::kCanvasWidth / 1600.f;   // the original's 1600 x 1200 -> the Ui's canvas
-const UiColor kHeadlineColour{1, 0.55f, 0.08f, 1};
+// campaign review 2.7, measured on the original's "KONKURRENZ IM NORDOSTEN!" at 1600 x 1200: headline (255, 150, 0),
+// text cream (255, 254, 207), not white
+const UiColor kHeadlineColour{1, 150.f / 255.f, 0, 1};
+const UiColor kTextColour{1, 254.f / 255.f, 207.f / 255.f, 1};
 const UiColor kStartColour{0.3f, 0.65f, 0.9f, 1}, kStartHover{0.6f, 0.9f, 1, 1};
 
 /// The Ui text scale that gives `pixels` (at 1600 x 1200) for a font (drawn at scale s it is s x its nominal size).
@@ -55,18 +58,25 @@ bool DrawSplashScreen(Ui& ui, const SplashScreen& splash) {
     const UiFont* headlineFont = ui.Font(fonts.Get("SplashScreen", "Headline"));
     const UiFont* textFont = ui.Font(fonts.Get("SplashScreen", "Text"));
     const UiFont* statusFont = ui.Font(fonts.Get("SplashScreen", "StatusText"));
-    // milestone Q.11, measured against the original's chapter 1 splash at 1600 x 1200: the text starts at x 170, its
-    // letters are 3 % wider than Reborn's 21 pixels gave, the lines 21.5 pixels apart, every letter in a black outline
+    // milestone Q.11 / campaign review 2.7, measured against the original at 1600 x 1200: the text starts at x 170, its
+    // letters as wide as the original's (21.15 px), the lines 21 pixels apart, every letter in a black outline.
+    // The original (0x47c9cb - 0x47ca7c) sets the text box 0.85 x the screen wide and puts its top at
+    // (618 - the text's height) x screen height / 768, so the text ENDS at the same place whatever its length; the
+    // headline goes 20 px above the text's top. Reborn wraps at 1300 px (the original breaks its lines there; its box
+    // is 1360 wide) and counts the lines to place the block.
     const float x = px(170), headlineScale = ScaleFor(headlineFont, 26) * scale;
-    const float textScale = ScaleFor(textFont, 21.65f) * scale, lineHeight = 21.5f * kToCanvas * scale;
-    const float width = 1245 * kToCanvas * scale, o = std::max(0.6f, kToCanvas * scale);
+    const float textScale = ScaleFor(textFont, 21.15f) * scale, lineHeight = 21.f * kToCanvas * scale;
+    const float width = 1300 * kToCanvas * scale, o = std::max(0.6f, kToCanvas * scale);
+    const size_t lines = std::max<size_t>(1, ui.WrapText(textFont, splash.text, width, textScale).size());
+    const float textTop = (618.f - 21.f * (float)lines) * 1200.f / 768.f;   // 1600 x 1200 pixels
+    const float headlineTop = textTop - 44.f;
     const UiColor shadow{0, 0, 0, 0.85f};
     for (const auto& d : {std::pair{-o, 0.f}, {o, 0.f}, {0.f, -o}, {0.f, o}, {o, o}}) {
-        ui.Text(headlineFont, splash.headline, x + d.first, py(824) + d.second, shadow, headlineScale);
-        ui.TextBox(textFont, splash.text, x + d.first, py(867) + d.second, width, shadow, textScale, lineHeight);
+        ui.Text(headlineFont, splash.headline, x + d.first, py(headlineTop) + d.second, shadow, headlineScale);
+        ui.TextBox(textFont, splash.text, x + d.first, py(textTop) + d.second, width, shadow, textScale, lineHeight);
     }
-    ui.Text(headlineFont, splash.headline, x, py(824), kHeadlineColour, headlineScale);
-    ui.TextBox(textFont, splash.text, x, py(867), width, {1, 1, 1, 1}, textScale, lineHeight);
+    ui.Text(headlineFont, splash.headline, x, py(headlineTop), kHeadlineColour, headlineScale);
+    ui.TextBox(textFont, splash.text, x, py(textTop), width, kTextColour, textScale, lineHeight);
 
     // START (gangland.exe 0x47c270): preplay/Main_Button_Normal.png (Over while pointed at), 128 x 32 at 140 / 40
     // pixels from the right / bottom edge of the screen, PrePlayMenu*Buttons

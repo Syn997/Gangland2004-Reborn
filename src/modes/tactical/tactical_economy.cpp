@@ -1022,100 +1022,164 @@ void TacticalMode::DrawWeaponShop(GameContext& ctx) {
     mShopSelected = std::clamp(mShopSelected, 0, std::max(0, (int)offers.size() - 1));
 
     Ui& ui = ctx.ui;
-    // the original window (512 x 512 artwork): character box, info box, description box, three weapon cards
-    const float scale = 1.3f, w = 512 * scale, h = 456 * scale;
-    const float x = (Ui::kCanvasWidth - w) * 0.5f, y = (Ui::kCanvasHeight - h) * 0.5f;
-    mShopRect = {x, y, w, h};
-    auto px = [&](float v) { return x + v * scale; };
-    auto py = [&](float v) { return y + v * scale; };
-    ui.Draw(ui.Image(kShopBackground), x, y, w, 512 * scale, {}, 0, 0, 1, 1);
-    const UiFont* title = ui.Font("impact", 22);
-    const UiFont* font = ui.Font(GetFontTable().Get("BuyWeapons", "Description"));
-    const UiColor gold{1, 0.82f, 0.38f, 1}, text{0.92f, 0.94f, 0.96f, 1}, grey{0.7f, 0.75f, 0.8f, 1}, red{1, 0.3f, 0.25f, 1};
+    // Campaign review 2.5: the original's window "STOCK & ORDERS" (built at 0x406300), in its own pixels at its size
+    // next to the HUD (layout box "ShopWindow"): the background (buy_weapons/background.png, 512 x 454) at (2, 21) -
+    // the store manager's portrait (160 x 210 at 25, 40) in its top left box, what the dealer delivers to you a minute
+    // in the top right box (0x4078d0), your men's types in the box under it, three weapon cards (models 150 x 139 at
+    // x 26 / 184 / 343, y 279; the marker 156 x 157 at y 277; the price line at y 413: "Bought" red, else "Price: $"),
+    // and the buttons at y 435: leave (lrgbutton, 188 x 28, red edge) on the left, buy and buy & leave (smlbutton,
+    // 101 x 28, green edges) on the right. The title (BuyWeapons*Headline, red in a yellow outline) ends at x 472, y -10.
+    const HudLayout::CanvasRect box = HudBoxes().ToCanvas(HudBoxes().Box("ShopWindow"));
+    HudBoxes().Claim(HudBoxes().Box("ShopWindow"));
+    const float k = box.w / 512.f;   // canvas units per pixel of the original window
+    const float x = box.x, y = box.y;
+    mShopRect = {x, y, box.w, box.h};
+    auto px = [&](float v) { return x + v * k; };
+    auto py = [&](float v) { return y + v * k; };
+    const FontTable& fonts = GetFontTable();
+    auto fontOf = [&](const char* key) { return ui.Font(fonts.Get("BuyWeapons", key)); };
+    // the original's fonts are pixel sizes; on its screen a font of size n is about 0.87 n high (as the NPC dialog)
+    auto scaleOf = [&](const UiFont* font) { return font && font->nominal > 0 ? 0.87f * k : k; };
+    const UiFont* headline = fontOf("Headline");
+    const UiFont* buttonsFont = fontOf("Buttons");
+    const UiFont* pricesFont = fontOf("Prices");
+    const UiFont* weaponsFont = fontOf("Weapons");
+    const UiFont* deliverFont = fontOf("Deliver");
+    const UiFont* countFont = fontOf("TypeCount");
+    const UiColor cream{230.f / 255.f, 235.f / 255.f, 200.f / 255.f, 1}, orange{1, 150.f / 255.f, 0, 1};
+    const UiColor red{1, 0.1f, 0.05f, 1}, grey{0.5f, 0.5f, 0.5f, 1}, yellow{1, 1, 0, 1};
 
-    // character box: the types of your men here, with how many of each
-    float ty = py(24);
+    ui.Draw(ui.Image(kShopBackground), px(2), py(21), 512 * k, 454 * k, {}, 0, 0, 1, 454.f / 512.f);
+    // the title: red letters in a yellow outline
+    {
+        const std::string title = OriginalText(text::kShopTitle);
+        const float s = scaleOf(headline), tx = px(472) - ui.TextWidth(headline, title, s), ty = py(-10);
+        const float o = std::max(1.f, 1.5f * k);
+        for (const auto& d : {std::pair{-o, 0.f}, {o, 0.f}, {0.f, -o}, {0.f, o}, {-o, -o}, {o, o}, {-o, o}, {o, -o}})
+            ui.Text(headline, title, tx + d.first, ty + d.second, yellow, s);
+        ui.Text(headline, title, tx, ty, {1, 0, 0, 1}, s);
+    }
+    // the store manager
+    const Business& dealer = businesses[mShopBusiness];
+    if (const unsigned portrait = ctx.renderer.PortraitTexture(dealer.storeManagerId)) {
+        UiImage image;
+        image.texture = portrait;
+        const float size = std::min(160.f, 210.f) * k;   // a square render, centred in the 160 x 210 window
+        ui.Draw(&image, px(25), py(40) + (210 * k - size) * 0.5f, size, size, {}, 0, 1, 1, 0);
+    }
+    // what the dealer brings you every minute (0x571cd0; "Deliver: %d / minute"): the three bullets on the left, the
+    // medikits, explosives and chemicals on the right - an extortioner gets half, ARMS_DEALER_2 twice as much
+    {
+        int divisor = 1;
+        const bool yours = dealer.GoodsFamily(divisor) == kPlayerFamily;
+        const int factor = ToUpper(dealer.frontPart->type) == "ARMS_DEALER_2" ? 2 : 1;
+        static const char* const kIcons[6] = {"bullethi", "bulletmid", "bulletlo", "medkit", "timebomb", "cyanide"};
+        for (int pool = 0; pool < 6; ++pool) {
+            const float ix = px(pool < 3 ? 222.f : 366.f), iy = py(44.f + 38.f * (float)(pool % 3));
+            ui.Draw(ui.Image(std::string("data/user_interface/ammobar/") + kIcons[pool] + ".png"), ix, iy, 32 * k, 32 * k);
+            const int amount = yours ? factor * goods::kArmsDelivery[pool] / divisor : 0;
+            ui.Text(deliverFont, OriginalFormat(text::kDeliverPerMinute, {std::to_string(amount)}), ix + 36 * k, iy + 8 * k, cream,
+                    scaleOf(deliverFont));
+        }
+    }
+    // your men here, by type (the window's character list): the type's icon and how many; a click shows its weapons
+    float tx = px(222);
+    mShopTypeMen.clear();
     for (const auto& [id, count] : types) {
         const CharacterType* t = nullptr;
+        const Agent* one = nullptr;
         for (Agent* a : men)
-            if (a->type->Id() == id) t = a->type;
-        const std::string label = (t && !t->Stats().uiName.empty() ? t->Stats().uiName : id) + "  x" + std::to_string(count);
+            if (a->type->Id() == id) {
+                t = a->type;
+                one = a;
+            }
         const bool chosen = id == mShopType;
-        if (ui.Button(label, px(18), ty, 176 * scale, 30, !chosen)) {
+        const float iy = py(184);
+        const bool hover = ui.Pressable(tx, iy, 32 * k, 32 * k, !chosen);
+        const std::string icon = Hud::CharacterIcon(t);
+        const UiColor tint = chosen || hover ? UiColor{} : UiColor{0.7f, 0.7f, 0.7f, 1};
+        if (!icon.empty()) {
+            ui.Draw(ui.Image(icon), tx, iy, 32 * k, 32 * k, tint);
+        } else if (one) {   // (Reborn) no icon for his type (the heroes): one of the men's live portrait
+            mShopTypeMen.push_back(one->id);
+            if (const unsigned portrait = ctx.renderer.PortraitTexture(one->id)) {
+                UiImage image;
+                image.texture = portrait;
+                ui.Draw(&image, tx, iy, 32 * k, 32 * k, tint, 0, 1, 1, 0);
+            }
+        }
+        if (chosen) {   // white edge, as the selected card
+            ui.Rect(tx - k, iy - k, 34 * k, k, {1, 1, 1, 1});
+            ui.Rect(tx - k, iy + 32 * k, 34 * k, k, {1, 1, 1, 1});
+            ui.Rect(tx - k, iy - k, k, 34 * k, {1, 1, 1, 1});
+            ui.Rect(tx + 32 * k, iy - k, k, 34 * k, {1, 1, 1, 1});
+        }
+        if (count > 1) ui.Text(countFont, "x" + std::to_string(count), tx + 34 * k, iy + 8 * k, cream, scaleOf(countFont));
+        if (hover && ui.Clicked()) {
             mShopType = id;
             mShopPage = mShopSelected = 0;
         }
-        ty += 36;
-        if (ty > py(200)) break;
+        tx += (count > 1 ? 70.f : 40.f) * k;
+        if (tx > px(470)) break;
     }
-    if (types.empty()) ui.TextBox(font, "Nobody here can use the weapons sold here.", px(24), py(30), 170 * scale, text);
-    ui.TextCentered(font, "Your money", px(105), py(206), grey);
-    ui.TextCentered(title, Dollars(mFamily.money), px(105), py(224), gold);
-
-    // info + description of the selected weapon
+    if (types.empty()) ui.TextBox(deliverFont, "Nobody here can use the weapons sold here.", px(222), py(184), 270 * k, cream, scaleOf(deliverFont));
     const WeaponDef* selected = offers.empty() ? nullptr : offers[(size_t)mShopSelected];
     int buyers = 0;
     const int price = selected ? priceOf(*selected, buyers) : 0;
-    if (selected) {
-        ui.Text(title, selected->name, px(222), py(26), gold);
-        ui.Text(font, selected->description, px(222), py(56), text, 0.9f);
-        char stats[160];
-        if (selected->magazine > 0)
-            std::snprintf(stats, sizeof(stats), "%s", TrF("Damage %1   Range %2 m   Magazine %3", {std::to_string((int)selected->damage),
-                          std::to_string((int)selected->range), std::to_string(selected->magazine)}).c_str());
-        else
-            std::snprintf(stats, sizeof(stats), "%s", TrF("Damage %1   close combat", {std::to_string((int)selected->damage)}).c_str());
-        ui.Text(font, stats, px(222), py(82), text, 0.9f);
-        ui.Text(title, buyers > 0 ? Dollars(price) + "  (" + TrF(buyers == 1 ? "%1 man" : "%1 men", {std::to_string(buyers)}) + ")" : "Bought",
-                px(222), py(106), buyers > 0 && price > mFamily.money ? red : gold);
-        ui.TextBox(font, selected->usedBy.empty() ? "" : TrF("Used by %1", {selected->usedBy}), px(222), py(166), 270 * scale, grey, 0.85f);
-        if (selected->NeedsAmmo()) {
-            const int pool = std::clamp(selected->ammoPool, 0, 5);
-            ui.Text(font, TrF("Family stock: %1 rounds", {std::to_string(mFamily.ammo[(size_t)pool])}), px(222), py(214), text, 0.85f);
-            // the arms dealer delivers by the minute (0x571cd0; "Deliver: %d / minute", 0x4078d0)
-            const Business& dealer = businesses[mShopBusiness];
-            int divisor = 1;
-            const int factor = ToUpper(dealer.frontPart->type) == "ARMS_DEALER_2" ? 2 : 1;
-            if (dealer.GoodsFamily(divisor) == kPlayerFamily)
-                ui.Text(font, OriginalFormat(text::kDeliverPerMinute, {std::to_string(factor * goods::kArmsDelivery[pool] / divisor)}),
-                        px(222), py(232), grey, 0.85f);
-        }
+    if (selected) {   // (Reborn) the selected weapon's numbers, small under the types
+        const std::string stats = selected->magazine > 0
+                                      ? TrF("Damage %1   Range %2 m   Magazine %3", {std::to_string((int)selected->damage),
+                                                                                  std::to_string((int)selected->range), std::to_string(selected->magazine)})
+                                      : TrF("Damage %1   close combat", {std::to_string((int)selected->damage)});
+        ui.Text(deliverFont, stats, px(222), py(228), grey, scaleOf(deliverFont) * 0.85f);
     }
 
-    // the three cards of this page: the weapon's model (milestone G.5), its name, the price for everybody of the
-    // type, or "Bought"
+    // the three cards of this page: the weapon's model (milestone G.5), its name in orange, the price line
     mShopModels.assign(perPage, std::string());
     mShopCardSelected = mShopSelected - mShopPage * perPage;
+    static const float kCardX[3] = {26, 184, 343};
     for (int i = 0; i < perPage; ++i) {
         const int index = mShopPage * perPage + i;
         if (index >= (int)offers.size()) break;
-        const float cx = px(24 + i * 158.f), cy = py(256), cw = 154 * scale, ch = 154 * scale;
+        const float cx = px(kCardX[i]), cy = py(277), cw = 154 * k, ch = 154 * k;
         const bool hover = ui.Pressable(cx, cy, cw, ch);
-        if (index == mShopSelected) ui.Draw(ui.Image(kShopMarker), cx, cy, cw, ch, {1, 0.85f, 0.35f, 1}, 0, 0, 156.f / 256.f, 156.f / 256.f);
         const WeaponDef& offer = *offers[(size_t)index];
         mShopModels[(size_t)i] = !offer.displayModel.empty() ? offer.displayModel : offer.model;
-        bool shown = false;
         if (const unsigned picture = ctx.renderer.ModelViewTexture(kShopViewKey + i); picture && !mShopModels[(size_t)i].empty()) {
             UiImage image;
             image.texture = picture;
-            const float size = ch - 64;   // between the name and the price; a render target is upside down
-            ui.Draw(&image, cx + (cw - size) * 0.5f, cy + 26, size, size, {}, 0, 1, 1, 0);
-            shown = true;
+            const float size = 118 * k;   // between the name and the price line; a render target is upside down
+            ui.Draw(&image, cx + (cw - size) * 0.5f, py(296), size, size, {}, 0, 1, 1, 0);
         }
-        ui.TextBox(title, offer.name, cx + 8, shown ? cy + 6 : cy + 40, cw - 16, hover ? gold : text, shown ? 0.8f : 0.95f);
+        if (index == mShopSelected || hover)
+            ui.Draw(ui.Image(kShopMarker), cx, cy, 156 * k, 157 * k, index == mShopSelected ? UiColor{} : UiColor{1, 1, 1, 0.4f}, 0, 0,
+                    156.f / 256.f, 157.f / 256.f);
+        ui.TextCentered(weaponsFont, offer.name, cx + cw * 0.5f, py(282), orange, scaleOf(weaponsFont));
         int n = 0;
-        const int p = priceOf(*offers[(size_t)index], n);
-        ui.TextCentered(title, n > 0 ? Dollars(p) : "Bought", cx + cw * 0.5f, cy + ch - 30, n > 0 && p > mFamily.money ? red : gold);
+        const int p = priceOf(offer, n);
+        ui.TextCentered(pricesFont, n > 0 ? OriginalFormat(text::kShopPrice, {std::to_string(p)}) : OriginalText(text::kShopBought),
+                        cx + cw * 0.5f, py(415), n > 0 ? (p > mFamily.money ? grey : cream) : red, scaleOf(pricesFont));
         if (hover && ui.Clicked()) mShopSelected = index;
     }
 
-    // buttons: < > pages, buy, ammunition box, exit
-    const float by = py(418);
+    // the buttons; (Reborn) < > between them when the type has more than three weapons
+    auto button = [&](const std::string& label, const char* art, float bx, float bw, UiColor edge, bool enabled) {
+        const float bxx = px(bx), byy = py(435), bww = bw * k, bhh = 28 * k;
+        const bool hover = ui.Pressable(bxx, byy, bww, bhh, enabled);
+        ui.Draw(ui.Image(std::string("data/user_interface/buy_weapons/") + art), bxx, byy, bww, bhh,
+                {edge.r, edge.g, edge.b, enabled ? (hover ? 1.f : 0.85f) : 0.4f}, 0, 0, bw / (bw > 120 ? 256.f : 128.f), 28.f / 32.f);
+        ui.TextCentered(buttonsFont, label, bxx + bww * 0.5f, byy + 4 * k, enabled ? (hover ? UiColor{1, 1, 1, 1} : cream) : grey,
+                        scaleOf(buttonsFont));
+        return hover && ui.Clicked();
+    };
     if (pages > 1) {
-        if (ui.Button("<", px(24), by, 50, 36, mShopPage > 0)) --mShopPage;
-        if (ui.Button(">", px(24) + 58, by, 50, 36, mShopPage + 1 < pages)) ++mShopPage;
+        if (button("<", "smlbutton.png", 218, 28, {0.6f, 0.85f, 1, 1}, mShopPage > 0)) --mShopPage;
+        if (button(">", "smlbutton.png", 248, 28, {0.6f, 0.85f, 1, 1}, mShopPage + 1 < pages)) ++mShopPage;
     }
-    if (ui.Button("BUY", px(140), by, 130, 36, selected && buyers > 0 && mFamily.money >= price)) {
+    const bool canBuy = selected && buyers > 0 && mFamily.money >= price;
+    bool close = button(OriginalText(text::kShopLeave), "lrgbutton.png", 25, 188, {1, 0, 0, 1}, true);
+    const bool buyAndLeave = button(OriginalText(text::kShopBuyAndExit), "smlbutton.png", 386, 101, {0, 1, 0, 1}, canBuy);
+    if (button(OriginalText(text::kShopBuy), "smlbutton.png", 279, 101, {0, 1, 0, 1}, canBuy) || buyAndLeave) {
         // every man of the type who can take it gets it (0x408490), each paying the difference
         for (Agent* a : men)
             if (a->type == type && upgrades::CanUpgrade(*a, *selected)) {
@@ -1126,9 +1190,9 @@ void TacticalMode::DrawWeaponShop(GameContext& ctx) {
         GetAudio().PlaySound(kCollectSound, 0.6f);
         LogInfo("shop: %d x %s bought %s for $%d", buyers, mShopType.c_str(), selected->id.c_str(), price);
         Say(TrF(buyers == 1 ? "%1 man takes the %2" : "%1 men take the %2", {std::to_string(buyers), Tr(selected->name)}));
+        close = close || buyAndLeave;
     }
-
-    if (ui.Button("EXIT", px(410), by, 90, 36)) {
+    if (close) {
         mShopBusiness = -1;
         mShopModels.clear();
     }

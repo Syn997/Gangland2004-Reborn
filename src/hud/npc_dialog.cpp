@@ -29,7 +29,9 @@ constexpr float kButtonY = 200, kButtonW = 127, kButtonH = 25;
 constexpr float kFontShrink = 0.87f;
 constexpr float kLineSpacing = 17.f / 15.f;   // 17 px between lines
 
-const UiColor kTextColor{0.96f, 0.96f, 0.96f, 1};
+// the text cream (230, 235, 200) as in the original's screenshot of a mission talk (its colour 0x6a8658; campaign
+// review 2.5)
+const UiColor kTextColor{230.f / 255.f, 235.f / 255.f, 200.f / 255.f, 1};
 const UiColor kGreen{0.35f, 1.f, 0.3f, 1};
 
 }  // namespace

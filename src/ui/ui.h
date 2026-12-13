@@ -148,6 +148,8 @@ public:
     /// Word-wrapped text; returns the height used. lineHeight 0: 1.25 x the font's size.
     float TextBox(const UiFont* font, const std::string& text, float x, float y, float width, UiColor color,
                   float scale = 1.f, float lineHeight = 0.f);
+    /// The lines TextBox would draw (translated, word-wrapped to `width`).
+    std::vector<std::string> WrapText(const UiFont* font, const std::string& text, float width, float scale = 1.f) const;
     void DrawCursor();
 
     // --- widgets

@@ -34,11 +34,13 @@ const std::vector<std::pair<const char*, HudBox>>& Defaults() {
         {"CaposottoXp", {A::TopLeft, 105, 97, 80, 5}},       // 0x409df0: 7, 96, yellow
         {"CaposottoStar", {A::TopLeft, 103, 10, 16, 16}},    // 0x409df0: 5, 9
         {"CaposottoStep", {A::TopLeft, 94, 0, 0, 0}},        // x = distance between two panels, the men move on as much
-        // his men: 32 x 32 icons to the right, a health bar and a status box under each
+        // his men (campaign review 2.6, the original's screenshots): 32 x 32 icons in a grid of two rows, filled
+        // down first, 34 px apart; the health strip (dark green, the bar inset by 1 px) over the icon's lower edge
         {"CrewIcon", {A::TopLeft, 108, 4, 32, 32}},
-        {"CrewHealth", {A::TopLeft, 108, 37, 32, 4}},
-        {"CrewStatus", {A::TopLeft, 108, 42, 32, 32}},
-        {"CrewStep", {A::TopLeft, 36, 0, 0, 0}},           // x = distance between two men
+        {"CrewHealth", {A::TopLeft, 108, 32, 32, 5}},
+        {"CrewStatus", {A::TopLeft, 124, 4, 16, 16}},      // (Reborn) his status icon, small in the icon's corner
+        {"CrewStep", {A::TopLeft, 34, 34, 0, 0}},          // x / y = distance between two columns / rows
+        {"DrivingLabel", {A::TopLeft, 31, 76, 36, 11}},    // the yellow "DRIVING" over the capo's picture
         // --- left column: money, medikits, explosives, chemicals, the three kinds of bullets
         {"Money", {A::TopLeft, 2, 144, 32, 32}},
         {"Medikits", {A::TopLeft, 2, 195, 32, 32}},
@@ -74,10 +76,12 @@ const std::vector<std::pair<const char*, HudBox>>& Defaults() {
         {"OtherSelected", {A::BottomLeft, 4, 209, 32, 32}},   // more selected men: a row above the portrait
         {"FunctionBar", {A::BottomLeft, 2, 53, 32, 32}},   // first button; the next ones 33 px to the right
         {"FunctionStep", {A::BottomLeft, 33, 0, 0, 0}},
-        {"TargetButton", {A::BottomLeft, 167, 53, 32, 32}},
+        {"HoldFireButton", {A::BottomLeft, 134, 53, 32, 32}},      // place 4: hold fire / auto attack
+        {"TargetButton", {A::BottomLeft, 167, 53, 32, 32}},        // place 5 (formats.md: function bar)
         {"StanceButton", {A::BottomLeft, 205, 53, 32, 32}},        // T.8: the stance ...
         {"AutoMedikitButton", {A::BottomLeft, 238, 53, 32, 32}},   // ... and the medikit by himself
-        {"Tooltip", {A::BottomLeft, 4, 78, 0, 0}},
+        {"CarPassengers", {A::BottomLeft, 167, 53, 32, 32}},       // a car's people (the next 33 px to the right)
+        {"Tooltip", {A::BottomLeft, 2, 16, 0, 0}},                 // the help line, yellow, under the function bar
         // --- bottom right: the boss's portrait and the info line (objective, text 0x694db0)
         {"BossPortrait", {A::BottomRight, 131, 128, 128, 128}},
         {"BossEyeLeft", {A::BottomRight, 131 - 41, 128 - 32, 16, 16}},   // vincenzoparts/l1-4 (blinking)
@@ -90,6 +94,9 @@ const std::vector<std::pair<const char*, HudBox>>& Defaults() {
         // the talk dialog (telephoneview/dialogbackgroundnew*.png), the store manager's deal dialog
         {"NpcDialog", {A::Centre, -256, -128, 512, 256}},   // centred (gangland.exe 0x442263)
         {"DealDialog", {A::TopCentre, -256, 515, 512, 256}},
+        // the weapon shop (0x406300): 512 x 475 (its background drawn at 2, 21; the title above it), centred
+        {"ShopWindow", {A::Centre, -256, -238, 512, 475}},
+        {"CharInfo", {A::Centre, -300, -170, 600, 340}},   // the character window (key G / the bars), centred
     };
     return boxes;
 }

@@ -57,7 +57,6 @@ void BuildingVisibility::Init(const Level& level) {
     const std::vector<LevelBuilding>& buildings = level.Buildings();
     mRooms.assign(buildings.size(), Room{});
     mViews.assign(buildings.size(), BuildingView::Closed);
-    mExplored.assign(buildings.size(), false);
 
     // the room box in model space, once per model
     struct Box {
@@ -182,14 +181,6 @@ int BuildingVisibility::BuildingAt(const Vec3& p) const {
 void BuildingVisibility::Update(const RtsCamera& camera, const std::vector<Vec3>& viewers, bool cutAway,
                                 const std::vector<int>& shownRooms) {
     std::fill(mViews.begin(), mViews.end(), BuildingView::Closed);
-    // a building your units stand in is explored from now on (with the other half of its business)
-    for (const Vec3& p : viewers) {
-        const int building = BuildingAt(p);
-        if (building < 0) continue;
-        mExplored[building] = true;
-        if (mRooms[building].partner >= 0) mExplored[mRooms[building].partner] = true;
-    }
-
     if (cutAway) {
         // the cutting point: the camera's ground target pulled towards the camera
         const Vec3 eye = camera.Eye();
@@ -212,8 +203,8 @@ void BuildingVisibility::Update(const RtsCamera& camera, const std::vector<Vec3>
                                    ? Vec3(direction.x > 0 ? r.footMaxX : r.footMinX, 0, direction.z > 0 ? r.footMaxZ : r.footMinZ)
                                    : r.centre;
                 const float side = -(direction.x * (c.x - cut.x) + direction.z * (c.z - cut.z));
-                // explored: cut open, its inside shown; not yet: only cut down to the ground floor and its lid
-                if (side > 0) mViews[i] = mExplored[i] ? BuildingView::Open : BuildingView::CutAway;
+                // only cut down to the ground floor and its lid, as the original (open only with one of your men inside)
+                if (side > 0) mViews[i] = BuildingView::CutAway;
             }
         }
     }
@@ -241,7 +232,7 @@ void BuildingVisibility::Update(const RtsCamera& camera, const std::vector<Vec3>
             const float lo[3] = {r.footMinX, kBlockBottom, r.footMinZ}, hi[3] = {r.footMaxX, kBlockTop, r.footMaxZ};
             for (const Vec3& end : ends)
                 if (SegmentHitsBox(eye, end, lo, hi)) {
-                    mViews[i] = mExplored[i] ? BuildingView::Open : BuildingView::CutAway;
+                    mViews[i] = BuildingView::CutAway;
                     break;
                 }
         }
@@ -253,16 +244,13 @@ void BuildingVisibility::Update(const RtsCamera& camera, const std::vector<Vec3>
         mHoverSince = mCursorTime;
     }
     mHoverOpen = hovered >= 0 && mCursorTime - mHoverSince >= kHoverDelay;
-    if (mHoverOpen) mViews[hovered] = std::max(mViews[hovered], mExplored[hovered] ? BuildingView::Open : BuildingView::CutAway);
+    if (mHoverOpen) mViews[hovered] = std::max(mViews[hovered], BuildingView::CutAway);
     for (const Vec3& p : viewers) {
         const int building = BuildingAt(p);
         if (building >= 0) mViews[building] = BuildingView::Open;
     }
     for (int building : shownRooms)
-        if (building >= 0 && building < (int)mViews.size()) {
-            mViews[building] = BuildingView::Open;
-            mExplored[building] = true;
-        }
+        if (building >= 0 && building < (int)mViews.size()) mViews[building] = BuildingView::Open;
     // both halves of a business take the "most open" state of the two (Open > CutAway > Closed)
     for (size_t i = 0; i < mRooms.size(); ++i) {
         const int partner = mRooms[i].partner;

@@ -320,8 +320,6 @@ private:
     void UnloadSelectedCars();
     bool CarWithPassengersSelected();
     void DrawSelectionBox(GameContext& ctx);
-    /// Reborn's information about a selected car (who is inside); the original HUD has no car panel.
-    void DrawCarPanel(GameContext& ctx);
     /// Acts on what was clicked on the HUD.
     void HandleHudActions(GameContext& ctx, const HudActions& actions);
 
@@ -541,6 +539,7 @@ private:
     int mShopBusiness = -1;                  // weapon shop open at this business ...
     std::vector<int> mShopUnits;             // ... for these men (game/characters/weapon_upgrades.h)
     std::string mShopType;                   // the character type whose weapons are shown
+    std::vector<int> mShopTypeMen;           // a man of each type in the shop's type row (his portrait is its picture)
     int mShopPage = 0, mShopSelected = 0;
     // milestone G.5: the display models (weapons/*_ui.mmo) of the cards on show, drawn into pictures each frame
     std::vector<std::string> mShopModels;

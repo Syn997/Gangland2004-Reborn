@@ -50,6 +50,13 @@ struct HudBox {
 
     /// The same box moved by (dx, dy) reference pixels (dy > 0 = further down the screen).
     HudBox Moved(float dx, float dy) const;
+    /// The same box with another size (its anchor point kept).
+    HudBox Sized(float width, float height) const {
+        HudBox b = *this;
+        b.w = width;
+        b.h = height;
+        return b;
+    }
 };
 
 class HudLayout {

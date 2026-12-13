@@ -13,13 +13,14 @@
 //              18 m) and cuts every building wholly on the camera's side of it (milestone Q.2: its footprint
 //              corner farthest along the view, as the original's corner test). Only the
 //              ground floor is drawn, closed by its "ceiling" lid, so the street behind stays visible.
-//              Reborn: a building one of your units has been inside during this session (explored) is
-//              cut open instead - shown Open, with its interior.
+//              As in the original, a building stays CutAway (closed by its lid) after your men have left it; it is
+//              Open only while one of them is inside. (Campaign review 2.4: Reborn's former rule that showed a
+//              building your units had been inside ("explored") as Open from then on is gone - the user's request.)
 //  * Closed    everything else: the complete building.
 //
 //  * Under the cursor (Reborn, milestone G.4, the user's request; the original's pass in gangland.exe 0x533af0 has
 //              no mouse rule): a building the cursor has pointed at for kHoverDelay is cut like one in the way
-//              (Open when explored, else CutAway). The pointing test uses the building's full height, so it stays
+//              (CutAway; Open only with one of your men inside). The pointing test uses the building's full height, so it stays
 //              cut while the cursor is over where the building stands, even over the street seen through it.
 //
 //  A two-part business (a "_front" and a "_back" model, e.g. the 2x4 safehouse or a restaurant with its
@@ -65,8 +66,6 @@ public:
     const std::vector<BuildingView>& Views() const { return mViews; }
     /// The building whose room contains `point`, or -1.
     int BuildingAt(const Vec3& point) const;
-    /// One of your units has been inside it during this session (Init starts a new session).
-    bool Explored(int building) const { return building >= 0 && building < (int)mExplored.size() && mExplored[building]; }
 
 private:
     struct Room {
@@ -78,7 +77,6 @@ private:
     };
     std::vector<Room> mRooms;
     std::vector<BuildingView> mViews;
-    std::vector<bool> mExplored;
     std::vector<float> mTops;
     bool mCursorValid = false;
     Vec3 mCursorOrigin, mCursorDirection;
