@@ -342,6 +342,9 @@ private:
     void TestReportFamilies();
     float mNextTestReport = 60;
     bool mTestNavChecked = false;
+    int mTestAmmoBusiness = -1;      // the arms dealer the autopilot is walking to for bullets ...
+    double mTestAmmoSince = 0;       // ... since when
+    std::set<int> mTestAmmoSkip;     // dealers it gave up on (not reached in kTestAmmoGiveUp)
     bool mTestTalkWanted = false;   // a job asked "Talk to ..." (another objective may have replaced the text at once)
     float mTestKillBossesAt = -1;   // [Test] KillBosses
     float mTestAiRecruitAt = -1;    // [Test] AiRecruit (W.4a)

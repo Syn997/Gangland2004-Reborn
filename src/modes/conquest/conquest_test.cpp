@@ -340,10 +340,23 @@ bool ConquestMode::TestGetAmmunition() {
     for (const Business& b : economy->Businesses()) {
         if (b.kind != BusinessKind::ArmsDealer || b.destroyed) continue;
         if (b.owner == 0 || b.extortioner == 0) return false;   // its deliveries come (every 60 s)
-        if (b.owner != kNoFamily || b.extortioner != kNoFamily) continue;
+        if (b.owner != kNoFamily || b.extortioner != kNoFamily || mTestAmmoSkip.count(b.index)) continue;
+        // one it can deal with (chapter 8 has a second arms dealer that makes no money: it walked there for ever)
+        if (economy->CanExtort(b, 0) != DealState::Possible && economy->CanTakeOver(b, 0, mFamily.money) != DealState::Possible)
+            continue;
         if (!best || DistanceXZ(b.customerSpot, lead->position) < DistanceXZ(best->customerSpot, lead->position)) best = &b;
     }
     if (!best) return false;
+    constexpr double kTestAmmoGiveUp = 120;   // s: not there by then (no way in, stuck), another one
+    if (best->index != mTestAmmoBusiness) {
+        mTestAmmoBusiness = best->index;
+        mTestAmmoSince = mGameTime;
+    } else if (mGameTime - mTestAmmoSince > kTestAmmoGiveUp) {
+        LogInfo("autopilot: gives up on the %s (not reached in %.0f s)", best->Name().c_str(), kTestAmmoGiveUp);
+        mTestAmmoSkip.insert(best->index);
+        mTestAmmoBusiness = -1;
+        return false;
+    }
     LogInfo("autopilot: out of bullets - getting the %s", best->Name().c_str());
     TestDeal(best->front, mFamily.money >= best->Cost() + 2000 ? 2 : 1);
     return true;
