@@ -8,7 +8,8 @@
 //      hurt           a civilian hurt by a family's man: +1000, i.e. at once the highest level (0x49c250)
 //      a cop is hit   he goes after the man who hit him (0x49fc00 -> 0x49f9f0)
 //      a tick         the world thinks every 64 ms of game time
-//      the beat       every 45 + rand(0..7) ticks (2.88 - 3.33 s) a cop looks at the men of all families within
+//      the beat       every 45 + rand(0..7) ticks (2.88 - 3.33 s) a cop looks at the men of all families (not the
+//                     wife and children, BloodFamily below) within
 //                     4 tiles and goes after one with the chance  wanted level x 0.0005  (StreetCop update
 //                     0x4a0d10, at 0x4a0f0a; 999 -> one in two); a car with a driver of a family: wanted level
 //                     x 0.0001 ([0x670580]; the cars of his area, its list +0x18) - W.1b
@@ -65,6 +66,14 @@ constexpr float kPartnerDistance = 4.f;
 constexpr float kWitnessRadius = 40.f;              // nobody sees further (world_combat.cpp kMaxEngageDistance)
 
 const char* const kCopTypes[] = {"STREETCOP", "STREET_COP", "COP"};
+
+// 0x4a0fb1: a cop looks only at the family characters of kind 1 (the leaders, with experience) and 2 (the men);
+// kind 0 is the blood family (0x4a82d0 "BloodFamily": the wife and the children), never suspected
+bool BloodFamily(const Agent& a) {
+    if (!a.type) return false;
+    const std::string& id = a.type->Id();
+    return id == "SPOUSE" || id == "BOYLAWYER" || id == "GIRLSEDUCTRESS" || id == "BOYENFORCER";
+}
 
 }  // namespace
 
@@ -186,7 +195,7 @@ bool World::PoliceStationCheck(Agent& cop) {
     if (cop.policeStation < 0) cop.policeStation = station;   // Reborn: a cop without one belongs to this one
     Agent* man = nullptr;
     mGrid.ForEachNear(cop.position.x, cop.position.z, kStationReach, [&](Agent& a) {
-        if (man || !a.alive || a.removed || a.InVehicle() || a.police) return;
+        if (man || !a.alive || a.removed || a.InVehicle() || a.police || BloodFamily(a)) return;
         if (FamilyRelations::CombatFamily(a) == FamilyRelations::kNone || policeStationAt(a.position) != station) return;
         man = &a;
     });
@@ -226,7 +235,7 @@ void World::UpdatePolice(Agent& cop, float dt) {
         if (!cop.targetId) {
             Agent* suspect = nullptr;
             mGrid.ForEachNear(cop.position.x, cop.position.z, kBeatRadius, [&](Agent& man) {
-                if (suspect || !man.alive || man.removed) return;
+                if (suspect || !man.alive || man.removed || BloodFamily(man)) return;
                 // W.1b: a car counts with its driver ([0x670580]); the passengers are not looked at
                 const Car* car = man.InVehicle() ? FindCar(man.vehicleId) : nullptr;
                 if (man.InVehicle() && (!car || car->wrecked || car->passengers.empty() || car->passengers.front() != man.id))

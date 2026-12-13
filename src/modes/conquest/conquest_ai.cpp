@@ -522,6 +522,10 @@ void ConquestMode::AiBusinesses(AiFamily& ai, ScriptFamily& f) {
             takeOver = true;
         } else if (b.extortioner != kNoFamily) {
             continue;
+        } else if (economy->CanExtort(b, f.id) != DealState::Possible) {
+            // nothing to take from it (no money made, a city building): asking would "agree" and change
+            // nothing, and the next round would send the leader again (chapter 8: 1147 times)
+            continue;
         }
         if (distance < bestDistance) {
             bestDistance = distance;
@@ -927,6 +931,8 @@ void ConquestMode::AiRunTasks(AiFamily& ai, ScriptFamily& f) {
                 } else if (economy->CanExtort(b, f.id) == DealState::Possible) {
                     economy->StartExtortion(b, f.id, 25);
                     LogInfo("AI family %d extorts the %s", f.id, b.Name().c_str());
+                } else {
+                    ai.retryAt[t.business] = mGameTime + kRefusedRetrySeconds;   // nothing came of it: not at once again
                 }
             }
             done = true;

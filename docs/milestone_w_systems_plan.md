@@ -242,6 +242,17 @@ The traffic and shots (main session, 2026-12-13): no reaction found. A shot send
 forwarding handlers (0x4925e0, 0x497070 the priest's) belong to people on foot, and the cars save no fields of their
 own. Traffic drives on; Reborn keeps its scare of people near a burning (20 m) or exploding (30 m) car.
 
+The cops and the wives (main session, 2026-12-13): the beat (0x4a0fb1) and the station check (0x4a1159, in the
+same loop) look only at family characters of kind 1 (0x4c9b90: the leaders, with experience) and 2 (0x4d08c0: the
+men); kind 0 (0x4a82d0, "BloodFamily": the wife and the children) is never suspected - the +0x1a8 the base
+constructor 0x4bf500 gets. Reborn's cops shot the rival families' wives (chapters 5 and 8); fixed (world_police.cpp
+BloodFamily: SPOUSE, BOYLAWYER, GIRLSEDUCTRESS, BOYENFORCER).
+
+The AI's extortion loop (main session, 2026-12-13): a family's leader went to a business it could not extort (no
+money made: one of two "Arms Dealer / Gambling Den" in chapter 8), it "agreed", nothing changed, and the next
+round sent him again - 1147 times in 25 minutes. The want list now skips a business CanExtort refuses, and a deal
+that comes to nothing waits kRefusedRetrySeconds (8 answers in 10 minutes after the fix).
+
 Still to compare: the traffic's reaction to your cars, civilians' cars parking and leaving.
 
 ## W.3 The businesses
