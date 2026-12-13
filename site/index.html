@@ -11,7 +11,10 @@
 <link rel="icon" href="assets/favicon.png">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<!-- The screenshot gallery (section "screens"): data-screens="on" shows it, "off" hides it. To remove it for good, delete
+     the block between the SCREENSHOTS markers below, the "screenshots" part at the end of style.css and the folder
+     assets/shots/. -->
+<body data-screens="on">
 
 <header class="hero">
   <div class="hero-bg" aria-hidden="true"></div>
@@ -72,6 +75,31 @@
     </div>
   </section>
 
+  <!-- SCREENSHOTS: start -->
+  <section id="screens" class="section section-dark">
+    <h2><span>In pictures.</span> Classic and modern.</h2>
+    <p class="lead">Little Italy at dusk. Drag across the picture: the classic look on the left, the modern look with
+    ray-traced reflections on the right. Every picture is taken in Reborn at 2560 x 1440.</p>
+    <div class="compare" id="compare">
+      <img src="assets/shots/new.jpg" alt="Little Italy at dusk in the modern look with ray tracing" width="1920" height="1080">
+      <img class="compare-top" src="assets/shots/classic.jpg" alt="The same street in the classic look" width="1920" height="1080">
+      <div class="compare-bar" aria-hidden="true"></div>
+      <span class="compare-tag compare-left">Classic</span><span class="compare-tag compare-right">Modern + ray tracing</span>
+    </div>
+    <input class="compare-range" id="compare-range" type="range" min="0" max="100" value="50" aria-label="Compare the classic and the modern look">
+    <div class="shots">
+      <figure><a href="assets/shots/neon.jpg"><img src="assets/shots/neon.jpg" alt="Neon signs and lit windows on a rainy night" loading="lazy" width="1920" height="1080"></a>
+        <figcaption>Neon in the rain</figcaption></figure>
+      <figure><a href="assets/shots/street.jpg"><img src="assets/shots/street.jpg" alt="Rain on the cobbles, the puddles reflecting the street" loading="lazy" width="1920" height="1080"></a>
+        <figcaption>Wet streets, ray-traced puddles</figcaption></figure>
+      <figure><a href="assets/shots/rainday.jpg"><img src="assets/shots/rainday.jpg" alt="Little Italy at noon in the rain" loading="lazy" width="1920" height="1080"></a>
+        <figcaption>A rainy day</figcaption></figure>
+      <figure><a href="assets/shots/menu.jpg"><img src="assets/shots/menu.jpg" alt="The campaign screen of the new main menu" loading="lazy" width="1920" height="1080"></a>
+        <figcaption>The new main menu (in progress)</figcaption></figure>
+    </div>
+  </section>
+  <!-- SCREENSHOTS: end -->
+
   <section id="install" class="section section-dark">
     <h2><span>Three steps.</span> No installer.</h2>
     <ol class="steps">
@@ -118,8 +146,21 @@
   </p>
   <p class="legal">Gangland Reborn is an unofficial fan project. It is not affiliated with, endorsed by or sponsored by
   the developers, publishers or rights holders of Gangland. Gangland and its content belong to their respective
-  owners; this project contains none of it.</p>
+  owners; the screenshots show it running in Reborn, and the download contains none of it.</p>
 </footer>
 
+<script>
+  // the classic / modern slider: drag across the picture or use the range below it
+  (function () {
+    var box = document.getElementById('compare'), range = document.getElementById('compare-range'), drag = false;
+    if (!box || !range) return;   // the gallery was removed
+    function set(v) { v = Math.max(0, Math.min(100, v)); box.style.setProperty('--x', v + '%'); range.value = v; }
+    function at(e) { var r = box.getBoundingClientRect(); set((e.clientX - r.left) / r.width * 100); }
+    box.addEventListener('pointerdown', function (e) { drag = true; box.setPointerCapture(e.pointerId); at(e); });
+    box.addEventListener('pointermove', function (e) { if (drag) at(e); });
+    box.addEventListener('pointerup', function () { drag = false; });
+    range.addEventListener('input', function () { set(+range.value); });
+  })();
+</script>
 </body>
 </html>
