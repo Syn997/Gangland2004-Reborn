@@ -364,12 +364,12 @@ void Renderer::ApplyModernUniforms(ShaderProgram& p, const Lighting& light, bool
     p.Set("uTileInfo", (float)mTileSize, (float)mTilesX, 0.f, 0.f);
     p.Set("uInterior", 0.f);
     p.Set("uMen", 0.f);
+    p.Set("uMenFill", Vec3(0, 0, 0));
     // a room's own light besides its lamps: daylight through the windows, a little dimmer at night
     p.Set("uRoomAmbient", kRoomAmbient * (night ? kRoomAmbientNight : 1.f));
     const float dark = std::clamp(light.darkness, 0.f, 1.f);
     p.Set("uSkyTint", kSkyTint * (1.f - dark) + kNightSkyTint * dark);
     p.Set("uWindowTint", kNightWindowTint);
-    p.Set("uRim", Vec3(0, 0, 0));
     p.Set("uMaterial", 0.82f, 0.04f, 1.f, 0.f);
     p.Set("uOutdoorLight", 1.f + (kNightOutdoorLight - 1.f) * dark);
     p.Set("uLightScale", kLightScale);

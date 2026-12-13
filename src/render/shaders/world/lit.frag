@@ -52,9 +52,9 @@ uniform vec4 uTileInfo;             // tile size (pixels), tiles across, -, -
 uniform float uInterior;            // 1: a room (no sky, no sun: its own light)
 uniform vec3 uRoomAmbient;          // linear
 uniform float uMen;                 // 1: the men (under a roof they take the room's ambient: the review of S.5)
+uniform vec3 uMenFill;              // the men's even night fill outdoors (linear; replaces Q.3.7's blue rim)
 uniform vec3 uSkyTint;             // the sky's share of the ambient light (milestone Q.3: neutral)
 uniform vec3 uWindowTint;          // milestone Q.3b: lit windows at night (warm amber), faded in with uNight
-uniform vec3 uRim;                  // milestone Q.3.7: the night sky's rim on the men (linear; 0 for the world)
 uniform vec4 uMaterial;             // milestone Q.3.5: roughness, F0, relief x, screen-space reflection (Renderer)
 uniform float uOutdoorLight;        // milestone Q.3b: the sky and the moon dimmed at night, so the lamps win
 uniform float uLightScale;          // the original's light values -> linear light
@@ -352,7 +352,10 @@ void main() {
     // milestone G.10: wet under the open sky (not interiors, lit windows, glows or the water)
     float wet = 0.0, puddle = 0.0;
     vec3 shineNormal = normal;   // the wet surface's own normal, bent by the ripples in the puddles
-    if (uRainState.z > 0.0 && uEmissive < 0.5 && !water && uBlendMode < 1.5) {
+    // cut-outs (leaves, fences): their texture's smallest mip has the clear parts in its alpha. They get no wet sheen:
+    // tree crowns face the sky, and the night's dew mirrored the blue night fog on them as a flat navy glaze
+    bool cutOut = uBlendMode < 0.5 && textureLod(uTexture, vUv, 16.0).a < 0.98;
+    if (uRainState.z > 0.0 && uEmissive < 0.5 && !water && uBlendMode < 1.5 && !cutOut) {
         wet = uRainState.z * Outdoors();
         if (wet > 0.0) {
             float up = clamp(normal.y, 0.0, 1.0);
@@ -415,6 +418,8 @@ void main() {
             if (uMen > 0.5) {
                 float room = InRoom();
                 if (room > 0.0) light = mix(light, uRoomAmbient, room * (1.0 - Outdoors()));
+                // at night a little neutral light all over, so they read in the dark streets without an outline
+                light += uMenFill * Outdoors();
             }
             float nl = max(dot(n, -uSunDirection), 0.0);
 #ifdef RAYTRACED
@@ -429,10 +434,6 @@ void main() {
         vec3 lamps = TileLights(n, view, albedo, rough, spec);   // (milestone X.A.1: the reflection's ceiling)
         light += lamps;
         vec3 color = albedo * light + spec * (uBlendMode > 1.5 ? 0.0 : 1.0);
-        if (uInterior < 0.5 && uRim.b > 0.0) {   // edges turned from the eye catch the sky: men stand out of the dark
-            float edge = pow(1.0 - max(dot(normal, view), 0.0), 3.0) * (0.6 + 0.4 * max(normal.y, 0.0));
-            color += uRim * edge * (albedo + 0.08) * Outdoors();
-        }
         if (uEmissive > 0.0) {   // lit windows glow (their light is in the bloom), markers keep their colour
             vec3 glow = albedo * (uEmissive < 0.95 ? (1.5 + 0.7 * uNight) * mix(vec3(1.0), uWindowTint, uNight) : vec3(1.0));
             color = mix(color, glow, uEmissive);
@@ -463,9 +464,8 @@ void main() {
             // roughness of 0.25, none above 0.5 (a damp street keeps the sky's sheen above and costs no ray); puddles,
             // water, car paint and glass still trace. A faint one is not worth a ray
             float amount = clamp(reflectivity, 0.0, 0.9) * (1.0 - smoothstep(0.25, 0.5, mirrorRough));
-            // nor do cut-outs mirror (wet leaves facing the sky turned white with it): their texture's smallest mip has
-            // the clear parts in its alpha
-            if (uBlendMode < 0.5 && textureLod(uTexture, vUv, 16.0).a < 0.98) amount = 0.0;
+            // nor do cut-outs mirror (wet leaves facing the sky turned white with it)
+            if (cutOut) amount = 0.0;
             if (amount >= 0.03) {
                 vec3 r = reflect(-view, shineNormal);
                 float above = dot(r, normal);   // a bent normal may send it under the surface: along it instead

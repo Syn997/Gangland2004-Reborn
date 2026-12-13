@@ -82,6 +82,7 @@ constexpr float kRoomAmbientNight = 0.9f;
 const Vec3 kNightSkyTint(0.38f, 0.45f, 0.78f);
 constexpr float kNightOutdoorLight = 0.45f;
 const Vec3 kNightWindowTint(1.f, 0.82f, 0.6f);
+const Vec3 kNightMenFill(0.15f, 0.15f, 0.15f);   // the men's even night fill outdoors (neutral: no blue glow)
 constexpr float kNightDew = 0.35f;
 // milestone Q.3.5, the surfaces by their texture's folder: roughness, F0, relief strength, screen-space reflection
 // (upward faces). Street relief x 1.5 (Q.3b); car paint glossy with a little of the street in its bonnet and roof;
@@ -101,7 +102,6 @@ inline void SetMaterial(ShaderProgram& program, const Texture* texture, int& las
     const float* v = kMaterials[m];
     program.Set("uMaterial", v[0], v[1], v[2], v[3]);
 }
-const Vec3 kNightRim(0.4f, 0.5f, 0.8f);     // milestone Q.3.7: the men's rim light at night (the cool sky)
 constexpr int kMaxModernLights = 1024;
 constexpr int kMaxLightsPerTile = 48;
 

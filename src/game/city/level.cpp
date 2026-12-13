@@ -171,6 +171,58 @@ bool Level::LayerBoxCentre(int buildingId, const std::string& layerName, Vec3& p
     return true;
 }
 
+bool Level::OfficeSeat(const Vec3& near, Vec3& seat, float& yaw) const {
+    for (const LevelBuilding& building : mBuildings) {
+        const float reach = std::max(building.tilesX, building.tilesZ) * kTileSize * 0.75f + kOfficeSeatReach;
+        if (std::fabs(near.x - building.centre.x) > reach || std::fabs(near.z - building.centre.z) > reach) continue;
+        BuildingCostMap costMap;
+        Vec3 spot;
+        if (!costMap.Load(building) || !costMap.WorkSpot(spot)) continue;
+        spot = BuildingCostMap::ToWorld(building, spot);
+        if (std::hypot(near.x - spot.x, near.z - spot.z) > kOfficeSeatReach) continue;
+        seat = Vec3(spot.x, near.y, spot.z);
+        std::vector<uint8_t> bytes;
+        MmoModel model;
+        const MmoLayer* inside = nullptr;
+        if (GetVfs().Read(building.model, bytes) && model.Parse(bytes.data(), bytes.size())) inside = model.FindLayer("inside");
+        if (inside) {
+            constexpr float kNear = 0.9f;
+            std::vector<Vec3> world(inside->vertices.size());
+            float floor = 1e9f;
+            for (size_t i = 0; i < world.size(); ++i) {
+                const float* p = inside->vertices[i].pos;
+                world[i] = building.world.TransformPoint(Vec3(p[0], p[1], p[2]));
+                if (std::hypot(world[i].x - spot.x, world[i].z - spot.z) < kNear) floor = std::min(floor, world[i].y);
+            }
+            float lo[2] = {1e9f, 1e9f}, hi[2] = {-1e9f, -1e9f};
+            for (const MmoFace& face : inside->faces) {
+                const Vec3& a = world[face.index[0]];
+                const Vec3& b = world[face.index[1]];
+                const Vec3& c = world[face.index[2]];
+                const Vec3 n = Cross(b - a, c - a);
+                const float length = Length(n);
+                if (length < 1e-6f || std::fabs(n.y) < 0.9f * length) continue;   // a level face
+                const Vec3 mid = (a + b + c) * (1.f / 3.f);
+                if (mid.y < floor + 0.35f || mid.y > floor + 0.75f || std::hypot(mid.x - spot.x, mid.z - spot.z) > kNear) continue;
+                for (const Vec3* v : {&a, &b, &c}) {
+                    lo[0] = std::min(lo[0], v->x), hi[0] = std::max(hi[0], v->x);
+                    lo[1] = std::min(lo[1], v->z), hi[1] = std::max(hi[1], v->z);
+                }
+            }
+            if (lo[0] <= hi[0]) seat = Vec3((lo[0] + hi[0]) * 0.5f, near.y, (lo[1] + hi[1]) * 0.5f);
+        }
+        Vec3 desk;
+        const int id = (int)(&building - mBuildings.data());
+        yaw = std::atan2(near.x - seat.x, near.z - seat.z);
+        if (LayerBoxCentre(id, "workzone", desk)) yaw = std::atan2(-(desk.x - seat.x), -(desk.z - seat.z));   // facing = (-sin, -cos)
+        // a little towards the desk: the IN_OFFICE animation leans back, and from the seat's middle his head and
+        // shoulders went through the backrest
+        seat = seat + Vec3(-std::sin(yaw), 0, -std::cos(yaw)) * kOfficeSeatForward;
+        return true;
+    }
+    return false;
+}
+
 std::vector<std::array<float, 4>> Level::Tables(int buildingId) const {
     std::vector<std::array<float, 4>> tables;
     if (buildingId < 0 || buildingId >= (int)mBuildings.size()) return tables;

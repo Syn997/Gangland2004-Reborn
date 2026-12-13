@@ -73,6 +73,13 @@ public:
     bool BusinessWorkPoint(int buildingId, Vec3& point, int* partWithPoint = nullptr) const;
     /// The middle of a layer's bounding box in the world (e.g. "operate": the boss's chair, "workzone": his desk).
     bool LayerBoxCentre(int buildingId, const std::string& layer, Vec3& point) const;
+    /// The office chair near `near` (within kOfficeSeatReach of a building's work spot, cost bit 2 or 3): the middle of its
+    /// seat in the world - the room model's upward faces 0.35 - 0.75 m above the floor within 0.9 m of the spot (the spot
+    /// itself is a 0.625 m cell, 0.2 m off the seat towards the backrest) - and the yaw that faces the desk ("workzone").
+    /// False when no work spot is that near.
+    bool OfficeSeat(const Vec3& near, Vec3& seat, float& yaw) const;
+    static constexpr float kOfficeSeatReach = 1.5f;   // metres
+    static constexpr float kOfficeSeatForward = 0.15f;   // metres from the seat's middle towards the desk
     /// Milestone P.1: the building's tables - its "collision N" layers (the furniture the walk grid avoids) that are
     /// table high (tops 0.6 - 0.95 m); each as its box in the world (min x, min z, max x, max z).
     std::vector<std::array<float, 4>> Tables(int buildingId) const;

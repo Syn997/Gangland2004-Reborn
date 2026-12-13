@@ -75,6 +75,7 @@ World::~World() {
 
 void World::Init(const Level& level) {
     Clear();
+    mLevel = &level;
     mNav.Build(level);
     mProps.Init(level);   // milestone T.6: after the walk grid, which knows their footprints
     mCover.Load(level.Info().Get("maps", "seekcovermap"), level.Map().width, level.Map().height);
@@ -152,6 +153,14 @@ void World::Clear() {
     mClock = 0;
     mPlayerFightAt = -1000.f;
     mNextId = 1;
+}
+
+void World::PlaceAgent(Agent& agent, const Vec3& target) {
+    agent.path.clear();
+    agent.pathIndex = 0;
+    const Vec3 flat(target.x, 0, target.z);
+    agent.position = mNav.NearestWalkable(flat, kPlaceRadius);
+    agent.position.y = mNav.HeightAt(agent.position);
 }
 
 Agent* World::Spawn(const std::string& characterType, Team team, const Vec3& position, float yaw) {
@@ -676,6 +685,13 @@ void World::SitDown(Agent& agent) {
     agent.seated = true;
     agent.stationary = true;
     agent.idleState = "in_office";
+    // on the chair itself, facing the desk (Reborn: the work spot's cell left him 0.2 m back in the backrest)
+    Vec3 seat;
+    float yaw = agent.yaw;
+    if (mLevel && mLevel->OfficeSeat(agent.position, seat, yaw)) {
+        agent.position = Vec3(seat.x, mNav.HeightAt(seat), seat.z);
+        agent.yaw = yaw;
+    }
     mNav.AddObstacle(agent.position, kChairRadius, +1);
     mSeats.push_back({agent.id, agent.position});
 }

@@ -347,11 +347,7 @@ public:
         a->yaw = d == "WEST" ? kPi * 0.5f : d == "EAST" ? -kPi * 0.5f : d == "SOUTH" ? kPi : 0.f;   // NORTH = -Z
     }
     void SetPosition(int id, float x, float z) override {
-        if (Agent* a = mWorld.FindAgent(id)) {
-            a->path.clear();
-            a->pathIndex = 0;
-            a->position = Vec3(x, a->position.y, z);
-        }
+        if (Agent* a = mWorld.FindAgent(id)) mWorld.PlaceAgent(*a, Vec3(x, 0, z));
     }
 
     void SetFamilyName(int player, const std::string& name) override {

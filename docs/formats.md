@@ -240,7 +240,8 @@ buildings outside the business files by their model's name, e.g. `gambling_den_2
   All 86 interior models of the shipped levels have one (`--check-doors`).
 * **Spots in the cost word** (milestone 8f, checked against the models): bit 2 or 3 (value 4 / 8, e.g. 0x9, 0x5) is the
   one **work spot** of a part - the arms dealer's place behind his counter, the boss's office chair behind his desk
-  in the safehouse back part (a blocked cell: the chair). Bit 13 (0x2003, back parts) sits on the door to the front
+  in the safehouse back part (a blocked cell: the chair; its centre lies 0.2 m off the seat towards the backrest, so Reborn
+  seats him on the seat the room model shows there - `Level::OfficeSeat`). Bit 13 (0x2003, back parts) sits on the door to the front
   part. Bits 7-9 (128, 256, 512) appear at tables and seats (gambling dens, casino) - not used yet. Bit 12 (0x1000,
   seen as 4097 = 0x1001) marks the **defend spots**: the safehouse front has four, one behind each window of its front
   wall (also at residential doors); Reborn puts the men of `charactercmd.fortify` there, facing out through the
@@ -283,9 +284,12 @@ original never shows them, and the partner part has its own interior. Reborn's m
 `inside` whose centre lies outside the `ground` floor plate (+0.6 m), see `render/assets/model_cache.cpp`.
 
 ## Building rotation
-The anchor tile's `rotation` counts quarter turns **clockwise** seen from above. With Y up and a right-handed rotation
-matrix that is `yaw = -rotation * 90°`. Getting this wrong mirrors every building turned by 90° or 270°: shop fronts face
-the block, and the windowless back of the generated floors faces the street.
+The models are laid with `yaw = 180° + rotation * 90°` (Y up, `Mat4::RotateY`, positive turns +X towards -Z). Two checks agree:
+* the anchor tile is then always the same corner of the model, whatever the rotation;
+* the shop front (the model's -Z side) faces a street for 1088 of the 1441 2x2 shops in the four districts. The former
+  rule `-rotation * 90°` managed only 626: it was right for rotations 1 and 3 but turned every building with rotation 0 or 2
+  the wrong way round. That showed most clearly in the 2x4 safehouses, whose two halves turned their door walls
+  towards each other and left both ends open.
 
 ## Character sockets and combat data
 * The character model has a material named `socket` with two small triangles in the rest pose, one per hand

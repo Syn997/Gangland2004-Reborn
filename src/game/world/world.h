@@ -327,6 +327,11 @@ public:
 
     /// Spawned objects keep their address until Clear() (stored in deques).
     Agent* Spawn(const std::string& characterType, Team team, const Vec3& position, float yaw = 0);
+    /// Puts somebody down at `target` (a script's setposition): exactly there on free ground, else on the nearest free
+    /// cell within kPlaceRadius, so nobody starts inside a table, a wall or a parked car (Reborn: the scripts' safehouse
+    /// points can fall on furniture, e.g. (5, 10), the middle of the Docks safehouse, lies 0.6 m from its dining table).
+    void PlaceAgent(Agent& agent, const Vec3& target);
+    static constexpr float kPlaceRadius = 3.f;   // metres
     Car* SpawnCar(const std::string& vehicleType, const Vec3& position, float yaw, bool traffic, ModelCache& models);
     /// `count` people on the pavements, of `types` in turn. W.2a (World::ActivateCivilian 0x5bb5e0): with a
     /// `prospectShare` (0..1) that many of them are prospects instead - CIVILIAN_MALE to look at (Reborn), with the
@@ -760,6 +765,7 @@ private:
     void StepAside(Agent& pedestrian, const Car& car);
 
     NavGrid mNav;
+    const Level* mLevel = nullptr;   // for the office chairs (SitDown)
     CoverMap mCover;
     WorldTuning mTuning;
     std::deque<Agent> mAgents;

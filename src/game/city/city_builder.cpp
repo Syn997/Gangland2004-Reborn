@@ -74,8 +74,12 @@ void BuildBuilding(const FmpTile& anchor, const Footprint& footprint, const Tile
     }
     const Vec3 centre((footprint.minX + footprint.maxX + 1) * kTileSize * 0.5f, anchor.height,
                       (footprint.minY + footprint.maxY + 1) * kTileSize * 0.5f);
-    // the map counts quarter turns clockwise (seen from above), RotateY counter-clockwise
-    const float yaw = -anchor.rotation * (kPi / 2.f);
+    // the map's quarter turns, as the original lays the models: yaw = 180 degrees + rotation * 90 degrees. The anchor
+    // tile is then always the same corner of the model, and the shop front (the model's -z side) faces a street
+    // for 1088 of the 1441 2x2 shops of the four districts (626 with the former -rotation * 90 degrees, which
+    // turned every building with rotation 0 or 2 the wrong way round: the 2x4 safehouses' halves showed their
+    // door walls to each other and left both ends open)
+    const float yaw = kPi + anchor.rotation * (kPi / 2.f);
     const int buildingId = (int)buildings.size();
     const size_t firstObject = out.size();
 

@@ -319,7 +319,7 @@ highlight range are.) The darks already match; **Reborn's lights are blue instea
    M.5 on people and cars, stronger derived relief on cobbles (strength x1.5 on street materials).
 7. **Cars at night**: headlight cones in the haze and their pools and reflections on the wet street; tail lights
    emissive.
-8. **Readability**: men keep the sky rim light (Q.3.7), health bars and selection rings unaffected by the grade.
+8. **Readability**: men keep a light of their own at night (Q.3.7; since the campaign review an even neutral fill, `kNightMenFill`, in place of the blue sky rim, which read as a glow), health bars and selection rings unaffected by the grade.
 
 Acceptance (night scenes of the harness, Modern): contrast >= 0.11, p99 0.6 - 0.7, hue of the brightest 3 % in
 25 - 45 (warm), hue of the darker half 210 - 230, the street between lamps still readable; the user compares a

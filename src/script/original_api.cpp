@@ -876,9 +876,7 @@ int CmdSetPosition(lua_State* L) {
     // charactercmd.setposition(character, x, y)
     Agent* a = UnitArg(L, 1);
     if (!a) return 0;
-    a->path.clear();
-    a->pathIndex = 0;
-    a->position = Vec3((float)luaL_checknumber(L, 2), a->position.y, (float)luaL_checknumber(L, 3));
+    W(L).PlaceAgent(*a, Vec3((float)luaL_checknumber(L, 2), 0, (float)luaL_checknumber(L, 3)));   // off furniture and walls
     return 0;
 }
 
