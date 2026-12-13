@@ -88,8 +88,8 @@ Reborn: `modes/conquest/conquest_ai.cpp` (on the original's AI settings: `[AIPla
 CapoPassive, RecruitLimit, Exploration*).
 
 Known "Reborn" rules:
-* hiring: one man every 30 s while the family has a safehouse, free of charge - the original's money test
-  (0x4f6960) is read differently
+* hiring: one man every 30 s while the family has a safehouse, free of charge (W.4a replaces it with the
+  original's Recruiting task below)
 * the money test for "wealthy" is Reborn's reading
 * a refused extortion is not tried again at once; a task that ends is not asked again every second
 * the capo leaves the fight to his men and sends one of them to the counter
@@ -101,8 +101,26 @@ Research so far (main session, 2026-12-13):
   command another (0x4f6960).
 * FamilyManager (0x5937e0) turns each need > 0 into a leader task "Recruiting" (task 2 of Idling, TakingBiz,
   Recruiting, Mating, IdlingInSafehouse, InOffice; table 0x697e28) with the priority need x RecruitScale
-  (0x593cea - 0x593d0b). How the leader then hires (the men for hire in the family's businesses, the cost) is the
-  next step to trace.
+  (0x593cea - 0x593d0b).
+* The Recruiting task (0x594115): the leader looks at the men for hire (type 0x32, PROSPECT: constructor 0x496d10,
+  think 0x4970b0) in his family's places; one counts when he is alive, nobody's (+0x154 = 0), of a type the task
+  wants, the leader can reach him (vtable +0xAC), the family's leaders can command another (0x4f6960) and the
+  money test 0x59b5c0 passes: RecruitCost <= money (0x4f3d30) - the money other plans of the same or a higher
+  priority hold back (FamilyManager +0x1c8). Then the leader is sent to him (character command 1, builder 0x56dcc0).
+* The hire itself is the player's way (0x4bbfea -> 0x4bc0ee): can the family pay RecruitCost (0x4f3d40)? It pays
+  (0x497a00 -> 0x4f3d60), the man becomes his hidden type on the spot (0x5bb2a0), joins the family (0x4f3000) and
+  the recruiter's command (0x4f6800 / 0x4f68b0 for specialists) and says line 38 (0x26). RecruitCost: unit
+  properties (0x4b518c, default 1000; data/text/characterproperties: gunman 10000, henchman 12000, bouncer 8000,
+  prostitute 2500). So a computer family pays for every man - with MinMoney ($1500) alone it hires nobody; its
+  businesses pay for its men.
+* Other paid ways (all 0x497a00 with pay = 1): family commands 0x24 / 0x25 (a debug key, 0x570f9b) and area
+  command 7 (0x574772 -> 0x578d30: the first man for hire of a type in an area). Family command 0x2c confirms a
+  pending man (+0xc8): state 3 and 160 s to join (0x4f4dbf); 0x497d70 drops an offer, e.g. when the area is lost
+  (0x577b21).
+* Hit to hire (0x4978f0, the man for hire's take-damage, vtable +0x38): a man of a family who hits him wins him
+  for nothing with the chance damage x 0.007 (random 0..1 at 0x4f02b0) when that family's leaders can command
+  another (specialists: 0x4f6840); the hitter learns the man's hit points (vtable +0x60), the family's count of
+  men recruited goes up (0x5aad90). Reborn has no such rule yet (W.4b).
 * Family command 0x30 (sent only by 0x56e950, handled at 0x4f5dae) is a family transaction: spend an amount from a
   resource account (0x507810: fails without enough), optionally recruit a man type at the family's first SAFEHOUSE
   (World::RecruitCharacter 0x5bb460), optionally add money, optionally capo XP. Its senders: MoneyManager (0x59b4f0,
