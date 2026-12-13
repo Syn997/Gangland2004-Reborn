@@ -54,7 +54,14 @@ public:
     struct Marker {
         Vec3 position;
         MarkerKind kind;
+        /// Boss: the square under the marker. A rival family's home ([Misc] ShowPlayersOnMinimap) has the family's
+        /// colour, the rim arrow too (`rival`); the original tints both with the player's colour (0x464bbd / 0x464c18).
+        uint8_t r = 200, g = 20, b = 20;
+        bool rival = false;
     };
+    /// Reborn's colours of the rival families' homes on the minimap (by family id; the original's player colours
+    /// were not read).
+    static void RivalColour(int family, uint8_t& r, uint8_t& g, uint8_t& b);
 
     Minimap() = default;
     ~Minimap();
@@ -101,7 +108,8 @@ private:
     void Disc(float cx, float cy, float radius, uint8_t r, uint8_t g, uint8_t b);
     void Line(float x0, float y0, float x1, float y1, uint8_t r, uint8_t g, uint8_t b);
     /// Draws (part of) a picture with its top left at (x, y), rotated by `angle` around its centre.
-    void Stamp(const Rgba& art, int sx, int sy, int sw, int sh, float x, float y, float angle = 0, float alpha = 1);
+    void Stamp(const Rgba& art, int sx, int sy, int sw, int sh, float x, float y, float angle = 0, float alpha = 1,
+               const uint8_t* tint = nullptr);   // tint: r, g, b multiplied in
 
     int mCellsX = 0, mCellsZ = 0;
     float mCellSize = 1;

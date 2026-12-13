@@ -6,10 +6,12 @@
 //   data/user_interface/menu/bg.png              menu backdrop
 //   data/user_interface/startup/gl-logo.png      logo, with gl-mask.png as alpha and glow
 //   data/user_interface/preplay/main_button_*    buttons (see UiTheme)
+//   data/user_interface/preplay/arrowleft.png / arrowright.png   the pause menu's hint pages
 #include "app/app.h"
 
 #include "audio/audio.h"
 #include "core/localization.h"
+#include "core/strings.h"
 #include "render/gpu.h"
 #include "hud/splash_screen.h"
 
@@ -312,6 +314,54 @@ void App::DrawPause() {
     if (mUi->Button("QUIT GAME", kButtonX, y, kButtonWidth, kButtonHeight))
         Confirm("Quit Gangland Reborn? Progress since your last save is lost.", [this] { mRunning = false; });
     mUi->TextCentered(mUi->Font(kHeadingFont, 15), "F6 quick save  -  F9 quick load", 512, y + 60, kDim);
+    DrawPauseGoalAndHints(290, y + kButtonHeight);
+}
+
+void App::DrawPauseGoalAndHints(float top, float bottom) {
+    // the original's in-game menu (InGameLobby, 0x443bb2 / 0x443d8c) shows "Objective:" with the current goal and
+    // "Hints:" with one hint of the level's [Hints] File at a time ("N.  text", 0x444868), paged with the arrows
+    // (0x444370: shown only with more than one hint, wrapping round). Reborn: a panel left of the buttons.
+    const std::string objective = mMode ? Trim(mMode->ObjectiveText()) : std::string();
+    if (objective.empty() && mHints.empty()) return;
+    const float right = kButtonX - 24;
+    const float left = std::max(mUi->VisibleLeft() + 24, right - 440);
+    const float w = right - left, pad = 18;
+    mUi->Panel(left, top, w, bottom - top);
+    const UiFont* heading = mUi->Font(kHeadingFont, 22);
+    const UiFont* body = mUi->Font(kBodyFont, 18);
+    float y = top + 14;
+    if (!objective.empty()) {
+        mUi->Text(heading, "Objective:", left + pad, y, kGold);
+        y += 32;
+        y += mUi->TextBox(body, objective, left + pad, y, w - 2 * pad, kText) + 22;
+    }
+    if (mHints.empty()) return;
+    mHintIndex = std::clamp(mHintIndex, 0, (int)mHints.size() - 1);
+    const float arrowW = 18, arrowH = 36;   // the arrows are 32 x 64
+    const float arrowsY = bottom - pad - arrowH;
+    y = std::min(y, arrowsY - 150);   // a long objective leaves the hints their room
+    mUi->Text(heading, "Hints:", left + pad, y, kGold);
+    y += 32;
+    // the number apart, so that the hint itself is translated (the .lcl's "hint" texts)
+    const std::string number = std::to_string(mHintIndex + 1) + ".  ";
+    const float indent = mUi->TextWidthRaw(body, number);
+    mUi->TextRaw(body, number, left + pad, y, kText);
+    mUi->TextBox(body, mHints[(size_t)mHintIndex], left + pad + indent, y, w - 2 * pad - indent, kText);
+    if (mHints.size() < 2) return;
+    const int count = (int)mHints.size();
+    auto arrow = [&](const char* path, float x, int step) {
+        const UiImage* image = mUi->Image(path);
+        const bool hover = mUi->Pressable(x - 6, arrowsY, arrowW + 12, arrowH);
+        const UiColor tint = hover ? kGold : UiColor{0.85f, 0.85f, 0.85f, 0.9f};
+        if (image) mUi->Draw(image, x, arrowsY, arrowW, arrowH, tint);
+        else mUi->TextCentered(mUi->Font(kHeadingFont, 26), step < 0 ? "<" : ">", x + arrowW * 0.5f, arrowsY, tint);
+        if (hover && mUi->Clicked()) mHintIndex = (mHintIndex + step + count) % count;
+    };
+    arrow("data/user_interface/preplay/arrowleft.png", left + pad, -1);
+    arrow("data/user_interface/preplay/arrowright.png", right - pad - arrowW, +1);
+    char page[32];
+    std::snprintf(page, sizeof(page), "%d / %d", mHintIndex + 1, count);
+    mUi->TextCentered(mUi->Font(kHeadingFont, 16), page, (left + right) * 0.5f, arrowsY + 9, kDim);
 }
 
 // ------------------------------------------------------------------------------------------ overlays

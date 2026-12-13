@@ -138,8 +138,19 @@ Object `Type` (from those inis): `default, street, alpha, additive, dropshadow, 
 `maps/singleplayer.ini` and `maps/multiplayer.ini` list `[n] MapFile=…`. Each level ini has:
 `[Maps] TileMap, Visibility, SeekCoverMap, RoomMap` · `[TileObjects] GroundArea, StreetAccessoriesArea` ·
 `[Environment] StartHour, DaylightValues` · `[Logic] NumPlayers, WorldScript, Setup, BossGraph, NumCivilians, NumVehicles` ·
-`[AIPlayers]` · `[Sound] DayMusic, NightMusic, BattleMusic` · `[Startup] Splash*, SimulationSteps` · `[Misc] CameraBorderSize`.
+`[AIPlayers]` · `[Sound] DayMusic, NightMusic, BattleMusic` · `[Startup] Splash*, SimulationSteps` ·
+`[Misc] CameraBorderSize, ShowPlayersOnMinimap` · `[Hints] File`.
 Custom maps use the same keys (see the Map Editor Manual).
+
+* `BattleMusic` plays while your men fight: one of them attacked or was hurt in the last 6 s (0x4f6c30); then the
+  day / night music goes on where it was (0x5af8a0; `App::UpdateMusic`, `World::PlayerInBattle`).
+* `CameraBorderSize`: the camera stays that many metres inside the map (0x5b0506; the original's default 5 is not
+  applied to levels without the key).
+* `ShowPlayersOnMinimap = 1`: the minimap marks every rival family's home (its safehouse, else its capo) with the boss
+  marker in the family's colour, on the rim when outside; allied families always, not on the hard difficulty
+  (0x5b081b, 0x464a5e; `ConquestMode::AppendMinimapMarkers`).
+* `[Hints] File` (e.g. `data/text/hints/BeginnerHints.ini`, section `[Hints]`, keys 1..N): the hints the pause menu
+  pages through under the current objective (the original's InGameLobby, 0x444370).
 
 ## Daylight
 `text/tileengine/*.ini`: sections `[Daylight1]`…`[Daylight4]` with keys `0, 2, …, 22` (hour) = `R G B` (0-255).

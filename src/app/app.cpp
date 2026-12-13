@@ -414,6 +414,16 @@ bool App::FinishLoading() {
         mRestorePending = false;
         return false;
     }
+    mHints.clear();
+    mHintIndex = 0;
+    mBattleMusic = false;
+    if (const std::string hintFile = mLevel.Info().Get("hints", "file"); !hintFile.empty()) {
+        IniFile hints;   // 0x4443bc: [Hints] File (the original falls back to "Hints.ini", which no copy has)
+        if (hints.Load(hintFile))
+            if (const IniFile::Section* section = hints.Find("hints"))
+                for (const auto& kv : section->values)
+                    if (!Trim(kv.second).empty()) mHints.push_back(Trim(kv.second));
+    }
     mRenderer->SetStaticScene(mLevel.RenderObjects());
     mRenderer->SetInteriorFocus({}, {}, 0);   // nobody inside a building yet
     {   // milestone M.2: the rooms' lamps light only their own building
@@ -571,6 +581,17 @@ void App::UpdateWeather() {
 void App::UpdateMusic() {
     if (mScreen != Screen::InGame && mScreen != Screen::Paused) return;
     if (mMode && mMode->OwnsMusic()) return;
+    // 0x5af8a0: while the player's men fight (0x4f6c30, see World::PlayerInBattle) the level's [Sound] BattleMusic
+    // plays from its start (0x5af9c4); afterwards the day / night music goes on where it was (0x5af9b1 keeps the
+    // position, 0x5afa3e / 0x5afac7 start there again)
+    const std::string& battle = mLevel.BattleMusic();
+    const bool fighting = mScenario.music.empty() && !battle.empty() && mMode && mMode->InBattle();
+    if (fighting != mBattleMusic) LogInfo("music: %s", fighting ? "battle" : "battle over");
+    mBattleMusic = fighting;
+    if (fighting) {
+        GetAudio().PlayMusic(battle, true);
+        return;
+    }
     const std::string music = !mScenario.music.empty() ? mScenario.music : mLevel.Music(IsNight(mClock.hour));
     if (!music.empty()) GetAudio().PlayMusic(music);
 }
@@ -688,10 +709,21 @@ void App::ApplyOriginalCameraLimits() {
     mCamera.minPitch = std::clamp(user.GetFloat("camera", "pitchmin", 0.5f), 0.1f, 1.5f);
     mCamera.maxPitch = std::clamp(user.GetFloat("camera", "pitchmax", 1.5f), mCamera.minPitch, 1.5f);
     mCamera.ClampZoom();
+    // 0x5b0506: the camera stays [Misc] CameraBorderSize metres inside the map (bounds border .. tiles x 5 - border
+    // on both axes; chapter 1: 15). The original's default is 5; Reborn applies it only where a level sets the key.
+    if (const IniFile::Section* misc = mLevel.Info().Find("misc"); misc && misc->Has("camerabordersize")) {
+        const float border = misc->GetFloat("camerabordersize", 5.f);
+        if (border > 0 && border * 2 < std::min(mLevel.WidthMetres(), mLevel.DepthMetres())) {
+            mCamera.minX = mCamera.minZ = border;
+            mCamera.maxX = mLevel.WidthMetres() - border;
+            mCamera.maxZ = mLevel.DepthMetres() - border;
+        }
+    }
     mCamera.fixedHeight = true;   // the original's eye: 30 m above the ground, zoom narrows the view
     mCamera.height = kOriginalEyeHeight;
-    LogInfo("camera: zoom %.1f - %.1f m, pitch %.2f - %.2f (config/user.ini)", mCamera.minDistance, mCamera.maxDistance,
-            mCamera.minPitch, mCamera.maxPitch);
+    LogInfo("camera: zoom %.1f - %.1f m, pitch %.2f - %.2f (config/user.ini), x %.0f - %.0f, z %.0f - %.0f m",
+            mCamera.minDistance, mCamera.maxDistance, mCamera.minPitch, mCamera.maxPitch, mCamera.minX, mCamera.maxX,
+            mCamera.minZ, mCamera.maxZ);
 }
 
 // ------------------------------------------------------------------------------------------ input

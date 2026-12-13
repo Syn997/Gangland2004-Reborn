@@ -216,6 +216,7 @@ void TacticalMode::DrawCityMap(GameContext& ctx) {
         UiColor c = {0.95f, 0.2f, 0.2f, 0.9f};
         if (m.kind == Minimap::MarkerKind::Favor) c = {0.3f, 0.55f, 1.f, 0.9f};
         else if (m.kind == Minimap::MarkerKind::Prospect) c = {0.3f, 0.95f, 0.4f, 0.9f};
+        else if (m.kind == Minimap::MarkerKind::Boss && m.rival) c = {m.r / 255.f, m.g / 255.f, m.b / 255.f, 0.95f};
         else if (m.kind == Minimap::MarkerKind::Boss) c = {1.f, 0.85f, 0.2f, 0.95f};
         Frame(ui, x - pulse, y - pulse, pulse * 2, pulse * 2, 2.f, c);
     }

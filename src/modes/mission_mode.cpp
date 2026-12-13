@@ -172,6 +172,13 @@ public:
         return "";
     }
     float PlayTime() const override { return mMissionTime; }
+    /// The objective the HUD's info line shows (FillHud), for the pause menu.
+    std::string ObjectiveText() const override {
+        const Objective* shown = nullptr;
+        for (const Objective& o : mObjectives)
+            if (o.state == ObjectiveState::Open && (!shown || o.id == mCurrentObjective)) shown = &o;
+        return shown ? shown->text : "";
+    }
 
     // ======================================================================================== MissionHost
 

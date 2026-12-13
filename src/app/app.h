@@ -116,6 +116,7 @@ private:
     void ApplyOriginalStartView();
     void DrawHud();
     void DrawPause();
+    void DrawPauseGoalAndHints(float top, float bottom);   // the pause menu's "Objective:" and "Hints:" panel
     void DrawToastAndFps();
     void DrawConfirm();
     /// Asks a yes/no question on top of the current screen; `onYes` runs on YES.
@@ -198,6 +199,11 @@ private:
     std::unique_ptr<Ui> mUi;
     std::unique_ptr<Renderer> mRenderer;
     Level mLevel;
+    /// The level's [Hints] File, section [Hints] in the file's order (English; translated when drawn), and the one the
+    /// pause menu shows (the original's InGameLobby 0x444370: read when the level changes, starting at the first).
+    std::vector<std::string> mHints;
+    int mHintIndex = 0;
+    bool mBattleMusic = false;   // UpdateMusic: the level's battle music is playing
     BuildingVisibility mBuildingViews;   // closed / cut away / open, every frame
     RtsCamera mCamera;
     RenderSettings mRenderSettings;

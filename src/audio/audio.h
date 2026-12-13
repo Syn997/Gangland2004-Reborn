@@ -52,7 +52,9 @@ public:
     void Shutdown();
 
     /// Starts a looping music stream. Same path again = no restart. Empty path = silence.
-    void PlayMusic(const std::string& vfsPath);
+    /// `keepCurrent`: the stream playing now is put aside where it is (the battle music, App::UpdateMusic); a later
+    /// PlayMusic of that path goes on from there (faded in) instead of from the start.
+    void PlayMusic(const std::string& vfsPath, bool keepCurrent = false);
     const std::string& CurrentMusic() const { return mMusicPath; }
     void SetMusicVolume(float volume);
     float MusicVolume() const { return mMusicVolume; }
@@ -141,6 +143,8 @@ private:
     unsigned int mDevice = 0;
     std::unique_ptr<MusicStream> mMusic;
     std::string mMusicPath;
+    std::unique_ptr<MusicStream> mKeptMusic;   // put aside by PlayMusic(..., true); only the main thread touches it
+    std::string mKeptMusicPath;
     float mMusicVolume = 0.7f;
     float mSoundVolume = 1.f;
     Occlusion mOcclusion;

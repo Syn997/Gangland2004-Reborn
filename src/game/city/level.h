@@ -6,7 +6,7 @@
 //      [Maps]        TileMap = ....fmp
 //      [TileObjects] GroundArea / StreetAccessoriesArea = district catalogues
 //      [Environment] StartHour, DaylightValues, PoorPercentage
-//      [Sound]       DayMusic / NightMusic
+//      [Sound]       DayMusic / NightMusic / BattleMusic
 //      [Lobby]       Area, Name, Image          (menus)
 //      [Startup]     SplashImage, SplashHeadline, SplashText, SplashMusic   (loading screen)
 //
@@ -98,6 +98,8 @@ public:
     /// file's [Daylight1..N] tables, one per game day - gangland.exe 0x4efd10).
     Vec3 DaylightAt(float hour, int day = 0) const { return mDaylight.At(hour, day); }
     std::string Music(bool night) const { return night ? mNightMusic : mDayMusic; }
+    /// [Sound] BattleMusic: played while your men fight (App::UpdateMusic); empty if the level has none.
+    const std::string& BattleMusic() const { return mBattleMusic; }
 
     float WidthMetres() const { return mMap.width * kTileSize; }
     float DepthMetres() const { return mMap.height * kTileSize; }
@@ -105,7 +107,7 @@ public:
 private:
     int FindPartner(int buildingId) const;
 
-    std::string mPath, mName, mDayMusic, mNightMusic;
+    std::string mPath, mName, mDayMusic, mNightMusic, mBattleMusic;
     IniFile mIni;
     FmpMap mMap;
     TileCatalog mCatalog;

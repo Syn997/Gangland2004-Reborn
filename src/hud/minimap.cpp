@@ -166,7 +166,17 @@ void Minimap::Line(float x0, float y0, float x1, float y1, uint8_t r, uint8_t g,
     }
 }
 
-void Minimap::Stamp(const Rgba& art, int sx, int sy, int sw, int sh, float x, float y, float angle, float alpha) {
+void Minimap::RivalColour(int family, uint8_t& r, uint8_t& g, uint8_t& b) {
+    static const uint8_t kColours[7][3] = {{50, 100, 235}, {235, 200, 30}, {170, 70, 220}, {240, 130, 30},
+                                           {40, 200, 210}, {230, 230, 230}, {150, 100, 50}};
+    const uint8_t* c = kColours[(size_t)std::max(0, family - 1) % 7];
+    r = c[0];
+    g = c[1];
+    b = c[2];
+}
+
+void Minimap::Stamp(const Rgba& art, int sx, int sy, int sw, int sh, float x, float y, float angle, float alpha,
+                    const uint8_t* tint) {
     if (art.pixels.empty() || sw <= 0 || sh <= 0) return;
     const float c = std::cos(angle), s = std::sin(angle);
     const float hw = sw * 0.5f, hh = sh * 0.5f, reach = std::hypot(hw, hh);
@@ -179,7 +189,11 @@ void Minimap::Stamp(const Rgba& art, int sx, int sy, int sw, int sh, float x, fl
             const int ix = (int)std::floor(ax), iy = (int)std::floor(ay);
             if (ix < 0 || iy < 0 || ix >= sw || iy >= sh) continue;
             const uint8_t* src = &art.pixels[((size_t)(sy + iy) * art.w + sx + ix) * 4];
-            Blend(px, py, src[0], src[1], src[2], src[3] / 255.f * alpha);
+            if (tint)
+                Blend(px, py, (uint8_t)(src[0] * tint[0] / 255), (uint8_t)(src[1] * tint[1] / 255),
+                      (uint8_t)(src[2] * tint[2] / 255), src[3] / 255.f * alpha);
+            else
+                Blend(px, py, src[0], src[1], src[2], src[3] / 255.f * alpha);
         }
 }
 
@@ -224,19 +238,18 @@ void Minimap::Compose(const Vec3& centre, float yaw, const std::vector<Dot>& dot
 
     // 4. the boss and the pulsing notices (8 frames of 16 x 16)
     const int frame = (int)(time * 10) % 8;
+    std::vector<const Marker*> onRim;   // drawn after the glass, whose dark ring they sit on
     for (const Marker& m : markers) {
         float px, py;
         ToPixel(m.position, px, py);
         const float dx = px - half, dy = py - half, d = std::hypot(dx, dy);
         if (m.kind == MarkerKind::Boss) {
             if (d > kMapRadius - 8) {   // outside: a dot on the rim in his direction
-                const float k = kRimRadius / std::max(d, 1.f);
-                Stamp(mBossArrow, 0, 0, mBossArrow.w, mBossArrow.h, half + dx * k - mBossArrow.w * 0.5f,
-                      half + dy * k - mBossArrow.h * 0.5f);
+                onRim.push_back(&m);
                 continue;
             }
             for (int y = (int)py - 6; y < (int)py + 6; ++y)
-                for (int x = (int)px - 6; x < (int)px + 6; ++x) Blend(x, y, 200, 20, 20, 0.85f);
+                for (int x = (int)px - 6; x < (int)px + 6; ++x) Blend(x, y, m.r, m.g, m.b, 0.85f);
             Stamp(mBoss, 0, 0, mBoss.w, mBoss.h, px - mBoss.w * 0.5f, py - mBoss.h * 0.5f);
             continue;
         }
@@ -248,6 +261,14 @@ void Minimap::Compose(const Vec3& centre, float yaw, const std::vector<Dot>& dot
     // 5. the rim turns with the camera ("N" points north), the glass on top
     Stamp(mRim, 0, 0, mRim.w, mRim.h, 0, 0, yaw);
     Stamp(mGlass, 0, 0, mGlass.w, mGlass.h, 0, 0);
+    for (const Marker* m : onRim) {
+        float px, py;
+        ToPixel(m->position, px, py);
+        const float dx = px - half, dy = py - half, k = kRimRadius / std::max(std::hypot(dx, dy), 1.f);
+        const uint8_t colour[3] = {m->r, m->g, m->b};
+        Stamp(mBossArrow, 0, 0, mBossArrow.w, mBossArrow.h, half + dx * k - mBossArrow.w * 0.5f,
+              half + dy * k - mBossArrow.h * 0.5f, 0, 1, m->rival ? colour : nullptr);
+    }
 
     if (!mTexture) mTexture = gpu::CreateTexture(gpu::PixelFormat::Rgba8, kSize, kSize, mPicture.data());
     else gpu::UpdateTexture(mTexture, gpu::PixelFormat::Rgba8, kSize, kSize, mPicture.data());

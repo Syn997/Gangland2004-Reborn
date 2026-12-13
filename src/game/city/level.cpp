@@ -66,6 +66,7 @@ bool Level::Load(const std::string& levelIniPath) {
                  (float)std::max(16, mIni.GetInt("startup", "simulationsteps", 300)) * 0.1f * kOriginalClockSpeed;
     mDayMusic = mIni.Get("sound", "daymusic");
     mNightMusic = mIni.Get("sound", "nightmusic");
+    mBattleMusic = mIni.Get("sound", "battlemusic");   // 0x5b1719 (App::UpdateMusic)
     if (!mDaylight.Load(mIni.Get("environment", "daylightvalues", kDefaultDaylight)))
         mDaylight.Load(kDefaultDaylight);
 

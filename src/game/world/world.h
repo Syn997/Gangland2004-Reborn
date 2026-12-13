@@ -322,6 +322,10 @@ public:
     /// The texts of the lines being said (drawn over the speakers' heads; expired ones are skipped by the caller).
     const std::vector<Speech::Caption>& SpeechTexts() const { return mSpeech.Captions(); }
     float Clock() const { return mClock; }
+    /// Your men are fighting: one of them attacked or was hurt in the last 6 s. The original keeps the time per player
+    /// (Player+0x19c, set by 0x4f6c10 from the attack 0x4ab1bf and the hit 0x4bf9b0) and 0x4f6c30 asks "now < it +
+    /// 6000 ms" for the battle music (0x5af967; App::UpdateMusic).
+    bool PlayerInBattle() const { return mClock < mPlayerFightAt + kBattleSeconds; }
     /// Q.7: the news the newspaper boys shout (gangland.exe 0x4946d0 AddNews: a priority heap of {priority, expiry,
     /// event}, every item 10 s). The boys (World::AddNewsBoy, spawned by the mode at the map's NewspaperboyPositions)
     /// shout now and then (0x4942e4: a chance of 0.004 a think) the most urgent item that has not expired - it stays
@@ -736,6 +740,8 @@ private:
     int BuildingTileAt(float x, float z) const;   // the building on the 5 m tile at x, z (-1: none)
     int mTilesX = 0, mTilesZ = 0;
     float mClock = 0;                         // seconds since Init (speech intervals)
+    static constexpr float kBattleSeconds = 6.f;   // 0x4f6c45: 6000 ms
+    float mPlayerFightAt = -1000.f;           // mClock when one of your men last attacked or was hurt
     SpatialGrid mGrid;
     struct Seat {
         int agentId;

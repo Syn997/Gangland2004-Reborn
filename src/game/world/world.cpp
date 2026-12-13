@@ -149,6 +149,7 @@ void World::Clear() {
     mWanted.clear();
     mSpeech.Reset();
     mClock = 0;
+    mPlayerFightAt = -1000.f;
     mNextId = 1;
 }
 

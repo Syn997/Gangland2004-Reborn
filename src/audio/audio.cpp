@@ -75,6 +75,7 @@ void Audio::Shutdown() {
     if (mDevice) SDL_CloseAudioDevice(mDevice);
     mDevice = 0;
     mMusic.reset();
+    mKeptMusic.reset();
     mVoices.clear();
 }
 
@@ -84,13 +85,21 @@ void Audio::SetMusicVolume(float volume) {
     if (mDevice) SDL_UnlockAudioDevice(mDevice);
 }
 
-void Audio::PlayMusic(const std::string& path) {
+void Audio::PlayMusic(const std::string& path, bool keepCurrent) {
     if (!mDevice) return;
     const std::string normalized = Vfs::Normalize(path);
     if (normalized == mMusicPath && mMusic) return;
 
-    std::unique_ptr<MusicStream> stream;
-    if (!normalized.empty()) {
+    std::unique_ptr<MusicStream> stream, kept;
+    std::string keptPath;
+    if (keepCurrent && mMusic) {   // put the current stream aside (swapped under the lock below)
+        keptPath = mMusicPath;
+    } else if (!normalized.empty() && normalized == mKeptMusicPath && mKeptMusic) {   // back to the one put aside
+        stream = std::move(mKeptMusic);
+        stream->fade = 0.f;
+        mKeptMusicPath.clear();
+    }
+    if (!stream && !normalized.empty()) {
         stream = std::make_unique<MusicStream>();
         int error = 0;
         if (!GetVfs().Read(normalized, stream->file)) {
@@ -107,9 +116,17 @@ void Audio::PlayMusic(const std::string& path) {
         }
     }
     SDL_LockAudioDevice(mDevice);
+    if (!keptPath.empty()) kept = std::move(mMusic);
     mMusic = std::move(stream);   // the old stream is destroyed while locked: never mid-decode
     mMusicPath = normalized;
     SDL_UnlockAudioDevice(mDevice);
+    if (!keptPath.empty()) {   // the audio thread no longer sees it
+        mKeptMusic = std::move(kept);
+        mKeptMusicPath = keptPath;
+    } else if (!keepCurrent && normalized != mKeptMusicPath) {   // another track: what was put aside is not needed
+        mKeptMusic.reset();
+        mKeptMusicPath.clear();
+    }
 }
 
 const Audio::Clip* Audio::LoadClip(const std::string& path) {

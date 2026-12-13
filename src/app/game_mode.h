@@ -123,6 +123,10 @@ public:
     virtual void CentreView(GameContext& ctx) { (void)ctx; }
     /// True while the mode plays its own music (the App then leaves the level's music alone).
     virtual bool OwnsMusic() const { return false; }
+    /// True while the player's men fight: the App plays the level's [Sound] BattleMusic (App::UpdateMusic).
+    virtual bool InBattle() const { return false; }
+    /// The current objective, shown in the pause menu (the original's InGameLobby "Objective:"); empty if none.
+    virtual std::string ObjectiveText() const { return ""; }
     /// Where the player's units are: a building one of them stands in is shown open
     /// (game/city/building_visibility.h).
     virtual void AppendViewers(std::vector<Vec3>& out) const { (void)out; }

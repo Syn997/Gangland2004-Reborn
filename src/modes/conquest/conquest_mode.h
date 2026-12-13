@@ -63,6 +63,8 @@ public:
     bool CanSave(std::string& reason) const override;
 
     std::string SaveTitle() const override { return mDescription.empty() ? mBossName + "'s family" : mDescription; }
+    /// The job's description (the HUD's info line; the original's InGameLobby::SetGoal) for the pause menu.
+    std::string ObjectiveText() const override { return mDescription; }
     float PlayTime() const override { return mGameTime; }
 
     void WriteSave(SaveWriter& out) override;

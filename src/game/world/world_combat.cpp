@@ -451,6 +451,7 @@ void World::FireShot(Agent& shooter, Agent& target) {
     const WeaponDef& weapon = *shooter.weapon;
     if (weapon.magazine > 0) --shooter.ammo;
     shooter.hidden = false;   // 0x4ca5a0: an attack shows him
+    if (shooter.team == Team::Player) mPlayerFightAt = mClock;   // 0x4ab1bf: attacking, the battle music
     shooter.muzzleFlash = kMuzzleFlashSeconds;
     // the weapon's [Sound] File at the shooter (type 1, not started 20 m from the view; 0.1 s apart)
     // Reborn balance (T.5): your own men's shots are heard at full volume further off (4 m), so your fire is heard
@@ -725,6 +726,7 @@ void World::Damage(Agent& victim, float amount, Agent* attacker) {
                                                           : 1.f;
     const float before = victim.health;
     victim.hidden = false;
+    if (victim.team == Team::Player) mPlayerFightAt = mClock;   // 0x4bf9b0: hit, the battle music (PlayerInBattle)
     // his level's armour takes its share (0x4aa910: ArmorN percent of the damage hurts); a family's man also
     // the [Balancing] armour: standing or crouching, and more at a guard post
     float armour = levels::Armor(victim) / 100.f;
