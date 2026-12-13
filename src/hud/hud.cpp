@@ -575,7 +575,7 @@ void Hud::DrawTelephone(const HudState& state, HudActions& actions) {
     else if (state.phoneRinging && std::fmod(mTime, 5.f) < 3.f)
         picture = "telephoneview/phone_0" + std::to_string((int)(mTime * 30) * 7 % 3) + ".dds";
     mLayout.Image(std::string(kUi) + picture, box);
-    if (mLayout.Hover(box)) mTooltip = state.phoneRinging ? "Answer the phone" : "Your telephone";
+    if (mLayout.Hover(box)) mTooltip = state.phoneRinging ? "Answer the phone" : state.phoneOffHook ? "Hang up" : "Your telephone";
     if (mLayout.Clicked(box)) actions.phoneClicked = true;
     const FontSpec& font = GetFontTable().Get("TelephoneView", "InfoLine");
     HudBox line = mLayout.Box("TasksText");

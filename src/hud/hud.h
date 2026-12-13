@@ -112,7 +112,7 @@ struct HudState {
     // place - the golden telephone (telephoneview/phone_00.dds; ringing phone_00 - 02, on a call phoneoff.dds) and
     // over it "Tasks:" (text 0x689254) with up to two of your running jobs (gangland.exe 0x47fbd0, frame 0x5bc2ef)
     bool bossPhone = false;
-    bool phoneOffHook = false;            // a call is open: the receiver is off
+    bool phoneOffHook = false;            // a call is open, or you took the receiver off
     std::vector<std::string> tasks;
     // middle
     std::vector<HudMessage> messages;

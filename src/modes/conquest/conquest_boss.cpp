@@ -300,6 +300,25 @@ void ConquestMode::CloseCall(bool accept) {
     mOpenCall = Call{};
 }
 
+bool ConquestMode::TelephoneView() {
+    const BossMode mode = mFamilies.front().F().bossMode;
+    return (mode == BossMode::NoBoss || mode == BossMode::War) && HasSafehouse();
+}
+
+void ConquestMode::HudPhoneClicked() {
+    if (Modal()) return;
+    // FUN_00480570 on the TelephoneView: a click hangs up a receiver you took off; on the resting phone it takes the
+    // receiver off (phoneoff.dds) - no call rings then (0x4fc953 / 0x4fd40f put it back by 22 s); a ringing one answers
+    if (TelephoneView()) {
+        if (mReceiverOff || mCalls.empty()) {
+            mReceiverOff = !mReceiverOff;
+            LogInfo("conquest: receiver %s", mReceiverOff ? "off" : "back on");
+            return;
+        }
+    }
+    PhoneClicked();
+}
+
 void ConquestMode::PhoneClicked() {
     // FUN_00480570: with a boss above you only he uses the phone; as the boss you need a leader in office
     if (UnderBoss()) {

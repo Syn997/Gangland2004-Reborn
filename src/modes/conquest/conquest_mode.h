@@ -165,9 +165,7 @@ protected:
     }
     /// The minimap: the boss (red square), his text 0x694db0 (blue), alerts, the job's targets.
     void AppendMinimapMarkers(GameContext& ctx, std::vector<Minimap::Marker>& markers) override;
-    void HudPhoneClicked() override {
-        if (!Modal()) PhoneClicked();
-    }
+    void HudPhoneClicked() override;
     float TimeScale() const override { return Modal() ? 0.f : 1.f; }
 
 private:
@@ -302,6 +300,9 @@ private:
 
     /// Clicking the phone: answer a ringing call, or call the boss about the current job.
     void PhoneClicked();
+    /// Boss modes NOBOSS and WAR with a safehouse: the TelephoneView instead of the boss's view (0x5bc2ef).
+    bool TelephoneView();
+    bool mReceiverOff = false;   // 0x6a9844: you took the receiver off the resting phone - calls wait
 
     // ---------------------------------------------------------------------------------- tests
 

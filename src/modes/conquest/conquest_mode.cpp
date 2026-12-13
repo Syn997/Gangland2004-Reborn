@@ -339,8 +339,9 @@ void ConquestMode::Update(GameContext& ctx, float dt) {
     if (UnderBoss()) {
         UpdateBossTalk();
     } else {
-        // the boss's telephone: it rings while somebody waits for you
-        if (!mCalls.empty() && mRealTime - mLastRing > kRingInterval) {
+        // the boss's telephone: it rings while somebody waits for you (not with the receiver off)
+        if (mReceiverOff && !TelephoneView()) mReceiverOff = false;
+        if (!mCalls.empty() && !mReceiverOff && mRealTime - mLastRing > kRingInterval) {
             mLastRing = mRealTime;
             GetAudio().PlaySound(kRingSound, 0.6f);
         }

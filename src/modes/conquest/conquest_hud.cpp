@@ -145,15 +145,17 @@ void ConquestMode::FillHud(GameContext& ctx, HudState& state) {
     // bottom right: the boss (while you work for him) and what he wants from you
     const bool underBoss = UnderBoss();
     if (underBoss) state.bossPortrait = mPortrait;
-    state.infoLine = underBoss && BossWaiting() ? OriginalText(text::kNeedToTalk) : mDescription;
+    // the boss view lists the running job's mission.setdescription line (0x481493 -> 0x5a1f90, set at 0x5a4bf0);
+    // fw.setobjective goes to the in-game menu (0x588bf0), which Reborn's pause menu shows
+    const std::string& jobLine = mFamilies.front().description;
+    state.infoLine = underBoss && BossWaiting() ? OriginalText(text::kNeedToTalk) : mJobHandle ? jobLine : std::string();
     // the phone only shows while it rings (as the boss: a leader in your safehouse answers it)
-    state.phoneRinging = !underBoss && !mCalls.empty() && !Modal();
+    state.phoneRinging = !underBoss && !mCalls.empty() && !Modal() && !mReceiverOff;
     // the original's frame (gangland.exe 0x5bc2ef): with a safehouse, boss modes NOBOSS and WAR show the TelephoneView
     // (the golden phone, "Tasks:" and your running jobs) where the boss's portrait was; the others the boss's view
-    const BossMode mode = mFamilies.front().F().bossMode;
-    if ((mode == BossMode::NoBoss || mode == BossMode::War) && HasSafehouse()) {
+    if (TelephoneView()) {
         state.bossPhone = true;
-        state.phoneOffHook = mOpenCall.active;
+        state.phoneOffHook = mOpenCall.active || mReceiverOff;
         state.infoLine.clear();   // fw.setobjective is not on this panel - the in-game menu shows it (0x588bf0)
         // the panel lists the descriptions of your running missions (0x4fd870, mission.setdescription); Reborn runs
         // one job at a time
