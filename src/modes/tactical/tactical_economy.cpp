@@ -523,33 +523,62 @@ void TacticalMode::HiredBy(const Agent& recruit) {
 
 bool TacticalMode::CanLeadAnother(const Agent& recruit) const {
     const leaders::Count lead = PlayerLeaders();
-    return leaders::IsSuperUnit(recruit.type) ? lead.CanAddSuperUnit() : lead.CanAddMan();
+    return leaders::IsSuperUnit(World::HireType(recruit)) ? lead.CanAddSuperUnit() : lead.CanAddMan();   // W.2a: as whom he joins
 }
 
-// W.4b: hit to hire - a man for hire (waiting at any business's table) hit by one of your men joins your gang for
-// nothing with the chance damage x 0.007, if your leaders can command another; the hitter learns his hit points
-// (as the recruiter does, 0x4978f0) and the hit does no harm. In a conquest game he counts as recruited
+// W.4b: hit to hire - a prospect (W.2a: at a table or in the street; the original's is the prospect's own
+// take-damage) hit by one of your men joins your gang for nothing with the chance damage x 0.007, if your leaders can
+// command another; the hitter learns his hit points (as the recruiter does, 0x4978f0) and the hit does no harm. He
+// joins after the agents' update (JoinHitHires), as his hidden type. In a conquest game he counts as recruited
 // (ConquestMode::AdoptPlayerUnits).
 bool TacticalMode::HitForHire(Agent& victim, Agent& attacker, float amount) {
     constexpr float kChancePerDamage = 0.007f;
+    if (HitHirePending(victim.id)) return true;   // he joins somebody already
     Economy* economy = ActiveEconomy();
     if (!economy || !mFeatures.recruiting || attacker.team != Team::Player || !attacker.alive) return false;
-    if (victim.team != Team::Civilian || !economy->HiringAt(victim.id) || !CanLeadAnother(victim)) return false;
+    if (victim.team != Team::Civilian || victim.prospectType.empty() || !victim.alive || !CanLeadAnother(victim)) return false;
     if (mHireRandom.Next01() >= std::min(1.f, amount * kChancePerDamage)) return false;
-    const CharacterStats& stats = victim.type->Stats();
-    const std::string name = stats.uiName.empty() ? victim.name : stats.uiName;
-    economy->TakeRecruit(victim.id);
-    victim.team = Team::Player;
-    victim.stationary = false;
-    victim.name = name;
     victim.targetId = 0;
-    mWorld.AddXp(attacker, victim.health);
-    mPlayerIds.push_back(victim.id);
-    mWorld.Say(victim, speech::kHired, true);
-    GetAudio().PlaySound(kCollectSound, 0.6f);
-    Say(TrF("%1 joins your gang", {Tr(name)}));
-    LogInfo("hit to hire: %s wins a %s for your gang (%.0f damage)", attacker.name.c_str(), victim.type->Id().c_str(), amount);
+    mHitHires.push_back({victim.id, attacker.id, kPlayerFamily, amount});
     return true;
+}
+
+void TacticalMode::JoinHitHires() {
+    if (mHitHires.empty()) return;
+    const std::vector<HitHire> hires = std::move(mHitHires);
+    mHitHires.clear();
+    Economy* economy = ActiveEconomy();
+    for (const HitHire& h : hires) {
+        Agent* victim = mWorld.FindAgent(h.victim);
+        Agent* attacker = mWorld.FindAgent(h.attacker);
+        if (!economy || !victim || !victim->alive || victim->team != Team::Civilian || victim->prospectType.empty()) continue;
+        if (h.family == kPlayerFamily && !CanLeadAnother(*victim)) continue;
+        Agent* man = economy->TakeHired(*victim);
+        if (!man) continue;
+        if (h.family != kPlayerFamily) {
+            JoinFamilyByHit(*man, attacker, h.family, h.amount);
+            continue;
+        }
+        const CharacterStats& stats = man->type->Stats();
+        const std::string name = stats.uiName.empty() ? man->name : stats.uiName;
+        man->team = Team::Player;
+        man->stationary = false;
+        man->name = name;
+        man->targetId = 0;
+        if (attacker && attacker->alive) {
+            mWorld.AddXp(*attacker, man->health);
+            if (attacker->targetId == h.victim) {
+                attacker->targetId = 0;
+                attacker->orderedAttack = false;
+            }
+        }
+        mPlayerIds.push_back(man->id);
+        mWorld.Say(*man, speech::kHired, true);
+        GetAudio().PlaySound(kCollectSound, 0.6f);
+        Say(TrF("%1 joins your gang", {Tr(name)}));
+        LogInfo("hit to hire: %s wins a %s for your gang (%.0f damage)", attacker ? attacker->name.c_str() : "?",
+                man->type->Id().c_str(), h.amount);
+    }
 }
 
 // ================================================================================================ recruiting
@@ -563,13 +592,15 @@ bool TacticalMode::HireOne() {
             Agent* recruit = mWorld.FindAgent(r.agentId);
             if (!recruit || !recruit->alive) continue;
             if (!CanLeadAnother(*recruit)) continue;   // your leaders command as many men as they can
-            const int cost = recruit->type->Stats().recruitCost;
+            const CharacterType* type = World::HireType(*recruit);   // W.2a: a prospect is hired as his hidden type
+            const int cost = type->Stats().recruitCost;
             if (mFamily.money < cost) return false;
             // a man whose weapon has no ammunition in the family's stock is no help (Streetgirl: chemicals)
-            const WeaponDef* weapon = recruit->weapon;
+            const WeaponDef* weapon = World::StartWeapon(*type);
             if (weapon && weapon->NeedsAmmo() && mFamily.ammo[std::clamp(weapon->ammoPool, 0, 5)] < weapon->ammoUsage) continue;
+            recruit = economy->TakeHired(*recruit);
+            if (!recruit) return false;
             mFamily.money -= cost;
-            economy->TakeRecruit(recruit->id);
             recruit->team = Team::Player;
             recruit->stationary = false;
             HiredBy(*recruit);
@@ -643,14 +674,23 @@ void TacticalMode::QueueRecruitMarkers(GameContext& ctx) {
 // Milestone P.1: like the original, the price shows only under the cursor - its hover text "Hire %s - Cost: $%d"
 // (gangland.exe 0x47efd0, text 0x68905c) next to the mouse; the men for hire carry the for_hire model above their heads
 // (QueueRecruitMarkers). Before, Reborn wrote a label over every one of them, which showed through closed roofs.
+namespace {
+/// The name a man for hire is offered under - W.2a: a prospect's hidden type's.
+std::string HireName(const Agent& a) {
+    const CharacterType* type = World::HireType(a);
+    if (!type->Stats().uiName.empty()) return type->Stats().uiName;
+    return a.prospectType.empty() ? a.name : type->Name();
+}
+}  // namespace
+
 void TacticalMode::DrawRecruitLabels(GameContext& ctx) {
     if (!mFeatures.recruiting || !PlayerInputEnabled()) return;
     const Agent* a = mWorld.FindAgent(mWorld.Highlighted());
     if (!a || !a->alive || !mEconomy.HiringAt(a->id, kPlayerFamily)) return;   // W.4: not at a rival's table
     Ui& ui = ctx.ui;
     const UiFont* font = ui.Font("impact", 15);
-    const CharacterStats& stats = a->type->Stats();
-    const std::string text = TrF("Hire %1 - Cost: %2", {Tr(stats.uiName.empty() ? a->name : stats.uiName), Dollars(stats.recruitCost)});
+    const CharacterStats& stats = World::HireType(*a)->Stats();   // W.2a: the prospect's hidden type
+    const std::string text = TrF("Hire %1 - Cost: %2", {Tr(HireName(*a)), Dollars(stats.recruitCost)});
     const float w = ui.TextWidth(font, text) + 12;
     float x = ui.MouseX() + 22, y = ui.MouseY() + 30;
     x = std::min(x, ui.VisibleLeft() + ui.VisibleWidth() - w - 4);   // milestone Q.5: the screen's edge on wide screens
@@ -666,8 +706,9 @@ void TacticalMode::DrawHireDialog(GameContext& ctx) {
         return;
     }
     Ui& ui = ctx.ui;
-    const CharacterStats& stats = recruit->type->Stats();
-    const std::string name = stats.uiName.empty() ? recruit->name : stats.uiName;
+    const CharacterType* type = World::HireType(*recruit);   // W.2a: a prospect shows his hidden type
+    const CharacterStats& stats = type->Stats();
+    const std::string name = HireName(*recruit);
     const int cost = stats.recruitCost;
     const float w = 460, h = 176, x = (Ui::kCanvasWidth - w) * 0.5f, y = Ui::kCanvasHeight - h - 60;
     mHireRect = {x, y, w, h};
@@ -676,7 +717,7 @@ void TacticalMode::DrawHireDialog(GameContext& ctx) {
     const UiFont* font = ui.Font(GetFontTable().Get("NPCDialog", "Texts"));
     // your leaders command a limited number of men, specialists apart (game/families/leaders.h)
     const leaders::Count lead = PlayerLeaders();
-    const bool special = leaders::IsSuperUnit(recruit->type);
+    const bool special = leaders::IsSuperUnit(type);
     const std::string upkeep = stats.liquorCost > 0
                                    ? TrF("%1 hit points, upkeep %2 food, %3 liquor.", {std::to_string((int)stats.hitPoints), std::to_string(stats.foodUpkeep), std::to_string(stats.liquorCost)})
                                    : TrF("%1 hit points, upkeep %2 food.", {std::to_string((int)stats.hitPoints), std::to_string(stats.foodUpkeep)});
@@ -688,8 +729,10 @@ void TacticalMode::DrawHireDialog(GameContext& ctx) {
     const std::string why = full ? "Your leaders cannot lead more men." : poor ? "Not enough money." : "";
     if (!why.empty()) ui.Text(font, why, x + 18, y + 74, {1, 0.45f, 0.35f, 1}, 0.9f);
     if (ui.Button("HIRE", x + 30, y + h - 58, 180, 40, !full && !poor)) {
+        recruit = mEconomy.TakeHired(*recruit);   // W.2a: he becomes his hidden type on the spot (0x497a65)
+        mHireAgent = 0;
+        if (!recruit) return;
         mFamily.money -= cost;
-        mEconomy.TakeRecruit(recruit->id);
         recruit->team = Team::Player;
         recruit->stationary = false;
         HiredBy(*recruit);

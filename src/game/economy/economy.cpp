@@ -40,7 +40,6 @@ constexpr float kScoreRandom = 0.3f, kScoreDistanceRandom = 8.f, kScoreDistance 
 constexpr float kCustomerCheckSeconds = 0.6f; // how often the idle civilians are looked at
 constexpr float kWalkInSeconds = 40.f;        // give up if the way in takes longer
 constexpr float kCollectionCheckSeconds = 0.5f;
-constexpr float kRecruitSeconds = 20.f;        // a free table gets a new man for hire this often
 // --- the original's (W.3)
 constexpr float kManagerChance = 0.003f;       // a missing store manager comes back: per 64 ms world tick (0x574a40,
                                                // random > 0.997: about 21 s on average) ...
@@ -64,6 +63,9 @@ constexpr float kMuscleLeash = 30.f;           // Reborn: the muscle does not ch
 constexpr float kWorkerCallSeconds = 8.f;
 constexpr float kWorkerReach = 50.f;
 constexpr float kWorkerWalkSeconds = 60.f;
+// W.2a: a prospect is called from anywhere in the city - Reborn: he has 60 s plus a second for every metre (as the
+// crow flies) to get there
+constexpr float kProspectSecondsPerMetre = 1.f;
 constexpr float kCollectorArrive = 3.f;        // a collector this close to the door (or inside) has arrived
 constexpr float kCollectorRetake = 1.f;        // he takes his dropped bag up again from this close (0x48e980: 0.3)
 constexpr float kCollectorStagger = 1.5f;      // Reborn has no hit state: he stands this long before he goes on
@@ -71,6 +73,9 @@ constexpr float kCollectorRetry = 0.5f;        // no safehouse / no way: he look
 constexpr uint16_t kWorkPlaceBits = 0x3C0;     // cost bits 6-9: places at tables, stills, seats (docs/formats.md)
 
 int Percent(int amount, int percent) { return amount * percent / 100; }
+float ProspectWalkSeconds(const Agent& a, const Vec3& to) {
+    return kWorkerWalkSeconds + DistanceXZ(a.position, to) * kProspectSecondsPerMetre;
+}
 }  // namespace
 
 bool Business::CanServeLiquor() const {
@@ -255,11 +260,59 @@ void Economy::TakeRecruit(int agentId) {
         const size_t before = list.size();
         list.erase(std::remove_if(list.begin(), list.end(), [&](const Business::Recruit& r) { return r.agentId == agentId; }),
                    list.end());
-        if (list.size() != before) {
-            b.nextRecruit = std::max(b.nextRecruit, mTime + kRecruitSeconds);
-            return;
+        if (list.size() != before) return;
+    }
+}
+
+Agent* Economy::TakeHired(Agent& man) {
+    TakeRecruit(man.id);
+    // out of the shop he was in (a customer's visit ends)
+    mVisitors.erase(std::remove_if(mVisitors.begin(), mVisitors.end(), [&](const Visitor& v) { return v.agentId == man.id; }),
+                    mVisitors.end());
+    mHome.erase(man.id);
+    man.stationary = false;
+    return mWorld->ConvertProspect(man);
+}
+
+std::string Economy::PickProspectType(const Vec3& at, bool levelStart) {
+    // 0x497600: a weighted pick - the five basic types 11 each, and the recruits of the businesses around
+    constexpr int kBasicWeight = 11;
+    constexpr float kAround = 50.f;
+    static const char* const kBasic[] = {"GUNMAN", "HENCHMAN", "BOUNCER", "STREETGIRL", "COLLECTER"};
+    std::vector<std::pair<std::string, int>> weights;
+    for (const char* type : kBasic) weights.push_back({type, kBasicWeight});
+    for (const Business& b : mBusinesses) {
+        if (!levelStart && DistanceXZ(mLevel->Buildings()[(size_t)b.front].centre, at) > kAround) continue;
+        for (const BusinessPart* part : {b.frontPart, b.backPart}) {
+            if (!part) continue;
+            for (const BusinessRecruit& r : part->recruits)
+                if (r.attraction > 0 && !r.type.empty() && b.RecruitOn(r.type)) weights.push_back({ToUpper(r.type), r.attraction});
         }
     }
+    int total = 0;
+    for (const auto& w : weights) total += w.second;
+    int pick = mRandom.Index(total);
+    for (const auto& w : weights) {
+        pick -= w.second;
+        if (pick < 0) return w.first;
+    }
+    return kBasic[0];
+}
+
+Agent* Economy::NearestProspect(const std::string& type, const Vec3& from) {
+    Agent* best = nullptr;
+    float bestDistance = 1e9f;
+    for (Agent& a : mWorld->Agents()) {
+        if (a.prospectType.empty() || a.prospectType != type || a.team != Team::Civilian || !a.alive || a.removed ||
+            a.fleeing || a.stationary || a.InVehicle() || a.family >= 0 || a.workerOf >= 0 || a.collectorOf >= 0)
+            continue;
+        const float d = DistanceXZ(a.position, from);
+        if (d < bestDistance) {
+            bestDistance = d;
+            best = &a;
+        }
+    }
+    return best;
 }
 
 namespace {
@@ -302,7 +355,7 @@ void Economy::UpdateRecruits(float time) {
         const bool yours = CanHireIn(b, kPlayerFamily);   // he offers himself to your boss only there
         for (size_t i = 0; i < b.recruits.size();) {
             Agent* a = mWorld->FindAgent(b.recruits[i].agentId);
-            const bool gone = !a || !a->alive || a->team != Team::Civilian || a->fleeing || !b.RecruitOn(a->type->Id());
+            const bool gone = !a || !a->alive || a->team != Team::Civilian || a->fleeing || !b.RecruitOn(World::HireType(*a)->Id());
             if (gone || !open) {
                 if (a && a->team == Team::Civilian) a->stationary = false;
                 b.recruits.erase(b.recruits.begin() + i);
@@ -322,33 +375,26 @@ void Economy::UpdateRecruits(float time) {
             for (int k = 0; yours && r.seated && k < thinks; ++k) mWorld->Say(*a, speech::kWantsToJoin, true);
             ++i;
         }
-        if (!open || time < b.nextRecruit) continue;
-        // a free table in the front or the back part
+        if (!open) continue;
+        // W.2a: a prospect who is a customer in a part with a free place at its tables takes it, if his hidden type is
+        // one of the part's Recruit1..3 types and switched on there (RecruitOn; Reborn's reading - a collector who is
+        // not on the list is no man to hire) - the original's table lists (business +0x90 / +0x9c)
         for (const bool back : {false, true}) {
             const BusinessPart* part = back ? b.backPart : b.frontPart;
             if (!part || part->recruits.empty() || part->tableRecruitSize <= 0) continue;
             const int seated = (int)std::count_if(b.recruits.begin(), b.recruits.end(),
                                                   [&](const Business::Recruit& r) { return r.back == back; });
             if (seated >= part->tableRecruitSize) continue;
-            // the type by Attraction, of the types not switched off (P.6)
-            int total = 0;
-            for (const BusinessRecruit& r : part->recruits)
-                if (b.RecruitOn(r.type)) total += std::max(1, r.attraction);
-            if (total <= 0) continue;
-            int pick = mRandom.Index(std::max(1, total));
-            const BusinessRecruit* chosen = nullptr;
-            for (const BusinessRecruit& r : part->recruits) {
-                if (!b.RecruitOn(r.type)) continue;
-                if (!chosen) chosen = &r;
-                pick -= std::max(1, r.attraction);
-                if (pick < 0) {
-                    chosen = &r;
-                    break;
-                }
-            }
-            b.nextRecruit = time + kRecruitSeconds;
-            // milestone P.1, like the original (World::ActivateCharacter 0x5bb2a0 with the business): he comes in
-            // from the street and walks to a free place at a table (the business's spot, 0x510c30), where he waits
+            auto visitor = std::find_if(mVisitors.begin(), mVisitors.end(), [&](const Visitor& v) {
+                if (v.business != b.index || v.back != back || !v.arrived) return false;
+                const Agent* c = mWorld->FindAgent(v.agentId);
+                if (!c || !c->alive || c->fleeing || c->prospectType.empty() || !b.RecruitOn(c->prospectType)) return false;
+                return std::any_of(part->recruits.begin(), part->recruits.end(),
+                                   [&](const BusinessRecruit& r) { return ToUpper(r.type) == ToUpper(c->prospectType); });
+            });
+            if (visitor == mVisitors.end()) continue;
+            Agent* a = mWorld->FindAgent(visitor->agentId);
+            // milestone P.1: he walks to a free place at a table (the business's spot, 0x510c30), where he waits
             Business::Recruit recruit;
             recruit.back = back;
             const std::vector<Business::TablePlace>& places = b.tables[back ? 1 : 0];
@@ -367,18 +413,16 @@ void Economy::UpdateRecruits(float time) {
             if (!free.empty()) {
                 recruit.seat = free[(size_t)mRandom.Index((int)free.size())];
                 spot = places[(size_t)recruit.seat].position;
-            } else if (!RandomSpotInside(b, back, spot)) {
-                break;
+            } else if (!RandomSpotInside(b, back, spot)) {   // as before W.2a: a spot inside, else he shops on
+                continue;
             }
-            Agent* a = mWorld->Spawn(chosen->type, Team::Civilian, b.entrance, mRandom.Range(0, 2 * kPi));
-            if (!a) break;
+            mVisitors.erase(visitor);   // no customer any more (he pays no more rounds)
             a->stationary = true;
             mWorld->MoveTo(*a, spot, false);
             recruit.agentId = a->id;
             b.recruits.push_back(recruit);
-            LogInfo("economy: a %s for hire walks into %s, to %s (%.1f, %.1f)", chosen->type.c_str(), b.Name().c_str(),
-                    recruit.seat >= 0 ? "a table" : "a spot", spot.x, spot.z);
-            break;   // one at a time
+            LogInfo("economy: a prospect (%s) takes %s in %s at %.0f s", a->prospectType.c_str(),
+                    recruit.seat >= 0 ? "a table place" : "a place", b.Name().c_str(), time);
         }
     }
 }
@@ -1012,8 +1056,9 @@ void Economy::DismissCollector(Business& b) {
 }
 
 void Economy::CallCollector(Business& b, int family, float time) {
-    // the called passer-by walks in and becomes the collector (0x5776e0: a PROSPECT of the prospects' family;
-    // Reborn: a townsman), World::RecruitWorker(COLLECTER) -> he joins the family and is sent to the business
+    // the called passer-by walks in and becomes the collector (0x5776e0, World::RecruitWorker(COLLECTER) 0x5bb4d0:
+    // the nearest free prospect whose hidden type is COLLECTER, anywhere in the city - W.2a; Reborn: else a townsman
+    // within reach) -> he joins the family and is sent to the business
     if (b.collectorCalled) {
         Agent* p = mWorld->FindAgent(b.collectorCalled);
         if (!p || !p->alive || p->fleeing || p->team != Team::Civilian || time > b.collectorGiveUpAt) {
@@ -1043,12 +1088,22 @@ void Economy::CallCollector(Business& b, int family, float time) {
         job.business = b.index;
         mCollectors[c->id] = job;
         CollectorGoTo(*c, mCollectors[c->id], time);
-        LogInfo("economy: %s takes on a collector for family %d at %.0f s", b.Name().c_str(), family, time);
+        LogInfo("economy: %s takes on a collector for family %d at %.0f s (%s)", b.Name().c_str(), family, time,
+                p->prospectType.empty() ? "a passer-by" : "a prospect");
         return;
     }
     const int till = (b.owner == family ? b.ownerTill : 0) + (b.extortioner == family ? b.extortTill : 0);
     if (till <= 0 || time < b.collectorCallAt || NearestSafehouse(family, b.entrance) < 0) return;
     b.collectorCallAt = time + kWorkerCallSeconds;
+    if (Agent* prospect = NearestProspect("COLLECTER", b.entrance)) {
+        mWorld->MoveTo(*prospect, b.entrance, false);
+        if (!prospect->path.empty() || DistanceXZ(prospect->position, b.entrance) <= kCollectorArrive) {
+            prospect->stationary = true;
+            b.collectorCalled = prospect->id;
+            b.collectorGiveUpAt = time + ProspectWalkSeconds(*prospect, b.entrance);
+            return;
+        }
+    }
     Agent* best = nullptr;
     float bestDistance = kWorkerReach;
     for (Agent& a : mWorld->Agents()) {
@@ -1297,7 +1352,8 @@ void Economy::UpdateWorkers(Business& b, float time) {
                     w->stationary = true;
                     b.workers.push_back(w->id);
                     mWorld->Remove(*c);
-                    LogInfo("economy: %s takes on a %s (%zu workers)", b.Name().c_str(), b.workerType.c_str(), b.workers.size());
+                    LogInfo("economy: %s takes on a %s (%zu workers; %s)", b.Name().c_str(), b.workerType.c_str(), b.workers.size(),
+                            c->prospectType.empty() ? "a passer-by" : "a prospect");
                 } else {
                     c->stationary = false;
                     b.workerSpots = 0;   // the type is missing from the game files
@@ -1312,10 +1368,22 @@ void Economy::UpdateWorkers(Business& b, float time) {
     if ((int)b.workers.size() >= b.workerSpots || time < b.workerCallAt) return;
     b.workerCallAt = time + kWorkerCallSeconds;
     // who comes: the worker type's WorkerReplacement (0x5773b0: a distiller was a GUNMAN, a dancer a STREETGIRL ...) -
-    // the nearest free one of that type, else one who comes along the street (0x579200 sends one); without a
-    // replacement type the nearest passer-by who is free
+    // W.2a: the nearest free prospect of that hidden type (Reborn: the worker type itself without a replacement),
+    // anywhere in the city (0x579200); Reborn: else the nearest free one of that type within reach, else one who comes
+    // along the street; without a replacement type the nearest passer-by who is free
     std::string replacement;
     if (const CharacterType* worker = GetCharacters().Get(b.workerType)) replacement = worker->Stats().workerReplacement;
+    Vec3 spot;
+    if (Agent* prospect = NearestProspect(replacement.empty() ? ToUpper(b.workerType) : replacement, b.entrance);
+        prospect && RandomSpotInside(b, false, spot)) {
+        mWorld->MoveTo(*prospect, spot, false);
+        if (!prospect->path.empty()) {
+            prospect->stationary = true;
+            b.workerCalled = prospect->id;
+            b.workerGiveUpAt = time + ProspectWalkSeconds(*prospect, spot);
+            return;
+        }
+    }
     Agent* best = nullptr;
     float bestDistance = kWorkerReach;
     for (Agent& a : mWorld->Agents()) {
@@ -1333,7 +1401,6 @@ void Economy::UpdateWorkers(Business& b, float time) {
         const Vec3 street = mWorld->Nav().RandomWalkable(mRandom, b.entrance, kWorkerReach * 0.5f);
         if (!InBusiness(b, street, 1.f)) best = mWorld->Spawn(replacement, Team::Civilian, street, 0.f);
     }
-    Vec3 spot;
     if (!best || !RandomSpotInside(b, false, spot)) return;
     mWorld->MoveTo(*best, spot, false);
     if (best->path.empty()) return;

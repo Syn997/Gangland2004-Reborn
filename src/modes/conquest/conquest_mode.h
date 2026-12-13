@@ -420,9 +420,12 @@ private:
     /// W.4a: the leader task Recruiting - a free leader walks to a man for hire the family wants and can pay.
     bool AiStartRecruit(AiFamily& ai, ScriptFamily& f, std::vector<Agent*>& leaders, const std::string& type, float priority);
     /// W.4a: the leader stands at the man for hire: he pays his RecruitCost and the man joins (false: he cannot).
-    bool AiHire(ScriptFamily& f, Agent& leader, Agent& man);
-    /// W.4b, World::onHitForHire for the computer families: a man for hire hit by one of their men may join them.
+    /// W.2a: a prospect joins as his hidden type (a new agent).
+    bool AiHire(ScriptFamily& f, Agent& leader, Agent& prospect);
+    /// W.4b, World::onHitForHire for the computer families: a prospect (W.2a: anywhere) hit by one of their men may
+    /// join them - after the agents' update, JoinFamilyByHit.
     bool AiHitForHire(Agent& victim, Agent& attacker, float amount);
+    void JoinFamilyByHit(Agent& man, Agent* attacker, int family, float amount) override;
     /// The family's leaders can command one more man like this one (a specialist: the specialist test).
     bool AiCanLead(int family, const Agent& man);
     void AiCombat(AiFamily& ai, ScriptFamily& f);

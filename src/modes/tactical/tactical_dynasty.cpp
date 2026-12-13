@@ -54,9 +54,10 @@ void TacticalMode::SpawnBeauties(GameContext& ctx) {
     const IniFile& ini = ctx.scenario.ini;
     mBeautiesSpawned = true;
     if (ini.GetInt("dynasty", "wifeengagement", ctx.level.Info().GetInt("logic", "wifeengagement", 1)) != 1) return;
-    // the city's beauties: 7.4 % of its civilians (World::ActivateCivilian), at least one
+    // the city's beauties: 7.4 % of its people (World::ActivateCivilian; W.2a: of the start's people, StreetPeople),
+    // at least one
     const uint32_t seed = (uint32_t)ini.GetInt("units", "seed", 7);
-    const int civilians = ini.GetInt("units", "civilians", 40);
+    const int civilians = StreetPeople(ctx);
     const int count = std::max(1, ini.GetInt("dynasty", "beauties", (int)std::lround(civilians * Dynasty::kBeautyShare)));
     Random pick(seed + 29);
     std::vector<std::string> types;

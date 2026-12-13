@@ -179,6 +179,31 @@ Agent* World::Spawn(const std::string& characterType, Team team, const Vec3& pos
     return &mAgents.back();
 }
 
+const WeaponDef* World::StartWeapon(const CharacterType& type) {
+    const CharacterStats& stats = type.Stats();
+    const std::string id = stats.hasStartWeapon ? stats.startWeapon : type.DefaultWeapon();
+    return id.empty() ? nullptr : GetWeapons().Get(id);
+}
+
+CharacterType* World::HireType(const Agent& agent) {
+    if (agent.prospectType.empty()) return agent.type;
+    CharacterType* hidden = GetCharacters().Get(agent.prospectType);
+    return hidden ? hidden : agent.type;
+}
+
+Agent* World::ConvertProspect(Agent& prospect) {
+    if (prospect.prospectType.empty()) return &prospect;
+    // 0x497a65: a new character of his hidden type where he stands; the prospect is gone
+    Agent* man = Spawn(prospect.prospectType, prospect.team, prospect.position, prospect.yaw);
+    if (!man) return nullptr;
+    man->position = prospect.position;
+    man->family = prospect.family;
+    man->poor = prospect.poor;
+    LogInfo("World: the prospect %d becomes a %s (%d)", prospect.id, man->type->Id().c_str(), man->id);
+    Remove(prospect);
+    return man;
+}
+
 Car* World::SpawnCar(const std::string& vehicleType, const Vec3& position, float yaw, bool traffic,
                      ModelCache& models) {
     VehicleType* type = GetVehicles().Get(vehicleType, models);
@@ -196,20 +221,29 @@ Car* World::SpawnCar(const std::string& vehicleType, const Vec3& position, float
     return &mCars.back();
 }
 
-void World::SpawnCivilians(int count, uint32_t seed, float poorPercentage, const std::vector<std::string>& types) {
+void World::SpawnCivilians(int count, uint32_t seed, float poorPercentage, const std::vector<std::string>& types,
+                           float prospectShare, const std::function<std::string(const Vec3&)>& prospectType) {
     if (types.empty()) return;
     mRandom.Seed(seed);
-    int spawned = 0;
+    int spawned = 0, prospects = 0;
     for (int attempt = 0; spawned < count && attempt < count * 50; ++attempt) {
         const Vec3 p(mRandom.Range(0, mNav.CellsX() * NavGrid::kCellSize), 0,
                      mRandom.Range(0, mNav.CellsZ() * NavGrid::kCellSize));
         if (!mNav.WalkableAt(p) || mNav.RoadAt(p)) continue;   // civilians start on the pavement
-        Agent* a = Spawn(types[spawned % types.size()], Team::Civilian, p, mRandom.Range(0, 2 * kPi));
+        // W.2a (World::ActivateCivilian 0x5bb5e0): a prospect with prospectShare - Reborn: he looks like a townsman
+        // (CIVILIAN_MALE) and carries his hidden type (0x497600); the townspeople are `types` in turn as before
+        const bool prospect = prospectShare > 0.f && prospectType && mRandom.Chance(prospectShare);
+        const std::string hidden = prospect ? prospectType(p) : std::string();
+        Agent* a = Spawn(hidden.empty() ? types[(size_t)(spawned - prospects) % types.size()] : "CIVILIAN_MALE",
+                         Team::Civilian, p, mRandom.Range(0, 2 * kPi));
         if (!a) break;
         a->poor = mRandom.Chance(poorPercentage / 100.f);
+        a->prospectType = hidden;
+        prospects += hidden.empty() ? 0 : 1;
         ++spawned;
     }
-    LogInfo("World: %d civilians", spawned);
+    if (prospects) LogInfo("World: %d civilians, %d of them prospects", spawned, prospects);
+    else LogInfo("World: %d civilians", spawned);
 }
 
 void World::SpawnTraffic(int count, uint32_t seed, ModelCache& models, const std::vector<std::string>& types) {

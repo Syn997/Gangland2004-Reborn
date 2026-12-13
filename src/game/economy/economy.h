@@ -57,14 +57,19 @@
 //  ammunition every minute. The stocks are the families' (FamilySystem): the economy hands goods and
 //  ammunition over through onGoods / onUseGoods / onAmmo.
 //
-//  Recruits (milestone 7.3, W.4): businesses a family owns or extorts have men for hire at their tables -
-//  up to TableRecruitSize per part, picked from the part's Recruit1..3 lists by Attraction (the original
-//  keeps them in per-part table lists, business +0x90 / +0x9c, and refuses text 0x6948e0 elsewhere).
-//  They carry the original "for hire" marker; hiring costs the character's RecruitCost. A family hires only at
-//  the tables of its own businesses (CanHireIn; for the computer families Reborn's reading): you through the hire
-//  dialog, a computer family through a leader who walks up to the man and pays (task Recruiting,
-//  modes/conquest/conquest_ai.cpp). Only the men at your tables offer themselves to you (speech 37). A man for
-//  hire hit by a family's man may join it for nothing (W.4b, World::onHitForHire).
+//  Recruits (milestone 7.3, W.4, W.2a): most people in the streets are prospects (World::ActivateCivilian
+//  0x5bb5e0: 80 %) - men for hire who look like townsmen and carry a hidden type they grow into (Agent::prospectType,
+//  picked by Attraction, 0x497600: PickProspectType). A prospect shops like a townsman; one who is a customer in a
+//  part of a business a family owns or extorts takes a free place at its tables (up to TableRecruitSize per part)
+//  if his hidden type is one of its Recruit1..3 and switched on there (RecruitOn; Reborn's reading). The original keeps them in per-part table
+//  lists, business +0x90 / +0x9c, and refuses text 0x6948e0 elsewhere. They carry the original "for hire" marker;
+//  hiring costs the hidden type's RecruitCost and turns him into that type on the spot (0x497a65, TakeHired). A
+//  family hires only at the tables of its own businesses (CanHireIn; for the computer families Reborn's reading):
+//  you through the hire dialog, a computer family through a leader who walks up to the man and pays (task
+//  Recruiting, modes/conquest/conquest_ai.cpp). Only the men at your tables offer themselves to you (speech 37).
+//  Every prospect - at a table or in the street - hit by a family's man may join it for nothing (W.4b, the
+//  prospect's own take-damage; World::onHitForHire). Workers and collectors are called from the prospects of the
+//  wanted hidden type first (W.2a), anywhere in the city.
 // =====================================================================================================
 #pragma once
 
@@ -123,8 +128,7 @@ struct Business {
         float yaw = 0;
     };
     std::vector<TablePlace> tables[2];
-    std::vector<Recruit> recruits;             // men for hire waiting at the tables
-    float nextRecruit = 0;                     // mission time when the next one sits down
+    std::vector<Recruit> recruits;             // men for hire (prospects, W.2a) waiting at the tables
 
     int storeManagerId = 0;
 
@@ -228,6 +232,14 @@ public:
     Business* HiringAt(int agentId, int family);
     /// Takes a waiting recruit off his table (he is being hired).
     void TakeRecruit(int agentId);
+    /// W.2a: a man for hire is hired - off his table and out of the shops; a prospect becomes his hidden type on the
+    /// spot (World::ConvertProspect, 0x497a65). Returns the man who joins (a new agent for a prospect; null if his
+    /// type is missing). Not from inside World::Update's agent loop.
+    Agent* TakeHired(Agent& man);
+    /// W.2a: a prospect's hidden type (0x497600): GUNMAN, HENCHMAN, BOUNCER, STREETGIRL and COLLECTER 11 each, plus
+    /// for every business within 50 m of `at` (at the level's start: every business) the Attraction of each of its
+    /// parts' Recruit1..3 types that are switched on there (RecruitOn).
+    std::string PickProspectType(const Vec3& at, bool levelStart);
     /// True if the family may hire in this business (it owns or extorts it).
     static bool CanHireIn(const Business& b, int family) { return b.owner == family || b.extortioner == family; }
     /// W.4a: this family hires men at its tables (the player always; conquest adds its computer families). Tables of
@@ -330,6 +342,8 @@ private:
     void CollectorGoTo(Agent& a, Collector& c, float time);
     int NearestSafehouse(int family, const Vec3& from) const;
     void UpdateRecruits(float time);
+    /// W.2a: the nearest free prospect whose hidden type is `type`, anywhere in the city (0x579200), or null.
+    Agent* NearestProspect(const std::string& type, const Vec3& from);
     bool RandomSpotInside(const Business& b, bool back, Vec3& out);
     void Credit(Business& b, int amount, const Vec3& where);
     bool InBusiness(const Business& b, const Vec3& p, float margin = 0.f) const;

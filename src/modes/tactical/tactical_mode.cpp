@@ -79,6 +79,7 @@ bool TacticalMode::Start(GameContext& ctx) {
             mTestPoliceRunTo = Vec3((float)std::atof(v[1].c_str()), 0, (float)std::atof(v[2].c_str()));
         }
         mTestHitToHireAt = ini.GetFloat("test", "hittohire", -1);
+        mTestProspectsAt = ini.GetFloat("test", "prospects", -1);
         if (const std::vector<std::string> v = SplitList(ini.Get("test", "cardamage")); v.size() == 2) {
             mTestCarDamageAt = (float)std::atof(v[0].c_str());
             mTestCarDamage = (float)std::atof(v[1].c_str());
@@ -127,8 +128,19 @@ bool TacticalMode::Start(GameContext& ctx) {
 
     const uint32_t seed = (uint32_t)ini.GetInt("units", "seed", 7);
     const float poorPercentage = ctx.level.Info().GetFloat("environment", "poorpercentage", 20.f);
-    mWorld.SpawnCivilians(ini.GetInt("units", "civilians", 40), seed, poorPercentage,
-                          ListOrDefault(ini.Get("units", "civiliantypes"), World::DefaultCivilianTypes()));
+    {
+        // W.2a (World::ActivateCivilian 0x5bb5e0): of the people 80 % are prospects (men for hire who look like
+        // townsmen), 20 % townspeople - of those 37 % Civilian Beauties (SpawnBeauties: 7.4 % of all), the others the
+        // scenario's civilian types. Prospects only where men are hired (economy and recruiting).
+        const int people = StreetPeople(ctx);
+        const bool prospects = mFeatures.economy && mFeatures.recruiting && mEconomy.Ready();
+        constexpr float kProspectShare = 0.8f;
+        const int street = prospects ? people - (int)std::lround(people * Dynasty::kBeautyShare) : people;
+        mWorld.SpawnCivilians(street, seed, poorPercentage,
+                              ListOrDefault(ini.Get("units", "civiliantypes"), World::DefaultCivilianTypes()),
+                              prospects ? kProspectShare / (1.f - Dynasty::kBeautyShare) : 0.f,
+                              [this](const Vec3& at) { return mEconomy.PickProspectType(at, true); });
+    }
     if (mFeatures.dynasty) SpawnBeauties(ctx);   // before the traffic: it reseeds the world's dice again
     if (ini.GetInt("units", "newsboys", 1) != 0) SpawnNewsBoys(ctx);   // the same
     mWorld.SpawnTraffic(ini.GetInt("units", "traffic", 6), seed + 1, ctx.renderer.Models(),
@@ -339,6 +351,7 @@ void TacticalMode::WriteSave(SaveWriter& out) {
             }
         }
         if (a->bribedBy >= 0) out.Set("Bribed", a->bribedBy);
+        if (!a->prospectType.empty()) out.Set("Prospect", a->prospectType);   // W.2a (a bribed prospect)
         const bool gang = std::find(mPlayerIds.begin(), mPlayerIds.end(), a->id) != mPlayerIds.end();
         const bool enemy = std::find(mEnemyIds.begin(), mEnemyIds.end(), a->id) != mEnemyIds.end();
         out.Set("List", gang ? "player" : enemy ? "enemy" : "");
@@ -394,6 +407,7 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
             }
             a->hidden = section.GetInt("hidden", 0) != 0;
             a->bribedBy = section.GetInt("bribed", -1);
+            a->prospectType = ToUpper(SaveValue(section, "prospect"));   // W.2a
             if (const std::vector<std::string> p = SplitList(SaveValue(section, "patrol")); p.size() >= 7) {
                 const auto value = [&](size_t i) { return (float)std::atof(p[i].c_str()); };
                 a->patrolling = true;   // UpdatePatrol takes him back to it
@@ -443,6 +457,23 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
         }
     }
     LogInfo("restored %zu gang members, %zu enemies", mPlayerIds.size(), mEnemyIds.size());
+}
+
+int TacticalMode::StreetPeople(GameContext& ctx) const {
+    const int civilians = ctx.scenario.ini.GetInt("units", "civilians", 40);
+    // 0x5be550: at the start of a level [Logic] NumCivilians x the day curve of the hour x 0.01 - the six 4-hour slots
+    // of the day 50, 75, 95, 100, 75, 65 %; Reborn: blended linearly towards the next slot (the original's blending is
+    // not known). Reborn: only for the original's maps (their Civilians is NumCivilians); its own scenarios keep their
+    // count.
+    if (ctx.scenario.chapter.empty()) return civilians;
+    static const float kDayCurve[6] = {50.f, 75.f, 95.f, 100.f, 75.f, 65.f};
+    const float hour = std::clamp(ctx.clock.hour, 0.f, 23.999f);
+    const int slot = std::clamp((int)(hour / 4.f), 0, 5);
+    const float t = (hour - 4.f * (float)slot) / 4.f;
+    const float percent = kDayCurve[slot] + (kDayCurve[(slot + 1) % 6] - kDayCurve[slot]) * t;
+    const int people = (int)std::lround(civilians * percent * 0.01f);
+    LogInfo("World: %d people in the streets at %.1f h (%d civilians x %.1f %%)", people, ctx.clock.hour, civilians, percent);
+    return people;
 }
 
 void TacticalMode::SpawnPolice(GameContext& ctx) {
@@ -622,6 +653,7 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
     mWorld.Tuning().driveBy = ctx.driveBy;
     UpdateKeyDriving(ctx, dt * scale);
     mWorld.Update(dt * scale);
+    JoinHitHires();   // W.4b / W.2a: the prospects won by a hit during it
     // T.6: a crash near the camera shakes the view (ConquestMode adds its slams' shake after this)
     const float shake = scale > 0 ? mWorld.CameraShake() : 0.f;
     ctx.camera.shake = Vec3(std::sin(mTime * 53.f), 0.5f * std::sin(mTime * 71.f), std::sin(mTime * 61.f)) * shake;
@@ -760,7 +792,10 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
         if (!lead || !lead->alive) {
             mTestHitToHireAt = -1;
         } else if (!man || !mEconomy.HiringAt(man->id)) {
-            if (man && man->team != Team::Civilian) {
+            if (man && man->removed && !man->prospectType.empty()) {   // W.2a: he joined as his hidden type
+                LogInfo("test: hit to hire - the prospect %d joined as his hidden type %s", man->id, man->prospectType.c_str());
+                mTestHitToHireAt = -1;
+            } else if (man && man->team != Team::Civilian) {
                 LogInfo("test: hit to hire - %s is a man of family %d now (team %d)", man->name.c_str(), Economy::FamilyOf(*man),
                         (int)man->team);
                 mTestHitToHireAt = -1;
@@ -783,6 +818,7 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
             mTestHitToHireAt = mWorldTime + 0.5f;
         }
     }
+    if (mTestProspectsAt >= 0 && mWorldTime > mTestProspectsAt) TestProspects();
     // [Test] Crouch = seconds: the whole gang crouches (F3)
     if (mTestCarDamageAt >= 0 && mWorldTime > mTestCarDamageAt && !mPlayerIds.empty()) {
         mTestCarDamageAt = -1;

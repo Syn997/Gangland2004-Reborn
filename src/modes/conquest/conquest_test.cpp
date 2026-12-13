@@ -45,7 +45,8 @@ void ConquestMode::AnswerForTest() {
 void ConquestMode::TestAutopilot() {
     TestReportFamilies();
     // [Test] AiRecruit = seconds: the first computer family gets $50000 and the business with tables for men for hire
-    // nearest its home (nobody's or its own); its tables fill at once - a leader of the family should hire there (W.4a)
+    // nearest its home (nobody's or its own); its tables fill with the prospects who shop there (W.2a) - a leader of the
+    // family should hire there (W.4a)
     if (mTestAiRecruitAt >= 0 && mGameTime >= mTestAiRecruitAt) {
         mTestAiRecruitAt = -1;
         Economy* economy = ActiveEconomy();
@@ -63,7 +64,6 @@ void ConquestMode::TestAutopilot() {
             }
         if (best) {
             if (best->owner != family->id) economy->SetOwner(*best, family->id);
-            best->nextRecruit = 0;
             family->Money() = 50000;
             // the test wants a hire: no recruit limit, the capo may go (a passive capo without caposottos never would)
             const leaders::Count lead = HostLeaders(family->id);

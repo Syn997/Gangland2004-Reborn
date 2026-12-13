@@ -23,10 +23,112 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 
 namespace reborn {
 
 using namespace tactical;
+// [Test] Prospects = seconds (W.2a): the street mix (prospects / townspeople / beauties, the prospects' hidden types),
+// then for a minute every prospect who takes a place at a table, then your first man hits the nearest prospect in the
+// street (not at a table) with 200 until he joins - and what he became
+void TacticalMode::TestProspects() {
+    if (mTestProspectsStep == 0) {
+        int prospects = 0, town = 0, beauties = 0;
+        std::map<std::string, int> hidden;
+        for (const Agent& a : mWorld.Agents()) {
+            if (!a.alive || a.removed || a.team != Team::Civilian || a.police || a.Muscle() || a.workerOf >= 0 ||
+                a.collectorOf >= 0 || !a.type || mEconomy.ManagedBy(a.id))
+                continue;
+            const std::string id = ToUpper(a.type->Id());
+            if (!a.prospectType.empty()) {
+                ++prospects;
+                ++hidden[a.prospectType];
+            } else if (std::any_of(std::begin(kBeautyTypes), std::end(kBeautyTypes), [&](const char* t) { return id == t; })) {
+                ++beauties;
+            } else {
+                ++town;
+            }
+        }
+        std::string types;
+        for (const auto& [type, n] : hidden) types += " " + type + " " + std::to_string(n);
+        const int all = std::max(1, prospects + town + beauties);
+        LogInfo("test: prospects - the street at %.0f s: %d prospects (%.1f %%), %d townspeople (%.1f %%), %d beauties (%.1f %%); "
+                "hidden types:%s", mWorldTime, prospects, 100.f * prospects / all, town, 100.f * town / all, beauties,
+                100.f * beauties / all, types.c_str());
+        int seated = 0;
+        for (const Business& b : mEconomy.Businesses())
+            for (const Business::Recruit& r : b.recruits) {
+                mTestTableMen.push_back(r.agentId);
+                ++seated;
+            }
+        LogInfo("test: prospects - %d men at the tables now; watching them for a minute", seated);
+        mTestProspectsStep = 1;
+        mTestProspectsUntil = mWorldTime + 60.f;
+        return;
+    }
+    if (mTestProspectsStep == 1) {
+        for (const Business& b : mEconomy.Businesses())
+            for (const Business::Recruit& r : b.recruits) {
+                if (std::find(mTestTableMen.begin(), mTestTableMen.end(), r.agentId) != mTestTableMen.end()) continue;
+                mTestTableMen.push_back(r.agentId);
+                const Agent* a = mWorld.FindAgent(r.agentId);
+                LogInfo("test: prospects - at %.0f s the prospect %d (%s) takes a place at the tables of %s (%s, for %s)", mWorldTime,
+                        r.agentId, a ? a->prospectType.c_str() : "?", b.Name().c_str(), b.owner >= 0 ? "owned" : "extorted",
+                        mEconomy.FamilyName(b.owner >= 0 ? b.owner : b.extortioner).c_str());
+            }
+        if (mWorldTime >= mTestProspectsUntil) {
+            LogInfo("test: prospects - %zu men took table places in the minute (and before)", mTestTableMen.size());
+            mTestProspectsStep = 2;
+        }
+        return;
+    }
+    Agent* lead = mPlayerIds.empty() ? nullptr : mWorld.FindAgent(mPlayerIds.front());
+    if (!lead || !lead->alive) {
+        LogInfo("test: prospects - no man of yours to hit one");
+        mTestProspectsAt = -1;
+        return;
+    }
+    Agent* man = mWorld.FindAgent(mTestProspectTarget);
+    if (!man && !PlayerLeaders().CanAddMan()) {   // a full gang: a hit would only hurt him - wait for room (at most 2 minutes)
+        if (mTestProspectsUntil < mWorldTime) {
+            LogInfo("test: prospects - your leaders cannot lead another man yet; waiting");
+            mTestProspectsUntil = mWorldTime + 120.f;
+        } else if (mTestProspectsUntil - mWorldTime < 1.f) {
+            LogInfo("test: prospects - your leaders could not lead another man for 2 minutes");
+            mTestProspectsAt = -1;
+        }
+        return;
+    }
+    if (man && man->removed && !man->prospectType.empty()) {   // he joined: the newest of your men
+        const Agent* joined = mWorld.FindAgent(mPlayerIds.back());
+        LogInfo("test: prospects - the street prospect %d (hidden %s) joined your gang as %s (%d), %d men now", man->id,
+                man->prospectType.c_str(), joined ? joined->type->Id().c_str() : "?", joined ? joined->id : 0, (int)mPlayerIds.size());
+        mTestProspectsAt = -1;
+        return;
+    }
+    if (!man || !man->alive || man->team != Team::Civilian) {
+        mTestProspectTarget = 0;
+        float best = 1e9f;
+        for (const Agent& a : mWorld.Agents())
+            if (a.alive && !a.removed && a.team == Team::Civilian && !a.prospectType.empty() && !mEconomy.HiringAt(a.id) &&
+                !a.InVehicle() && DistanceXZ(a.position, lead->position) < best) {
+                best = DistanceXZ(a.position, lead->position);
+                mTestProspectTarget = a.id;
+            }
+        man = mWorld.FindAgent(mTestProspectTarget);
+        if (!man) {
+            LogInfo("test: prospects - no prospect in the street");
+            mTestProspectsAt = -1;
+            return;
+        }
+        LogInfo("test: prospects - %s hits the street prospect %d (%s to look at, hidden %s, %.0f m away; your leaders can "
+                "lead him %d)", lead->name.c_str(), man->id, man->type->Id().c_str(), man->prospectType.c_str(), best,
+                (int)CanLeadAnother(*man));
+    }
+    mWorld.Hurt(*man, 200.f, lead);
+    mTestProspectsAt = mWorldTime + 0.5f;
+}
+
 // ================================================================================================ test sequence
 
 void TacticalMode::StartTestSequence(const IniFile& ini) {

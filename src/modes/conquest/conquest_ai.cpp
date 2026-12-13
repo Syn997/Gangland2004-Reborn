@@ -28,8 +28,8 @@
 //      reach, whom its leaders can command and whose RecruitCost the family can pay from what its other plans of
 //      the same or higher priority leave (Reborn: a take-over under way holds back its price), pays and hires him
 //      (0x594115 / 0x59b5c0); he learns the man's hit points (0x4978f0). Its money is MinMoney and what its
-//      businesses bring in - it grows slower than with free men (the original's pace). A man for hire hit by one
-//      of its men may join it for nothing (W.4b, AiHitForHire).
+//      businesses bring in - it grows slower than with free men (the original's pace). A prospect (W.2a: at a
+//      table or in the street) hit by one of its men may join it for nothing (W.4b, AiHitForHire).
 //  AttackManager (task COMBAT_PERSON / COMBAT_BUILDING): men of hostile families within MaxPersonDist of the
 //      safehouse, a hostile safehouse; DefenceManager (DefenceBusiness / DefenceCharacter): a man of the family
 //      hurt, its business with an enemy inside; IntelligenceManager: exploration teams of MinTeamSize ..
@@ -92,6 +92,8 @@ constexpr int kRecruitPathNodes = 40000;       // ... each at most this many cel
 constexpr float kHitToHireChance = 0.007f;     // W.4b: per point of damage
 
 bool IsType(const Agent& a, const char* type) { return ToUpper(a.type->Id()) == type; }
+/// W.2a: the type a man for hire is hired as (a prospect's hidden type).
+bool HiresAs(const Agent& a, const char* type) { return ToUpper(World::HireType(a)->Id()) == type; }
 }  // namespace
 
 // ================================================================================================ setup
@@ -365,7 +367,7 @@ void ConquestMode::AiUnits(AiFamily& ai, ScriptFamily& f) {
 
 bool ConquestMode::AiCanLead(int family, const Agent& man) {
     const leaders::Count lead = HostLeaders(family);
-    return leaders::IsSuperUnit(man.type) ? lead.CanAddSuperUnit() : lead.CanAddMan();
+    return leaders::IsSuperUnit(World::HireType(man)) ? lead.CanAddSuperUnit() : lead.CanAddMan();   // W.2a: as whom he joins
 }
 
 bool ConquestMode::AiStartRecruit(AiFamily& ai, ScriptFamily& f, std::vector<Agent*>& leaders, const std::string& type,
@@ -376,7 +378,7 @@ bool ConquestMode::AiStartRecruit(AiFamily& ai, ScriptFamily& f, std::vector<Age
     if (!economy || !wanted || leaders.empty()) return false;
     for (const AiTask& t : ai.tasks)
         if (t.kind == AiTask::Kind::Recruit)
-            if (const Agent* man = mWorld.FindAgent(t.targetAgent); man && IsType(*man, type.c_str())) return false;
+            if (const Agent* man = mWorld.FindAgent(t.targetAgent); man && HiresAs(*man, type.c_str())) return false;
     // the money test (0x59b5c0): his RecruitCost from the family's money less what its other plans of the same or
     // higher priority hold back. Reborn has no list of money plans: a take-over under way holds back its price.
     const float takeBizScale = ai.settings.Get("FamilyManager", "TakeBizScale");
@@ -397,7 +399,7 @@ bool ConquestMode::AiStartRecruit(AiFamily& ai, ScriptFamily& f, std::vector<Age
         if (!Economy::CanHireIn(b, f.id) || b.destroyed) continue;
         for (const Business::Recruit& r : b.recruits) {
             Agent* man = mWorld.FindAgent(r.agentId);
-            if (!man || !man->alive || man->removed || man->team != Team::Civilian || !IsType(*man, type.c_str())) continue;
+            if (!man || !man->alive || man->removed || man->team != Team::Civilian || !HiresAs(*man, type.c_str())) continue;
             if (!AiCanLead(f.id, *man)) continue;
             for (Agent* leader : leaders) candidates.push_back({man, leader, DistanceXZ(man->position, leader->position)});
         }
@@ -421,55 +423,69 @@ bool ConquestMode::AiStartRecruit(AiFamily& ai, ScriptFamily& f, std::vector<Age
         task.men.push_back(leader->id);
         mWorld.MoveTo(*leader, man->position, false);
         leaders.erase(std::find(leaders.begin(), leaders.end(), leader));
-        LogInfo("AI family %d: %s goes to hire a %s (priority %.2f)", f.id, leader->name.c_str(), man->type->Id().c_str(), priority);
+        LogInfo("AI family %d: %s goes to hire a %s (priority %.2f)", f.id, leader->name.c_str(), World::HireType(*man)->Id().c_str(),
+                priority);
         ai.tasks.push_back(std::move(task));
         return true;
     }
     return false;
 }
 
-bool ConquestMode::AiHire(ScriptFamily& f, Agent& leader, Agent& man) {
-    // the hire (0x4bbfea -> 0x4bc0ee): the family pays his RecruitCost and he joins it; the leader learns his hit points (0x4978f0)
+bool ConquestMode::AiHire(ScriptFamily& f, Agent& leader, Agent& prospect) {
+    // the hire (0x4bbfea -> 0x4bc0ee): the family pays his RecruitCost and he joins it; the leader learns his hit points
+    // (0x4978f0). W.2a: a prospect pays and joins as his hidden type (0x497a65)
     Economy* economy = ActiveEconomy();
-    const int cost = man.type->Stats().recruitCost;
-    if (!economy || f.Money() < cost || !AiCanLead(f.id, man)) return false;
+    const int cost = World::HireType(prospect)->Stats().recruitCost;
+    if (!economy || f.Money() < cost || !AiCanLead(f.id, prospect)) return false;
+    Agent* man = economy->TakeHired(prospect);
+    if (!man) return false;
     f.Money() -= cost;
-    economy->TakeRecruit(man.id);
-    man.team = Team::Enemy;
-    man.family = f.id;
-    man.stationary = false;
-    f.F().members.push_back(man.id);
-    f.F().group.push_back(man.id);   // his leaders command him (HostLeaders counts him)
-    mWorld.Say(man, speech::kHired, true);
-    mWorld.AddXp(leader, man.health);
-    LogInfo("AI family %d: %s hires a %s for $%d", f.id, leader.name.c_str(), man.type->Id().c_str(), cost);
+    man->team = Team::Enemy;
+    man->family = f.id;
+    man->stationary = false;
+    f.F().members.push_back(man->id);
+    f.F().group.push_back(man->id);   // his leaders command him (HostLeaders counts him)
+    mWorld.Say(*man, speech::kHired, true);
+    mWorld.AddXp(leader, man->health);
+    LogInfo("AI family %d: %s hires a %s for $%d", f.id, leader.name.c_str(), man->type->Id().c_str(), cost);
     return true;
 }
 
 bool ConquestMode::AiHitForHire(Agent& victim, Agent& attacker, float amount) {
-    // W.4b: a man of a computer family hit a man for hire (at any table): with the chance damage x 0.007 he joins it
-    // for nothing if its leaders can command another; the hitter learns his hit points. Men without a family
-    // (mission enemies, cops, civilians) never win anyone.
+    // W.4b: a man of a computer family hit a prospect (W.2a: at a table or in the street - the prospect's own
+    // take-damage): with the chance damage x 0.007 he joins it for nothing if its leaders can command another; the
+    // hitter learns his hit points. Men without a family (mission enemies, cops, civilians) never win anyone. He
+    // joins after the agents' update (TacticalMode::JoinHitHires -> JoinFamilyByHit).
+    if (HitHirePending(victim.id)) return true;
     Economy* economy = ActiveEconomy();
-    if (!economy || attacker.family <= 0 || !attacker.alive || victim.team != Team::Civilian || !economy->HiringAt(victim.id))
+    if (!economy || attacker.family <= 0 || !attacker.alive || victim.team != Team::Civilian || !victim.alive ||
+        victim.prospectType.empty())
         return false;
     ScriptFamily* family = nullptr;
     for (ScriptFamily& f : mFamilies)
         if (f.id == attacker.family && f.F().ai && !f.lost) family = &f;
     if (!family || !AiCanLead(family->id, victim)) return false;
     if (mRandom.Next01() >= std::min(1.f, amount * kHitToHireChance)) return false;
-    economy->TakeRecruit(victim.id);
-    victim.team = Team::Enemy;
-    victim.family = family->id;
-    victim.stationary = false;
     victim.targetId = 0;
-    family->F().members.push_back(victim.id);
-    family->F().group.push_back(victim.id);
-    mWorld.Say(victim, speech::kHired, true);
-    mWorld.AddXp(attacker, victim.health);
-    LogInfo("AI family %d: %s wins a %s by hitting him (recruited, %.0f damage)", family->id, attacker.name.c_str(),
-            victim.type->Id().c_str(), amount);
+    mHitHires.push_back({victim.id, attacker.id, family->id, amount});
     return true;
+}
+
+void ConquestMode::JoinFamilyByHit(Agent& man, Agent* attacker, int familyId, float amount) {
+    ScriptFamily* family = nullptr;
+    for (ScriptFamily& f : mFamilies)
+        if (f.id == familyId && !f.lost) family = &f;
+    if (!family) return;   // gone in the meantime: he stays a man of his hidden type in the street
+    man.team = Team::Enemy;
+    man.family = family->id;
+    man.stationary = false;
+    man.targetId = 0;
+    family->F().members.push_back(man.id);
+    family->F().group.push_back(man.id);
+    mWorld.Say(man, speech::kHired, true);
+    if (attacker && attacker->alive) mWorld.AddXp(*attacker, man.health);
+    LogInfo("AI family %d: %s wins a %s by hitting him (recruited, %.0f damage)", family->id,
+            attacker ? attacker->name.c_str() : "?", man.type->Id().c_str(), amount);
 }
 
 // ================================================================================================ businesses

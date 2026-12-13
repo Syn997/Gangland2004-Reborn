@@ -19,7 +19,8 @@
 //      PlayerCar     = towncar,236,140,0          type,x,z,yaw in degrees (optional, parked)
 //      ParkedCar1    = chrysler,152,82,0          more parked cars, the same way (ParkedCar2 ...; T.6 tests)
 //      Enemy1        = HOODLUM,80,46,90[,WEAPON]  type,x,z,facing[,weapon]; Enemy2, Enemy3 ...
-//      Civilians     = 70
+//      Civilians     = 70                         the people (W.2a: with economy and recruiting 80 % prospects;
+//                                                 the original's maps: x the day curve of the start hour)
 //      CivilianTypes = CIVILIAN_FEMALE,...        optional (default: World::DefaultCivilianTypes)
 //      Traffic       = 8
 //      TrafficTypes  = chrysler,yellowcab,...     optional (default: World::DefaultTrafficTypes)
@@ -68,6 +69,7 @@
 #include "hud/city_map.h"
 #include "hud/minimap.h"
 
+#include <algorithm>
 #include <array>
 #include <map>
 #include <string>
@@ -221,6 +223,14 @@ protected:
     int mTestPoliceStep = 0;                       // 1: walking to the cops, 2: running away
     float mTestHitToHireAt = -1;                   // [Test] HitToHire = seconds (W.4b)
     int mTestHitToHireTarget = 0;                  // ... the man for hire your first man hits
+    // [Test] Prospects = seconds (W.2a): the street mix then, the table places taken over the next minute, then your
+    // first man hits the nearest prospect in the street until he joins
+    float mTestProspectsAt = -1;
+    float mTestProspectsUntil = 0;                 // ... the end of the minute watching the tables
+    int mTestProspectsStep = 0;                    // 1: watching the tables, 2: hitting
+    int mTestProspectTarget = 0;
+    std::vector<int> mTestTableMen;                // the men at the tables already reported
+    void TestProspects();
     std::vector<float> mTestExtortAt;              // [Test] Extort = seconds, ...
     float mTestCrouchAt = -1;                      // [Test] Crouch = seconds
     float mTestCarDamageAt = -1, mTestCarDamage = 0;   // [Test] CarDamage = seconds, amount: the car nearest your gang
@@ -243,10 +253,28 @@ protected:
     void HiredBy(const Agent& recruit);
     /// Your leaders can command one more man like this one (a specialist: fewer than 8).
     bool CanLeadAnother(const Agent& recruit) const;
-    /// W.4b, World::onHitForHire: one of your men hit a man for hire - with the chance damage x 0.007 he joins your
-    /// gang for nothing (true: the hit does no harm).
+    /// W.4b, World::onHitForHire: one of your men hit a prospect (W.2a: at a table or in the street) - with the chance
+    /// damage x 0.007 he joins your gang for nothing as his hidden type (true: the hit does no harm).
     bool HitForHire(Agent& victim, Agent& attacker, float amount);
     Random mHireRandom{0x4b1e};                // W.4b: its own dice (the fights' stay as they were)
+    /// W.4b / W.2a: a prospect won by a hit joins after the agents' update (he becomes his hidden type - a spawn, not
+    /// allowed inside World::Update's agent loop where the hit happens).
+    struct HitHire {
+        int victim = 0, attacker = 0;
+        int family = kPlayerFamily;
+        float amount = 0;
+    };
+    std::vector<HitHire> mHitHires;
+    bool HitHirePending(int victim) const {
+        return std::any_of(mHitHires.begin(), mHitHires.end(), [&](const HitHire& h) { return h.victim == victim; });
+    }
+    void JoinHitHires();
+    /// A computer family's hit hire (ConquestMode): `man` (his hidden type already) joins `family`.
+    virtual void JoinFamilyByHit(Agent& man, Agent* attacker, int family, float amount) {
+        (void)man, (void)attacker, (void)family, (void)amount;
+    }
+    /// W.2a: the people in the streets at the start ([Logic] NumCivilians x the day curve of the start hour, 0x5be550).
+    int StreetPeople(GameContext& ctx) const;
     std::vector<int> mOpenBuildings;
 
     // T.8 (tactical_alerts.cpp): every minimap alert is kept in a list (the last 20, key L or the HUD's button

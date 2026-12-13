@@ -186,7 +186,10 @@ struct Agent {
     // the money he carries to his family's safehouse and the money bag he last dropped (World::DropMoney)
     int collectorOf = -1;
     int carryingMoney = 0;
-    float paceCap = 0;            // milestone P.7: > 0 the most m/s he walks or runs (his group's pace, TacticalMode)
+    // W.2a: a prospect (World::ActivateCivilian 0x5bb5e0) - a man for hire who looks like a townsman: the type he grows
+    // into when he is hired, called in as a worker or collector (0x497600 picks it); empty: no prospect
+    std::string prospectType;
+    float paceCap = 0;           // milestone P.7: > 0 the most m/s he walks or runs (his group's pace, TacticalMode)
     Vec3 lastPrint;               // milestone G.11: where his last footprint in the snow is ...
     bool printLeft = false;       // ... and which foot made it
     int droppedBag = 0;
@@ -313,7 +316,19 @@ public:
     /// Spawned objects keep their address until Clear() (stored in deques).
     Agent* Spawn(const std::string& characterType, Team team, const Vec3& position, float yaw = 0);
     Car* SpawnCar(const std::string& vehicleType, const Vec3& position, float yaw, bool traffic, ModelCache& models);
-    void SpawnCivilians(int count, uint32_t seed, float poorPercentage, const std::vector<std::string>& types);
+    /// `count` people on the pavements, of `types` in turn. W.2a (World::ActivateCivilian 0x5bb5e0): with a
+    /// `prospectShare` (0..1) that many of them are prospects instead - CIVILIAN_MALE to look at (Reborn), with the
+    /// hidden type `prospectType` picks for his spot (Agent::prospectType); the others are `types` as before.
+    void SpawnCivilians(int count, uint32_t seed, float poorPercentage, const std::vector<std::string>& types,
+                        float prospectShare = 0.f, const std::function<std::string(const Vec3&)>& prospectType = {});
+    /// W.2a: the type a man is hired as - a prospect's hidden type (Agent::prospectType), else his own.
+    static CharacterType* HireType(const Agent& agent);
+    /// W.2a: a prospect becomes his hidden type on the spot (0x497a65: a new character of that type where he
+    /// stands, the prospect is removed). Returns the new man - the man himself if he is no prospect, null if the type
+    /// is missing from the game files. It spawns: not from inside the agents' update (World::Update's loop).
+    Agent* ConvertProspect(Agent& prospect);
+    /// The weapon a man of this type starts with (Spawn), or null.
+    static const WeaponDef* StartWeapon(const CharacterType& type);
     void SpawnTraffic(int count, uint32_t seed, ModelCache& models, const std::vector<std::string>& types);
     /// Two street cops at a police station's door, who walk the streets together (world_police.cpp).
     int SpawnPolicePatrol(const Vec3& station);
