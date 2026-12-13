@@ -8,7 +8,9 @@
 //      PlayerOnly   only when he or his listener is yours                3 answers to an order, 4 dialog (flat)
 //      Probability  chance that it is said                   MinInterval  seconds before he says it again
 //  and one section per character type (characters.ini keys: NPCBOSS, STREETCOP ...) lists its samples:
-//  data/sound/voice/<SampleN>.ogg (the locale moves them to data/locale/speech/), SampleNLength in ms.
+//  data/sound/voice/<SampleN>.ogg (the locale moves them to data/locale/speech/), SampleNLength in ms, and TextN
+//  what he says: the original writes it in white over his head while the line plays (the .lcl's "ingametalk"
+//  translates it); AlwaysText shows the text even when the sound is dropped (too far from the camera).
 //
 //  The situations Reborn reports so far (the numbers are the original's, found at the calls in the exe):
 //      1 / 3   the boss greets you when his dialog opens (0x57fd00: 1 with something new for you, else 3)
@@ -85,7 +87,18 @@ public:
     bool Say(const Agent& speaker, int event, bool forPlayer, const Vec3& listener, float now);
     /// True if the type has at least one line for the event (callers keep their own sound otherwise).
     bool HasLine(const Agent& speaker, int event);
-    void Reset() { mLast.clear(); mBusyUntil.clear(); }
+    void Reset() {
+        mLast.clear();
+        mBusyUntil.clear();
+        mCaptions.clear();
+    }
+    /// A line's text over the speaker's head (in the player's language), shown until `until`.
+    struct Caption {
+        int speakerId;
+        std::string text;
+        float until;
+    };
+    const std::vector<Caption>& Captions() const { return mCaptions; }
     /// Until when he is talking (0: not at all).
     float BusyUntil(int speakerId) const {
         auto it = mBusyUntil.find(speakerId);
@@ -96,10 +109,10 @@ private:
     struct Event {
         bool loaded = false, present = false;
         int priority = 10, pool = 0;
-        bool playerOnly = true;
+        bool playerOnly = true, alwaysText = false;
         float probability = 1, minInterval = 0;
         struct Line {
-            std::string sample;
+            std::string sample, text;
             float seconds = 0;
         };
         std::unordered_map<std::string, std::vector<Line>> lines;   // by type key (upper case, no underscores)
@@ -110,6 +123,8 @@ private:
     std::unordered_map<int, Event> mEvents;
     std::unordered_map<long long, float> mLast;       // (agent id, event) -> when he last said it
     std::unordered_map<int, float> mBusyUntil;        // agent id -> his current line ends
+    std::vector<Caption> mCaptions;
+    void ShowText(int speakerId, const std::string& text, float seconds, float now);
     Random mRandom{4711};
 };
 

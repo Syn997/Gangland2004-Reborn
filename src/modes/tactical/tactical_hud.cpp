@@ -108,6 +108,7 @@ void TacticalMode::DrawHud(GameContext& ctx) {
         return;
     }
     DrawHealthBars(ctx);
+    DrawSpeechTexts(ctx);
     if (ctx.damageNumbers) DrawDamageNumbers(ctx);
     if (mDragging && IsDragBox()) DrawSelectionBox(ctx);
 
@@ -761,6 +762,44 @@ void TacticalMode::DrawHealthBars(GameContext& ctx) {
             ui.Rect(x - w / 2 - frame, y + h + frame, w + 2 * frame, sh + 2 * frame, {0, 0, 0, 0.85f});
             ui.Rect(x - w / 2, y + h + 2 * frame, w * std::clamp(a.stamina, 0.f, 1.f), sh, {0.3f, 0.6f, 1.f, 1});
         }
+    }
+}
+
+// What people say, in white over their heads while the line plays - the original's speech texts (Speech::Caption;
+// its screenshots: Times New Roman, centred above the man, higher than his health bar).
+void TacticalMode::DrawSpeechTexts(GameContext& ctx) {
+    Ui& ui = ctx.ui;
+    const UiFont* font = ui.Font("timesnewroman", 18);
+    if (!font) return;
+    struct Placed {
+        float left, top, right, bottom;
+    };
+    std::vector<Placed> placed;
+    for (const Speech::Caption& c : mWorld.SpeechTexts()) {
+        if (c.until <= mWorld.Clock()) continue;
+        const Agent* a = mWorld.FindAgent(c.speakerId);
+        if (!a || a->removed || !a->type || !Seen(a->position)) continue;
+        const Vec3 at = a->InVehicle() ? a->position + Vec3(0, 2.2f, 0) : a->position + Vec3(0, a->type->Height() + 1.0f, 0);
+        float x, y;
+        if (!ProjectToCanvas(ctx, at, x, y)) continue;
+        const float w = ui.TextWidthRaw(font, c.text);
+        // kept on the screen (a man at its edge still says it readably)
+        const float left = std::clamp(x - w * 0.5f, ui.VisibleLeft() + 4, ui.VisibleLeft() + ui.VisibleWidth() - w - 4);
+        const float minTop = ui.VisibleTop() + 4, maxTop = ui.VisibleTop() + ui.VisibleHeight() - font->size - 4;
+        float top = std::clamp(y - font->size, minTop, maxTop);
+        // two men talking side by side (or both pushed to the edge): the later text moves a line up (down at the top)
+        const float lineH = font->size * 1.15f;
+        const float step = top - lineH < minTop ? lineH : -lineH;
+        for (int tries = 0; tries < 6; ++tries) {
+            bool overlaps = false;
+            for (const Placed& p : placed)
+                overlaps |= left < p.right && left + w > p.left && top < p.bottom && top + lineH > p.top;
+            if (!overlaps) break;
+            top = std::clamp(top + step, minTop, maxTop);
+        }
+        placed.push_back({left, top, left + w, top + lineH});
+        ui.TextRaw(font, c.text, left + 1, top + 1, {0, 0, 0, 0.75f});
+        ui.TextRaw(font, c.text, left, top, {1, 1, 1, 1});
     }
 }
 

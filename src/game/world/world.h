@@ -319,6 +319,9 @@ public:
     /// with a line for it.
     bool BossSays(int event);
     bool CanSay(const Agent& speaker, int event) { return mSpeech.HasLine(speaker, event); }
+    /// The texts of the lines being said (drawn over the speakers' heads; expired ones are skipped by the caller).
+    const std::vector<Speech::Caption>& SpeechTexts() const { return mSpeech.Captions(); }
+    float Clock() const { return mClock; }
     /// Q.7: the news the newspaper boys shout (gangland.exe 0x4946d0 AddNews: a priority heap of {priority, expiry,
     /// event}, every item 10 s). The boys (World::AddNewsBoy, spawned by the mode at the map's NewspaperboyPositions)
     /// shout now and then (0x4942e4: a chance of 0.004 a think) the most urgent item that has not expired - it stays
