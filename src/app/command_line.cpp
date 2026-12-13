@@ -64,6 +64,7 @@ AppOptions ParseCommandLine(int argc, char** argv) {
         else if (arg == "--pan") o.shotPan = value();
         else if (arg == "--pan-speed") o.shotPanSpeed = value();
         else if (arg == "--no-autopilot") o.noAutopilot = true;
+        else if (arg == "--trainer") o.trainer = true;
         else if (arg == "--no-fog-of-war") o.noFogOfWar = true;
         else if (arg == "--throughput") o.throughput = true;
         else if (arg == "--msaa") o.msaa = std::atoi(value().c_str());

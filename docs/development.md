@@ -187,6 +187,8 @@ across modules: `python tools/check_includes.py` checks it, and so does every pu
 --pan R,F[@S]              with --shot: move the camera R m right and F m forward at S s (default 0.5)
 --no-autopilot             with --shot: an automated chapter run keeps its camera and men (no autopilot)
 --no-fog-of-war            the city is not black where your men have not been (comparison captures)
+--trainer                  your men take no damage, the others three times as much (also in normal play:
+                           rushes through a chapter to check its scripts)
 --throughput               test runs: the GPU is not waited for after each frame (as in play); the log's
                            "frame intervals" line then says how fast frames follow each other
 --msaa N                   multisampling in an automated run (normal play always asks for 4x)

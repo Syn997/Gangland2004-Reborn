@@ -107,6 +107,7 @@ struct AppOptions {
     std::vector<std::string> holdKeys;   // "seconds:KeyName:seconds held" (--hold)
     int msaa = 0;               // --msaa N: multisampling in an automated run (normal play always asks for 4x)
     bool noFogOfWar = false;    // --no-fog-of-war: the city is not black where your men have not been (captures)
+    bool trainer = false;       // --trainer: your men take no damage, the others three times as much (campaign review)
     bool noAutopilot = false;   // --no-autopilot: nobody plays the chapter in the test run (Q.0 captures)
     bool throughput = false;    // --throughput: frames not waited for (CPU and GPU overlap, as in play); intervals logged
     std::string shotPan;   // --pan right,forward[@seconds]: moves the camera in metres (comparison scenes, Q.0)

@@ -69,6 +69,7 @@ struct GameContext {
     int difficulty = 1;   // 0 easy, 1 normal, 2 hard (from the player's profile)
     float hudScale = 1;   // the player's HUD size (Settings: [Interface] HudScale; hud/hud_layout.h)
     bool fogOfWar = true;    // --no-fog-of-war (comparison captures: the original's camera saw more than Reborn's run)
+    bool trainer = false;    // --trainer: your men take no damage, the others three times as much
     bool autopilot = true;   // automated tests: the chapter autopilot plays (--no-autopilot: comparison captures)
     bool debugOverlay = false;   // F11: Reborn's information bars on top of the original HUD
     bool keyDriving = false;     // Settings "Car driving": W A S D drive the selected car (Q.10)

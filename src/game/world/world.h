@@ -321,8 +321,9 @@ public:
     bool CanSay(const Agent& speaker, int event) { return mSpeech.HasLine(speaker, event); }
     /// Q.7: the news the newspaper boys shout (gangland.exe 0x4946d0 AddNews: a priority heap of {priority, expiry,
     /// event}, every item 10 s). The boys (World::AddNewsBoy, spawned by the mode at the map's NewspaperboyPositions)
-    /// shout the most urgent item; with nothing new for 30 s a boy fills in the wanted level of the family owning the
-    /// business nearest to him (0x494490: < 50 -> 101, < 100 -> 80, < 600 -> 81, else 82).
+    /// shout now and then (0x4942e4: a chance of 0.004 a think) the most urgent item that has not expired - it stays
+    /// in the heap, so every boy who shouts in its 10 s shouts it; with nothing new for 30 s a boy fills in the wanted
+    /// level of the family owning the business nearest to him (0x494490: < 50 -> 101, < 100 -> 80, < 600 -> 81, else 82).
     void AddNews(int event, int priority);
     void AddNewsBoy(int agentId) { mNewsBoys.push_back({agentId, mClock - 25.f}); }
     size_t NewsBoyCount() const { return mNewsBoys.size(); }
@@ -702,6 +703,7 @@ private:
     std::set<int> mNoAutoAttack;
     int mNextCrateId = 1;
     Random mCrateRandom{0x9d12};   // apart from mRandom: crates do not change the fights' dice
+    Random mNewsRandom{0x4e57};    // the newspaper boys' shouts (apart from mRandom too)
     int mNextBombId = 1;
     std::vector<GasCloud> mGas;
     int mHighlighted = 0;
@@ -726,7 +728,7 @@ private:
     std::vector<NewsItem> mNews;
     std::vector<NewsBoy> mNewsBoys;
     int mCopsKilled = 0;                  // the sixth brings the FBI into the papers (0x57cfe0, per station there)
-    void UpdateNews();
+    void UpdateNews(float dt);
     std::vector<int16_t> mBuildingTiles;   // Q.6: per 5 m tile, the building on it (-1: none)
     int BuildingTileAt(float x, float z) const;   // the building on the 5 m tile at x, z (-1: none)
     int mTilesX = 0, mTilesZ = 0;

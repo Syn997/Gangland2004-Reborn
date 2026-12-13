@@ -56,6 +56,11 @@ bool TacticalMode::Start(GameContext& ctx) {
     tuning.enemyDamageTaken = EnemyDamageTaken(difficulty);
     tuning.crateChance = mFeatures.family ? CrateChance(difficulty) : 0.f;   // crates hold family stock
     if (ctx.level.Info().GetInt("logic", "nocratesondeath", 0) != 0) tuning.crateChance = 0.f;   // the challenges
+    if (ctx.trainer) {   // the campaign review rushes through the chapters: only the scripts are tested, not the fights
+        tuning.playerDamageTaken = 0.f;
+        tuning.enemyDamageTaken *= 3.f;
+        LogInfo("trainer: your men take no damage, the others three times as much");
+    }
     // automated runs only: [Test] PlayerDamageTaken scales what your men take, so a test can check a
     // mission's script flow (its end) without depending on how the autopilot fights
     if (ctx.automatedTest) {

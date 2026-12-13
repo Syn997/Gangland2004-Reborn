@@ -368,6 +368,7 @@ GameContext App::Context() {
     ctx.damageNumbers = mSettings.damageNumbers;
     ctx.reinforce = mSettings.reinforce;
     ctx.autopilot = !mOptions.noAutopilot;
+    ctx.trainer = mOptions.trainer;
     ctx.fogOfWar = !mOptions.noFogOfWar;
     ctx.buildings = &mBuildingViews;
     return ctx;

@@ -425,7 +425,9 @@ occlusion by buildings.
 * **What:** a priority list of news, each item 10 s (`AddNews` 0x4946d0): 71 the sixth cop killed brings the FBI
   (0x57d004, per station in the original, all stations together in Reborn), 72 the chief of police murdered, 73 a
   boss killed (priority 10), 74 a civilian killed by a gang, 75 a business extorted, 76 a business blown up. A boy
-  who is not talking shouts the most urgent item; one boy per item.
+  shouts now and then (0x4942e4: a chance of 0.004 a think) the most urgent item that has not expired. The item
+  stays in the list, so every boy who shouts in its 10 s shouts it (corrected in the campaign review, 2026-12-13:
+  Reborn first gave each item to one boy only, usually one far from the camera, so the news was hardly ever heard).
 * **Filler** (0x494490): after 30 s with nothing new a boy shouts the wanted level of the family that owns the
   business nearest to him: < 50 his complaint about his arm (101), < 100 / < 600 / more 80 / 81 / 82.
 
