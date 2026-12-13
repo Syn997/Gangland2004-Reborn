@@ -739,6 +739,7 @@ void World::UpdateAgent(Agent& a, float dt) {
     UpdateCombat(a, dt);
     // W.2c: the panic ends when he has arrived (ran) and its 14 s are over (stood in fear)
     if (a.fleeing && !a.IsMoving() && mClock >= a.panicUntil) a.fleeing = false;
+    if ((a.team == Team::Civilian && !a.Fights()) || a.talkTarget) UpdateCivilianTalk(a);   // W.2d (hired: it ends)
     UpdateStamina(a, dt);
     Vec3 velocity;
     if (a.Paralyzed()) {
@@ -752,7 +753,7 @@ void World::UpdateAgent(Agent& a, float dt) {
                 a.path.clear();
                 a.pathIndex = 0;
                 if (a.boardingVehicleId) TryEnterVehicle(a);
-                else if (onArrive) onArrive(a);
+                else if (onArrive && !a.talkTarget) onArrive(a);   // W.2d: at the talk's meeting point he only waits
                 if (a.InVehicle()) return;
             }
         } else {
@@ -769,7 +770,10 @@ void World::UpdateAgent(Agent& a, float dt) {
         // -z and +z (0x50ee60: the tile there); is a building there, he turns to it and leans in to look
         // (IDLE_WINDOW, 0x5b) instead of standing
         // (outdoors only: 0x490560 takes another branch for a man inside a building)
-        if ((a.idleState == "idle" || a.idleState == "idle_window") && a.type->HasAnimation("idle_window") &&
+        // W.2d: talking (or waiting for his partner) he stands in idle facing him, no window shopping, no strolling
+        if (a.talkTarget) {
+            if (a.idleState == "idle_window") a.idleState = "idle";
+        } else if ((a.idleState == "idle" || a.idleState == "idle_window") && a.type->HasAnimation("idle_window") &&
             BuildingTileAt(a.position.x, a.position.z) < 0) {
             static const float kLook[4][2] = {{-2.f, 0}, {2.f, 0}, {0, -2.f}, {0, 2.f}};
             const char* idle = "idle";
@@ -781,7 +785,7 @@ void World::UpdateAgent(Agent& a, float dt) {
                 }
             a.idleState = idle;
         }
-        a.wanderTimer -= dt;
+        if (!a.talkTarget) a.wanderTimer -= dt;
         if (a.wanderTimer <= 0) {
             a.wanderTimer = mRandom.Range(4, 14);
             if (mRandom.Chance(0.75f)) {
@@ -835,6 +839,107 @@ void World::UpdateAgent(Agent& a, float dt) {
     a.speed = Length(Vec3(velocity.x, 0, velocity.z));
 
     UpdateAgentAnimation(a, dt);
+}
+
+// ------------------------------------------------------------------------------------------ W.2d: civilians talk
+// The original: a civilian walking a path looks for a partner every 30-45 s (not while talking or in a panic, not
+// within 10 s after his last talk); a roll above 0.98 searches. The partner, another man nearby walking a path, gets
+// the same talk of 5-10 s; both walk to the midpoint, stop within 1.5 m facing each other and stand there (no talk
+// animation: idle) until the time is up, then walk on to where they were going.
+
+const char* World::TalkBlocker(const Agent& a) const {
+    if (!a.alive || a.removed) return "dead";
+    if (a.InVehicle() || a.boardingVehicleId) return "car";
+    if (a.team != Team::Civilian || a.Fights()) return "no civilian";
+    if (a.stationary) return "stationary";
+    if (Panicking(a)) return "panic";
+    if (a.targetId) return "fights";
+    if (a.oneShotPlaying) return "animation";
+    if (a.bribedBy >= 0) return "bribed";
+    if (a.Paralyzed()) return "stunned";
+    if (a.selected || a.busy || a.seated || a.patrolling) return "occupied";
+    // the economy's men on their errands (a worker, a collector with the money) do not stop
+    if (a.workerOf >= 0 || a.collectorOf >= 0 || a.carryingMoney > 0) return "errand";
+    if (talkAllowed && !talkAllowed(a)) return "game";
+    return nullptr;
+}
+
+void World::UpdateCivilianTalk(Agent& a) {
+    if (a.talkTarget) {
+        Agent* partner = FindAgent(a.talkTarget);
+        if (!partner || !partner->alive || partner->removed || partner->talkTarget != a.id) {
+            EndTalk(a, "partner gone", FreeToTalk(a));
+            return;
+        }
+        if (const char* why = TalkBlocker(a)) {
+            EndTalk(a, why);   // the partner walks on
+            return;
+        }
+        if (const char* why = TalkBlocker(*partner)) {
+            EndTalk(*partner, why);   // ... and so does he
+            return;
+        }
+        if (mClock >= a.talkEnd) {
+            EndTalk(a, "time", true);
+            return;
+        }
+        const float d = DistanceXZ(a.position, partner->position);
+        if (a.talking && d > kTalkLeaveDistance) {
+            EndTalk(a, "apart", true);
+            return;
+        }
+        if (!a.talking && d <= kTalkDistance) {   // met: he stops and starts talking
+            a.path.clear();
+            a.pathIndex = 0;
+            a.running = a.wantsRun = false;
+            a.talking = true;
+            if (a.idleState == "idle_window") a.idleState = "idle";
+            if (d > 1e-3f) a.yaw = CharacterYawFor(partner->position.x - a.position.x, partner->position.z - a.position.z);
+            if (onTalk) onTalk(a, partner, "face");
+        } else if (a.talking && d > 1e-3f) {
+            a.yaw = CharacterYawFor(partner->position.x - a.position.x, partner->position.z - a.position.z);
+        }
+        return;
+    }
+    if (!a.IsMoving() || mClock < a.nextTalkCheck || mClock <= a.talkEnd + kTalkRest || !FreeToTalk(a)) return;
+    a.nextTalkCheck = mClock + 30.f + mTalkRandom.Range(0, 15.f);
+    if (!mTalkRandom.Chance(mTuning.talkChance)) return;
+    Agent* partner = nullptr;
+    mGrid.ForEachNear(a.position.x, a.position.z, kTalkSearchRadius, [&](Agent& o) {
+        if (partner || &o == &a || o.talkTarget || !o.IsMoving()) return;
+        if (DistanceXZ(o.position, a.position) > kTalkSearchRadius || !FreeToTalk(o)) return;
+        if (!mNav.LineOfSight(a.position, o.position)) return;   // Reborn: not through a wall (6 m reach)
+        partner = &o;
+    });
+    if (!partner) return;
+    // Reborn: they meet on the pavement, not in the road between them
+    Vec3 meet = (a.position + partner->position) * 0.5f;
+    if (mNav.RoadAt(meet)) return;
+    meet = mNav.NearestWalkable(meet, 2.f);
+    const float end = mClock + 5.f + mTalkRandom.Range(0, 5.f);
+    for (Agent* m : {&a, partner}) {
+        m->talkTarget = m == &a ? partner->id : a.id;
+        m->talkEnd = end;
+        m->talking = false;
+        m->preTalkDestination = m->path.back();
+        MoveTo(*m, meet, false, kShortWalkNodes);
+    }
+    if (onTalk) onTalk(a, partner, "start");
+}
+
+void World::EndTalk(Agent& agent, const char* why, bool walkOn) {
+    if (!agent.talkTarget) return;
+    Agent* partner = FindAgent(agent.talkTarget);
+    if (partner && partner->talkTarget != agent.id) partner = nullptr;
+    if (onTalk) onTalk(agent, partner, why);
+    const auto finish = [&](Agent& m, bool on) {
+        m.talkTarget = 0;
+        m.talking = false;
+        m.talkEnd = mClock;   // his rest before the next talk counts from now
+        if (on && FreeToTalk(m)) MoveTo(m, m.preTalkDestination, false, kShortWalkNodes);
+    };
+    finish(agent, walkOn);
+    if (partner) finish(*partner, true);
 }
 
 void World::AddGasCloud(const Vec3& position) {

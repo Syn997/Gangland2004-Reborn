@@ -335,6 +335,66 @@ void TacticalMode::TestPanic() {
     mTestPanicAt = mWorldTime + 15.f;
 }
 
+// [Test] Talk = seconds (W.2d): for 90 s every civilian's look for a partner searches (talkChance 1); each talk's
+// start (the two, how far apart), the men standing face to face (how far, how well they face each other) and its end
+// (why, how long), then the summary. The camera looks at a pair standing face to face (for --shot; with
+// --no-autopilot, else the autopilot moves it)
+void TacticalMode::TestTalks(GameContext& ctx) {
+    constexpr float kLength = 90.f;
+    if (mTestTalkEnd <= 0) {
+        mTestTalkChance = mWorld.Tuning().talkChance;
+        mWorld.Tuning().talkChance = 1.f;
+        mTestTalkEnd = mWorldTime + kLength;
+        mWorld.onTalk = [this](const Agent& a, const Agent* partner, const char* event) {
+            const std::string what = event;
+            if (what == "start") {
+                ++mTestTalkStarted;
+                mTestTalks.push_back({a.id, partner ? partner->id : 0, mWorld.Clock()});
+                LogInfo("test: talk - %d and %d start talking, %.1f m apart, until %.1f s (now %.1f s)", a.id,
+                        partner ? partner->id : 0, partner ? DistanceXZ(a.position, partner->position) : 0.f, a.talkEnd,
+                        mWorld.Clock());
+            } else if (what == "face") {
+                ++mTestTalkFaced;
+                if (!mTestTalkWatch) mTestTalkWatch = a.id;
+                const Agent* other = mWorld.FindAgent(a.talkTarget);
+                float off = 0, d = 0;
+                if (other) {
+                    const Vec3 to(other->position.x - a.position.x, 0, other->position.z - a.position.z);
+                    d = Length(to);
+                    if (d > 1e-3f) off = std::acos(std::clamp(Dot(a.Facing(), to * (1.f / d)), -1.f, 1.f)) * 180.f / kPi;
+                }
+                LogInfo("test: talk - %d faces %d, %.2f m apart (talking %d, %.0f deg off, %s) at %.0f,%.0f, %.1f s", a.id,
+                        a.talkTarget, d, (int)a.talking, off, a.idleState.c_str(), a.position.x, a.position.z, mWorld.Clock());
+            } else {
+                const auto it = std::find_if(mTestTalks.begin(), mTestTalks.end(), [&](const TestTalk& t) {
+                    return t.a == a.id || t.b == a.id;
+                });
+                if (it == mTestTalks.end()) return;
+                const float length = mWorld.Clock() - it->since;
+                ++mTestTalkEnded;
+                mTestTalkLongest = std::max(mTestTalkLongest, length);
+                const Agent* other = mWorld.FindAgent(it->a == a.id ? it->b : it->a);
+                LogInfo("test: talk - %d and %d end: %s after %.1f s (talking %d, %.2f m apart, moving %d)", it->a, it->b,
+                        event, length, (int)a.talking, other ? DistanceXZ(a.position, other->position) : -1.f,
+                        (int)a.IsMoving());
+                mTestTalks.erase(it);
+            }
+        };
+        LogInfo("test: talk - talkChance %.2f -> 1 for %.0f s", mTestTalkChance, kLength);
+    }
+    if (const Agent* w = mTestTalkWatch ? mWorld.FindAgent(mTestTalkWatch) : nullptr; w && w->talking) {
+        if (const Agent* p = mWorld.FindAgent(w->talkTarget)) ctx.camera.target = (w->position + p->position) * 0.5f;
+    } else {
+        mTestTalkWatch = 0;
+    }
+    if (mWorldTime < mTestTalkEnd) return;
+    LogInfo("test: talk - summary: %d started, %d ended, longest %.1f s, %d times face to face (%zu going on)",
+            mTestTalkStarted, mTestTalkEnded, mTestTalkLongest, mTestTalkFaced, mTestTalks.size());
+    mWorld.Tuning().talkChance = mTestTalkChance;
+    mWorld.onTalk = nullptr;
+    mTestTalkAt = -1;
+}
+
 // [Test] StationAlarm = seconds (W.1b): the family's wanted level 20, your first man (holding his fire) walks into the
 // police station nearest to him; once he is in, the station's nearest cop walks in too - the cop attacks him there
 // and alerts his station. Every 5 s for 2 minutes: who stands in the station

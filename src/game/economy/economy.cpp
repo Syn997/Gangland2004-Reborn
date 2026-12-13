@@ -904,7 +904,7 @@ void Economy::UpdateCustomers(float time) {
     mIdleSteps = 0;
     for (Agent& a : mWorld->Agents()) {
         if (a.team != Team::Civilian || a.police || a.Muscle() || !a.alive || a.removed || a.fleeing || a.stationary ||
-            a.InVehicle() || a.IsMoving() || a.seated || a.targetId)
+            a.InVehicle() || a.IsMoving() || a.seated || a.targetId || a.talkTarget)   // W.2d: talking: not idle
             continue;
         if (mHome.find(a.id) == mHome.end()) mHome[a.id] = a.position;
         if (mRandom.Chance(decide)) ChooseBusiness(a, time);

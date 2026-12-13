@@ -245,6 +245,19 @@ protected:
     bool mTestPanicFired = false;                  // the shot is fired: the next time is the look 15 s later
     std::vector<int> mTestPanicked;                // the civilians the shot panicked
     void TestPanic();
+    // [Test] Talk = seconds (W.2d): from then on for 90 s every civilian's look finds a partner (talkChance 1); each
+    // talk's start, the men facing each other and its end, then a summary
+    float mTestTalkAt = -1;
+    float mTestTalkEnd = 0, mTestTalkChance = 0;
+    struct TestTalk {
+        int a = 0, b = 0;
+        float since = 0;
+    };
+    std::vector<TestTalk> mTestTalks;              // the talks going on
+    int mTestTalkStarted = 0, mTestTalkEnded = 0, mTestTalkFaced = 0;
+    float mTestTalkLongest = 0;
+    int mTestTalkWatch = 0;                        // the camera looks at him and his partner while they talk
+    void TestTalks(GameContext& ctx);
     // [Test] StationAlarm = seconds (W.1b): the family wanted, your first man walks into the nearest police station,
     // then the station's nearest cop
     float mTestStationAlarmAt = -1;

@@ -161,6 +161,7 @@ void World::Attack(Agent& attacker, Agent& target, bool ordered) {
     if (!attacker.alive || !target.alive || &attacker == &target || !attacker.Armed()) return;
     attacker.targetId = target.id;
     attacker.orderedAttack = ordered;
+    EndTalk(target, "attacked");   // W.2d: his partner walks on
     attacker.healing = false;
     attacker.boardingVehicleId = 0;
     attacker.seekingCover = attacker.healInCover = false;
@@ -739,6 +740,7 @@ void World::Damage(Agent& victim, float amount, Agent* attacker) {
                                                           : 1.f;
     const float before = victim.health;
     victim.hidden = false;
+    EndTalk(victim, "attacked");   // W.2d: his partner walks on
     if (victim.team == Team::Player) mPlayerFightAt = mClock;   // 0x4bf9b0: hit, the battle music (PlayerInBattle)
     // his level's armour takes its share (0x4aa910: ArmorN percent of the damage hurts); a family's man also
     // the [Balancing] armour: standing or crouching, and more at a guard post
@@ -894,6 +896,7 @@ World::PanicCount World::ScareCivilians(const Vec3& noise, float radius) {
         ++count.sameArea;
         if (Panicking(c)) return;   // no new panic while one lasts (14 s)
         ++count.calm;
+        EndTalk(c, "scared");   // W.2d: his partner walks on (unless the noise scares him too)
         c.fleeing = true;
         c.panicUntil = mClock + kPanicSeconds;   // run or stay: the 14 s count from now
         if (mRandom.Chance(0.5f)) {

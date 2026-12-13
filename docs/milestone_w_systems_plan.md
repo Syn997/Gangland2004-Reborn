@@ -178,10 +178,60 @@ Who calls the police (main session, 2026-12-13): nobody in the original. A civil
 level to 1000 at once (0x49c250), shot at +20 (0x49c380); the cops on the beat then attack with wanted x 0.0005 per
 look (W.1). Reborn's "cops who see a civilian hurt step in" and his line 55 stay a Reborn extra (formats.md, police).
 
+Talking (main session, 2026-12-13): W.2d. Civilians who pass each other stop and talk for a while.
+The original:
+- A civilian looks for a partner only when all of these hold:
+  - he is walking along a path;
+  - he is not talking;
+  - he is not running from a panic;
+  - the clock has passed his nextTalkCheck;
+  - more than 10 s have passed since his last talk ended.
+- Each such look rolls a random number; only a roll above 0.98 searches (a 2 % chance). Whether it searched or not,
+  the next look is 30 + random(0..15) s later.
+- The partner is another character nearby. He must be alive and not busy, also walking a path, and not talking. The
+  first one found is taken.
+- When a talk starts, both get:
+  - talkTarget = the other;
+  - talkEnd = now + 5 s + random(0..5 s), the same for both;
+  - preTalkDestination = where his walk was heading.
+  Then both walk (not run) to the midpoint of their two positions.
+- Every tick while talkTarget is set:
+  - The talk ends at once if the partner is gone, dead or busy, no longer has him as target, or talkEnd has passed.
+  - While not yet talking and within 1.5 m of the partner, he stops, turns to face the partner and starts talking.
+  - While talking and farther than 1.5 m, the talk ends.
+- They say nothing, and the data has no talk animation, so they stand in idle facing each other.
+- When the talk ends, talkTarget is cleared and he walks on to preTalkDestination. A panic scare also ends the talk.
+Reborn (W.2d):
+- Fields: Agent::talkTarget (an agent id, 0 = none), talkEnd, nextTalkCheck (in World's clock), preTalkDestination
+  (Vec3), and talking (bool, true once they stand face to face).
+- World::UpdateCivilianTalk runs from the civilian branch of the agent update.
+- Who may talk (World::TalkBlocker):
+  - Team::Civilian, alive, on foot (not in a vehicle), moving along a path;
+  - not stationary, not fleeing or Panicking, no targetId, not in a dialog or info window (TacticalMode's
+    World::talkAllowed);
+  - no one-shot animation playing, not bribed or about to join;
+  - mission civilians included.
+- ScareCivilians and any attack on either one end the talk for both, and the partner goes on his way too.
+- While talking, the wander timer does not send him off. He stands in idle, not idle_window, so window shopping must
+  not take over while talking. The economy does not pick a talker as a customer (he is not standing about).
+- Not saved: a loaded game starts with no talks.
+- Reborn's choice, because the user asked for more talks:
+  - the chance is a World tuning value `talkChance`, default 0.10 (the scenario's `[Units] TalkChance`);
+  - the partner may stand anywhere within 6 m, not only on the same 5 m tile (World::BuildingTileAt's tile);
+  - the rest stays as in the original: 30-45 s between looks, a 10 s rest after a talk, talks of 5-10 s.
+- Further Reborn details (implementation): the partner must be in sight (NavGrid::LineOfSight, not through a wall,
+  which the original's single tile gave for free); a meeting point in the road is not taken (no talk then); a talk
+  ends at 2 m apart instead of 1.5 m, so the last step or a passer-by's nudge does not end it at once; the economy's
+  workers and collectors on their errands, cops and muscle do not talk; arriving at the meeting point is not an
+  arrival for the game mode (World::onArrive).
+- Test: `[Test] Talk = seconds` (tactical_test.cpp): talkChance 1 for 90 s; each talk's start (the two ids, the
+  distance), the men standing face to face (distance, how well they face each other) and its end (why, how long),
+  then the summary (started, ended, longest).
+
 Leads for a later pass: the civilian class (field names at 0x689cd4 - 0x689e00, update 0x48f440) keeps mTalkTarget /
 mNextTalkCheck / mTalkEnd ("Civilian/Talk": civilians stop and talk to each other), mLastDeadTime /
 mLastDeadWatchTile (they react to dead bodies), mIdleProbability, mHomeSpot / mBackBuilding, mDeactivating /
-mNextDeactivateCheck (W.2b's leaving). Reborn has none of the talking or the dead-body watch yet.
+mNextDeactivateCheck (W.2b's leaving). The talking is W.2d (above); Reborn has no dead-body watch yet.
 
 Still to compare: the traffic's reaction to shots and to your cars, civilians' cars parking and leaving.
 

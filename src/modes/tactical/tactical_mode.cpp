@@ -51,6 +51,8 @@ bool TacticalMode::Start(GameContext& ctx) {
     }
     WorldTuning& tuning = mWorld.Tuning();
     tuning.damageScale = ini.GetFloat("combat", "damagescale", 1.f);
+    // W.2d: how often civilians stop to talk (Reborn's 0.10; the original's 0.02)
+    tuning.talkChance = std::clamp(ini.GetFloat("units", "talkchance", WorldTuning{}.talkChance), 0.f, 1.f);
     const Difficulty difficulty = (Difficulty)std::clamp(ctx.difficulty, 0, 2);
     tuning.playerDamageTaken = PlayerDamageTaken(difficulty);
     tuning.enemyDamageTaken = EnemyDamageTaken(difficulty);
@@ -82,6 +84,7 @@ bool TacticalMode::Start(GameContext& ctx) {
         mTestProspectsAt = ini.GetFloat("test", "prospects", -1);
         mTestCrowdAt = ini.GetFloat("test", "crowd", -1);
         mTestPanicAt = ini.GetFloat("test", "panic", -1);
+        mTestTalkAt = ini.GetFloat("test", "talk", -1);
         mTestStationAlarmAt = ini.GetFloat("test", "stationalarm", -1);
         if (const std::vector<std::string> v = SplitList(ini.Get("test", "cardamage")); v.size() == 2) {
             mTestCarDamageAt = (float)std::atof(v[0].c_str());
@@ -239,6 +242,14 @@ bool TacticalMode::Start(GameContext& ctx) {
                                                          : text::kCombatLevel;
         Say(OriginalFormat(message, {agent.name, std::to_string(level)}));
         GetAudio().PlaySound(kCollectSound, 0.7f);
+    };
+    // W.2d: a civilian does not stop to talk while a dialog or window is about him, he is about to join, or he is
+    // on his way into a building (the crowd)
+    mWorld.talkAllowed = [this](const Agent& a) {
+        for (int id : {mFavor.prospectId, mHireAgent, mCharInfoAgent, mTestHitToHireTarget, mTestProspectTarget})
+            if (id == a.id) return false;
+        if (HitHirePending(a.id)) return false;
+        return std::none_of(mCrowdLeavers.begin(), mCrowdLeavers.end(), [&](const CrowdLeaver& l) { return l.agentId == a.id; });
     };
     if (ctx.automatedTest && !ctx.restore) StartTestSequence(ini);
     return true;
@@ -860,6 +871,7 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
     if (mTestProspectsAt >= 0 && mWorldTime > mTestProspectsAt) TestProspects();
     if (mTestCrowdAt >= 0 && mWorldTime > mTestCrowdAt) TestCrowd(ctx);
     if (mTestPanicAt >= 0 && mWorldTime > mTestPanicAt) TestPanic();
+    if (mTestTalkAt >= 0 && mWorldTime > mTestTalkAt) TestTalks(ctx);
     if (mTestStationAlarmAt >= 0 && mWorldTime > mTestStationAlarmAt) TestStationAlarm();
     // [Test] Crouch = seconds: the whole gang crouches (F3)
     if (mTestCarDamageAt >= 0 && mWorldTime > mTestCarDamageAt && !mPlayerIds.empty()) {

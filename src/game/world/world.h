@@ -176,6 +176,12 @@ struct Agent {
     float speed = 0;                // m/s this frame
     float wanderTimer = 0;          // civilians: seconds until they think about strolling again
     bool stationary = false;        // civilians with something to do (store managers, customers): no strolling
+    // W.2d: two civilians who pass each other stop and talk (World::UpdateCivilianTalk; not saved)
+    int talkTarget = 0;             // the man he talks with (or walks to, to talk), 0: none
+    float talkEnd = -100.f;         // World::Clock() when the talk ends (once it has: when it ended)
+    float nextTalkCheck = 0;        // World::Clock() of his next look for a partner
+    Vec3 preTalkDestination;        // where his walk was heading: he walks on there after the talk
+    bool talking = false;           // standing face to face with talkTarget
     // the police (world_police.cpp): a street cop is a neutral man who walks the streets with his partner
     bool police = false;
     int partnerId = 0;              // the cop he walks with (the original's mFollowCopID)
@@ -293,6 +299,9 @@ struct WorldTuning {
     float personalSpace = 0.6f;     // metres agents keep between each other
     float laneOffset = 1.3f;        // metres right of the road centre
     float wanderRadius = 35.f;
+    // W.2d: the chance that a civilian's look for a partner to talk with (every 30-45 s while he walks) searches;
+    // the original's is 0.02
+    float talkChance = 0.10f;
     // milestone T.6 (Settings, Keys and mouse): what a car driven with the keys does to people in its way -
     // 0 nobody is hit (it stops for them), 1 everybody but your men, 2 everybody; and men in your cars shoot
     int runOver = 1;
@@ -411,6 +420,20 @@ public:
     static constexpr float kPanicSeconds = 14.f;   // the original's fear states: 2 s, 10 s, 2 s
     /// He is in a panic (W.2c): fleeing, or within his kPanicSeconds.
     bool Panicking(const Agent& agent) const { return agent.fleeing || mClock < agent.panicUntil; }
+    /// W.2d: ends the agent's talk and his partner's (a scare, an attack, ...); `why` goes to onTalk. The partner
+    /// walks on to where he was going, the agent too if `walkOn` (not when something else has taken him over).
+    void EndTalk(Agent& agent, const char* why, bool walkOn = false);
+    static constexpr float kTalkDistance = 1.5f;     // within this they stop and talk (the original)
+    /// ... and farther apart than this the talk ends: the original's 1.5 m again; Reborn gives it 0.5 m slack, so a
+    /// nudge (a passer-by, his last step) does not end a talk the moment it began
+    static constexpr float kTalkLeaveDistance = 2.f;
+    static constexpr float kTalkSearchRadius = 6.f;  // Reborn: the partner within 6 m (the original: the same 5 m tile)
+    static constexpr float kTalkRest = 10.f;         // no new talk within 10 s after the last one ended
+    /// W.2d, for tests: a talk "start"s (agent, partner), a man stands "face" to face (agent alone), or a talk ends
+    /// (agent, partner or null, the reason).
+    std::function<void(const Agent& agent, const Agent* partner, const char* event)> onTalk;
+    /// W.2d: the game mode may keep a civilian from talking (a dialog or info window about him is open, ...).
+    std::function<bool(const Agent&)> talkAllowed;
     void GiveWeapon(Agent& agent, const std::string& weaponId);
     /// Weapon NONE: the fists (FIST) for a man whose character has the HANDS state (heroes); civilians stay unarmed.
     void ArmWithFists(Agent& agent);
@@ -664,6 +687,10 @@ private:
     void AlertEnemies(const Agent& shooter, float radius);
     // the police (world_police.cpp)
     void UpdatePolice(Agent& cop, float dt);
+    void UpdateCivilianTalk(Agent& agent);   // W.2d
+    /// W.2d: what keeps him from talking (or from going on with it), null: nothing.
+    const char* TalkBlocker(const Agent& agent) const;
+    bool FreeToTalk(const Agent& agent) const { return !TalkBlocker(agent); }
     void UpdatePoliceChase(Agent& cop);
     void DecayWanted(float dt);
     /// A family's man attacked a civilian or a cop: the family's wanted level rises, the police answer.
@@ -761,6 +788,7 @@ private:
     int mNextCrateId = 1;
     Random mCrateRandom{0x9d12};   // apart from mRandom: crates do not change the fights' dice
     Random mNewsRandom{0x4e57};    // the newspaper boys' shouts (apart from mRandom too)
+    Random mTalkRandom{0x7a1c};    // W.2d: the civilians' talks (apart from mRandom too)
     int mNextBombId = 1;
     std::vector<GasCloud> mGas;
     int mHighlighted = 0;
