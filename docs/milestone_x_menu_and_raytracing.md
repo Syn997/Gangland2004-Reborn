@@ -1,0 +1,230 @@
+# Milestone X - the menu like the original, and the ray tracing's grain and blue glass (guide, 2026-12-13)
+
+Two jobs from the user's test of 2026-12-13, written for the agent who implements them. They do not depend on
+each other; do them as two separate changes (X.A and X.B), each in its own worktree.
+
+House rules (as for milestones T and V): edit only under `git/`; do not commit - the main session reviews, runs
+the regression and commits; the build must stay free of compiler warnings; no game content in the repo (no
+original pictures, no screenshots that show them); do not research the original yourself (Ghidra, game data) -
+where this guide says "ask", stop and ask the main session. Build and automated runs: `docs/development.md`.
+
+---
+
+## X.A  Ray tracing: grey grain on the street, blue and white patches in glass
+
+### What the user sees
+
+Vulkan, `Look = modern`, `SmoothEdges = temporal`, `RayTracing = 1`, `RenderScale = auto`, at night:
+
+1. A woven grey grain over the dark street, strongest where the street lamps light it. It does not go away
+   when the camera stands still.
+2. Car windows (and building windows) show hard, bright grey-white patches and a blue cast; the user calls it
+   "blue reflections on the windows, sometimes".
+
+### What the code says (read, not yet measured)
+
+* `RayTracing = 1` means `rayBounce` is **off** (`app.cpp:146-147`). So `RayIndirect` is not running in the
+  user's picture. What traces: `RaySun`, `RayLamp` and the reflections (`RayReflect` from `lit.frag:441-463`).
+* A reflection is **one ray per pixel** in a cone of `mirrorRough^2 * 0.5` radians (`lit.frag:455`). A damp
+  street has `rough = mix(0.82, 0.08, wet * 0.75)`, so the cone is wide and every pixel sees something else.
+  Check how `kNightDew` (`renderer_internal.h`) feeds `uRainState.z`: if the street is damp every night, every
+  street pixel takes this path every night.
+* The ray's result is two-valued. A miss mixes **nothing** in (`seen.a == 0`), a hit mixes `seen.rgb` in at
+  `amount`. Lit windows return `albedo * (1.5 + 0.7 * uNight)` and glows `* 1.6`, with no upper limit
+  (`raytrace.glsl:109, 157`). Rare bright hits among dark ones are what the temporal pass smooths worst: its new
+  frame share is at least 0.1 (`taa.frag:93`), about 19 frames of averaging.
+* `RayRandom` (`raytrace.glsl:47-52`) is interleaved gradient noise; its second number is the same noise moved by
+  (47, 13), so the two are not independent. The woven look of the grain is this noise's own pattern.
+* What a reflection ray hits is lit by a formula of its own (`raytrace.glsl:158-165`): the sky hemisphere with
+  `uSkyTint` - at night `kNightSkyTint` (0.38, 0.45, 0.78), blue - without the haze, without the fog of war
+  (`Explored()`), without the room light. The street itself is drawn darker than that, so mirrored facades come
+  out brighter and bluer than the facades.
+* See-through glass is in the scene as solid. `RayModel` kinds 1 and 2 (`renderer_vk.cpp:140-152`) are not
+  cut-outs, so `RayBlocked` is never asked and the ray stops on the pane; `RayReflect` then shades the pane's
+  texture colour as an opaque wall, ignoring its alpha and the batch's opacity. A blue-tinted pane becomes a flat
+  blue slab in every mirror. Untextured geometry comes back as grey 0.2.
+
+These are ranked guesses. X.A.0 decides which of them make the picture.
+
+### X.A.0  Isolate first
+
+Add a debug switch (command line `--ray-debug N`, a uniform `uRayDebug` in the ray-traced programs; keep it,
+it will be needed again):
+
+| N | Effect |
+|---|---|
+| 1 | no reflection rays (the `RAYTRACED` block of `lit.frag:441-463` skipped) |
+| 2 | lamps unshadowed (`RayLamp` returns 1) |
+| 3 | sun / moon unshadowed (`RaySun` returns 1) |
+| 4 | output only the reflection term (`seen.rgb * amount + glow * amount`), black elsewhere |
+| 5 | output the hit kind as a colour: miss, opaque, glass kind 1 / 2, lit window, lamp, untextured |
+
+Make one fixed night shot and one fixed rainy-day shot (a street with parked cars and lit windows; `--shot`
+with `--shot-every` so the temporal pass has its history, see `development.md`), at 2560 x 1440, for N = 0 - 5.
+Write down which N removes the grain and what colour the blue patches have in N = 5. Then do only the fixes
+below that the shots call for; say in your report which ones you skipped and why.
+
+### X.A.1  The grain
+
+* **Do not trace where a mirror would not show.** Fade the traced reflection out with roughness: full below
+  `mirrorRough` 0.25, none above 0.5; below `amount` 0.03 skip the ray. A damp street without puddles keeps the
+  sky sheen it already gets at `lit.frag:430-440` and costs no ray. Puddles, water, car paint and glass still
+  trace.
+* **A miss is the sky, not nothing.** On a miss mix the same sky colour the wet path uses
+  (`ToLinear(uFogColor) * uLightScale * 0.6`) at `amount`. Then hit and miss differ by what was seen, not by
+  whether anything was mixed.
+* **Limit what one ray may bring.** Clamp `seen.rgb` and `glow` to a ceiling tied to the scene's light level
+  (start with 4 x the luminance of `ToLinear(uAmbient) * uLightScale` plus the lamp term; tune on the night shot).
+  Lit windows must still read as lit windows in a puddle.
+* **Better numbers.** Give `RayRandom` two independent values (a second hash with other constants, or a small
+  tiling blue-noise texture made by a script in `tools/` - made by us, so it may live in the repo). Keep the
+  per-frame R2 step.
+* If N = 2 or N = 3 removed grain: in `RayLamp` / `RaySun` the two-ray shortcut returns early when both agree;
+  check the lamp's 2-ray case in half shadow (it takes 4 rays in all where the sun takes 8) and raise it to match.
+
+### X.A.2  The blue and the white patches
+
+* **Glass in a mirror.** Give the geometry record a second flag bit, "see-through", and the batch's opacity
+  (the record's `pad` word is free). Build kinds 1 and 2 as non-opaque geometry so the loop in `RayReflect` sees
+  them as candidates. A see-through pane does not end the ray: remember its tint and opacity (as the glows are
+  remembered, nearest-first matters only against the committed hit) and darken what lies behind by it. Lit
+  windows (`kGlowWindow`) keep ending the ray. `RayVisible` is unchanged - glass is not in the shadow masks.
+* **Light the hit like the world.** In `RayReflect`'s shading apply the haze and the fog of war at the hit
+  point (`Haze()` and `Explored()` read `vWorld`; add versions that take a position), and scale the sky
+  hemisphere term by the same day / night factor the primary shading ends up with, so a mirrored facade is not
+  brighter than the facade. Compare in the N = 4 shot against the plain picture: same facade, same brightness
+  within about 10 %.
+* **Lit windows in a mirror** take the clamp from X.A.1 and nothing else.
+* Untextured hits: use the instance's colour if the record can carry it; otherwise leave grey 0.2.
+
+### Done when
+
+* Night shot and rainy-day shot, before and after, at 1440p with `RayTracing` 1 and 2: with the camera still
+  for one second no grain is visible on the street at 100 % zoom; with `--pan-speed` no trails behind cars and men.
+* Car glass and puddles show the street in the street's own colours; no flat blue slabs (N = 5 shows panes as
+  passed through).
+* Frame time on the night shot within 5 % of before (the skipped street rays should make it faster).
+* OpenGL, the classic look and `RayTracing = 0` give byte-identical shots to before. Validation layers clean.
+* The regression runs green.
+
+---
+
+## X.B  The main menu like the original: a top bar, a stage, visuals
+
+### What the user wants
+
+The menu today is a column of eight buttons (`App::DrawMainMenu`, `app_screens.cpp:139`). The user: "all of it
+is structured from top to bottom, that's a no go"; the original had more visuals; keep it closer to the
+original, in a 2026 style, with a top bar. Sections: **character selection and screen**, **Campaign**,
+**Free Mode**, **Scenarios**; **a button for the settings and one for mods**. Free Mode (the planned endless /
+sandbox mode, milestone U) needs its screen restructured too.
+
+### The design
+
+Open `docs/design/main_menu_mockup.html` in a browser (click the tabs; `#profile`, `#campaign`, `#free`,
+`#scenarios`, `#settings`, `#mods` open a tab directly). **It is the specification**: every element inside
+`.canvas` is placed in the game's 1024 x 768 canvas units, so `left / top / width / height` go straight into
+`Ui` calls, and the colours at the top of its style sheet are given as `UiColor` values. Elements with the class
+`bleed` span the whole visible width (`VisibleLeft()` to `VisibleLeft() + VisibleWidth()`). Its backdrop,
+portraits and pictures are stand-ins; the game draws its own artwork there.
+
+The composition is the original's (top tabs, the city behind, a band between rails with the green title on the
+top rail, a strip of cards below), widened for more content:
+
+```
+y   0 -  52   top bar (black): brand left, four tabs centred, MODS / SETTINGS / QUIT right
+y  52 - 716   the city backdrop (menu/bg.png, drifting as now)
+y 150         top rail; sub-tabs sit on it from x 122, the section title sits on it, right edge at x 902
+y 156 - 546   the band: the section's panels, x 122 - 902
+y 546 - 558   double rail
+y 556 - 672   the strip: cards and the one primary action (PLAY / START), right edge at x 902
+y 672         bottom rail
+y 716 - 768   footer (black): version, mods active, status / error line
+```
+
+| Tab | Screen | Band | Strip |
+|---|---|---|---|
+| PROFILE | `PlayerSelect` (+ `CreateProfile`) | name, unlocked super units and progress; the boss large on the fire background with arrows; his description and four facts. Sub-tabs: GENERAL, HALL OF FAME (the four tables over all maps) | the profile cards as a row with arrows; CREATE PROFILE as the last card; delete as a small x on the selected card (with the confirmation it has now) |
+| CAMPAIGN | `Campaign` | sub-tabs = the districts (as now); the chapter cards in a row; the selected chapter's picture and text | difficulty; CONTINUE card (newest save: thumbnail, title, date); LOAD GAME; **PLAY** |
+| FREE MODE | `Skirmish` | sub-tabs SKIRMISH and SANDBOX; three numbered panels: 1 MAP, 2 FAMILIES, 3 RULES | the map's Hall of Fame in short (click: the four full tables replace panel 1 - 3 until clicked again); LOAD; **START** |
+| SCENARIOS | `Scenarios`, `FreeRoam` | sub-tabs SCENARIOS and MAP VIEWER (today's FREE ROAM list); list left, picture and text right | a help line; **START** |
+| MODS (button) | `Mods` | today's content in two panels | help line; OPEN FOLDER |
+| SETTINGS (button) | `Settings`, `Controls` | today's rows; sub-tabs for its groups (CONTROLS = today's `Controls` screen) | the hovered row's explanation; DEFAULTS |
+| QUIT (button) | - | the existing confirmation box, then the good-bye sound as now | |
+
+**Free Mode restructured.** Today's SKIRMISH screen has a text list, a middle panel that the boss's description
+and the victory help cover on hover, and the victory option squeezed under the slots. New: panel 1 picks the map
+by picture (district chips filter the list under it); panel 2 is you, your boss and the computer families, with
+a fixed help area at its foot where hover texts appear; panel 3 holds the rules. Today that is only *Victory*
+(Defeat all bosses / Endless / No winner). Milestone U's settings (U.3 - U.6: start resources, world, rivals
+and economy, goals) go into panel 3 as further rows, scrolling if needed, and are live under the SANDBOX
+sub-tab; under SKIRMISH they are not shown (the mock-up shows them greyed with a tag only to show where they
+go). Until U.1 exists the SANDBOX sub-tab is drawn disabled. This replaces U.2's "SANDBOX screen next to
+SKIRMISH"; note that in `milestone_u_sandbox_plan.md`.
+
+### How to build it
+
+* **One shell.** A new `App::DrawMenuShell(tab, title, subTabs, selectedSub)` in a new file
+  `app/screens/app_menu_shell.cpp` draws the backdrop, bands, rails, top bar, title, sub-tabs and footer, handles
+  the clicks on tabs and buttons (`GoTo`), and returns the clicked sub-tab. Every menu screen calls it first and
+  then draws its panels. The constants of the layout above live in one place (`app/screens/menu_layout.h`).
+  `Ui` gets what is missing as small general widgets - a tab, a bordered panel with a heading on its border
+  (`Panel` has the heading inside), a card - not one-off code in the screens.
+* **`Screen::MainMenu` stays in the enum** (many places go "to the menu") but draws nothing of its own: it
+  forwards to the tab last used; PROFILE when there is no profile yet, CAMPAIGN on the first start with one.
+  Remember the last tab in the profile store. The intro ends on it as now.
+* **Back.** The four tabs have no BACK button. Esc on a tab asks to quit (the confirmation box). Sub-screens
+  (`CreateProfile`, `LoadGame`, `Controls`) keep Back / Esc and return to their tab. `LoadGame` runs in the
+  shell with the title LOAD GAME.
+* **From the pause menu** (`mBackScreen == Screen::Paused`) `Settings`, `Controls` and `LoadGame` use the shell
+  **without** the tabs and the MODS / QUIT buttons - only the title, the sub-tabs and BACK. The pause menu
+  itself (`DrawPause`) is not part of this job.
+* **Artwork.** Use the original's art where the code already does: `preplay/main_button_*.png` for tabs and
+  buttons, `profileview/*` for profile cards, portraits and the fire background, `preplay/map/map_back*.png`
+  for chapter cards, `preplay/map/arrow-*.png` for arrows, `menu/bg.png` for the city, the level's lobby and
+  splash pictures. Rails, bands, the top bar and the footer are `Rect`s: a rail is three rows (2 units
+  `{0.60, 0.65, 0.69, 0.9}`, 3 units `{0.11, 0.14, 0.16, 1}`, 1 unit `{0.78, 0.82, 0.85, 0.5}`); the band is
+  `{0.02, 0.08, 0.10, 0.66}`. The large boss picture on the PROFILE tab and the super-unit icons need art
+  this guide does not name. **This lookup is yours** (the user's decision, 2026-12-13 - an exception to the
+  house rule above, for this item only): find in the original's data (`G:\gangland\GangLand\Data\*.lfm`, the
+  `data/user_interface/preplay/` folders; read only) which files its profile screen uses for the boss figure and
+  the super-unit icons, and whether it has rail art. The original's profile screen shows a posed 3D figure; if
+  that is a model and not a picture, use the 64 x 64 portrait scaled up and say so in your report. Write what
+  you found into this guide.
+* **The section title** is Impact 50 scaled 1.1, green `{0.22, 1.00, 0.18}`, drawn four times offset by 2
+  units in dark green `{0.02, 0.19, 0.04}` underneath as its outline.
+* **Motion** (all from `mTime`, nothing new in the engine): a tab change fades the panels in over 0.14 s while
+  they rise 6 units; the active tab's underline glides to the new tab in 0.12 s; hovered cards rise 2 units;
+  the active tab and the primary button carry a soft additive glow (`SetAdditive`). Sounds as `Pressable`
+  already plays them.
+* **Keyboard.** 1 - 4 pick a tab, Q / E the tab to the left / right, Tab the next sub-tab, Enter the primary
+  action, Esc as above.
+* **Text.** Every label through `Tr`; German labels are longer, so tabs, sub-tabs, rows and captions shrink to
+  fit as the campaign captions do now (`std::min(1.f, width / TextWidth)`). Texts the original has
+  (`OriginalText`) keep coming from there.
+* **Screen sizes.** Content stays inside x 122 - 902 of the canvas; only the `bleed` elements and the top bar's
+  two ends move with the window: the brand at `VisibleLeft() + 20`, the MODS / SETTINGS / QUIT group ending at
+  `VisibleLeft() + VisibleWidth() - 20`. At 4:3 (visible width 1024) that gives exactly the mock-up's x values.
+  Check 1280 x 1024, 1920 x 1080, 2560 x 1440, 3840 x 2160 and 3440 x 1440.
+* **Automated shots.** `--screen main|player|newprofile|campaign|skirmish|load|settings|scenarios|freeroam|mods`
+  keep working (`main` = the landing tab, `freeroam` = SCENARIOS with the MAP VIEWER sub-tab); add `--screen
+  sandbox` when U.2 lands.
+
+### Packages
+
+| # | What | Done when |
+|---|---|---|
+| X.B.1 | The shell and the `Ui` widgets; `MainMenu` forwards; SETTINGS, MODS and QUIT in the bar; the old column of buttons gone | every menu screen shows the bar and its title; all `--screen` shots work |
+| X.B.2 | CAMPAIGN in the stage, with the strip (difficulty, CONTINUE, LOAD GAME, PLAY) | a chapter starts, CONTINUE loads the newest save |
+| X.B.3 | PROFILE: the boss, the facts, the profile row, create and delete; HALL OF FAME sub-tab | a new profile is made, the boss changed, a profile deleted |
+| X.B.4 | FREE MODE: three panels, the help area, the Hall of Fame strip; SANDBOX sub-tab disabled | a skirmish starts with every option changed; nothing covers the map picture on hover |
+| X.B.5 | SCENARIOS with MAP VIEWER; MODS; SETTINGS with sub-tabs; LOAD GAME; the pause-menu variant of the shell | settings opened from the pause menu show no tabs and return to the pause menu |
+| X.B.6 | Motion, keyboard, German, the five screen sizes | shots of all six tabs at the five sizes, English and German, nothing cut off or overlapping |
+
+Send the main session the shots of X.B.1 + X.B.2 before going on: the user looks at the stage in the game once
+before the other tabs are built on it.
+
+### Not part of this
+
+The pause menu, the in-game HUD, the intro, the loading screen; milestone U's settings themselves (only their
+place is prepared); multiplayer (the original's third tab) - Reborn has none.

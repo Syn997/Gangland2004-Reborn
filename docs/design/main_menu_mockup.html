@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<!-- Gangland Reborn - main menu mock-up (milestone X, docs/milestone_x_menu_and_raytracing.md).
+     Everything inside .canvas is positioned in the game's 1024 x 768 canvas units (ui/ui.h), so left / top / width /
+     height can be read straight into Ui calls. Elements with class "bleed" span the whole visible width
+     (Ui::VisibleLeft() .. VisibleLeft() + VisibleWidth()). No original artwork is used here: the backdrop, portraits
+     and pictures are stand-ins drawn in CSS; the game draws its own art in those places. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gangland Reborn - main menu mock-up</title>
+<style>
+  :root {
+    --cyan: #27c4ff;        /* labels, borders, idle tab text      UiColor{0.15, 0.77, 1.00} */
+    --cyan-dim: #1479a8;    /* idle borders                        UiColor{0.08, 0.47, 0.66} */
+    --green: #39ff2e;       /* section title, values               UiColor{0.22, 1.00, 0.18} */
+    --gold: #ffc752;        /* selection, primary action           UiColor{1.00, 0.78, 0.32} (kGold) */
+    --hot: #ff5a1f;         /* boss name, warnings                 UiColor{1.00, 0.35, 0.12} */
+    --text: #ebe6db;        /* body                                kText */
+    --dim: #a6a199;         /* secondary                           kDim */
+    --rail: #9aa7b0;        /* the horizontal rails */
+    --band: rgba(5, 20, 26, 0.66);
+    --panel: rgba(0, 0, 0, 0.86);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #000; overflow: hidden; }
+  body { font-family: Impact, "Haettenschweiler", "Arial Narrow Bold", sans-serif; color: var(--text); letter-spacing: .3px; }
+  .canvas { position: absolute; left: 50%; top: 0; width: 1024px; height: 768px; margin-left: -512px; transform-origin: 50% 0; }
+  .canvas > *, .view > * { position: absolute; }
+  .bleed { left: -1200px !important; width: 3424px !important; }
+
+  /* ---- backdrop (stand-in for data/user_interface/menu/bg.png, drifting as DrawMenuBackground does) */
+  .city { top: 52px; height: 664px; overflow: hidden; background:
+      radial-gradient(900px 380px at 50% 8%, rgba(60, 130, 150, .55), transparent 70%),
+      linear-gradient(180deg, #0b2a33 0%, #071a21 55%, #020b0e 100%); }
+  .city i { position: absolute; background: repeating-linear-gradient(90deg, rgba(190, 235, 245, .32) 0 9px, transparent 9px 16px),
+      repeating-linear-gradient(0deg, transparent 0 10px, rgba(2, 12, 16, .9) 10px 22px); opacity: .5; filter: blur(1.2px);
+      animation: drift 40s ease-in-out infinite alternate; }
+  @keyframes drift { from { translate: -14px 0; } to { translate: 14px 0; } }
+  .shade { top: 52px; height: 664px; background: linear-gradient(180deg, rgba(0,0,0,.15), rgba(0,0,0,.05) 30%, rgba(0,0,0,.55)); }
+
+  /* ---- top bar */
+  .topbar { top: 0; height: 52px; background: rgba(0, 0, 0, .94); border-bottom: 1px solid rgba(39, 196, 255, .35); }
+  .brand { left: 20px; top: 9px; font-size: 22px; color: #e9e2d2; line-height: 18px; }
+  .brand b { display: block; font-weight: normal; font-size: 13px; letter-spacing: 5.2px; color: var(--hot); margin-top: 2px; }
+  .tab, .tool, .sub, .btn { cursor: pointer; text-align: center; text-transform: uppercase; transition: all .12s ease-out; user-select: none; }
+  .tab { top: 10px; width: 120px; height: 30px; line-height: 26px; font-size: 16px; color: var(--cyan); background: #000;
+         border: 2px solid #55626b; border-radius: 6px; }
+  .tab:hover { border-color: var(--cyan); color: #fff; }
+  .tab.on { color: #fff; border-color: #cfdbe2; box-shadow: 0 0 14px rgba(39, 196, 255, .55), inset 0 0 8px rgba(39, 196, 255, .25); }
+  .tab.on::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: -13px; height: 3px; background: var(--cyan);
+                   box-shadow: 0 0 10px var(--cyan); }
+  .tool { top: 13px; height: 26px; line-height: 23px; font-size: 14px; color: var(--dim); border: 1px solid #3a444b; border-radius: 5px; background: #000; }
+  .tool:hover, .tool.on { color: var(--gold); border-color: var(--gold); }
+  .tool.quit:hover { color: var(--hot); border-color: var(--hot); }
+
+  /* ---- the stage: rails, bands, title */
+  .band { background: var(--band); }
+  .rail { height: 6px; background: linear-gradient(180deg, var(--rail) 0 2px, #1d2429 2px 5px, rgba(200, 210, 216, .5) 5px 6px); }
+  .title { right: 122px; top: 112px; font-size: 56px; line-height: 56px; color: var(--green); text-transform: uppercase;
+           -webkit-text-stroke: 2px #05300a; paint-order: stroke fill; text-shadow: 0 0 18px rgba(57, 255, 46, .45); }
+  .subs { left: 122px; top: 138px; display: flex; gap: 6px; }
+  .sub { height: 26px; line-height: 22px; font-size: 14px; color: var(--cyan); background: #000; border: 2px solid #55626b;
+         border-radius: 5px; padding: 0 16px; }
+  .sub.on { color: #fff; border-color: #cfdbe2; }
+  .sub.soon { color: #56646c; border-style: dashed; }
+  .view { display: none; position: absolute; inset: 0; animation: in .14s ease-out; }
+  .view.on { display: block; }
+  @keyframes in { from { opacity: 0; translate: 0 6px; } to { opacity: 1; translate: 0 0; } }
+
+  /* ---- panels and what goes in them */
+  .p { background: var(--panel); border: 2px solid var(--cyan); border-radius: 14px; box-shadow: 0 0 0 3px rgba(120, 135, 145, .35); }
+  .p > h4 { position: absolute; left: 16px; top: -11px; font-weight: normal; font-size: 16px; color: var(--cyan); background: #06161c; padding: 0 6px;
+            text-shadow: 0 0 6px rgba(39, 196, 255, .5); }
+  .in { position: absolute; }
+  .card, .chap, .hero { position: absolute; }
+  .lbl { color: var(--cyan); font-size: 15px; } .val { color: var(--green); font-size: 15px; } .dim { color: var(--dim); font-size: 14px; }
+  .body { font-size: 15px; line-height: 19px; color: #5fc8ff; }
+  .field { border: 2px solid var(--cyan); border-radius: 12px; color: var(--green); font-size: 19px; padding: 2px 14px; background: #000; }
+  .hero { border-radius: 10px; background: radial-gradient(120% 90% at 50% 100%, #ffe23a 0%, #ff8a12 38%, #c81808 70%, #5a0500 100%); overflow: hidden; }
+  .hero::before { content: ""; position: absolute; left: 50%; bottom: 0; width: 44%; height: 76%; translate: -50% 0;
+                  background: linear-gradient(180deg, #2a1c18, #0b0706); clip-path: polygon(38% 0, 62% 0, 70% 14%, 64% 24%, 92% 34%, 100% 100%, 0 100%, 8% 34%, 36% 24%, 30% 14%); }
+  .hero span { position: absolute; right: 12px; top: 8px; font-size: 26px; color: var(--hot); -webkit-text-stroke: 1px #ffe23a; }
+  .arrow { width: 0; height: 0; border: 22px solid transparent; cursor: pointer; opacity: .85; }
+  .arrow.l { border-right-color: var(--cyan); border-left-width: 0; } .arrow.r { border-left-color: var(--cyan); border-right-width: 0; }
+  .arrow:hover { opacity: 1; filter: drop-shadow(0 0 6px var(--cyan)); }
+  .unit { width: 40px; height: 40px; background: linear-gradient(160deg, #3b2f22, #120d08); border: 1px solid #5a4a36; }
+  .unit.got { border-color: var(--gold); background: linear-gradient(160deg, #8a6a3a, #2a1c10); }
+  .pill { border: 2px solid var(--green); border-radius: 12px; color: #fff; font-size: 14px; text-align: center; height: 24px; line-height: 20px; background: #000; cursor: pointer; }
+  .pill.n { border-color: var(--gold); color: var(--cyan); } .pill.h { border-color: #ff2a2a; color: var(--cyan); }
+  .card { background: var(--panel); border: 2px solid var(--cyan-dim); border-radius: 16px; cursor: pointer; transition: all .12s ease-out; }
+  .card:hover { border-color: var(--cyan); translate: 0 -2px; }
+  .card.sel { border-color: var(--cyan); box-shadow: 0 0 16px rgba(39, 196, 255, .6), 0 0 0 3px rgba(120, 135, 145, .35); }
+  .card .nm { position: absolute; left: 14px; top: 6px; font-size: 20px; color: var(--green); }
+  .face { background: linear-gradient(160deg, #c0392b, #4a0d08); border: 2px solid var(--cyan); border-radius: 4px; }
+  .pic { background: linear-gradient(135deg, #24424d, #0c1d24 60%, #3a2a1c); border: 1px solid #55626b; border-radius: 6px; overflow: hidden; }
+  .pic.locked { filter: grayscale(1) brightness(.5); }
+  .chap { cursor: pointer; } .chap .cap { position: absolute; left: 0; right: 0; top: 64px; text-align: center; font-size: 14px; color: var(--text); white-space: nowrap; }
+  .chap.sel .pic { border: 2px solid var(--gold); box-shadow: 0 0 12px rgba(255, 199, 82, .5); } .chap.sel .cap { color: var(--gold); }
+  .done { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,.65); color: var(--green); font-size: 12px; text-align: center; }
+  .btn { height: 44px; line-height: 40px; font-size: 20px; color: var(--cyan); background: #000; border: 2px solid #55626b; border-radius: 8px; }
+  .btn:hover { color: #fff; border-color: var(--cyan); }
+  .btn.go { color: #1a0f00; background: linear-gradient(180deg, #ffd978, #f0a52a); border-color: #fff0c2; font-size: 26px; height: 60px; line-height: 56px;
+            box-shadow: 0 0 20px rgba(255, 199, 82, .45); }
+  .btn.go:hover { filter: brightness(1.12); translate: 0 -1px; }
+  .row { height: 28px; line-height: 26px; font-size: 15px; background: rgba(255,255,255,.04); border-radius: 4px; padding: 0 10px; color: var(--gold); text-align: center; }
+  .row::before { content: "\25C0"; float: left; color: var(--cyan); font-size: 11px; } .row::after { content: "\25B6"; float: right; color: var(--cyan); font-size: 11px; }
+  .row.off { color: #56646c; } .row.off::before, .row.off::after { color: #35424a; }
+  .li { height: 26px; line-height: 26px; font-size: 15px; padding: 0 12px; border-radius: 4px; color: var(--text); cursor: pointer; }
+  .li:hover { background: rgba(255,255,255,.07); } .li.sel { background: rgba(255, 199, 82, .2); color: var(--gold); }
+  .tag { font-size: 11px; color: #06161c; background: var(--cyan); border-radius: 3px; padding: 0 5px; letter-spacing: 1px; }
+
+  /* ---- footer */
+  .foot { top: 716px; height: 52px; background: rgba(0, 0, 0, .94); border-top: 1px solid rgba(39, 196, 255, .2); }
+  .ft { top: 734px; font-size: 14px; color: #6f7a80; }
+  .note { position: fixed; right: 10px; bottom: 8px; font: 11px/1.3 system-ui, sans-serif; color: #5d6a70; text-align: right; }
+</style>
+</head>
+<body>
+<div class="canvas" id="canvas">
+  <!-- backdrop -->
+  <div class="city bleed">
+    <i style="left:900px;top:40px;width:330px;height:420px;transform:skew(-14deg,8deg)"></i>
+    <i style="left:1320px;top:-30px;width:260px;height:520px;transform:skew(10deg,-6deg)"></i>
+    <i style="left:1650px;top:90px;width:420px;height:300px;transform:skew(-20deg,12deg)"></i>
+    <i style="left:2120px;top:10px;width:300px;height:560px;transform:skew(16deg,-10deg)"></i>
+    <i style="left:1100px;top:470px;width:520px;height:200px;transform:skew(24deg,-4deg)"></i>
+    <i style="left:1800px;top:440px;width:460px;height:230px;transform:skew(-18deg,6deg)"></i>
+  </div>
+  <div class="shade bleed"></div>
+
+  <!-- stage: main band 156..548, strip 556..672 -->
+  <div class="band bleed" style="top:156px;height:392px"></div>
+  <div class="band bleed" style="top:556px;height:116px;background:rgba(5,20,26,.78)"></div>
+  <div class="rail bleed" style="top:150px"></div>
+  <div class="rail bleed" style="top:546px"></div>
+  <div class="rail bleed" style="top:552px"></div>
+  <div class="rail bleed" style="top:672px"></div>
+
+  <!-- top bar -->
+  <div class="topbar bleed"></div>
+  <div class="brand">GANGLAND<b>REBORN</b></div>
+  <div class="tab" data-v="profile"   style="left:263px">Profile</div>
+  <div class="tab on" data-v="campaign" style="left:389px">Campaign</div>
+  <div class="tab" data-v="free"      style="left:515px">Free Mode</div>
+  <div class="tab" data-v="scenarios" style="left:641px">Scenarios</div>
+  <div class="tool" data-v="mods"     style="left:790px;width:64px">Mods</div>
+  <div class="tool" data-v="settings" style="left:860px;width:88px">Settings</div>
+  <div class="tool quit"              style="left:954px;width:50px">Quit</div>
+
+  <!-- ================================================= PROFILE -->
+  <div class="view" id="profile">
+    <div class="title">Profile</div>
+    <div class="subs"><div class="sub on">General</div><div class="sub">Hall of Fame</div></div>
+    <div class="p" style="left:122px;top:186px;width:236px;height:62px"><h4>Profile name</h4>
+      <div class="in field" style="left:10px;top:16px;width:212px;height:32px">Basti</div></div>
+    <div class="p" style="left:122px;top:266px;width:236px;height:258px"><h4>Unlocked super units</h4>
+      <div class="in" style="left:26px;top:26px;width:184px;display:grid;grid-template-columns:repeat(4,40px);gap:8px">
+        <div class="unit got"></div><div class="unit got"></div><div class="unit"></div><div class="unit"></div>
+        <div class="unit"></div><div class="unit"></div><div class="unit"></div><div class="unit"></div>
+        <div class="unit"></div><div class="unit"></div><div class="unit"></div><div class="unit"></div></div>
+      <div class="in lbl" style="left:26px;top:176px">Conquests</div><div class="in val" style="right:26px;top:176px">4 / 16</div>
+      <div class="in lbl" style="left:26px;top:196px">Challenges</div><div class="in val" style="right:26px;top:196px">2 / 12</div>
+      <div class="in pill" style="left:26px;top:222px;width:184px">Easy campaign</div></div>
+    <div class="p" style="left:374px;top:186px;width:250px;height:338px"><h4>Your boss</h4>
+      <div class="in hero" style="left:14px;top:18px;width:218px;height:300px"><span>MARIO</span></div>
+      <div class="in arrow l" style="left:22px;top:250px"></div><div class="in arrow r" style="right:22px;top:250px"></div></div>
+    <div class="p" style="left:640px;top:186px;width:262px;height:338px">
+      <div class="in body" style="left:20px;top:20px;width:222px">Mario is the second oldest of the brothers and by far the most righteous. An ambitious businessman known for his authority. Not the best fighter of the four, but he knows how to use a weapon when he has to.</div>
+      <div class="in lbl" style="left:20px;top:226px">Best weapon</div><div class="in val" style="left:130px;top:226px">Machine gun</div>
+      <div class="in lbl" style="left:20px;top:248px">Primary skill</div><div class="in val" style="left:130px;top:248px">Leadership</div>
+      <div class="in lbl" style="left:20px;top:270px">Sec. skill</div><div class="in val" style="left:130px;top:270px">Business</div>
+      <div class="in lbl" style="left:20px;top:292px">Weakness</div><div class="in val" style="left:130px;top:292px">Low accuracy</div></div>
+    <!-- strip: the profiles -->
+    <div class="arrow l" style="left:122px;top:592px"></div>
+    <div class="card sel" style="left:158px;top:570px;width:226px;height:88px"><div class="nm">1. Basti</div>
+      <div class="in face" style="left:14px;top:34px;width:44px;height:44px"></div>
+      <div class="in lbl" style="left:70px;top:36px;font-size:13px">Conquests</div><div class="in val" style="right:14px;top:36px;font-size:13px">4 / 16</div>
+      <div class="in lbl" style="left:70px;top:52px;font-size:13px">Played</div><div class="in val" style="right:14px;top:52px;font-size:13px">2026-12-13</div></div>
+    <div class="card" style="left:398px;top:570px;width:226px;height:88px"><div class="nm" style="color:var(--cyan)">2. Guest</div>
+      <div class="in face" style="left:14px;top:34px;width:44px;height:44px;filter:hue-rotate(200deg)"></div>
+      <div class="in lbl" style="left:70px;top:36px;font-size:13px">Conquests</div><div class="in val" style="right:14px;top:36px;font-size:13px">0 / 16</div></div>
+    <div class="card" style="left:638px;top:570px;width:226px;height:88px;border-style:dashed;text-align:center">
+      <div style="font-size:34px;color:var(--cyan);margin-top:6px">+</div><div style="font-size:16px">CREATE PROFILE</div></div>
+    <div class="arrow r" style="left:880px;top:592px"></div>
+  </div>
+
+  <!-- ================================================= CAMPAIGN -->
+  <div class="view on" id="campaign">
+    <div class="title">Campaign</div>
+    <div class="subs"><div class="sub on">Little Italy</div><div class="sub">Docks</div><div class="sub">Poor</div><div class="sub">Vegas</div><div class="sub">Challenges</div></div>
+    <!-- chapter cards: 6 x (120 + 12) -->
+    <div class="chap" style="left:122px;top:180px;width:120px"><div class="pic" style="height:60px"><div class="done">COMPLETED</div></div><div class="cap">1. Meet Vincenzo</div></div>
+    <div class="chap" style="left:254px;top:180px;width:120px"><div class="pic" style="height:60px"><div class="done">COMPLETED</div></div><div class="cap">2. Protection</div></div>
+    <div class="chap sel" style="left:386px;top:180px;width:120px"><div class="pic" style="height:60px"></div><div class="cap">3. The Tommy Gun</div></div>
+    <div class="chap" style="left:518px;top:180px;width:120px"><div class="pic locked" style="height:60px"></div><div class="cap dim">4. Family Matters</div></div>
+    <div class="chap" style="left:650px;top:180px;width:120px"><div class="pic locked" style="height:60px"></div><div class="cap dim">5. A New Home</div></div>
+    <div class="chap" style="left:782px;top:180px;width:120px"><div class="pic locked" style="height:60px"></div><div class="cap dim">6. Old Friends</div></div>
+    <div class="p" style="left:122px;top:278px;width:780px;height:250px">
+      <div class="in pic" style="left:16px;top:16px;width:290px;height:218px"></div>
+      <div class="in lbl" style="left:326px;top:18px">CONQUEST 3  -  LITTLE ITALY</div>
+      <div class="in" style="left:326px;top:38px;font-size:30px;color:var(--gold)">The Tommy Gun</div>
+      <div class="in body" style="left:326px;top:84px;width:434px;color:var(--text)">Uncle Vincenzo has heard of a shipment that could change the balance of power on the streets. Get to it before the others do, and bring it home in one piece.</div>
+      <div class="in val" style="left:326px;top:212px">Ready.</div></div>
+    <!-- strip -->
+    <div class="p" style="left:122px;top:570px;width:190px;height:88px">
+      <div class="in pill" style="left:14px;top:5px;width:158px;height:22px;line-height:18px">Easy campaign</div>
+      <div class="in pill n" style="left:14px;top:31px;width:158px;height:22px;line-height:18px">Normal campaign</div>
+      <div class="in pill h" style="left:14px;top:57px;width:158px;height:22px;line-height:18px">Hard campaign</div></div>
+    <div class="card" style="left:326px;top:570px;width:300px;height:88px">
+      <div class="in pic" style="left:10px;top:10px;width:86px;height:64px"></div>
+      <div class="in lbl" style="left:108px;top:10px">CONTINUE</div>
+      <div class="in" style="left:108px;top:30px;font-size:17px;color:var(--green)">Chapter 3 - autosave</div>
+      <div class="in dim" style="left:108px;top:54px">2026-12-13 15:42</div></div>
+    <div class="btn" style="left:640px;top:592px;width:104px;font-size:16px">Load game</div>
+    <div class="btn go" style="left:758px;top:584px;width:144px">PLAY</div>
+  </div>
+
+  <!-- ================================================= FREE MODE -->
+  <div class="view" id="free">
+    <div class="title">Free Mode</div>
+    <div class="subs"><div class="sub on">Skirmish</div><div class="sub soon">Sandbox</div></div>
+    <div class="p" style="left:122px;top:186px;width:270px;height:338px"><h4>1  Map</h4>
+      <div class="in pic" style="left:30px;top:22px;width:206px;height:103px"></div>
+      <div class="in arrow l" style="left:4px;top:52px;scale:.6"></div><div class="in arrow r" style="right:4px;top:52px;scale:.6"></div>
+      <div class="in" style="left:16px;top:134px;font-size:22px;color:var(--gold)">Trattoria Wars</div>
+      <div class="in lbl" style="left:16px;top:162px">Little Italy  -  4 families</div>
+      <div class="in" style="left:16px;top:188px;display:flex;gap:5px;font-size:12px">
+        <span class="tag">LITTLE ITALY</span><span class="tag" style="background:#35424a;color:#9fb0b9">DOCKS</span><span class="tag" style="background:#35424a;color:#9fb0b9">POOR</span><span class="tag" style="background:#35424a;color:#9fb0b9">VEGAS</span></div>
+      <div class="in li sel" style="left:10px;top:214px;width:246px">Trattoria Wars  (4)</div>
+      <div class="in li" style="left:10px;top:240px;width:246px">Back Alleys  (2)</div>
+      <div class="in li" style="left:10px;top:266px;width:246px">The Old Quarter  (3)</div>
+      <div class="in li" style="left:10px;top:292px;width:246px">Church Square  (4)</div></div>
+    <div class="p" style="left:406px;top:186px;width:240px;height:338px"><h4>2  Families</h4>
+      <div class="in hero" style="left:14px;top:20px;width:64px;height:64px"></div>
+      <div class="in" style="left:90px;top:20px;font-size:20px;color:var(--gold)">Basti</div>
+      <div class="in row" style="left:90px;top:50px;width:134px">Mario</div>
+      <div class="in lbl" style="left:14px;top:104px">Computer families</div>
+      <div class="in dim" style="left:14px;top:136px">2.</div><div class="in row" style="left:36px;top:130px;width:188px">Normal computer</div>
+      <div class="in dim" style="left:14px;top:170px">3.</div><div class="in row" style="left:36px;top:164px;width:188px">Hard computer</div>
+      <div class="in dim" style="left:14px;top:204px">4.</div><div class="in row off" style="left:36px;top:198px;width:188px">No CPU</div>
+      <div class="in body" style="left:14px;top:244px;width:210px;font-size:13px;line-height:16px">Hover a boss or a setting: its description shows here instead of covering the map.</div></div>
+    <div class="p" style="left:660px;top:186px;width:242px;height:338px"><h4>3  Rules</h4>
+      <div class="in lbl" style="left:14px;top:20px">Victory</div><div class="in row" style="left:14px;top:42px;width:210px">Endless</div>
+      <div class="in lbl" style="left:14px;top:82px">Start money <span class="tag">SANDBOX</span></div><div class="in row off" style="left:14px;top:104px;width:210px">$ 5 000</div>
+      <div class="in lbl" style="left:14px;top:144px">Police <span class="tag">SANDBOX</span></div><div class="in row off" style="left:14px;top:166px;width:210px">Normal</div>
+      <div class="in lbl" style="left:14px;top:206px">Weather <span class="tag">SANDBOX</span></div><div class="in row off" style="left:14px;top:228px;width:210px">Changing</div>
+      <div class="in lbl" style="left:14px;top:268px">Goals <span class="tag">SANDBOX</span></div><div class="in row off" style="left:14px;top:290px;width:210px">None</div></div>
+    <!-- strip: the map's hall of fame and START -->
+    <div class="p" style="left:122px;top:570px;width:440px;height:88px"><h4>Hall of Fame - this map</h4>
+      <div class="in lbl" style="left:16px;top:20px">Victories</div><div class="in val" style="left:120px;top:20px">Basti  3</div>
+      <div class="in lbl" style="left:16px;top:42px">Cash peak</div><div class="in val" style="left:120px;top:42px">Basti  $48 200</div>
+      <div class="in lbl" style="left:240px;top:20px">Boss kills</div><div class="in val" style="left:344px;top:20px">Guest  1</div>
+      <div class="in lbl" style="left:240px;top:42px">Take-overs</div><div class="in val" style="left:344px;top:42px">Basti  11</div>
+      <div class="in dim" style="left:16px;top:64px;font-size:12px">click for the four full tables</div></div>
+    <div class="btn" style="left:576px;top:592px;width:168px;font-size:16px">Load free mode game</div>
+    <div class="btn go" style="left:758px;top:584px;width:144px">START</div>
+  </div>
+
+  <!-- ================================================= SCENARIOS -->
+  <div class="view" id="scenarios">
+    <div class="title">Scenarios</div>
+    <div class="subs"><div class="sub on">Scenarios</div><div class="sub">Map viewer</div></div>
+    <div class="p" style="left:122px;top:186px;width:300px;height:338px">
+      <div class="in li sel" style="left:8px;top:10px;width:280px">Street fight</div><div class="in li" style="left:8px;top:36px;width:280px">Drive-by test</div>
+      <div class="in li" style="left:8px;top:62px;width:280px">Rain at night</div><div class="in li" style="left:8px;top:88px;width:280px">Police chase</div>
+      <div class="in li" style="left:8px;top:114px;width:280px">Family war (4 families)</div><div class="in li" style="left:8px;top:140px;width:280px">My mod: bank job <span class="tag">MOD</span></div></div>
+    <div class="p" style="left:436px;top:186px;width:466px;height:338px">
+      <div class="in pic" style="left:16px;top:16px;width:430px;height:150px"></div>
+      <div class="in" style="left:16px;top:178px;font-size:26px;color:var(--gold)">Street fight</div>
+      <div class="in body" style="left:16px;top:214px;width:430px;color:var(--text)">Two gangs meet in a Little Italy side street. A quick test of combat, cover and the new character models.</div>
+      <div class="in dim" style="left:16px;top:306px">Type: tactical   -   from Reborn/scenarios</div></div>
+    <div class="dim" style="left:122px;top:604px;width:560px">Add your own scenarios in Reborn/scenarios or in a mod. The map viewer flies over every map of the original game.</div>
+    <div class="btn go" style="left:758px;top:584px;width:144px">START</div>
+  </div>
+
+  <!-- ================================================= SETTINGS / MODS (the existing screens inside the same stage) -->
+  <div class="view" id="settings">
+    <div class="title">Settings</div>
+    <div class="subs"><div class="sub on">Display</div><div class="sub">Graphics</div><div class="sub">Interface</div><div class="sub">Controls</div><div class="sub">Audio</div><div class="sub">Gameplay</div></div>
+    <div class="p" style="left:122px;top:186px;width:780px;height:338px">
+      <div class="in lbl" style="left:24px;top:26px">Mode</div><div class="in row" style="left:420px;top:20px;width:336px">Borderless</div>
+      <div class="in lbl" style="left:24px;top:62px">Resolution</div><div class="in row" style="left:420px;top:56px;width:336px">2560 x 1440</div>
+      <div class="in lbl" style="left:24px;top:98px">VSync</div><div class="in row" style="left:420px;top:92px;width:336px">Off</div>
+      <div class="in lbl" style="left:24px;top:134px">Frame limit</div><div class="in row" style="left:420px;top:128px;width:336px">None</div>
+      <div class="in lbl" style="left:24px;top:170px">Show FPS</div><div class="in row" style="left:420px;top:164px;width:336px">On</div></div>
+    <div class="dim" style="left:122px;top:604px;width:560px">The row under the mouse explains itself here.</div>
+    <div class="btn" style="left:758px;top:592px;width:144px">Defaults</div>
+  </div>
+  <div class="view" id="mods">
+    <div class="title">Mods</div>
+    <div class="subs"><div class="sub on">Installed</div></div>
+    <div class="p" style="left:122px;top:186px;width:300px;height:338px">
+      <div class="in li sel" style="left:8px;top:10px;width:280px">Example trainer <span class="tag">ON</span></div><div class="in li" style="left:8px;top:36px;width:280px">HD textures</div></div>
+    <div class="p" style="left:436px;top:186px;width:466px;height:338px">
+      <div class="in" style="left:16px;top:16px;font-size:26px;color:var(--gold)">Example trainer</div>
+      <div class="in body" style="left:16px;top:54px;width:430px;color:var(--text)">The mod's description, version, author and what it changes.</div></div>
+    <div class="dim" style="left:122px;top:604px;width:560px">Changes apply the next time a level loads.</div>
+    <div class="btn" style="left:758px;top:592px;width:144px">Open folder</div>
+  </div>
+
+  <!-- footer -->
+  <div class="foot bleed"></div>
+  <div class="ft" style="left:20px">GANGLAND REBORN  -  new engine, original game data  -  1 mod active</div>
+  <div class="ft" style="right:20px">Vulkan  -  v0.9</div>
+</div>
+<div class="note">mock-up: click the tabs  -  positions are 1024 x 768 canvas units</div>
+<script>
+  const canvas = document.getElementById('canvas');
+  const fit = () => canvas.style.transform = `scale(${innerHeight / 768})`;
+  addEventListener('resize', fit); fit();
+  const show = el => {
+    document.querySelectorAll('[data-v]').forEach(t => t.classList.toggle('on', t === el));
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === el.dataset.v));
+  };
+  document.querySelectorAll('[data-v]').forEach(el => el.addEventListener('click', () => show(el)));
+  const first = document.querySelector(`[data-v="${location.hash.slice(1)}"]`);   // main_menu_mockup.html#free
+  if (first) show(first);
+</script>
+</body>
+</html>
