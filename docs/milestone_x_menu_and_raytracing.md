@@ -175,6 +175,26 @@ too). Left as it was: a speckle on the pavement round a lamp post's foot - the l
 shadow of its post (stays with N = 1, gone with N = 2), the point X.A.1 skipped; twelve rays there instead of four did
 not help (likely the two-ray shortcut: two rays that agree in the half shadow answer 0 or 1 at once).
 
+**X.A.4 (the speckle round the lamp posts).** The same street at 21:00, dry and in the rain. With `RayTracing = 1` the
+lamp pools were speckled, most densely in the metre or two round each post's foot, and the temporal smoothing did not
+take it out (with every frame drawn, `--shot-every`, the same). The cause was not the shortcut but what the rays saw:
+the post's top and fitting, a few decimetres under the light (the light is at 3.8 m on the post, the ray ends 0.5 m
+short of it), stood in front of part of the light's 12 cm ball for much of its own pool, so a large area was a half
+shadow, which the two-ray shortcut drew as lit and dark pixels (ending the rays 1.5 m short left only a small speckled
+ring at the foot: the post it was). The point shadow pass already leaves a lamp's own parts out ("a lamp's own post and
+head do not hide its light", `DrawStaticItems`). Done: the lamp's shadow rays (`RayVisibleLamp`) take every triangle as
+a candidate (`gl_RayFlagsNoOpaqueEXT`) and pass over those of an instance whose point 3.8 m above its origin is this
+lamp (its own post, within 1 cm); cut-outs are tested against their texture as before (new record flag 8,
+`kRecordCutOut`), everything else ends the ray. The two-ray shortcut, the sun and every other shadow are unchanged.
+Grain (luminance minus its 3 x 3 mean, standard deviation, on 0-255) beside the right-hand post's foot, with every
+frame drawn: dry 14.6 / 11.9 -> 3.0 / 2.4, in the rain 8.7 / 5.7 -> 6.2 / 2.6 (the rest is the pavement and the
+mirrored rain; dry it equals `--ray-debug 2` exactly); a street box away from the lamps 0.47 -> 0.47. The pools are a
+little brighter (the right one 47.7 -> 52.0, `RayTracing = 0`: 50.5), the post's foot has no shadow of its own lamp
+(`RayTracing = 0` shows a small square there). GPU time on the street (`REBORN_VK_PROFILE`, 8 interleaved runs, best
+run; a `--shot` run times only four frames and the card was shared, the medians scatter by 2x): dry 2.38 -> 2.20 ms, in
+the rain 2.38 -> 2.53 ms - no difference above the noise. `RayTracing = 0`, classic and OpenGL byte-identical (but the
+minimap's marker).
+
 ---
 
 

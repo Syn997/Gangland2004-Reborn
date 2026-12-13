@@ -277,6 +277,7 @@ int RayScene::MakeModel(const void* key, uint32_t vertexBuffer, uint32_t indexBu
         bool cutOut = g.cutOut;
         if (slot == UINT32_MAX) cutOut = false, slot = 0, flags = kRecordNoTexture;
         if (g.glass) flags |= kRecordGlass | (g.glass == 2 ? kRecordSeeThroughItem : 0u);
+        if (cutOut && !g.glass) flags |= kRecordCutOut;
         uint32_t opacity;
         std::memcpy(&opacity, &g.opacity, sizeof(opacity));
         VkAccelerationStructureGeometryKHR geometry{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
@@ -367,6 +368,7 @@ void RayScene::AddMan(const ManPose& pose, const Mat4& world, uint8_t mask) {
         if (g.indexCount < 3) continue;
         uint32_t slot = TextureSlot(g.texture), flags = 0;
         if (slot == UINT32_MAX) slot = 0, flags = kRecordNoTexture;
+        if (g.cutOut) flags |= kRecordCutOut;   // (as Build makes his geometry: not opaque)
         const VkDeviceAddress first = indices + (VkDeviceAddress)g.firstIndex * sizeof(uint32_t);
         // (his positions: where Build poses him)
         mManRecords.push_back({(uint32_t)uvs, (uint32_t)(uvs >> 32), (uint32_t)first, (uint32_t)(first >> 32), slot, 2u, 0u,

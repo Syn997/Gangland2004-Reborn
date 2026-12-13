@@ -83,11 +83,13 @@ public:
 private:
     struct Record {   // as the shaders read it: three uvec4
         uint32_t uvLo, uvHi, indexLo, indexHi;
-        uint32_t textureSlot, stride, uvOffset, flags;   // flags: kRecordNoTexture, kRecordGlass, kRecordSeeThroughItem
+        uint32_t textureSlot, stride, uvOffset, flags;   // flags: kRecordNoTexture, kRecordGlass, ... kRecordCutOut
         uint32_t positionLo, positionHi, positionStride, opacity;   // opacity: the batch's (float bits)
     };
     // milestone X.A: glass (the reflections pass through it), and whether it is a see-through item's (RayModel kind 2)
-    static constexpr uint32_t kRecordNoTexture = 1, kRecordGlass = 2, kRecordSeeThroughItem = 4;
+    // (milestone X.A.4: kRecordCutOut, tested against its texture's alpha - built without the opaque bit; the lamps'
+    // shadow rays take every triangle as a candidate and must know which ones to test)
+    static constexpr uint32_t kRecordNoTexture = 1, kRecordGlass = 2, kRecordSeeThroughItem = 4, kRecordCutOut = 8;
     struct Blas {
         VkAccelerationStructureKHR handle = VK_NULL_HANDLE;
         VkDeviceAddress address = 0;

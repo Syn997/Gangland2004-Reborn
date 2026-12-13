@@ -5,7 +5,8 @@
 layout(set = 1, binding = 0) uniform accelerationStructureEXT uRayScene;
 // per geometry three uvec4: its texture coordinates' address, its first index's address; its texture's slot, the
 // floats between two vertices, the uv's place in a vertex, flags (1: no texture, 2: glass, 4: a see-through item's
-// glass); its positions' address, the floats between two of them, the batch's opacity (float bits)
+// glass, 8: a cut-out, tested against its texture's alpha); its positions' address, the floats between two of them,
+// the batch's opacity (float bits)
 layout(set = 1, binding = 1, std430) readonly buffer RayGeometries { uvec4 uRayGeometry[]; };
 layout(set = 1, binding = 2) uniform sampler2D uRayTextures[];
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RayFloats { float v[]; };
@@ -239,15 +240,35 @@ vec3 RayIndirect(vec3 normal, vec3 sky) {
     return (seen.a > 0.0 ? seen.rgb : sky * gRayPass) + glow;
 }
 
-// a lamp of radius 12 cm seen from this point (its own switched head is left out: kRayLamps). The ray ends half a
-// metre short of it: the light sits inside its fitting (a post's crossbar, a wall lamp's bracket), which would
-// otherwise hide it from part of its own pool
+// milestone X.A.4: where a lamp post's light sits above the post's foot (scene_items.cpp, mLamps)
+const float kLampHeight = 3.8;
+// 1 when nothing but the lamp's own post stands between origin and origin + dir * far. Milestone X.A.4: the post's
+// top and fitting, a few decimetres under the light, hid part of the light's 12 cm from its pool (most of all from
+// the metre or two round the foot): a half shadow, which the two-ray shortcut in RayLamp drew as a speckle of lit
+// and dark pixels. The lamp's own post and head hide nothing of its light (as the point shadow pass leaves them out,
+// DrawStaticItems): every triangle comes as a candidate (gl_RayFlagsNoOpaqueEXT), those of an instance whose post foot
+// is under this lamp are passed over, the cut-outs are tested against their texture, the rest end the ray
+float RayVisibleLamp(vec3 origin, vec3 dir, float far, vec3 lamp) {
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, uRayScene, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsNoOpaqueEXT, kRayWorld | kRayMen,
+                          origin, 0.0, dir, far);
+    while (rayQueryProceedEXT(q)) {
+        vec3 light = rayQueryGetIntersectionObjectToWorldEXT(q, false) * vec4(0.0, kLampHeight, 0.0, 1.0);
+        if (dot(light - lamp, light - lamp) < 1e-4) continue;   // this lamp's own post (within a centimetre)
+        if ((uRayGeometry[RayCandidateRecord(q) * 3u + 1u].w & 8u) == 0u || RayBlocked(q)) rayQueryConfirmIntersectionEXT(q);
+    }
+    return rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
+}
+
+// a lamp of radius 12 cm seen from this point (its own switched head is left out: kRayLamps, its post too:
+// RayVisibleLamp). The ray ends half a metre short of it: the light sits inside its fitting (a post's crossbar, a
+// wall lamp's bracket), which would otherwise hide it from part of its own pool
 // (while the picture is smoothed over time two rays to opposite points of it, two more where they disagree; else four)
 float RayLampRay(vec3 origin, vec3 lamp, vec2 u) {
     float z = 1.0 - 2.0 * u.x, r = sqrt(max(0.0, 1.0 - z * z)), a = 6.2831853 * u.y;
     vec3 to = lamp + vec3(r * cos(a), z, r * sin(a)) * 0.12 - origin;
     float len = length(to);
-    return RayVisible(origin, to / max(len, 1e-4), max(len - 0.5, 0.0), kRayWorld | kRayMen);
+    return RayVisibleLamp(origin, to / max(len, 1e-4), max(len - 0.5, 0.0), lamp);
 }
 float RayLamp(vec3 normal, vec3 lamp, float d) {
     if (RayDebug() == 2) return 1.0;
