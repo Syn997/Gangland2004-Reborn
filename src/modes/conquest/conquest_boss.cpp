@@ -41,6 +41,7 @@ void ConquestMode::UpdateJobs(float dt) {
         LogInfo("conquest: job '%s' ended", mJob ? mJob->description.c_str() : "?");
         mRuntime->Stop(mJobHandle);
         mJobHandle = 0;
+        mFamilies.front().description.clear();   // its line leaves the telephone's task list
         mJobEnded = false;
         mNextJob = nullptr;
         mChooseNext = mJob != nullptr;

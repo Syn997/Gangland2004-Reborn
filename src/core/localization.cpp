@@ -262,6 +262,7 @@ const std::vector<std::pair<const char*, const char*>>& RebornGerman() {
         {"Fist", "Faust"},
         {"Kills", "Get\xF6tete"},
         {"Answer the phone", "Telefon abnehmen"},
+        {"Your telephone", "Ihr Telefon"},
         {"Your family", "Ihre Familie"},
         {"Rivals", "Rivalen"},
         {"Family", "Familie"},

@@ -108,6 +108,12 @@ struct HudState {
     std::string bossPortrait;             // data/user_interface/telephoneview/vincenzo.png; empty = none
     std::string infoLine;                 // TelephoneView InfoLine (gold)
     bool phoneRinging = false;
+    // the family's own boss (boss modes NOBOSS and WAR, chapters 5 - 16): the original's TelephoneView takes the boss's
+    // place - the golden telephone (telephoneview/phone_00.dds; ringing phone_00 - 02, on a call phoneoff.dds) and
+    // over it "Tasks:" (text 0x689254) with up to two of your running jobs (gangland.exe 0x47fbd0, frame 0x5bc2ef)
+    bool bossPhone = false;
+    bool phoneOffHook = false;            // a call is open: the receiver is off
+    std::vector<std::string> tasks;
     // middle
     std::vector<HudMessage> messages;
     float time = 0;                       // real seconds (animations)
@@ -155,6 +161,7 @@ private:
     void DrawStanceButtons(const HudState& state, HudActions& actions);   // T.8
     void DrawAlertButton(const HudState& state, HudActions& actions);     // T.8
     void DrawBossCorner(const HudState& state, HudActions& actions);
+    void DrawTelephone(const HudState& state, HudActions& actions);   // boss modes NOBOSS / WAR
     void DrawMessages(const HudState& state);
     /// The level stars and the yellow experience bar of a leader / the selected man (game/characters/character_levels.h).
     void LevelMarks(const Agent& agent, const HudBox& bar, const HudBox& star);

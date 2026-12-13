@@ -201,6 +201,7 @@ private:
     };
 
     bool Modal() const { return mOpenCall.active || mSplash.active || mEnd.active; }
+    bool HasSafehouse();   // your family owns a safehouse (the HUD's telephone needs one)
 
     std::string FamilyDisplayName(const ScriptFamily& f);
 

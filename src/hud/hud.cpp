@@ -25,6 +25,9 @@ const UiColor kWhite{1, 1, 1, 1};
 const UiColor kRed{0.95f, 0.08f, 0.05f, 1};
 const UiColor kGold{0.91f, 0.70f, 0.24f, 1};   // the info line and messages
 const UiColor kYellow{1, 250.f / 255.f, 0, 1};   // the help line and the "DRIVING" label (the original's screenshots)
+// the TelephoneView's panel (0x47fd0b: the heading 230, 235, 200; 0x47f620: the tasks 211, 179, 88, as RGBA)
+const UiColor kTasksColour{230.f / 255.f, 235.f / 255.f, 200.f / 255.f, 1};
+const UiColor kTaskGold{211.f / 255.f, 179.f / 255.f, 88.f / 255.f, 1};
 const UiColor kCyan{0, 210.f / 255.f, 1, 1};     // the experience bars: 0x6a8650 = (0, 210, 255) as RGBA
 constexpr float kDoubleClickSeconds = 0.4f;
 
@@ -547,6 +550,10 @@ void Hud::DrawBossCorner(const HudState& state, HudActions& actions) {
         if (mLayout.Hover(box)) mTooltip = "Your boss - click: call him";   // T.8
         if (mLayout.Clicked(box)) actions.bossClicked = true;
     }
+    if (state.bossPhone) {
+        DrawTelephone(state, actions);
+        return;
+    }
     mLayout.Text(GetFontTable().Get("TelephoneView", "InfoLine"), Tr(state.infoLine), mLayout.Box("InfoLine"), HudAlign::Right,
                  kGold);
     if (state.phoneRinging) {
@@ -555,6 +562,28 @@ void Hud::DrawBossCorner(const HudState& state, HudActions& actions) {
         mLayout.Image(std::string(kUi) + "telephoneview/phone_0" + std::to_string(frame) + ".dds", phone);
         if (mLayout.Hover(phone)) mTooltip = "Answer the phone";
         if (mLayout.Clicked(phone)) actions.phoneClicked = true;
+    }
+}
+
+void Hud::DrawTelephone(const HudState& state, HudActions& actions) {
+    // the original's TelephoneView (gangland.exe 0x47f6d0 builds it, 0x47fbd0 updates it every frame): the phone in the
+    // bottom right corner - phone_00 at rest, while it rings a random one of phone_00 - 02 every frame of the first 3 s
+    // of each 5 s ring, phoneoff during a call; the panel over it right-aligned 20 px from the edge, 16 px a line
+    const HudBox& box = mLayout.Box("TelephonePanel");
+    std::string picture = "telephoneview/phone_00.dds";
+    if (state.phoneOffHook) picture = "telephoneview/phoneoff.dds";
+    else if (state.phoneRinging && std::fmod(mTime, 5.f) < 3.f)
+        picture = "telephoneview/phone_0" + std::to_string((int)(mTime * 30) * 7 % 3) + ".dds";
+    mLayout.Image(std::string(kUi) + picture, box);
+    if (mLayout.Hover(box)) mTooltip = state.phoneRinging ? "Answer the phone" : "Your telephone";
+    if (mLayout.Clicked(box)) actions.phoneClicked = true;
+    const FontSpec& font = GetFontTable().Get("TelephoneView", "InfoLine");
+    HudBox line = mLayout.Box("TasksText");
+    const float step = mLayout.Box("TasksStep").y;
+    mLayout.Text(font, OriginalText(text::kTasks), line, HudAlign::Right, kTasksColour);
+    for (size_t i = 0; i < state.tasks.size() && i < 2; ++i) {   // the panel's lines 1 and 2 (0x47fe83)
+        line = line.Moved(0, step);
+        mLayout.Text(font, Tr(state.tasks[i]), line, HudAlign::Right, kTaskGold);
     }
 }
 

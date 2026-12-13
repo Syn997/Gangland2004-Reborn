@@ -132,6 +132,14 @@ void ConquestMode::AppendMinimapMarkers(GameContext& ctx, std::vector<Minimap::M
     }
 }
 
+bool ConquestMode::HasSafehouse() {
+    // 0x4f6520: a business of your family's that is a safehouse
+    if (Economy* economy = ActiveEconomy())
+        for (const Business& b : economy->Businesses())
+            if (b.owner == mFamilies.front().id && b.kind == BusinessKind::Safehouse) return true;
+    return false;
+}
+
 void ConquestMode::FillHud(GameContext& ctx, HudState& state) {
     TacticalMode::FillHud(ctx, state);
     // bottom right: the boss (while you work for him) and what he wants from you
@@ -140,6 +148,17 @@ void ConquestMode::FillHud(GameContext& ctx, HudState& state) {
     state.infoLine = underBoss && BossWaiting() ? OriginalText(text::kNeedToTalk) : mDescription;
     // the phone only shows while it rings (as the boss: a leader in your safehouse answers it)
     state.phoneRinging = !underBoss && !mCalls.empty() && !Modal();
+    // the original's frame (gangland.exe 0x5bc2ef): with a safehouse, boss modes NOBOSS and WAR show the TelephoneView
+    // (the golden phone, "Tasks:" and your running jobs) where the boss's portrait was; the others the boss's view
+    const BossMode mode = mFamilies.front().F().bossMode;
+    if ((mode == BossMode::NoBoss || mode == BossMode::War) && HasSafehouse()) {
+        state.bossPhone = true;
+        state.phoneOffHook = mOpenCall.active;
+        state.infoLine.clear();   // fw.setobjective is not on this panel - the in-game menu shows it (0x588bf0)
+        // the panel lists the descriptions of your running missions (0x4fd870, mission.setdescription); Reborn runs
+        // one job at a time
+        if (mJobHandle && !mFamilies.front().description.empty()) state.tasks.push_back(mFamilies.front().description);
+    }
     // the scripts' messages (fw.onscreenmessage), 5 seconds each
     for (const Message& m : mMessages) {
         const float age = mRealTime - m.shownAt;

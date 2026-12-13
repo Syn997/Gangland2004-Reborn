@@ -105,6 +105,12 @@ bool ConquestMode::Start(GameContext& ctx) {
     else if (!setup.empty()) mRuntime->RunNow(setup, 0, {}, 10);
     AdoptPlayerUnits(ctx);
     if (!restore) ApplyCarriedFamily(ctx);
+    if (!restore) {   // the original selects your capo when he joins your family (gangland.exe 0x4f5a93): the game starts
+                      // with him chosen - also when the setup put him somewhere first (chapter 16: at his desk)
+        const bool anySelected = std::any_of(mWorld.Agents().begin(), mWorld.Agents().end(),
+                                             [](const Agent& a) { return a.selected && a.alive && a.team == Team::Player; });
+        if (Agent* capo = mWorld.FindAgent(mFamilies.front().F().capo); capo && capo->alive && !anySelected) capo->selected = true;
+    }
     if (mBossName.empty()) {
         const Agent* boss = mWorld.FindAgent(mFamilies.front().F().bossId);
         mBossName = boss && !boss->name.empty() ? boss->name : "The boss";

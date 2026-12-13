@@ -51,6 +51,7 @@ inline constexpr uint32_t kOnlyBossPhones = 0x68931c;
 inline constexpr uint32_t kLeaderInOffice = 0x689340;
 inline constexpr uint32_t kNeedToTalk = 0x694db0;
 inline constexpr uint32_t kOnIt = 0x694e28;
+inline constexpr uint32_t kTasks = 0x689254;          // "Tasks:" over the phone (TelephoneView, 0x47fd2b)
 inline constexpr uint32_t kBossDead = 0x68e01c;         // a family's boss died (names him)
 // the Bomber's actions (help texts, table 0x66f144)
 inline constexpr uint32_t kPlaceTimebomb = 0x688fc0;

@@ -88,6 +88,11 @@ const std::vector<std::pair<const char*, HudBox>>& Defaults() {
         {"BossEyeRight", {A::BottomRight, 131 - 61, 128 - 32, 16, 16}},
         {"InfoLine", {A::BottomRight, 18, 181, 0, 0}},     // right end of the text
         {"Phone", {A::BottomRight, 200, 84, 64, 64}},       // only while it rings
+        // you are the boss (NOBOSS / WAR): the TelephoneView instead (0x47f6d0) - the 128 x 128 phone in the corner, the
+        // "Tasks:" panel's right edge 20 px from the screen's, its top 50 px over the phone, 16 px a line
+        {"TelephonePanel", {A::BottomRight, 128, 128, 128, 128}},
+        {"TasksText", {A::BottomRight, 20, 178, 0, 0}},     // right end of the text
+        {"TasksStep", {A::BottomRight, 0, 16, 0, 0}},
         // --- the middle
         {"Messages", {A::TopCentre, 0, 200, 0, 0}},        // on-screen messages (OnScreenMessageList)
         {"MessageStep", {A::TopCentre, 0, 38, 0, 0}},
