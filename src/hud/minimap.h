@@ -54,14 +54,14 @@ public:
     struct Marker {
         Vec3 position;
         MarkerKind kind;
-        /// Boss: the square under the marker. A rival family's home ([Misc] ShowPlayersOnMinimap) has the family's
-        /// colour, the rim arrow too (`rival`); the original tints both with the player's colour (0x464bbd / 0x464c18).
-        uint8_t r = 200, g = 20, b = 20;
-        bool rival = false;
+        /// Boss (a family's home): the family's colour, for the square under the marker and the rim arrow; the
+        /// original tints both with the player's colour (0x464bbd / 0x464c18).
+        uint8_t r = 194, g = 2, b = 2;
     };
-    /// Reborn's colours of the rival families' homes on the minimap (by family id; the original's player colours
-    /// were not read).
-    static void RivalColour(int family, uint8_t& r, uint8_t& g, uint8_t& b);
+    /// The original's player colours (gangland.exe 0x699968, eight of them): a player gets the colour index of his
+    /// slot, else the first one no other player has (0x5bacea; Family+0x10C index, +0x110 the colour). The minimap
+    /// tints a family's home with it (0x464b07).
+    static void PlayerColour(int colourIndex, uint8_t& r, uint8_t& g, uint8_t& b);
 
     Minimap() = default;
     ~Minimap();

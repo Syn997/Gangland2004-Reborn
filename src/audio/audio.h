@@ -2,7 +2,8 @@
 // =====================================================================================================
 //  audio/audio.h - Music streaming and sound effects
 // =====================================================================================================
-//  * Music: one OGG stream at a time (data/streams/*.ogg), decoded on the fly, looped, faded in.
+//  * Music: one OGG stream at a time (data/streams/*.ogg), decoded on the fly, looped; a new one fades in, cuts in
+//    or cross-fades with the old one (MusicChange).
 //  * Sounds: WAV or OGG clips (data/sound/...), decoded once into memory and mixed in software.
 //
 //  Everything is mixed to 44.1 kHz stereo float in the SDL audio callback (audio thread); the
@@ -30,6 +31,16 @@
 
 namespace reborn {
 
+/// How a new music stream replaces the one playing (PlayMusic).
+enum class MusicChange {
+    FadeIn,      // Reborn's menus: the old stream stops, the new one fades in over 1.5 s
+    Cut,         // the original's stream call (0x6087e0) with "cross-fade" 0: every stream stops, the new one starts
+                 // at full volume (the battle and game-over music, 0x5af9c4 / 0x5afae8)
+    CrossFade,   // with "cross-fade" 1 (the day / night music, 0x5afa3e / 0x5afac7): the old stream fades out while
+                 // the new one fades in, linearly over 4 s (0x608670: (now - start) x volume x 0.25); with nothing
+                 // playing the new one starts at full volume
+};
+
 /// The original's sound kinds (the third argument of 0x50a620) and the time before the same sample may start again.
 enum class SoundKind {
     Door = 0,      // doors opening and closing
@@ -53,8 +64,8 @@ public:
 
     /// Starts a looping music stream. Same path again = no restart. Empty path = silence.
     /// `keepCurrent`: the stream playing now is put aside where it is (the battle music, App::UpdateMusic); a later
-    /// PlayMusic of that path goes on from there (faded in) instead of from the start.
-    void PlayMusic(const std::string& vfsPath, bool keepCurrent = false);
+    /// PlayMusic of that path goes on from there instead of from the start. `change`: how the new stream comes in.
+    void PlayMusic(const std::string& vfsPath, bool keepCurrent = false, MusicChange change = MusicChange::FadeIn);
     const std::string& CurrentMusic() const { return mMusicPath; }
     void SetMusicVolume(float volume);
     float MusicVolume() const { return mMusicVolume; }
@@ -126,7 +137,7 @@ private:
     const Clip* LoadClip(const std::string& vfsPath);
     static void AudioCallback(void* userData, unsigned char* stream, int length);
     void Mix(float* out, int frames);   // runs on the audio thread
-    void MixMusic(float* out, int frames);
+    void MixMusic(MusicStream& m, float* out, int frames);
     void MixRain(float* out, int frames);   // milestone G.10, audio thread
     struct RainSound {
         uint32_t noise = 0x2545f491u;
@@ -143,6 +154,7 @@ private:
     unsigned int mDevice = 0;
     std::unique_ptr<MusicStream> mMusic;
     std::string mMusicPath;
+    std::unique_ptr<MusicStream> mFadingMusic;   // the old stream of a cross-fade, fading out
     std::unique_ptr<MusicStream> mKeptMusic;   // put aside by PlayMusic(..., true); only the main thread touches it
     std::string mKeptMusicPath;
     float mMusicVolume = 0.7f;

@@ -125,6 +125,8 @@ public:
     virtual bool OwnsMusic() const { return false; }
     /// True while the player's men fight: the App plays the level's [Sound] BattleMusic (App::UpdateMusic).
     virtual bool InBattle() const { return false; }
+    /// True while the player is beaten (his capo dead): the App plays data/streams/gameover.ogg (App::UpdateMusic).
+    virtual bool PlayerDefeated() const { return false; }
     /// The current objective, shown in the pause menu (the original's InGameLobby "Objective:"); empty if none.
     virtual std::string ObjectiveText() const { return ""; }
     /// Where the player's units are: a building one of them stands in is shown open

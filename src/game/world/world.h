@@ -328,9 +328,10 @@ public:
     bool PlayerInBattle() const { return mClock < mPlayerFightAt + kBattleSeconds; }
     /// Q.7: the news the newspaper boys shout (gangland.exe 0x4946d0 AddNews: a priority heap of {priority, expiry,
     /// event}, every item 10 s). The boys (World::AddNewsBoy, spawned by the mode at the map's NewspaperboyPositions)
-    /// shout now and then (0x4942e4: a chance of 0.004 a think) the most urgent item that has not expired - it stays
-    /// in the heap, so every boy who shouts in its 10 s shouts it; with nothing new for 30 s a boy fills in the wanted
-    /// level of the family owning the business nearest to him (0x494490: < 50 -> 101, < 100 -> 80, < 600 -> 81, else 82).
+    /// shout now and then (0x4942e4: a chance of 0.004 a think, one think every world tick of 64 ms) the most urgent
+    /// item that has not expired - it stays in the heap, so every boy who shouts in its 10 s shouts it; with nothing
+    /// new for 30 s a boy fills in the wanted level of the family owning the business nearest to him (0x494490:
+    /// < 50 -> 101, < 100 -> 80, < 600 -> 81, else 82).
     void AddNews(int event, int priority);
     void AddNewsBoy(int agentId) { mNewsBoys.push_back({agentId, mClock - 25.f}); }
     size_t NewsBoyCount() const { return mNewsBoys.size(); }

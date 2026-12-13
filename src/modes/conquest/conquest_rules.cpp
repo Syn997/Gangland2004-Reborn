@@ -124,6 +124,13 @@ void ConquestMode::UpdateWinningCriteria() {
             }
 }
 
+bool ConquestMode::PlayerDefeated() const {
+    const int capo = CapoId();
+    if (!capo) return false;
+    const Agent* a = mWorld.FindAgent(capo);
+    return !a || !a->alive;
+}
+
 void ConquestMode::FamilyLost(ScriptFamily& f, const std::string& reason) {
     f.lost = true;
     if (mFirstFamilyLost < 0) mFirstFamilyLost = f.id;

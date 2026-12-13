@@ -419,8 +419,12 @@ void World::UpdateNews(float dt) {
     if (mNewsBoys.empty()) return;
     mNews.erase(std::remove_if(mNews.begin(), mNews.end(), [&](const NewsItem& n) { return n.expires <= mClock; }),
                 mNews.end());
-    // 0x4942e4: each think a boy shouts with a chance of 0.004 (taken as 30 thinks a second: one shout in about 8 s)
-    const float shoutChance = 1.f - std::pow(0.996f, 30.f * dt);
+    // 0x4942e4: each think a boy shouts with a chance of 0.004. The think (0x4940c0, vtable 0x66fa7c slot 0x44) runs
+    // once per world tick (0x4ac8e0 -> 0x4acb38, called for every character from 0x5bc081); the world ticks every
+    // 64 ms of game time (0x5ba1c8 sets the timer 0x6aff88 to 64 ms, 0x4efb80 waits for it): 15.625 thinks a second,
+    // one shout in about 16 s
+    constexpr float kThinksPerSecond = 1000.f / 64.f;
+    const float shoutChance = 1.f - std::pow(0.996f, kThinksPerSecond * dt);
     for (NewsBoy& boy : mNewsBoys) {
         const Agent* a = FindAgent(boy.agentId);
         if (!a || !a->alive || a->removed || mSpeech.BusyUntil(a->id) > mClock) continue;

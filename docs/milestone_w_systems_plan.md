@@ -31,7 +31,10 @@ Known "Reborn" rules:
 * the wanted level falls by 1 a second - the original's way down is bribing the Chief of Police; whether it also
   falls with time is not known
 * a pair of street cops per police station - the number per station (mPoliceStationID / mFollowCopID) is not known
-* a cop's tick is taken as 0.1 s (the beat: every 45 - 52 ticks)
+* a cop's tick is taken as 0.1 s (the beat: every 45 - 52 ticks) - the original's world tick is a fixed 64 ms
+  (timer 0x6aff88 set to 0x40 at 0x5ba1c8 / 0x556664; 0x4efb80 runs a tick after 64 ms x the game speed; every
+  character's update 0x4ac8e0 once per tick from 0x5bc081), so the beat is about 2.9 - 3.4 s, not 4.5 - 5.2 s. Every
+  other "N ticks" rule Reborn took as 0.1 s needs the same correction (search the code for kTick)
 * his partner joins in when he is free (0x49fae0 only names the first cop)
 * the chief's escort is always street cops - the original sends FBI agents when the station's value +0xc8 is above 5
   (what that value counts is not known)

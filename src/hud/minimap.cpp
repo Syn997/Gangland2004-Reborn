@@ -166,10 +166,11 @@ void Minimap::Line(float x0, float y0, float x1, float y1, uint8_t r, uint8_t g,
     }
 }
 
-void Minimap::RivalColour(int family, uint8_t& r, uint8_t& g, uint8_t& b) {
-    static const uint8_t kColours[7][3] = {{50, 100, 235}, {235, 200, 30}, {170, 70, 220}, {240, 130, 30},
-                                           {40, 200, 210}, {230, 230, 230}, {150, 100, 50}};
-    const uint8_t* c = kColours[(size_t)std::max(0, family - 1) % 7];
+void Minimap::PlayerColour(int colourIndex, uint8_t& r, uint8_t& g, uint8_t& b) {
+    // 0x699968: red, blue, orange, green, light blue, purple, beige, pink
+    static const uint8_t kColours[8][3] = {{194, 2, 2},    {0, 50, 194},  {193, 104, 11}, {25, 146, 0},
+                                           {96, 145, 184}, {64, 0, 98},   {176, 174, 132}, {174, 69, 135}};
+    const uint8_t* c = kColours[(size_t)std::max(0, colourIndex) % 8];
     r = c[0];
     g = c[1];
     b = c[2];
@@ -267,7 +268,7 @@ void Minimap::Compose(const Vec3& centre, float yaw, const std::vector<Dot>& dot
         const float dx = px - half, dy = py - half, k = kRimRadius / std::max(std::hypot(dx, dy), 1.f);
         const uint8_t colour[3] = {m->r, m->g, m->b};
         Stamp(mBossArrow, 0, 0, mBossArrow.w, mBossArrow.h, half + dx * k - mBossArrow.w * 0.5f,
-              half + dy * k - mBossArrow.h * 0.5f, 0, 1, m->rival ? colour : nullptr);
+              half + dy * k - mBossArrow.h * 0.5f, 0, 1, colour);
     }
 
     if (!mTexture) mTexture = gpu::CreateTexture(gpu::PixelFormat::Rgba8, kSize, kSize, mPicture.data());

@@ -204,6 +204,7 @@ private:
     std::vector<std::string> mHints;
     int mHintIndex = 0;
     bool mBattleMusic = false;   // UpdateMusic: the level's battle music is playing
+    bool mGameOverMusic = false; // UpdateMusic: the game-over music is playing
     BuildingVisibility mBuildingViews;   // closed / cut away / open, every frame
     RtsCamera mCamera;
     RenderSettings mRenderSettings;

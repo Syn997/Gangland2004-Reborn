@@ -22,7 +22,8 @@ namespace reborn {
 namespace {
 constexpr int kSampleRate = 44100;
 constexpr int kMaxVoices = 48;
-constexpr float kMusicFadeInSeconds = 1.5f;
+constexpr float kMusicFadeInSeconds = 1.5f;      // MusicChange::FadeIn
+constexpr float kMusicCrossFadeSeconds = 4.f;    // MusicChange::CrossFade: 0x608670, the factor 0.25 at 0x66f290
 constexpr int kMusicChunkFrames = 4096;
 }  // namespace
 
@@ -37,7 +38,8 @@ struct Audio::MusicStream {
     stb_vorbis* decoder = nullptr;
     int channels = 2;
     unsigned sampleRate = kSampleRate;
-    float fade = 0.f;                 // 0..1, rises during the fade-in
+    float fade = 0.f;                 // 0..1, the stream's share of the music volume
+    float fadeStep = 0.f;             // added to `fade` per output frame (negative: fading out, then silent)
     std::vector<float> buffer;        // decoded chunk, interleaved
     double readPosition = 0;          // position in `buffer`, in frames
 
@@ -75,6 +77,7 @@ void Audio::Shutdown() {
     if (mDevice) SDL_CloseAudioDevice(mDevice);
     mDevice = 0;
     mMusic.reset();
+    mFadingMusic.reset();
     mKeptMusic.reset();
     mVoices.clear();
 }
@@ -85,18 +88,17 @@ void Audio::SetMusicVolume(float volume) {
     if (mDevice) SDL_UnlockAudioDevice(mDevice);
 }
 
-void Audio::PlayMusic(const std::string& path, bool keepCurrent) {
+void Audio::PlayMusic(const std::string& path, bool keepCurrent, MusicChange change) {
     if (!mDevice) return;
     const std::string normalized = Vfs::Normalize(path);
     if (normalized == mMusicPath && mMusic) return;
 
-    std::unique_ptr<MusicStream> stream, kept;
+    std::unique_ptr<MusicStream> stream, kept, oldFading;
     std::string keptPath;
     if (keepCurrent && mMusic) {   // put the current stream aside (swapped under the lock below)
         keptPath = mMusicPath;
     } else if (!normalized.empty() && normalized == mKeptMusicPath && mKeptMusic) {   // back to the one put aside
         stream = std::move(mKeptMusic);
-        stream->fade = 0.f;
         mKeptMusicPath.clear();
     }
     if (!stream && !normalized.empty()) {
@@ -116,9 +118,27 @@ void Audio::PlayMusic(const std::string& path, bool keepCurrent) {
         }
     }
     SDL_LockAudioDevice(mDevice);
+    // a cross-fade with nothing playing starts at full volume (0x608864: no stream in the slot, no fade)
+    const bool crossFade = change == MusicChange::CrossFade && mMusic && mMusic->decoder && mMusic->fade > 0.f;
+    if (stream) {
+        if (change == MusicChange::Cut || (change == MusicChange::CrossFade && !crossFade)) {
+            stream->fade = 1.f;
+            stream->fadeStep = 0.f;
+        } else {
+            stream->fade = 0.f;
+            stream->fadeStep =
+                1.f / (kSampleRate * (crossFade ? kMusicCrossFadeSeconds : kMusicFadeInSeconds));
+        }
+    }
     if (!keptPath.empty()) kept = std::move(mMusic);
-    mMusic = std::move(stream);   // the old stream is destroyed while locked: never mid-decode
+    oldFading = std::move(mFadingMusic);   // the original has two slots: a new stream closes the one fading out
+    if (crossFade && !kept) {
+        mFadingMusic = std::move(mMusic);
+        mFadingMusic->fadeStep = -1.f / (kSampleRate * kMusicCrossFadeSeconds);
+    }
+    mMusic = std::move(stream);   // old streams are destroyed while locked: never mid-decode
     mMusicPath = normalized;
+    oldFading.reset();
     SDL_UnlockAudioDevice(mDevice);
     if (!keptPath.empty()) {   // the audio thread no longer sees it
         mKeptMusic = std::move(kept);
@@ -416,8 +436,7 @@ void Audio::AudioCallback(void* userData, unsigned char* stream, int length) {
     static_cast<Audio*>(userData)->Mix(reinterpret_cast<float*>(stream), length / (int)(sizeof(float) * 2));
 }
 
-void Audio::MixMusic(float* out, int frames) {
-    MusicStream& m = *mMusic;
+void Audio::MixMusic(MusicStream& m, float* out, int frames) {
     const double step = (double)m.sampleRate / kSampleRate;
     const int ch = m.channels;
     for (int i = 0; i < frames; ++i) {
@@ -435,7 +454,8 @@ void Audio::MixMusic(float* out, int frames) {
         }
         const float left = m.buffer[frame * ch];
         const float right = m.buffer[frame * ch + (ch > 1 ? 1 : 0)];
-        m.fade = std::min(1.f, m.fade + 1.f / (kSampleRate * kMusicFadeInSeconds));
+        m.fade = std::clamp(m.fade + m.fadeStep, 0.f, 1.f);
+        if (m.fade <= 0.f && m.fadeStep < 0.f) return;   // faded out: silent until the next PlayMusic drops it
         const float gain = mMusicVolume * m.fade;
         out[i * 2] += left * gain;
         out[i * 2 + 1] += right * gain;
@@ -445,7 +465,8 @@ void Audio::MixMusic(float* out, int frames) {
 
 void Audio::Mix(float* out, int frames) {
     std::fill(out, out + frames * 2, 0.f);
-    if (mMusic && mMusic->decoder) MixMusic(out, frames);
+    if (mMusic && mMusic->decoder) MixMusic(*mMusic, out, frames);
+    if (mFadingMusic && mFadingMusic->decoder && mFadingMusic->fade > 0.f) MixMusic(*mFadingMusic, out, frames);
     MixRain(out, frames);
 
     for (Voice& v : mVoices) {

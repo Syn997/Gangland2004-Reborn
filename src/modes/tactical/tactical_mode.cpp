@@ -221,6 +221,13 @@ bool TacticalMode::Start(GameContext& ctx) {
     return true;
 }
 
+bool TacticalMode::PlayerDefeated() const {
+    if (mPlayerIds.empty()) return false;   // a scenario without men of yours (a view of the city)
+    for (int id : mPlayerIds)
+        if (const Agent* a = mWorld.FindAgent(id); a && a->alive) return false;
+    return true;
+}
+
 // ================================================================================================ saving
 
 bool TacticalMode::CanSave(std::string& reason) const {

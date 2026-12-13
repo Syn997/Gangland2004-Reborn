@@ -86,6 +86,9 @@ public:
     std::string HelpLine() const override;
     bool OwnsHud() const override { return true; }
     bool InBattle() const override { return mWorld.PlayerInBattle(); }
+    /// The game-over music (App::UpdateMusic): every man of the gang is dead (Reborn's own scenarios; the campaign:
+    /// ConquestMode, the capo).
+    bool PlayerDefeated() const override;
     /// The city map and the roster take the mouse and the keys while open (subclasses: this and their own conditions).
     bool CameraControlsEnabled() const override { return !mCityMapOpen && mRoster == RosterPage::Closed; }
     /// T.4: P holds the world but not the player: orders given meanwhile are carried out when it runs again.

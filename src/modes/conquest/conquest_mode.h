@@ -65,6 +65,9 @@ public:
     std::string SaveTitle() const override { return mDescription.empty() ? mBossName + "'s family" : mDescription; }
     /// The job's description (the HUD's info line; the original's InGameLobby::SetGoal) for the pause menu.
     std::string ObjectiveText() const override { return mDescription; }
+    /// gangland.exe 0x5af8a0: the game-over music plays while your family's capo (Family+0x168, 0x4f2ce0) is missing
+    /// or has no hit points left (0x4aa530 <= 0). Reborn: no capo before the setup script has named one is no defeat.
+    bool PlayerDefeated() const override;
     float PlayTime() const override { return mGameTime; }
 
     void WriteSave(SaveWriter& out) override;

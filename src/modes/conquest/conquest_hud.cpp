@@ -85,30 +85,40 @@ void ConquestMode::QueueMarkers(GameContext& ctx) {
 void ConquestMode::AppendMinimapMarkers(GameContext& ctx, std::vector<Minimap::Marker>& markers) {
     using Kind = Minimap::MarkerKind;
     TacticalMode::AppendMinimapMarkers(ctx, markers);   // the favour's targets
-    if (const Agent* boss = UnderBoss() ? BossAgent() : nullptr) {
-        markers.push_back({boss->position, Kind::Boss});
-        if (BossWaiting()) markers.push_back({boss->position, Kind::Favor});
-    }
-    // 0x464a5e: the minimap marks every player's home with the boss marker in the player's colour - an allied
-    // family's, and with the level's [Misc] ShowPlayersOnMinimap (0x5b081b -> minimap+0x507, read at 0x464af9)
-    // every rival's; not on the hard difficulty (0x5b085c: SinglePlayerDifficulty 3 clears the flag). The place
-    // (0x4f6590): the family's safehouse at building (5, 10), without one its capo (or his car), else the map's
-    // centre - Reborn leaves that last one out.
+    // Reborn: the boss who wants to talk to you (the original says so in the info line only, text 0x694db0 at
+    // 0x57f70d) gets the blue ring on the minimap and the city map, so that he can be found for his jobs
+    if (const Agent* boss = UnderBoss() && BossWaiting() ? BossAgent() : nullptr)
+        markers.push_back({boss->position, Kind::Favor});
+    // 0x464a5e: the minimap marks every player's home with the boss marker in the player's colour (Family+0x110,
+    // Minimap::PlayerColour) - for every player whose capo lives (0x464a60 / 0x464a6f); your own only while you
+    // have a safehouse (0x464a8b -> 0x4f6520), an allied family's always, and with the level's [Misc]
+    // ShowPlayersOnMinimap (0x5b081b -> minimap+0x507, read at 0x464af9) every rival's; not on the hard difficulty
+    // (0x5b085c: SinglePlayerDifficulty 3 clears the flag). The place (0x4f6590): the family's safehouse at
+    // building (5, 10), without one its capo (or his car), else the map's centre - Reborn leaves that last one out.
     const bool showRivals = ctx.level.Info().GetInt("misc", "showplayersonminimap", 0) != 0 && ctx.difficulty != 2;
-    for (size_t i = 1; i < mFamilies.size(); ++i) {
-        const ScriptFamily& f = mFamilies[i];
-        if (f.lost || (!showRivals && !mWorld.Relations().Allied(0, f.id))) continue;   // 0x464a6f: players with men
+    const Economy* economy = ActiveEconomy();
+    for (const ScriptFamily& f : mFamilies) {
+        const bool you = f.id == 0;
+        if (f.lost || (!you && !showRivals && !mWorld.Relations().Allied(0, f.id))) continue;
+        const Agent* capo = mWorld.FindAgent(f.F().capo);
+        if (!capo || !capo->alive) continue;
+        int safehouse = -1;   // 0x4f6520: the first business of the family's that is a safehouse (type 1)
+        if (economy)
+            for (const Business& b : economy->Businesses())
+                if (b.owner == f.id && b.kind == BusinessKind::Safehouse && b.front >= 0) {
+                    safehouse = b.front;
+                    break;
+                }
+        if (you && safehouse < 0) continue;
         Vec3 home;
-        bool found = !f.F().safehouses.empty() && ctx.level.BuildingToWorld(f.F().safehouses.front(), 5, 10, home);
-        if (!found)
-            if (const Agent* capo = mWorld.FindAgent(f.F().capo); capo && capo->alive && !capo->removed) {
-                home = capo->position;
-                found = true;
-            }
+        bool found = safehouse >= 0 && ctx.level.BuildingToWorld(safehouse, 5, 10, home);
+        if (!found && !capo->removed) {
+            home = capo->position;
+            found = true;
+        }
         if (!found) continue;
         Minimap::Marker marker{home, Kind::Boss};
-        Minimap::RivalColour(f.id, marker.r, marker.g, marker.b);
-        marker.rival = true;
+        Minimap::PlayerColour(f.F().color, marker.r, marker.g, marker.b);
         markers.push_back(marker);
     }
     for (const Alert& alert : mAlerts) markers.push_back({alert.position, Kind::Alert});

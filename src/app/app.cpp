@@ -28,6 +28,7 @@ namespace reborn {
 
 namespace {
 const char* const kMenuMusic = "data/streams/theme.ogg";
+const char* const kGameOverMusic = "data/streams/gameover.ogg";   // 0x6851a4 (App::UpdateMusic)
 const char* const kWindowTitle = "Gangland Reborn";
 float gTestStep = 1.f / 30.f;   // automated tests run at a fixed 30 fps (--test-fps: another rate)
 constexpr float kKeyRotateDeadZone = 12.f;   // T.8: window pixels the mouse moves with Alt held before the view turns
@@ -417,6 +418,7 @@ bool App::FinishLoading() {
     mHints.clear();
     mHintIndex = 0;
     mBattleMusic = false;
+    mGameOverMusic = false;
     if (const std::string hintFile = mLevel.Info().Get("hints", "file"); !hintFile.empty()) {
         IniFile hints;   // 0x4443bc: [Hints] File (the original falls back to "Hints.ini", which no copy has)
         if (hints.Load(hintFile))
@@ -581,19 +583,30 @@ void App::UpdateWeather() {
 void App::UpdateMusic() {
     if (mScreen != Screen::InGame && mScreen != Screen::Paused) return;
     if (mMode && mMode->OwnsMusic()) return;
-    // 0x5af8a0: while the player's men fight (0x4f6c30, see World::PlayerInBattle) the level's [Sound] BattleMusic
-    // plays from its start (0x5af9c4); afterwards the day / night music goes on where it was (0x5af9b1 keeps the
-    // position, 0x5afa3e / 0x5afac7 start there again)
+    // 0x5af8a0, every frame: first, while the player's capo is gone or dead (0x5af8ec / 0x5af93f, see
+    // GameMode::PlayerDefeated) data/streams/gameover.ogg plays, looped and cut in (0x5afae8: the stream call's third
+    // argument 0, every stream stops); nothing else stops it while he is dead. Else, while the player's men fight
+    // (0x4f6c30, see World::PlayerInBattle) the level's [Sound] BattleMusic plays from its start, also cut in
+    // (0x5af9c4); afterwards the day / night music goes on where it was (0x5af9b1 keeps the position, 0x5afa3e /
+    // 0x5afac7 start there again), cross-faded over 4 s (third argument 1), as the change between day and night.
+    const bool defeated = mScenario.music.empty() && mMode && mMode->PlayerDefeated();
+    if (defeated != mGameOverMusic) LogInfo("music: %s", defeated ? "game over" : "game over ended");
+    mGameOverMusic = defeated;
+    if (defeated) {
+        mBattleMusic = false;
+        GetAudio().PlayMusic(kGameOverMusic, false, MusicChange::Cut);
+        return;
+    }
     const std::string& battle = mLevel.BattleMusic();
     const bool fighting = mScenario.music.empty() && !battle.empty() && mMode && mMode->InBattle();
     if (fighting != mBattleMusic) LogInfo("music: %s", fighting ? "battle" : "battle over");
     mBattleMusic = fighting;
     if (fighting) {
-        GetAudio().PlayMusic(battle, true);
+        GetAudio().PlayMusic(battle, true, MusicChange::Cut);
         return;
     }
     const std::string music = !mScenario.music.empty() ? mScenario.music : mLevel.Music(IsNight(mClock.hour));
-    if (!music.empty()) GetAudio().PlayMusic(music);
+    if (!music.empty()) GetAudio().PlayMusic(music, false, MusicChange::CrossFade);
 }
 
 // ------------------------------------------------------------------------------------------ navigation
