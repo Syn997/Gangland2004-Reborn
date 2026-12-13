@@ -239,6 +239,12 @@ protected:
     float mTestCrowdAt = -1;
     float mTestCrowdNext = 0, mTestCrowdEnd = 0, mTestCrowdSpeed = 0;
     void TestCrowd(GameContext& ctx);
+    // [Test] Panic = seconds (W.2c): your first man's shot into the air scares the civilians round him; 15 s later how
+    // many of them still panic
+    float mTestPanicAt = -1;
+    bool mTestPanicFired = false;                  // the shot is fired: the next time is the look 15 s later
+    std::vector<int> mTestPanicked;                // the civilians the shot panicked
+    void TestPanic();
     // [Test] StationAlarm = seconds (W.1b): the family wanted, your first man walks into the nearest police station,
     // then the station's nearest cop
     float mTestStationAlarmAt = -1;

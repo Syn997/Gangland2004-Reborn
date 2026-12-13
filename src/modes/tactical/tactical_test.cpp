@@ -294,6 +294,47 @@ void TacticalMode::TestCrowd(GameContext& ctx) {
     }
 }
 
+// [Test] Panic = seconds (W.2c): your first man fires into the air - the alarm a gunshot raises (20 m round him); who
+// was near, in his area, ran and stayed; 15 s later how many of them still panic
+void TacticalMode::TestPanic() {
+    if (mTestPanicFired) {
+        int still = 0, moving = 0;
+        for (int id : mTestPanicked)
+            if (const Agent* a = mWorld.FindAgent(id); a && a->alive && mWorld.Panicking(*a)) {
+                ++still;
+                if (a->IsMoving()) {
+                    ++moving;
+                    LogInfo("test: panic - civilian %d still running at %.0f,%.0f, %.0f m from his spot", id, a->position.x,
+                            a->position.z, DistanceXZ(a->position, a->path.back()));
+                }
+            }
+        LogInfo("test: panic - 15 s later %d of the %zu panicked civilians still panic (%d still running)", still,
+                mTestPanicked.size(), moving);
+        mTestPanicAt = -1;
+        return;
+    }
+    Agent* lead = mPlayerIds.empty() ? nullptr : mWorld.FindAgent(mPlayerIds.front());
+    if (!lead || !lead->alive || lead->InVehicle()) {
+        LogInfo("test: panic - no man of yours on foot to fire the shot");
+        mTestPanicAt = -1;
+        return;
+    }
+    constexpr float kShotRadius = 20.f;   // a gunshot's alarm (world_combat.cpp)
+    std::vector<int> calm;
+    for (const Agent& a : mWorld.Agents())
+        if (a.alive && !a.removed && a.team == Team::Civilian && !mWorld.Panicking(a) &&
+            DistanceXZ(a.position, lead->position) <= kShotRadius)
+            calm.push_back(a.id);
+    const World::PanicCount count = mWorld.ScareCivilians(lead->position, kShotRadius);
+    for (int id : calm)
+        if (const Agent* a = mWorld.FindAgent(id); a && mWorld.Panicking(*a)) mTestPanicked.push_back(id);
+    LogInfo("test: panic - %s fires into the air at %.0f s (%.0f,%.0f, %s %d): %d civilians within 20 m, %d in his area "
+            "(%d calm), %d ran, %d stayed", lead->name.c_str(), mWorldTime, lead->position.x, lead->position.z,
+            count.area < 0 ? "street" : "building", count.area, count.nearby, count.sameArea, count.calm, count.ran, count.stayed);
+    mTestPanicFired = true;
+    mTestPanicAt = mWorldTime + 15.f;
+}
+
 // [Test] StationAlarm = seconds (W.1b): the family's wanted level 20, your first man (holding his fire) walks into the
 // police station nearest to him; once he is in, the station's nearest cop walks in too - the cop attacks him there
 // and alerts his station. Every 5 s for 2 minutes: who stands in the station

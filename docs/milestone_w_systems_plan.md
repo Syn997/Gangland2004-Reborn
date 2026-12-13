@@ -164,6 +164,15 @@ Panic (main session, 2026-12-13): W.2c.
 * Reborn (World::ScareCivilians): every civilian in the radius (shots 20 m, explosions 40 / 30 m, cars 20 / 30 m)
   runs 25 m and screams, whatever the walls. W.2c: the same area only, the coin, the original's spot and the
   14 s of fear for those who stay; radii as above (the cars' scare has no counterpart found yet - kept).
+* W.2c, done: World::ScareCivilians(noise, radius) returns a PanicCount. The area is World::BuildingTileAt (the
+  building on the 5 m tile, -1 the street; without building tiles everything is one area); "outside any building"
+  is BuildingTileAt == -1, and the run spot must also be walkable (else the last one tried, NearestWalkable).
+  Run: silent, MoveTo running (kShortWalkNodes). Stay: speech::kPanic, path cleared, stands up from a chair, plays
+  idle for the 14 s (no fear animation in the data). Agent::panicUntil = Clock() + 14 s either way; `fleeing` stays
+  true until then (a runner: until he has also arrived), so the economy keeps skipping him; World::Panicking. Not
+  saved: a loaded game starts calm. Radii: shots 20 m, melee 10 m (new), World::Explode blast radius x 5 (at least
+  20 m); the building blast 40 m, the burning car 20 m and the exploding car 30 m kept (Reborn's). Test:
+  `[Test] Panic = seconds`.
 
 Who calls the police (main session, 2026-12-13): nobody in the original. A civilian hurt sets the family's wanted
 level to 1000 at once (0x49c250), shot at +20 (0x49c380); the cops on the beat then attack with wanted x 0.0005 per

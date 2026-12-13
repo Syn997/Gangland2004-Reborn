@@ -81,6 +81,7 @@ bool TacticalMode::Start(GameContext& ctx) {
         mTestHitToHireAt = ini.GetFloat("test", "hittohire", -1);
         mTestProspectsAt = ini.GetFloat("test", "prospects", -1);
         mTestCrowdAt = ini.GetFloat("test", "crowd", -1);
+        mTestPanicAt = ini.GetFloat("test", "panic", -1);
         mTestStationAlarmAt = ini.GetFloat("test", "stationalarm", -1);
         if (const std::vector<std::string> v = SplitList(ini.Get("test", "cardamage")); v.size() == 2) {
             mTestCarDamageAt = (float)std::atof(v[0].c_str());
@@ -858,6 +859,7 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
     }
     if (mTestProspectsAt >= 0 && mWorldTime > mTestProspectsAt) TestProspects();
     if (mTestCrowdAt >= 0 && mWorldTime > mTestCrowdAt) TestCrowd(ctx);
+    if (mTestPanicAt >= 0 && mWorldTime > mTestPanicAt) TestPanic();
     if (mTestStationAlarmAt >= 0 && mWorldTime > mTestStationAlarmAt) TestStationAlarm();
     // [Test] Crouch = seconds: the whole gang crouches (F3)
     if (mTestCarDamageAt >= 0 && mWorldTime > mTestCarDamageAt && !mPlayerIds.empty()) {

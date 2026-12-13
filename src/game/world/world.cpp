@@ -576,7 +576,7 @@ void World::DamageCar(Car& car, float amount, Agent* by) {
             Damage(*a, 30.f, by);
         }
     PlaySoundAt("data/sound/vehicle/fire.wav", car.vehicle.position, SoundKind::Attack, 1.f, false);
-    ScareCivilians(car.vehicle.position, 20.f);
+    ScareCivilians(car.vehicle.position, 20.f);   // Reborn's radius (no counterpart found in the original)
     LogInfo("car %d is on fire", car.id);
 }
 
@@ -618,7 +618,7 @@ void World::UpdateCarDamage(Car& car, float dt) {
         EmitBlastParticles(v.position, 5.f, false);
         mRuinFires.push_back({v.position, 2.f});
         PlaySoundAt("data/sound/vehicle/explosion.wav", v.position, SoundKind::Attack, 30.f, false);
-        ScareCivilians(v.position, 30.f);
+        ScareCivilians(v.position, 30.f);   // Reborn's radius (no counterpart found in the original)
         std::vector<std::pair<int, float>> hit;
         mGrid.ForEachNear(v.position.x, v.position.z, 5.f, [&](Agent& a) {
             if (!a.alive || a.removed || a.InVehicle()) return;
@@ -737,7 +737,8 @@ void World::UpdateAgent(Agent& a, float dt) {
     if (a.police) UpdatePolice(a, dt);
     if (a.Fights() && ((mFrame ^ (uint32_t)a.id) & 15u) == 0) UpdateStealth(a);   // a few times a second
     UpdateCombat(a, dt);
-    if (a.fleeing && !a.IsMoving()) a.fleeing = false;
+    // W.2c: the panic ends when he has arrived (ran) and its 14 s are over (stood in fear)
+    if (a.fleeing && !a.IsMoving() && mClock >= a.panicUntil) a.fleeing = false;
     UpdateStamina(a, dt);
     Vec3 velocity;
     if (a.Paralyzed()) {

@@ -108,7 +108,8 @@ struct Agent {
     size_t nextAttackTime = 0;           // index into the attack animation's attackTimes
     float muzzleFlash = 0;               // seconds the muzzle flash is still shown
     float deadTime = 0;                  // seconds since death
-    bool fleeing = false;                // civilians running from gunfire
+    bool fleeing = false;                // civilians running from gunfire (or standing in fear: W.2c, panicUntil)
+    float panicUntil = 0;                // W.2c: World::Clock() until which his panic lasts (no new alarm before)
     bool outOfAmmo = false;              // the family's stock for the weapon is empty: cannot reload
     bool tookCover = false;              // wounded, he has run for cover once (the AI, 0x59fdc0)
     bool steppedToCover = false;         // the fight began: he looked for cover close by (0x5a0070)
@@ -395,6 +396,21 @@ public:
     void PlayOnce(Agent& agent, const std::string& animation);
     /// Attack an agent until it is dead (player orders set `ordered`, so the unit chases its target).
     void Attack(Agent& attacker, Agent& target, bool ordered);
+    /// W.2c: the original's alarm (sender, radius) for the civilians. Every civilian on foot within `radius` of
+    /// `noise` and in the same area (the same building, or both in the street: BuildingTileAt) panics, unless he
+    /// still does: a coin decides - he runs silently to a spot 20 m away from the noise (outside any building), or
+    /// he screams and stands in fear. Either way no new panic for kPanicSeconds.
+    struct PanicCount {
+        int nearby = 0;     // civilians on foot within the radius
+        int sameArea = 0;   // ... of them in the noise's area
+        int calm = 0;       // ... of those not panicking yet (the others are immune)
+        int ran = 0, stayed = 0;
+        int area = -1;      // the noise's area: the building it is in (-1: the street)
+    };
+    PanicCount ScareCivilians(const Vec3& noise, float radius);
+    static constexpr float kPanicSeconds = 14.f;   // the original's fear states: 2 s, 10 s, 2 s
+    /// He is in a panic (W.2c): fleeing, or within his kPanicSeconds.
+    bool Panicking(const Agent& agent) const { return agent.fleeing || mClock < agent.panicUntil; }
     void GiveWeapon(Agent& agent, const std::string& weaponId);
     /// Weapon NONE: the fists (FIST) for a man whose character has the HANDS state (heroes); civilians stay unarmed.
     void ArmWithFists(Agent& agent);
@@ -644,7 +660,6 @@ private:
     void UpdateProjectiles(float dt);
     void Damage(Agent& victim, float amount, Agent* attacker);
     void Kill(Agent& victim, Agent* killer);
-    void ScareCivilians(const Vec3& noise, float radius);
     /// Enemies that hear a shot go after the shooter, even without seeing him.
     void AlertEnemies(const Agent& shooter, float radius);
     // the police (world_police.cpp)

@@ -58,7 +58,9 @@ const char* const kBombTickSound = "data/sound/fx/bomb_tik.wav";
 const char* const kMoneyBagModel = "data/models/general/items/briefcase/briefcase.mmo";   // 0x689aa0
 constexpr float kBombMinDistance = 30.f;   // 0x4edd40: explosion.wav and bomb_tik.wav at full volume within 30 m
 constexpr float kMuzzleFlashSeconds = 0.07f;
-constexpr float kScareRadius = 20.f;          // civilians this close to gunfire run away
+constexpr float kScareRadius = 20.f;          // the original's alarm for a gunshot: 20 m (W.2c)
+constexpr float kMeleeScareRadius = 10.f;     // ... for a melee attack: 10 m
+constexpr float kBlastScareFactor = 5.f;      // ... for an explosion: the weapon's blast radius x 5
 constexpr float kBlastPushSpeed = 3.f;        // 0x66ea08: a blast throws the survivors back this fast ...
 constexpr float kBlastPushSeconds = 0.4f;     // ... Reborn: for this long (the original's duration is not known yet)
 constexpr float kHearingRadius = 20.f;        // enemies this close to gunfire come looking
@@ -461,10 +463,9 @@ void World::FireShot(Agent& shooter, Agent& target) {
     const float soundReach = GetBalance().reborn && shooter.team == Team::Player ? 4.f : 1.f;
     if (!weapon.sound.empty()) PlaySoundAt(weapon.sound, shooter.position, SoundKind::Attack, soundReach);
     Say(shooter, speech::kTaunt);
-    if (!weapon.IsMelee()) {
-        ScareCivilians(shooter.position, kScareRadius);
-        AlertEnemies(shooter, kHearingRadius);
-    }
+    // the original's alarm round the attacker (W.2c): a gunshot 20 m, a melee attack 10 m
+    ScareCivilians(shooter.position, weapon.IsMelee() ? kMeleeScareRadius : kScareRadius);
+    if (!weapon.IsMelee()) AlertEnemies(shooter, kHearingRadius);
 
     // shooting at a civilian or a cop: the shooter's family is wanted a little more (0x49c380 / 0x49fae0);
     // a store manager's muscle is no case for the police (the hoodlum's own handlers, 0x493700)
@@ -623,7 +624,7 @@ void World::BuildingExplosion(const Vec3& centre, float size) {
     // 0x4ece80 / 0x4ea750: heard everywhere (no 20 m limit); the explosion at full volume within 30 m
     PlaySoundAt("data/sound/fx/explosion.wav", centre, SoundKind::Attack, kBombMinDistance, false);
     PlaySoundAt("data/sound/fx/building_collapse.wav", centre, SoundKind::Attack, 1.f, false);
-    ScareCivilians(centre, kScareRadius * 2.f);
+    ScareCivilians(centre, kScareRadius * 2.f);   // Reborn's 40 m (no counterpart found in the original)
 }
 
 void World::Explode(const Vec3& at, const WeaponDef& weapon, Agent* thrower) {
@@ -634,7 +635,8 @@ void World::Explode(const Vec3& at, const WeaponDef& weapon, Agent* thrower) {
     // the thrown ones: grenade.wav (0x4e5820), the rocket: bazooka_explo.wav
     PlaySoundAt(weapon.type == "BAZOOKA" ? "data/sound/fx/bazooka_explo.wav" : "data/sound/fx/grenade.wav", at,
                 SoundKind::Attack);
-    ScareCivilians(at, kScareRadius * 1.5f);
+    // the original's alarm for an explosion: its blast radius x 5 (Reborn: at least a gunshot's 20 m)
+    ScareCivilians(at, std::max(kScareRadius, radius * kBlastScareFactor));
     if (thrower && thrower->alive) AlertEnemies(*thrower, kHearingRadius);
     for (Car& car : mCars)   // cars in the blast
         if (const float d = DistanceXZ(at, car.vehicle.position); d < radius + 1.f)
@@ -876,18 +878,52 @@ void World::AlertEnemies(const Agent& shooter, float radius) {
     });
 }
 
-void World::ScareCivilians(const Vec3& noise, float radius) {
+World::PanicCount World::ScareCivilians(const Vec3& noise, float radius) {
+    PanicCount count;
+    // the original walks the world grid round the sender and alerts whom it finds in the sender's area: not through
+    // walls into a building, not out of one into the street (Reborn: the building on the 5 m tile, -1 the street)
+    const int area = count.area = BuildingTileAt(noise.x, noise.z);
     mGrid.ForEachNear(noise.x, noise.z, radius, [&](Agent& c) {
-        if (c.team != Team::Civilian || c.police || c.Muscle() || !c.alive || c.InVehicle() || c.fleeing) return;
+        if (c.team != Team::Civilian || c.police || c.Muscle() || !c.alive || c.removed || c.InVehicle()) return;
         Vec3 away = c.position - noise;
         away.y = 0;
         const float d = Length(away);
         if (d > radius) return;
-        away = d > 0.1f ? away * (1.f / d) : Vec3(1, 0, 0);
-        MoveTo(c, mNav.NearestWalkable(c.position + away * 25.f, 10.f), true, kShortWalkNodes);
+        ++count.nearby;
+        if (BuildingTileAt(c.position.x, c.position.z) != area) return;
+        ++count.sameArea;
+        if (Panicking(c)) return;   // no new panic while one lasts (14 s)
+        ++count.calm;
         c.fleeing = true;
-        Say(c, speech::kPanic);
+        c.panicUntil = mClock + kPanicSeconds;   // run or stay: the 14 s count from now
+        if (mRandom.Chance(0.5f)) {
+            // RUN (silent): 20 m away from the noise, plus +-r/2 on x and z, r = 20, 25 ... 45; the first spot outside
+            // any building that is walkable, else the last one tried, snapped to the nearest walkable point
+            away = d > 0.1f ? away * (1.f / d) : Vec3(1, 0, 0);
+            const Vec3 base = c.position + away * 20.f;
+            Vec3 spot;
+            bool found = false;
+            for (float r = 20.f; r <= 45.f && !found; r += 5.f) {
+                spot = base + Vec3(mRandom.Range(-r / 2, r / 2), 0, mRandom.Range(-r / 2, r / 2));
+                found = BuildingTileAt(spot.x, spot.z) < 0 && mNav.WalkableAt(spot);
+            }
+            if (!found) spot = mNav.NearestWalkable(spot, 10.f);
+            MoveTo(c, spot, true, kShortWalkNodes);
+            ++count.ran;
+        } else {
+            // STAY: he screams and stands in fear (the original's 2 s, 10 s, 2 s; no animation of their own: idle)
+            if (c.seated) StandUp(c);
+            EndStandingOrder(c);
+            c.path.clear();
+            c.pathIndex = 0;
+            c.wantsRun = c.running = false;
+            c.boardingVehicleId = 0;
+            if (c.idleState == "idle_window") c.idleState = "idle";
+            Say(c, speech::kPanic);
+            ++count.stayed;
+        }
     });
+    return count;
 }
 
 // ------------------------------------------------------------------------------------------ drawing
