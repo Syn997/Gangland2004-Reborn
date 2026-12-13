@@ -209,6 +209,16 @@ public:
     void BlockInput(bool blocked) { mInputBlocked = blocked; }
     /// The app's clock in seconds (the menu's glows breathe with it).
     void SetTime(float seconds) { mTime = seconds; }
+    /// What is drawn from now on is faded to `alpha` and moved down `dy` units (the menu's panels fading in on a
+    /// tab change); Begin resets it.
+    void SetFade(float alpha, float dy) {
+        mFadeAlpha = alpha;
+        mFadeDy = dy;
+    }
+    /// Enter on a menu screen: the next PrimaryButton drawn and enabled this frame counts as clicked.
+    void PressPrimary() { mPrimaryPressed = true; }
+    /// The label of the Selector or Slider under the mouse this frame (SETTINGS explains it), else empty.
+    const std::string& HoveredRow() const { return mHoveredRow; }
 
     // --- canvas placement inside the window
     float Scale() const { return mScale; }
@@ -260,6 +270,9 @@ private:
     bool mMouseDown = false, mClicked = false;
     bool mInputBlocked = false;
     float mTime = 0;
+    float mFadeAlpha = 1, mFadeDy = 0;
+    bool mPrimaryPressed = false;
+    std::string mHoveredRow;
     uint32_t mHoverKey = 0, mHoverKeyBefore = 0;   // the pressable under the mouse this frame / the last one
 };
 

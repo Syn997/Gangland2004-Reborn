@@ -41,6 +41,8 @@ steps: every full district first (cheap, playable early), then the three home di
 | U.9 | **AI families across districts**: where they start, how they expand over district borders, that they fight over the city and not only their corner; balance with U.5's levels. | a one-hour autopilot game: every family grows, at least one is wiped out by another |
 | U.10 | **Test**: every district map and the joined city one hour with the autopilot and all goals; save / load in the middle; regression for Skirmish and the chapters unchanged. | regression green |
 
+**Milestone X (2026-12-13):** the main menu's FREE MODE tab has the sub-tabs SKIRMISH and SANDBOX; U.2's screen is the SANDBOX sub-tab (drawn disabled until U.1), not a screen of its own next to SKIRMISH. It shares the three panels - 1 MAP, 2 FAMILIES, 3 RULES - and U.3 - U.6's settings are further rows in panel 3 (`docs/milestone_x_menu_and_raytracing.md`).
+
 ## Order
 
 U.1 → U.2 - U.6 (the screen and its settings, on the district maps) → U.7 → U.8 → U.9 → U.10.

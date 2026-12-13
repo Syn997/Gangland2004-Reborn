@@ -319,6 +319,35 @@ From `user_interface.lfm`, folder `data/user_interface/preplay/` (read only, not
 * Esc on a tab asks to quit; on SETTINGS / MODS it returns to the tab it came from; QUIT asks first, then the
   good-bye sound.
 
+### X.B.3 - X.B.6 as built (2026-12-13)
+
+* **PROFILE** (`app_player_screens.cpp`): sub-tabs GENERAL and HALL OF FAME. GENERAL: *Profile name*; *Unlocked super
+  units* - twelve slots in the challenges' order, each the unit of its challenge folder (`assassin` ASSASSIN,
+  `bazooka` BAZOOKAUNIT, `big_mamma` STOREMANAGER, `black_widow` BLACKWIDOW, `bodyguard`, `bomber`, `businessman`,
+  `infiltrator`, `ninja` NINJA, `sniper`, `super_bouncer` SUPERBOUNCER, `thief`) with its
+  `character_icons_32x32/<type>.png`, lit when the challenge is won or the type is in the profile's `superUnits`, grey
+  otherwise; the mouse over one shows its name (the Hall of Fame's unit name) and "win challenge N"; then *Conquests*
+  a / 16, *Challenges* b / 12 and the difficulty as a pill. *Your boss* has the arrows (they change and save the
+  profile's portrait). The strip's selected card has the x (`profileview/profileclosewindow2.png`) with the old
+  confirmation; LOAD GAME and DELETE left the band (LOAD GAME is on CAMPAIGN). HALL OF FAME: the four tabs over all
+  maps - `hof::Table` with an empty map adds the counters of every map, takes the highest peak and the shortest
+  *Fastest Death*.
+* **FREE MODE** (`app_skirmish_screen.cpp`): 1 MAP (lobby picture with arrows, name, setup and families, the
+  districts as chips - a chip picks its first map -, the district's maps), 2 FAMILIES (boss and cycler, the computer
+  slots, a help area at the foot: the hovered boss's description, the map's story when the mouse is on the picture,
+  the slot explanation, else the boss's four facts), 3 RULES (*Victory* with its explanation; a grey line where U's
+  settings go - under SKIRMISH they are not shown). Strip: *Hall of Fame - this map* (victories, cash peak, boss kills,
+  take-overs; a click shows the four full tables instead of the panels and back), *Load free mode game* (LOAD GAME
+  under the FREE MODE tab, only saves with `[Save] SkirmishBoss` - `SaveInfo::skirmish`), START.
+* **SETTINGS**: `Ui::HoveredRow()` is the label of the Selector / Slider under the mouse; `RowHelp` in
+  `app_settings_screen.cpp` maps it to an explanation shown in the strip (else the old "Changes apply immediately"
+  line), on the five settings pages and on CONTROLS; KEYS keeps its key help.
+* **Motion and keys**: `Ui::SetFade(alpha, dy)` fades and lowers what is drawn after the shell; the shell fades the
+  panels in over 0.14 s rising 6 units when the screen or its sub-tab changes (not in automated runs, so shots are
+  stable). `App::MenuKey`: 1 - 4 a tab, Q / E the tab left / right (not over the paused game), Tab the next enabled
+  sub-tab, Enter the screen's `PrimaryButton` (`Ui::PressPrimary`). Name entry (CREATE PROFILE) and key rebinding
+  keep their keys.
+
 ### Not part of this
 
 The pause menu, the in-game HUD, the intro, the loading screen; milestone U's settings themselves (only their

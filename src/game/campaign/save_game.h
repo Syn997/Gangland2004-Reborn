@@ -62,6 +62,7 @@ struct SaveInfo {
     std::string path, thumbnail;   // disk paths
     std::string title, profile, scenario, campaign, created, kind;
     float playTime = 0;
+    bool skirmish = false;   // a FREE MODE game (it keeps its players: [Save] SkirmishBoss)
 };
 
 bool ReadSaveFile(const std::string& diskPath, IniFile& out);

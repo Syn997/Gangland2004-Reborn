@@ -817,6 +817,7 @@ void App::HandleKey(SDL_Keycode key) {
         if (key == SDLK_ESCAPE) GoBack();
         return;
     }
+    if (!ctrl && MenuKey(key)) return;
     if (inGame && !ctrl && KeyIs(KeyAction::Pause, key)) {   // the original's General_Pause (Q.10)
         mHeldPause = !mHeldPause;
         return;
@@ -1077,6 +1078,7 @@ void App::Frame(float dt, bool draw) {
         break;
     }
     mUi->BlockInput(false);
+    mUi->SetFade(1, 0);   // the menu's panels fade in (DrawMenuShell), the dialogs over them do not
     if (confirming) DrawConfirm();
     DrawToastAndFps();
     // automated captures: no cursor unless --mouse put it somewhere (Q.11: a mouse at 0,0 never moved showed at the

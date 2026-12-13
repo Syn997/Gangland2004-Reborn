@@ -60,6 +60,8 @@ std::string App::SaveDirectory() {
 void App::RefreshSaves(bool onlyActiveProfile) {
     const Profile* profile = ActiveProfile();
     mSaves = ListSaves(mProfiles.Directory(), !onlyActiveProfile ? "" : profile ? profile->name : kGuestFolder);
+    if (!onlyActiveProfile && mBackScreen == Screen::Skirmish)   // LOAD on the FREE MODE tab: its games only
+        mSaves.erase(std::remove_if(mSaves.begin(), mSaves.end(), [](const SaveInfo& s) { return !s.skirmish; }), mSaves.end());
     mSaveSelected = std::clamp(mSaveSelected, 0, std::max(0, (int)mSaves.size()));
 }
 
@@ -267,9 +269,12 @@ void App::DrawSaveDetails(const SaveInfo* save, float x, float y, float w) {
 }
 
 void App::DrawLoadGame() {
-    // a sub-screen of the PROFILE and CAMPAIGN tabs, and of the pause menu (milestone X: in the menu's shell)
+    // a sub-screen of the PROFILE, CAMPAIGN and FREE MODE tabs, and of the pause menu (milestone X: in the menu's shell)
     using namespace menu;
-    DrawMenuShell(mBackScreen == Screen::PlayerSelect ? MenuTab::Profile : MenuTab::Campaign, "LOAD GAME", {}, -1, true);
+    const MenuTab tab = mBackScreen == Screen::PlayerSelect ? MenuTab::Profile
+                        : mBackScreen == Screen::Skirmish   ? MenuTab::FreeMode
+                                                            : MenuTab::Campaign;
+    DrawMenuShell(tab, "LOAD GAME", {}, -1, true);
 
     // --- list (left)
     const float listX = kLeft + 8, listY = kPanelTop + 8, listW = 424, rowH = 54;

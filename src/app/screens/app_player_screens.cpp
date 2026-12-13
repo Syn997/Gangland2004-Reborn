@@ -6,6 +6,8 @@
 //   data/user_interface/preplay/profileview/pic_mario.png, pic_angelo.png, pic_romano.png, pic_sonny.png
 //                                                                           portraits (64 x 64)
 //   .../herobackground.png                                                  the fire behind the boss
+//   .../profileclosewindow2.png                                             the x that deletes a profile
+//   data/user_interface/functionbar/character_icons_32x32/<type>.png       the super units
 //   data/user_interface/preplay/map/map_back.png, map_back_selected.png     chapter cards
 //   data/user_interface/preplay/map/arrow-left.png, arrow-right.png         the profile row's arrows
 //   data/user_interface/preplay/singleplayer/mapblocked.png                 "LOCKED"
@@ -17,6 +19,7 @@
 #include "core/log.h"
 #include "core/original_text.h"
 #include "core/strings.h"
+#include "game/campaign/hall_of_fame.h"
 
 #include <algorithm>
 #include <cmath>
@@ -37,6 +40,7 @@ const char* const kHeadingFont = "impact";
 const char* const kBodyFont = "impact";   // fonts.ini [PrePlayMenu] Text = 20 Impact
 const std::string kProfileArt = "data/user_interface/preplay/profileview/";
 const std::string kMapArt = "data/user_interface/preplay/map/";
+const std::string kUnitIcons = "data/user_interface/functionbar/character_icons_32x32/";
 const char* const kLockedArt = "data/user_interface/preplay/singleplayer/mapblocked.png";
 
 // the strip's profile cards: three in view between the arrows, the last card creates a profile
@@ -54,10 +58,59 @@ int BossOf(const Profile& profile) {
     return 0;
 }
 
-/// A label and its value in two columns (the original's green values).
-void Fact(Ui& ui, const UiFont* font, const std::string& label, const std::string& value, float x, float valueX, float y) {
-    ui.TextRaw(font, label, x, y, kCyan);
-    ui.TextRaw(font, value, valueX, y, kGreen);
+/// How far a profile is: the conquests and the challenges it won, of how many.
+struct ProfileProgress {
+    int conquests = 0, conquestCount = 0, challenges = 0, challengeCount = 0;
+};
+
+ProfileProgress ProgressOf(const Campaign& campaign, const Profile& profile) {
+    ProfileProgress p;
+    for (const CampaignMission& m : campaign.Missions()) {
+        (m.challenge ? p.challengeCount : p.conquestCount) += 1;
+        if (profile.HasCompleted(m.id)) (m.challenge ? p.challenges : p.conquests) += 1;
+    }
+    return p;
+}
+
+/// A slot of the PROFILE tab's "Unlocked super units": the unit a challenge unlocks (its folder in
+/// data/maps/challenge/), its icon in data/user_interface/functionbar/character_icons_32x32/ and its Hall of Fame
+/// statistic (for the name).
+struct SuperUnitSlot {
+    std::string type, icon;
+    int stat = -1;
+    const CampaignMission* mission = nullptr;   // the challenge (null when the campaign has none)
+};
+
+std::vector<SuperUnitSlot> SuperUnitSlots(const Campaign& campaign) {
+    struct Unit {
+        const char* folder;
+        const char* type;
+    };
+    static const Unit kUnits[12] = {{"assassin", "ASSASSIN"},       {"bazooka", "BAZOOKAUNIT"},   {"big_mamma", "STOREMANAGER"},
+                                    {"black_widow", "BLACKWIDOW"},  {"bodyguard", "BODYGUARD"},   {"bomber", "BOMBER"},
+                                    {"businessman", "BUSINESSMAN"}, {"infiltrator", "INFILTRATOR"}, {"ninja", "NINJA"},
+                                    {"sniper", "SNIPER"},           {"super_bouncer", "SUPERBOUNCER"}, {"thief", "THIEF"}};
+    auto slotOf = [](const Unit& unit, const CampaignMission* mission) {
+        SuperUnitSlot slot;
+        slot.type = unit.type;
+        slot.icon = ToLower(unit.type);
+        // Big Mamma is the store manager; the Hall of Fame keeps her as "BigMamma"
+        slot.stat = slot.type == "STOREMANAGER" ? 0x27 : hof::UnitStat(slot.type);
+        slot.mission = mission;
+        return slot;
+    };
+    std::vector<const CampaignMission*> challenges;   // in the campaign's order
+    for (const CampaignMission& m : campaign.Missions())
+        if (m.challenge) challenges.push_back(&m);
+    std::stable_sort(challenges.begin(), challenges.end(),
+                     [](const CampaignMission* a, const CampaignMission* b) { return a->index < b->index; });
+    std::vector<SuperUnitSlot> slots;
+    for (const CampaignMission* m : challenges)
+        for (const Unit& unit : kUnits)
+            if (m->id.find(std::string("/challenge/") + unit.folder + "/") != std::string::npos) slots.push_back(slotOf(unit, m));
+    if (slots.empty())
+        for (const Unit& unit : kUnits) slots.push_back(slotOf(unit, nullptr));
+    return slots;
 }
 
 }  // namespace
@@ -87,78 +140,141 @@ void App::DrawProfileCard(const Profile* profile, int number, float x, float y, 
     // like the original cards: "1. Name", portrait, the progress in green
     char heading[64];
     std::snprintf(heading, sizeof(heading), "%d. %s", number, profile->name.c_str());
-    mUi->TextRaw(mUi->Font(kHeadingFont, 20), heading, x + 14, y + 6, selected ? kGreen : kCyan);
+    mUi->TextFitRaw(mUi->Font(kHeadingFont, 20), heading, x + 14, y + 6, kProfileCardW - (selected ? 52 : 28), selected ? kGreen : kCyan);
     mUi->Draw(mUi->Image(PortraitImage(profile->portrait)), x + 14, y + 34, 44, 44);
     const UiFont* stats = mUi->Font(kHeadingFont, 14);
     const float valueRight = x + kProfileCardW - 14;
     auto stat = [&](const char* label, const std::string& value, float rowY) {
-        mUi->Text(stats, label, x + 70, rowY, kCyan);
+        mUi->TextFit(stats, label, x + 70, rowY, valueRight - x - 70 - mUi->TextWidthRaw(stats, value) - 6, kCyan);
         mUi->TextRaw(stats, value, valueRight - mUi->TextWidthRaw(stats, value), rowY, kGreen);
     };
-    stat("Conquests", std::to_string(mCampaign.CompletedCount(*profile)) + " / " + std::to_string(mCampaign.Missions().size()), y + 36);
+    const ProfileProgress progress = ProgressOf(mCampaign, *profile);
+    stat("Conquests", std::to_string(progress.conquests) + " / " + std::to_string(progress.conquestCount), y + 36);
     stat("Played", profile->lastPlayed.substr(0, 10), y + 56);
-    if (clicked) SelectProfile(profile->name);
+    // the selected card's x deletes the profile (the original's profileclosewindow art), after asking
+    bool remove = false;
+    if (selected) {
+        const float bx = x + kProfileCardW - 30, by = y + 6;
+        const bool hover = mUi->Pressable(bx, by, 22, 22);
+        if (hover) mUi->RoundRect(bx, by, 22, 22, 4, {1, 0.3f, 0.2f, 0.25f});
+        mUi->Draw(mUi->Image(kProfileArt + "profileclosewindow2.png"), bx + 3, by + 3, 16, 16,
+                  hover ? UiColor{} : UiColor{1, 1, 1, 0.7f});
+        if (hover) mUi->TextFit(mUi->Font(kHeadingFont, 13), "Delete profile", x + 70, y + 72, kProfileCardW - 84, {1, 0.45f, 0.35f, 1});
+        remove = hover && mUi->Clicked();
+    }
+    if (remove) {
+        const std::string name = profile->name;
+        Confirm(TrF("Delete the profile %1 with all its saved games? This cannot be undone.", {name}), [this, name] {
+            mProfiles.Delete(name);
+            SelectProfile(mProfiles.LastUsed());
+            Toast("Profile deleted");
+        });
+    } else if (clicked) {
+        SelectProfile(profile->name);
+    }
 }
 
 void App::DrawPlayerSelect() {
-    // the PROFILE tab: the chosen profile and its boss in the band, every profile as a card in the strip
+    // the PROFILE tab: GENERAL - the chosen profile, its super units and its boss in the band; HALL OF FAME - the
+    // four tables over all maps; every profile as a card in the strip
     using namespace menu;
-    DrawMenuShell(MenuTab::Profile, "PROFILE");
-    const UiFont* label = mUi->Font(kHeadingFont, 16);
     Profile* active = ActiveProfile();
+    if (!active) mProfilePage = 0;
+    const int sub = DrawMenuShell(MenuTab::Profile, "PROFILE", {"GENERAL", "HALL OF FAME"}, mProfilePage, false, active ? 0u : 2u);
+    if (sub >= 0) mProfilePage = sub;
+    const UiFont* label = mUi->Font(kHeadingFont, 16);
+    std::string tip;   // the hovered super unit, drawn last (over the panels)
+    float tipX = 0, tipY = 0;
     if (!active) {
         mUi->Frame(kLeft, kPanelTop, kWidth, 120);
         mUi->TextBox(mUi->Font(kBodyFont, 20), "Create a profile to play the campaign. Your progress and saved games "
                      "are kept with it.", kLeft + 24, kPanelTop + 24, kWidth - 48, kText);
+    } else if (mProfilePage == 1) {
+        // --- HALL OF FAME: the tables of all the profiles over all the maps they played
+        mUi->Frame(kLeft, kPanelTop, kWidth, kPanelBottom - kPanelTop, "Hall of Fame - all maps");
+        DrawFameTabs(mProfileFameTab, kLeft + 16, kPanelTop + 18, 440);
+        DrawHallOfFame("", mProfileFameTab, kLeft + 16, kPanelTop + 54, kWidth - 32, kPanelBottom - kPanelTop - 62);
     } else {
-        // --- the profile: name, progress, saved games
+        // --- the profile: its name, the super units the challenges unlocked, the progress
         const float lx = kLeft, lw = 236;
         mUi->Frame(lx, kPanelTop, lw, 62, "Profile name");
-        mUi->TextFitRaw(mUi->Font(kHeadingFont, 24), active->name, lx + 16, kPanelTop + 18, lw - 32, kGreen);
-        const float py = kPanelTop + 80, ph = kPanelBottom - py;
-        mUi->Frame(lx, py, lw, ph, "Progress");
-        float labelW = 0;   // the values in a column after the longest label (German ones are longer)
-        for (const char* text : {"Conquests", "Difficulty", "Saved games", "Played"}) labelW = std::max(labelW, mUi->TextWidth(label, text));
-        const float valueX = lx + 18 + std::min(labelW + 14, lw - 100);
-        Fact(*mUi, label, Tr("Conquests"), std::to_string(mCampaign.CompletedCount(*active)) + " / " + std::to_string(mCampaign.Missions().size()),
-             lx + 18, valueX, py + 22);
-        Fact(*mUi, label, Tr("Difficulty"), Tr(DifficultyName(active->difficulty)), lx + 18, valueX, py + 44);
-        Fact(*mUi, label, Tr("Saved games"), std::to_string(mSaves.size()), lx + 18, valueX, py + 66);
-        Fact(*mUi, label, Tr("Played"), active->lastPlayed.substr(0, 10), lx + 18, valueX, py + 88);
-        if (mUi->Button("LOAD GAME", lx + 18, py + ph - 100, lw - 36, 38, !mSaves.empty())) GoTo(Screen::LoadGame);
-        if (mUi->Button("DELETE", lx + 18, py + ph - 54, lw - 36, 38)) {
-            const std::string name = active->name;
-            Confirm(TrF("Delete the profile %1 with all its saved games? This cannot be undone.", {name}), [this, name] {
-                mProfiles.Delete(name);
-                SelectProfile(mProfiles.LastUsed());
-                Toast("Profile deleted");
-            });
+        mUi->RoundRect(lx + 10, kPanelTop + 16, lw - 20, 32, 5, {0, 0, 0, 0.55f});
+        mUi->RoundFrame(lx + 10, kPanelTop + 16, lw - 20, 32, 5, 1, {kCyan.r, kCyan.g, kCyan.b, 0.4f});
+        mUi->TextFitRaw(mUi->Font(kHeadingFont, 22), active->name, lx + 20, kPanelTop + 19, lw - 40, kGreen);
+        const float uy = kPanelTop + 80, uh = kPanelBottom - uy;
+        mUi->Frame(lx, uy, lw, uh, "Unlocked super units");
+        const std::vector<SuperUnitSlot> slots = SuperUnitSlots(mCampaign);
+        for (size_t i = 0; i < slots.size() && i < 12; ++i) {
+            const SuperUnitSlot& slot = slots[i];
+            const float sx = lx + 26 + (i % 4) * 48, sy = uy + 26 + (i / 4) * 48;
+            const bool unlocked = (slot.mission && active->HasCompleted(slot.mission->id)) ||
+                                  std::find(active->superUnits.begin(), active->superUnits.end(), slot.type) != active->superUnits.end();
+            mUi->RoundRect(sx, sy, 40, 40, 5, unlocked ? UiColor{0.05f, 0.2f, 0.08f, 0.9f} : UiColor{0, 0, 0, 0.55f});
+            mUi->RoundFrame(sx, sy, 40, 40, 5, unlocked ? 2.f : 1.f, unlocked ? kGreen : UiColor{0.4f, 0.45f, 0.48f, 0.6f});
+            mUi->Draw(mUi->Image(kUnitIcons + slot.icon + ".png"), sx + 4, sy + 4, 32, 32,
+                      unlocked ? UiColor{} : UiColor{0.3f, 0.3f, 0.3f, 0.7f});
+            if (mUi->Hover(sx, sy, 40, 40)) {
+                tip = Tr(hof::UnitName(slot.stat)) + "  -  " +
+                      (unlocked ? Tr("unlocked")
+                                : slot.mission ? TrF("win challenge %1", {std::to_string(slot.mission->index)}) : Tr("locked"));
+                tipX = sx;
+                tipY = sy + 44;
+            }
         }
+        const ProfileProgress progress = ProgressOf(mCampaign, *active);
+        auto line = [&](const char* text, int done, int count, float y) {
+            const std::string value = std::to_string(done) + " / " + std::to_string(count);
+            const float valueW = mUi->TextWidthRaw(label, value);
+            mUi->TextFit(label, text, lx + 26, y, lw - 58 - valueW, kCyan);
+            mUi->TextRaw(label, value, lx + lw - 26 - valueW, y, kGreen);
+        };
+        line("Conquests", progress.conquests, progress.conquestCount, uy + 176);
+        line("Challenges", progress.challenges, progress.challengeCount, uy + 198);
+        static const UiColor kDifficultyEdge[3] = {{0.22f, 1.f, 0.18f, 1}, {1.f, 0.78f, 0.32f, 1}, {1.f, 0.16f, 0.16f, 1}};
+        static const char* const kDifficultyLabel[3] = {"Easy campaign", "Normal campaign", "Hard campaign"};
+        const int difficulty = std::clamp((int)active->difficulty, 0, 2);
+        mUi->Pill(kDifficultyLabel[difficulty], lx + 26, uy + 224, lw - 52, 22, kDifficultyEdge[difficulty], true);
 
-        // --- the boss: the portrait large in front of the original's fire (the original shows a posed 3D figure)
-        const text::BossTexts& boss = text::kBosses[BossOf(*active)];
-        const float bx = lx + lw + 16, bw = 250;
-        mUi->Frame(bx, kPanelTop, bw, kPanelBottom - kPanelTop, "Your boss");
-        const float fireW = bw - 28, fireH = kPanelBottom - kPanelTop - 36;
+        // --- the boss: the portrait large in front of the original's fire (the original shows a posed 3D figure),
+        // the arrows change him (the profile's hero, like the original's profile key Hero)
+        const int bossIndex = BossOf(*active);
+        const text::BossTexts& boss = text::kBosses[bossIndex];
+        const float bx = kLeft + 252, bw = 250, bh = kPanelBottom - kPanelTop;
+        mUi->Frame(bx, kPanelTop, bw, bh, "Your boss");
+        const float fireW = bw - 32, fireH = bh - 38;
         mUi->Draw(mUi->Image(kProfileArt + "herobackground.png"), bx + 14, kPanelTop + 18, fireW, fireH);
         const float face = fireW * 0.72f;   // the 64 x 64 portrait, standing on the fire's lower edge
         mUi->Draw(mUi->Image(PortraitImage(active->portrait)), bx + 14 + (fireW - face) * 0.5f, kPanelTop + 18 + fireH - face - 14,
                   face, face);
-        mUi->TextRaw(mUi->Font(kHeadingFont, 26), OriginalText(boss.name),
-                     bx + bw - 22 - mUi->TextWidthRaw(mUi->Font(kHeadingFont, 26), OriginalText(boss.name)), kPanelTop + 24,
-                     {1.f, 0.35f, 0.12f, 1});
+        const UiFont* nameFont = mUi->Font(kHeadingFont, 26);
+        mUi->TextRaw(nameFont, OriginalText(boss.name), bx + bw - 26 - mUi->TextWidthRaw(nameFont, OriginalText(boss.name)),
+                     kPanelTop + 24, {1.f, 0.35f, 0.12f, 1});
+        int step = 0;
+        auto arrow = [&](const char* art, float x, int direction) {
+            const float y = kPanelTop + 250;
+            const bool hover = mUi->Pressable(x, y, 24, 48);
+            mUi->Draw(mUi->Image(kMapArt + art), x, y, 22, 48, hover ? kGold : UiColor{});
+            if (hover && mUi->Clicked()) step = direction;
+        };
+        arrow("arrow-left.png", bx + 22, -1);
+        arrow("arrow-right.png", bx + bw - 44, +1);
+        if (step) {
+            active->portrait = ToLower(text::kBosses[(bossIndex + step + 4) % 4].id);
+            mProfiles.Save(*active);
+        }
 
         // --- his description and four facts
         const float dx = bx + bw + 16, dw = kRight - dx;
-        mUi->Frame(dx, kPanelTop, dw, kPanelBottom - kPanelTop);
-        mUi->TextBox(mUi->Font(kBodyFont, 18), OriginalText(boss.description), dx + 18, kPanelTop + 18, dw - 36, kBody, 0.85f, 0, 10);
+        mUi->Frame(dx, kPanelTop, dw, bh);
+        mUi->TextBox(mUi->Font(kBodyFont, 18), OriginalText(boss.description), dx + 20, kPanelTop + 20, dw - 40, kBody, 0.85f, 0, 10);
         const std::pair<uint32_t, uint32_t> facts[] = {{text::kBestWeapon, boss.weapon},
                                                        {text::kPrimarySkill, boss.primary},
                                                        {text::kSecondarySkill, boss.secondary},
                                                        {text::kWeakness, boss.weakness}};
-        float fy = kPanelBottom - 112;
+        float fy = kPanelTop + 226;
         for (const auto& [name, value] : facts) {
-            Fact(*mUi, label, OriginalText(name), OriginalText(value), dx + 18, dx + 120, fy);
+            mUi->TextFitRaw(label, OriginalText(name), dx + 20, fy, 104, kCyan);
+            mUi->TextFitRaw(label, OriginalText(value), dx + 130, fy, dw - 150, kGreen);
             fy += 22;
         }
     }
@@ -181,6 +297,14 @@ void App::DrawPlayerSelect() {
     };
     arrow("arrow-left.png", kLeft + 6, -1, mScroll > 0);
     arrow("arrow-right.png", kRight - 28, +1, mScroll + kProfileCardsShown < cards);
+
+    if (!tip.empty()) {   // the hovered super unit's name, over everything
+        const UiFont* font = mUi->Font(kHeadingFont, 15);
+        const float w = mUi->TextWidthRaw(font, tip) + 16;
+        mUi->RoundRect(tipX, tipY, w, 24, 5, {0.02f, 0.05f, 0.07f, 0.96f});
+        mUi->RoundFrame(tipX, tipY, w, 24, 5, 1, kCyan);
+        mUi->TextRaw(font, tip, tipX + 8, tipY + 3, kText);
+    }
 }
 
 void App::CreateProfileFromInput() {

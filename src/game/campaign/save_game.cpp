@@ -173,6 +173,7 @@ bool ReadSaveInfo(const std::string& diskPath, SaveInfo& info) {
     info.created = SaveValue(ini, "save", "created");
     info.kind = SaveValue(ini, "save", "kind", "manual");
     info.playTime = ini.GetFloat("save", "playtime", 0);
+    info.skirmish = !SaveValue(ini, "save", "skirmishboss").empty();
     return true;
 }
 

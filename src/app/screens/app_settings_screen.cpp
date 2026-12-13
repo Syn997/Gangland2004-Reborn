@@ -43,6 +43,46 @@ constexpr int kFirstControlsPage = 5;   // SETTINGS' sub-tabs 5 and 6 are the Co
 // the pages' panel: a little taller than the other tabs' (the CONTROLS page's left column has 11 rows)
 constexpr float kPageTop = 172, kPageHeight = 366;
 
+/// SETTINGS' explanation of a row, shown in the strip while the mouse is over it (milestone X); null: none.
+const char* RowHelp(const std::string& row) {
+    static const std::pair<const char*, const char*> kHelp[] = {
+        {"Display mode", "How the game uses the screen: in a window, full screen, or borderless over the whole desktop."},
+        {"Resolution", "The size of the picture. Borderless always uses the desktop's size. A new one has to be confirmed within 15 seconds."},
+        {"VSync", "Waits for the screen's refresh, so the picture does not tear. Adaptive lets a late frame through at once."},
+        {"Frame limit", "The most frames per second the game draws; fewer save power and keep the card cooler."},
+        {"Show FPS", "Shows the frames per second on the screen."},
+        {"Renderer (after restart)", "Vulkan (the default) or OpenGL. Takes effect when the game starts the next time."},
+        {"Look", "Classic draws the city as the original did; Modern adds Reborn's light, shadows and effects (it needs a newer graphics card)."},
+        {"Film look", "A film-like colour grade over the modern look."},
+        {"Smooth edges", "How the modern look smooths edges: over several frames, with a graphics card maker's upscaler, or by multisampling."},
+        {"Ray tracing", "Shadows and reflections traced on a card with ray tracing; Full traces the ambient light too. Costs speed."},
+        {"Weather", "Fog and rain, fog and snow (Winter), or always clear weather."},
+        {"HD textures", "The HD texture pack, once it was made with UpscaleTextures.bat."},
+        {"Smooth characters (after restart)", "Rounder people: their models are smoothed when they load. Takes effect after a restart."},
+        {"Open building under cursor", "The building under the mouse is cut open, so you see who is inside."},
+        {"Render scale", "Draws the world smaller and scales it up: faster on slower cards at high resolutions. Auto chooses for you."},
+        {"Balance", "Reborn's fairer rules, or exactly the original's."},
+        {"Damage numbers", "The damage of each hit rises over the man who took it."},
+        {"Reinforcements", "In a fight at a guarded business, your idle men nearby run to help."},
+        {"HUD size", "The size of the game's panels and buttons; Auto follows the screen's height."},
+        {"Sharp text", "Draws the game's text from the system's fonts at the screen's resolution instead of the original's small bitmap fonts."},
+        {"Language", "The language of your Gangland copy, or the original English."},
+        {"Music volume", "How loud the music plays."},
+        {"Effects volume", "How loud the sounds and voices play."},
+        {"Car driving", "Drive a car with a right click on where it should go, or with W A S D like the original (the click works too)."},
+        {"Run people over", "What a car you drive with the keys does to people in its way."},
+        {"Drive-by shooting", "Your men in your cars shoot out of the windows."},
+        {"W A S D with men selected", "With men selected, W A S D scroll the view, or turn the men like in the original."},
+        {"Border scroll speed", "How fast the view scrolls when the mouse touches the edge of the screen."},
+        {"Drag speed (Space)", "How fast the view moves while you hold Space and move the mouse."},
+        {"Turn speed (Alt, right drag)", "How fast the view turns while you hold Alt or drag with the right mouse button."},
+        {"Invert drag", "Dragging moves the view the other way."},
+        {"Invert turning", "Turning goes the other way."}};
+    for (const auto& [label, help] : kHelp)
+        if (row == label) return help;
+    return nullptr;
+}
+
 template <typename T>
 T Cycle(T value, int step, int count) {
     return (T)(((int)value + step + count) % count);
@@ -71,9 +111,6 @@ void App::DrawSettings() {
     DrawSettingsShell();
     mSettingsPage = std::clamp(mSettingsPage, 0, kFirstControlsPage - 1);
     mUi->Frame(kLeft, kPageTop, kWidth, kPageHeight);
-    const float helpX = WorldVisible() ? kLeft + 160 : kLeft;   // (over the paused game BACK is there)
-    mUi->TextBox(mUi->Font("impact", 15), "Changes apply immediately. Saved in Reborn/settings.ini", helpX, kHelpY - 2,
-                 kPrimaryX - 30 - helpX, kDim);
 
     // one column in the middle; GRAPHICS has up to ten rows: two columns
     const bool twoColumns = mSettingsPage == 1;
@@ -297,6 +334,17 @@ void App::DrawSettings() {
             UseDesktopDisplay(mSettings);
             ApplySettings(true);
         });
+    DrawSettingsHelp();
+}
+
+void App::DrawSettingsHelp() {
+    // the strip's help line: the hovered row's explanation, else where the settings go
+    using namespace menu;
+    const char* help = RowHelp(mUi->HoveredRow());
+    const bool row = help != nullptr;
+    const float x = WorldVisible() ? kLeft + 160 : kLeft;   // (over the paused game BACK is there)
+    mUi->TextBox(mUi->Font("impact", row ? 16 : 15), row ? help : "Changes apply immediately. Saved in Reborn/settings.ini", x,
+                 kHelpY - (row ? 12 : 2), kRight - 144 - 24 - x, row ? UiColor{0.92f, 0.9f, 0.86f, 1} : kDim, 1.f, 0, 3);
 }
 
 void App::DrawControls() {
@@ -387,6 +435,7 @@ void App::DrawControls() {
     if (mUi->Selector("Invert turning", OnOff(mSettings.invertRotation), x, y, w, rowH))
         mSettings.invertRotation = !mSettings.invertRotation;
     if (mUi->Button("DEFAULT KEYS", kRight - 144, kButtonY, 144, kButtonH) && mRebinding < 0) ResetKeys();
+    DrawSettingsHelp();
 }
 
 }  // namespace reborn

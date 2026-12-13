@@ -90,6 +90,38 @@ void App::OpenTab(MenuTab tab) {
     }
 }
 
+bool App::MenuKey(SDL_Keycode key) {
+    // the menu's keyboard (milestone X): 1 - 4 a tab, Q / E the tab to the left / right, Tab the next sub-tab,
+    // Enter the primary action; not over the paused game, where the shell has no tabs
+    static const Screen kTabScreens[4] = {Screen::PlayerSelect, Screen::Campaign, Screen::Skirmish, Screen::Scenarios};
+    static const MenuTab kTabIds[4] = {MenuTab::Profile, MenuTab::Campaign, MenuTab::FreeMode, MenuTab::Scenarios};
+    const bool menu = mScreen == Screen::PlayerSelect || mScreen == Screen::Campaign || mScreen == Screen::Skirmish ||
+                      mScreen == Screen::Scenarios || mScreen == Screen::FreeRoam || mScreen == Screen::Mods ||
+                      mScreen == Screen::Settings || mScreen == Screen::Controls || mScreen == Screen::LoadGame;
+    if (!menu) return false;
+    if (key == SDLK_TAB) {
+        mMenuKeySubTab = true;
+        return true;
+    }
+    if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+        mMenuKeyPrimary = true;
+        return true;
+    }
+    if (WorldVisible()) return false;
+    int current = -1;
+    for (int i = 0; i < 4; ++i)
+        if (mScreen == kTabScreens[i]) current = i;
+    if (mScreen == Screen::FreeRoam) current = 3;
+    int pick = -1;
+    if (key >= SDLK_1 && key <= SDLK_4) pick = key - SDLK_1;
+    else if (key >= SDLK_KP_1 && key <= SDLK_KP_4) pick = key - SDLK_KP_1;
+    else if (key == SDLK_q && current >= 0) pick = (current + 3) % 4;
+    else if (key == SDLK_e && current >= 0) pick = (current + 1) % 4;
+    else return false;
+    if (pick != current) OpenTab(kTabIds[pick]);
+    return true;
+}
+
 void App::AskQuit() {
     Confirm("Quit Gangland Reborn?", [this] {
         GetAudio().PlaySound("data/sound/ui/outro_logo.wav");   // the original's good-bye (Launcher 0x485510)
@@ -185,6 +217,18 @@ int App::DrawMenuShell(MenuTab tab, const std::string& title, const std::vector<
         ui.Text(titleFont, title, x, y, kTitleGreen, titleScale);
     }
     int subClicked = -1;
+    if (mMenuKeySubTab && !subTabs.empty()) {   // the Tab key: the next sub-tab that is enabled
+        for (size_t step = 1; step < subTabs.size(); ++step) {
+            const int next = (std::max(0, selectedSub) + (int)step) % (int)subTabs.size();
+            if (!(disabledSubs & (1u << next))) {
+                subClicked = next;
+                break;
+            }
+        }
+    }
+    mMenuKeySubTab = false;
+    if (mMenuKeyPrimary) ui.PressPrimary();   // Enter: the screen's primary action (PLAY, START ...)
+    mMenuKeyPrimary = false;
     if (!subTabs.empty()) {
         const float room = kWidth - titleW - 20;
         const float fit = std::min(1.f, room / std::max(1.f, subNatural));
@@ -210,6 +254,16 @@ int App::DrawMenuShell(MenuTab tab, const std::string& title, const std::vector<
     const std::string requirement = Tr("requires the original Gangland installation");
     ui.TextRaw(small, requirement, right - kBarMargin - ui.TextWidthRaw(small, requirement), 734, kFooterText);
     if (!mStatus.empty()) ui.TextCentered(ui.Font(kFont, 17), mStatus, 512, 690, {1, 0.4f, 0.3f, 1});
+
+    // --- what the screen draws now fades in over 0.14 s, rising 6 units, when the tab or its sub-tab changed
+    if (mPanelFadeScreen != mScreen || mPanelFadeSub != selectedSub) {
+        mPanelFadeScreen = mScreen;
+        mPanelFadeSub = selectedSub;
+        mPanelFadeStart = mTime;
+    }
+    const float t = mOptions.AutomatedTest() ? 1.f : std::clamp((mTime - mPanelFadeStart) / 0.14f, 0.f, 1.f);
+    const float eased = t * (2 - t);
+    ui.SetFade(eased, 6 * (1 - eased));
     return subClicked;
 }
 

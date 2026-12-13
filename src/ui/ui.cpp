@@ -422,6 +422,10 @@ void Ui::Begin(int drawableWidth, int drawableHeight, const UiInput& input) {
     mMouseDown = input.mouseDown;
     mClicked = input.clicked;
     mInputBlocked = false;
+    mFadeAlpha = 1;
+    mFadeDy = 0;
+    mPrimaryPressed = false;
+    mHoveredRow.clear();
     mHoverKeyBefore = mHoverKey;
     mHoverKey = 0;
 
@@ -442,7 +446,8 @@ void Ui::SetAdditive(bool additive) {
 
 void Ui::Quad(gpu::Texture texture, float x, float y, float w, float h, float u0, float v0, float u1, float v1,
               UiColor c, bool coverageTexture) {
-    const float X = ToPixelX(x), Y = ToPixelY(y), W = w * mScale, H = h * mScale;
+    const float X = ToPixelX(x), Y = ToPixelY(y + mFadeDy), W = w * mScale, H = h * mScale;
+    c.a *= mFadeAlpha;
     if (texture != mBatchTexture) {
         Flush();
         mBatchTexture = texture;
@@ -622,6 +627,7 @@ bool Ui::ListItem(const std::string& label, float x, float y, float w, float h, 
 int Ui::Selector(const std::string& label, const std::string& value, float x, float y, float w, float h,
                  bool enabled) {
     const bool hover = Pressable(x, y, w, h, enabled);
+    if (Hover(x, y, w, h)) mHoveredRow = label;   // (a disabled row explains itself too)
     Rect(x, y, w, h, hover ? UiColor{1, 1, 1, 0.09f} : UiColor{0, 0, 0, 0.35f});
     const UiFont* font = Font(mTheme.widgetFont, mTheme.widgetFontSize);
     const float textY = y + (h - (font ? font->size : 0) * 1.15f) * 0.5f;
@@ -646,6 +652,7 @@ int Ui::Selector(const std::string& label, const std::string& value, float x, fl
 
 bool Ui::Slider(const std::string& label, float& value, float x, float y, float w, float h) {
     const bool hover = Hover(x, y, w, h);
+    if (hover) mHoveredRow = label;
     Rect(x, y, w, h, hover ? UiColor{1, 1, 1, 0.09f} : UiColor{0, 0, 0, 0.35f});
     const UiFont* font = Font(mTheme.widgetFont, mTheme.widgetFontSize);
     const float textY = y + (h - (font ? font->size : 0) * 1.15f) * 0.5f;
@@ -854,7 +861,9 @@ bool Ui::PrimaryButton(const std::string& label, float x, float y, float w, floa
     const float size = std::min(1.f, h / 44.f);
     TextFit(font, label, x + 8, y + (h - 26 * 1.2f * size) * 0.5f, w - 16,
             enabled ? UiColor{0.1f, 0.06f, 0.f, 1} : UiColor{0.6f, 0.6f, 0.58f, 1}, size, true);
-    return hover && mClicked;
+    const bool key = enabled && mPrimaryPressed && !mInputBlocked;
+    if (key) mPrimaryPressed = false;
+    return (hover && mClicked) || key;
 }
 
 bool Ui::Pill(const std::string& label, float x, float y, float w, float h, UiColor border, bool selected) {

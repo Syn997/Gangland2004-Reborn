@@ -168,14 +168,24 @@ std::vector<Entry> Table(const ProfileStore& profiles, const std::string& map, i
     std::vector<Entry> out;
     const char* key = StatKey(stat);
     if (!*key) return out;
+    // over all maps (the PROFILE tab, milestone X): counters add up, peaks and one man's best take the highest, the
+    // fastest death the shortest
+    const bool summed = stat == kVictories || stat == kEnemyKills || stat == kBossKills || stat == kUnderbossKills ||
+                        (stat >= kCiviliansKilled && stat <= kResourcesLost && stat != kFastestDeath);
     for (const Profile& p : profiles.Profiles()) {
         const Sections all = Read(fs::u8path(p.folder) / kFile);
-        const auto section = all.find(ToLower(map));
-        if (section == all.end()) continue;
-        const auto it = section->second.find(ToLower(key));
-        if (it == section->second.end() || it->second <= 0) continue;
-        const auto games = section->second.find("numgamesplayed");
-        out.push_back({p.name, it->second, games == section->second.end() ? 0 : games->second});
+        int value = 0, games = 0;
+        for (const auto& [name, values] : all) {
+            if (!map.empty() && name != ToLower(map)) continue;
+            const auto it = values.find(ToLower(key));
+            const auto played = values.find("numgamesplayed");
+            if (played != values.end()) games += played->second;
+            if (it == values.end() || it->second <= 0) continue;
+            if (summed) value += it->second;
+            else if (stat == kFastestDeath) value = value == 0 ? it->second : std::min(value, it->second);
+            else value = std::max(value, it->second);
+        }
+        if (value > 0) out.push_back({p.name, value, games});
     }
     // the fastest death is the shortest time, everything else the most
     std::stable_sort(out.begin(), out.end(), [stat](const Entry& a, const Entry& b) {

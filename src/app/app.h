@@ -109,7 +109,13 @@ private:
     Screen LandingScreen();
     /// QUIT and Esc on a tab: the confirmation box, then the original's good-bye.
     void AskQuit();
+    /// The menu's keys: 1 - 4, Q / E, Tab, Enter. True when the key was the menu's.
+    bool MenuKey(SDL_Keycode key);
     float mTabGlideFrom = -1, mTabGlideTo = -1, mTabGlideStart = 0;   // the active tab's underline glides
+    Screen mPanelFadeScreen = Screen::MainMenu;   // the panels fade in when the screen or its sub-tab changes
+    int mPanelFadeSub = -1;
+    float mPanelFadeStart = 0;
+    bool mMenuKeySubTab = false, mMenuKeyPrimary = false;   // Tab / Enter, for the next DrawMenuShell
     int mSettingsPage = 0;   // the SETTINGS sub-tab (0 - 4 the settings, 5 - 6 the keys and the mouse: Controls)
 
     // --- app_screens.cpp
@@ -156,7 +162,11 @@ private:
     void DrawSkirmish();
     void StartSkirmish();
     /// Milestone 10.5: the Hall of Fame of the chosen map (the original lobby's four tabs, 0x42f4f0).
-    void DrawHallOfFame(const std::string& map, float x, float y, float w, float h);
+    /// `map` empty: over all maps (the PROFILE tab's HALL OF FAME). `tab`: 0 COMBAT, 1 KILLS'N'SKILLS, 2 BUSINESS,
+    /// 3 HALL OF SHAME.
+    void DrawHallOfFame(const std::string& map, int tab, float x, float y, float w, float h);
+    /// The four tabs of the Hall of Fame as chips in x .. x + w; a click sets `tab`.
+    void DrawFameTabs(int& tab, float x, float y, float w);
     /// The game that stops now goes into the profile's Hall of Fame (gangland.exe Game::StopGame 0x5b1d90 -> 0x5ad210).
     void RecordStatistics();
 
@@ -179,7 +189,9 @@ private:
     bool mModsChanged = false;           // enabled / priority changed: takes effect after a restart
 
     // --- app_settings_screen.cpp
-    void DrawSettingsShell();   // the shell with SETTINGS' pages as sub-tabs (Settings and Controls)
+    void DrawSettingsShell();
+    /// SETTINGS' help line in the strip: the explanation of the row under the mouse.
+    void DrawSettingsHelp();   // the shell with SETTINGS' pages as sub-tabs (Settings and Controls)
     void DrawSettings();
     void DrawControls();   // milestone Q.10: keys and mouse (app_settings_screen.cpp)
     void ChangeDisplay(DisplayMode mode, const Resolution& resolution);
@@ -255,7 +267,9 @@ private:
     int mSkirmishMap = 0, mSkirmishBoss = 0, mSkirmishScroll = 0;
     std::vector<int> mSkirmishSlots;
     int mSkirmishVictory = 0;   // 0 defeat all bosses, 1 endless, 2 none (Reborn's option, milestone 10)
-    int mFameTab = -1;   // the Hall of Fame tab shown instead of the map's story (-1: the story)
+    int mFameTab = -1;   // the Hall of Fame tab shown instead of the three panels (-1: the panels)
+    int mSkirmishListMap = -1;   // the map the list last scrolled to (it follows the arrows and the chips)
+    int mProfilePage = 0, mProfileFameTab = 0;   // PROFILE: GENERAL / HALL OF FAME, and the latter's tab
 
     // saved games
     std::vector<SaveInfo> mSaves;

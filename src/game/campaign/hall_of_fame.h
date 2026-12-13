@@ -84,7 +84,8 @@ struct Entry {
     int value = 0, games = 0;
 };
 /// The table of a category over all profiles (0x5a7aa0): best first, profiles with nothing left out. Four lines for
-/// the counters with GAMES (victories, kills, boss kills, the business ones), one for the others.
+/// the counters with GAMES (victories, kills, boss kills, the business ones), one for the others. An empty `map`:
+/// over all maps (counters added, peaks the highest, the fastest death the shortest).
 std::vector<Entry> Table(const ProfileStore& profiles, const std::string& map, int stat);
 /// Whether the category's table has a GAMES column and four lines (0x5a7110).
 bool HasGames(int stat);
