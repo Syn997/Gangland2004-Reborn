@@ -814,6 +814,11 @@ void App::HandleEvent(const SDL_Event& e) {
     // milestone T.7: a key bound by a mod's script is the mod's
     if (mScreen == Screen::InGame && mMode && e.type == SDL_KEYDOWN && !e.key.repeat && mModScripts.Key(e.key.keysym.sym))
         return;
+    // the cursor follows the mouse even when the mode takes the motion (the city map, the roster): their hover needs it
+    if (e.type == SDL_MOUSEMOTION) {
+        mMouseX = e.motion.x;
+        mMouseY = e.motion.y;
+    }
     if (mScreen == Screen::InGame && mMode) {
         GameContext ctx = Context();
         if (mMode->HandleEvent(ctx, e)) return;
