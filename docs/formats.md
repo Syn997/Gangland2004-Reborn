@@ -641,7 +641,8 @@ The role is Character+0x210 (FUN_004ccc30 sets it).
   not seen him for 300 ticks (19.2 s; `lastSeenTick < now - 300`), or when he stands within 1 m of the last-seen
   spot and the man is more than 10 m from it. Then he walks his beat again, and the next look may pick a man anew.
 - Reborn's choices until more is known: a pair of cops per police station, cops who see a civilian hurt step in at
-  once, and the wanted level falls by 1 a second (no bribing yet). (Reborn) "Seen" in the chase is the cop's
+  once, and the wanted level falls by 1 a second (the user's choice: the original never lowers it - only AddWanted
+  changes Family+0x160, no shipped script calls setwantedlevel, paying the chief only takes the money). (Reborn) "Seen" in the chase is the cop's
   VisualRange and the walk grid's line of sight; a cop who does not see his man walks to where he last saw him. Not
   in Reborn yet: the man inside the cop's own police station attacked at once, and the chance for a man in a car
   (Reborn's beat skips men in cars).

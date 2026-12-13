@@ -23,8 +23,10 @@
 //      * the chase: "seen" is his VisualRange and the walk grid's line of sight (as for the witnesses); a cop
 //        who does not see his man walks to where he last saw him. Not yet: a man inside the cop's own police
 //        station attacked at once, and the smaller chance (x 0.0001) for a man in a car (Reborn skips those)
-//      * the wanted level falls by 1 a second (the original's way down - bribing the Chief of Police - is
-//        not in Reborn yet)
+//      * the wanted level falls by 1 a second (999 to 0 in about 17 minutes). The original never lowers it: only
+//        the five raises change Family+0x160 (AddWanted 0x4f6320, +20 / +1000), no shipped script calls
+//        setwantedlevel, paying the chief only takes the money. Kept as a Reborn extra by the user's choice
+//        (2026-12-13, milestone W.1); the original's "losing interest" is the cop's give-up rule above
 // =====================================================================================================
 #include "core/log.h"
 #include "game/characters/character_library.h"
