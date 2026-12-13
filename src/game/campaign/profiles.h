@@ -8,6 +8,7 @@
 //
 //      Reborn/savefiles/
 //          profiles.ini                    [Profiles] Last = <name of the profile used last>
+//                                          Tab = <the main menu's tab used last: player | campaign | ...>
 //          Mario/profile.ini               the profile itself
 //          Mario/save_20261025_171502.sav  saved games (+ .bmp thumbnails), see game/campaign/save_game.h
 //          Mario/quicksave.sav, Mario/autosave.sav
@@ -87,6 +88,9 @@ public:
     /// The profile chosen last (remembered across runs); empty if none.
     const std::string& LastUsed() const { return mLastUsed; }
     void SetLastUsed(const std::string& name);
+    /// The main menu's tab used last (milestone X; "" before the first): the menu opens on it.
+    const std::string& LastTab() const { return mLastTab; }
+    void SetLastTab(const std::string& tab);
 
     /// Allowed in names: letters, digits, space, '-' and '_' (they become folder names), up to 16.
     static bool ValidName(const std::string& name);
@@ -98,6 +102,8 @@ private:
     std::string mDirectory;
     std::vector<Profile> mProfiles;
     std::string mLastUsed;
+    std::string mLastTab;
+    void WriteIndex() const;
 };
 
 }  // namespace reborn

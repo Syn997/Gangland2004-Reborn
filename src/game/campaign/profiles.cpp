@@ -116,7 +116,10 @@ void ProfileStore::Open(const std::string& directory) {
     std::sort(mProfiles.begin(), mProfiles.end(),
               [](const Profile& a, const Profile& b) { return a.lastPlayed > b.lastPlayed; });
     IniFile index;
-    if (ReadIni(fs::u8path(directory) / kIndexFile, index)) mLastUsed = index.Get("profiles", "last");
+    if (ReadIni(fs::u8path(directory) / kIndexFile, index)) {
+        mLastUsed = index.Get("profiles", "last");
+        mLastTab = index.Get("profiles", "tab");
+    }
     if (!Find(mLastUsed)) mLastUsed = mProfiles.empty() ? "" : mProfiles.front().name;
     LogInfo("Profiles: %zu in %s", mProfiles.size(), directory.c_str());
 }
@@ -220,8 +223,20 @@ bool ProfileStore::Save(const Profile& p) const {
 
 void ProfileStore::SetLastUsed(const std::string& name) {
     mLastUsed = name;
+    WriteIndex();
+}
+
+void ProfileStore::SetLastTab(const std::string& tab) {
+    if (tab == mLastTab) return;
+    mLastTab = tab;
+    WriteIndex();
+}
+
+void ProfileStore::WriteIndex() const {
     std::ofstream out(fs::u8path(mDirectory) / kIndexFile, std::ios::binary);
-    if (out) out << "[Profiles]\nLast = " << name << "\n";
+    if (!out) return;
+    out << "[Profiles]\nLast = " << mLastUsed << "\n";
+    if (!mLastTab.empty()) out << "Tab = " << mLastTab << "\n";
 }
 
 }  // namespace reborn

@@ -294,6 +294,7 @@ void App::HandleStartupOptions() {
         GoTo(Screen::Mods);
     } else if (o.shotScreen == "controls") {
         GoTo(Screen::Settings);
+        mSettingsPage = 5;
         GoTo(Screen::Controls);
     } else if (o.shotScreen == "player") {
         GoTo(Screen::PlayerSelect);
@@ -613,11 +614,25 @@ void App::UpdateMusic() {
 // ------------------------------------------------------------------------------------------ navigation
 
 void App::GoTo(Screen screen) {
+    // the main menu is its tabs (milestone X): "to the menu" opens the tab used last
+    if (screen == Screen::MainMenu) {
+        screen = LandingScreen();
+        if (screen == Screen::Skirmish) {   // the FREE MODE tab gathers its maps first
+            OpenSkirmish();
+            return;
+        }
+    }
+    // a tab is remembered: the menu opens on it next time
+    static const std::pair<Screen, const char*> kTabNames[] = {{Screen::PlayerSelect, "player"}, {Screen::Campaign, "campaign"},
+                                                               {Screen::Skirmish, "skirmish"}, {Screen::Scenarios, "scenarios"},
+                                                               {Screen::FreeRoam, "freeroam"}};
+    for (const auto& [tabScreen, name] : kTabNames)
+        if (screen == tabScreen && ActiveProfile()) mProfiles.SetLastTab(name);
     // screens opened from the pause menu return there, the rest to the main menu
     if ((screen == Screen::Settings && mScreen != Screen::Controls) || screen == Screen::LoadGame)
         mBackScreen = (mScreen == Screen::Paused || mScreen == Screen::SaveGame) ? Screen::Paused : mScreen;
     if (screen == Screen::LoadGame) RefreshSaves(false);
-    if (screen == Screen::MainMenu || screen == Screen::PlayerSelect) RefreshSaves(true);   // the player's saves
+    if (screen == Screen::PlayerSelect || screen == Screen::Campaign) RefreshSaves(true);   // the player's saves (CONTINUE)
     if (screen == Screen::SaveGame) RefreshSaves(true);
     if (screen == Screen::CreateProfile) {
         mNameInput.clear();
@@ -648,18 +663,19 @@ void App::GoTo(Screen screen) {
 
 void App::GoBack() {
     switch (mScreen) {
-    case Screen::CreateProfile:
+    case Screen::CreateProfile: GoTo(Screen::PlayerSelect); break;
+    case Screen::PlayerSelect:   // the menu's tabs have no BACK: Esc asks to quit (milestone X)
+    case Screen::Campaign:
     case Screen::Skirmish:
-    case Screen::Campaign: GoTo(Screen::PlayerSelect); break;
+    case Screen::Scenarios:
+    case Screen::FreeRoam: AskQuit(); break;
     case Screen::Settings:
+    case Screen::Controls:   // (the keys are pages of SETTINGS)
+        mRebinding = -1;
         SaveSettings();
         GoTo(mBackScreen);
         break;
     case Screen::LoadGame: GoTo(mBackScreen); break;
-    case Screen::Controls:
-        mRebinding = -1;
-        GoTo(Screen::Settings);
-        break;
     case Screen::SaveGame: GoTo(Screen::Paused); break;
     case Screen::Paused: mScreen = Screen::InGame; break;
     case Screen::InGame: mScreen = Screen::Paused; break;
@@ -1024,11 +1040,13 @@ void App::Frame(float dt, bool draw) {
     input.mouseY = (int)(mMouseY * (float)drawableH / std::max(1, windowH));
     input.mouseDown = mMouseDown;
     input.clicked = mClicked;
+    mUi->SetTime(mTime);
     mUi->Begin(drawableW, drawableH, input);
     const bool confirming = !mConfirmText.empty();
     mUi->BlockInput(confirming);
+    if (mScreen == Screen::MainMenu) GoTo(Screen::MainMenu);   // forwards to a tab (the intro ends here, too)
     switch (mScreen) {
-    case Screen::MainMenu: DrawMainMenu(); break;
+    case Screen::MainMenu: break;
     case Screen::Intro: DrawIntro(dt); break;
     case Screen::PlayerSelect: DrawPlayerSelect(); break;
     case Screen::CreateProfile: DrawCreateProfile(); break;

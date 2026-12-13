@@ -9,6 +9,7 @@
 // Loading reads the save, starts its scenario and hands the save to the game mode's Start()
 // (GameContext::restore), which rebuilds units, mission state and so on.
 #include "app/app.h"
+#include "app/screens/menu_layout.h"
 
 #include "core/localization.h"
 #include "core/log.h"
@@ -266,46 +267,49 @@ void App::DrawSaveDetails(const SaveInfo* save, float x, float y, float w) {
 }
 
 void App::DrawLoadGame() {
-    if (WorldVisible()) mUi->Rect(mUi->VisibleLeft(), 0, mUi->VisibleWidth(), Ui::kCanvasHeight, {0, 0, 0, 0.7f});
-    else DrawMenuBackground(0.6f);
-    mUi->Text(mUi->Font("impact", 50), Tr("LOAD GAME"), 34, 22, kGold, 0.9f);
+    // a sub-screen of the PROFILE and CAMPAIGN tabs, and of the pause menu (milestone X: in the menu's shell)
+    using namespace menu;
+    DrawMenuShell(mBackScreen == Screen::PlayerSelect ? MenuTab::Profile : MenuTab::Campaign, "LOAD GAME", {}, -1, true);
 
     // --- list (left)
-    mUi->Rect(kListX - 6, kListY - 6, kListW + 12, kVisibleRows * kRowH + 12, {0, 0, 0, 0.55f});
-    if (mUi->Hover(kListX, kListY, kListW, kVisibleRows * kRowH)) mScroll -= (int)mWheel;
-    mScroll = std::clamp(mScroll, 0, std::max(0, (int)mSaves.size() - kVisibleRows));
+    const float listX = kLeft + 8, listY = kPanelTop + 8, listW = 424, rowH = 54;
+    const int visibleRows = (int)((kPanelBottom - kPanelTop - 14) / rowH);
+    mUi->Frame(kLeft, kPanelTop, 440, kPanelBottom - kPanelTop);
+    if (mUi->Hover(listX, listY, listW, visibleRows * rowH)) mScroll -= (int)mWheel;
+    mScroll = std::clamp(mScroll, 0, std::max(0, (int)mSaves.size() - visibleRows));
     mSaveSelected = std::clamp(mSaveSelected, 0, std::max(0, (int)mSaves.size() - 1));
     const UiFont* titleFont = mUi->Font("impact", 19);
     const UiFont* small = mUi->Font("impact", 15);
-    for (int row = 0; row < kVisibleRows && mScroll + row < (int)mSaves.size(); ++row) {
+    for (int row = 0; row < visibleRows && mScroll + row < (int)mSaves.size(); ++row) {
         const int index = mScroll + row;
         const SaveInfo& s = mSaves[index];
-        const float y = kListY + row * kRowH;
+        const float y = listY + row * rowH;
         const bool selected = index == mSaveSelected;
-        if (mUi->ListItem("", kListX, y, kListW, kRowH - 4, selected)) mSaveSelected = index;
+        if (mUi->ListItem("", listX, y, listW, rowH - 4, selected)) mSaveSelected = index;
         std::string title = s.title;
-        while (title.size() > 4 && mUi->TextWidth(titleFont, title) > kListW - 20) title = title.substr(0, title.size() - 4) + "...";
-        mUi->Text(titleFont, title, kListX + 10, y + 5, selected ? kGold : kText);
-        mUi->Text(small, s.profile + "   " + s.created.substr(0, 16) + "   " + FormatPlayTime(s.playTime) + "   " + KindName(s.kind),
-                  kListX + 10, y + 30, kDim);
+        while (title.size() > 4 && mUi->TextWidth(titleFont, title) > listW - 20) title = title.substr(0, title.size() - 4) + "...";
+        mUi->Text(titleFont, title, listX + 10, y + 4, selected ? kGold : kText);
+        mUi->TextFit(small, s.profile + "   " + s.created.substr(0, 16) + "   " + FormatPlayTime(s.playTime) + "   " + Tr(KindName(s.kind)),
+                     listX + 10, y + 28, listW - 20, kDim);
     }
     if (mSaves.empty())
         mUi->TextBox(mUi->Font("impact", 20), "No saved games yet. Save during a mission from the pause "
-                     "menu (Esc), with F6, or let the missions autosave.", kListX + 12, kListY + 12, kListW - 24, kText, 0.9f);
+                     "menu (Esc), with F6, or let the missions autosave.", listX + 12, listY + 12, listW - 24, kText, 0.9f);
 
     // --- details (right)
     const bool hasSelection = !mSaves.empty();
-    mUi->Panel(540, kListY - 6, 456, 590);
-    if (hasSelection) DrawSaveDetails(&mSaves[mSaveSelected], 560, kListY + 14, 416);
+    const float px = kLeft + 454, pw = kRight - px;
+    mUi->Frame(px, kPanelTop, pw, kPanelBottom - kPanelTop);
+    if (hasSelection) DrawSaveDetails(&mSaves[mSaveSelected], px + (pw - 250) * 0.5f, kPanelTop + 14, 250);
 
-    if (mUi->Button("LOAD", 796, 700, 200, 48, hasSelection)) {
+    if (mUi->PrimaryButton("LOAD", kPrimaryX, kPrimaryY, kPrimaryW, kPrimaryH, hasSelection)) {
         const std::string path = mSaves[mSaveSelected].path;
         if (mBackScreen == Screen::Paused)
             Confirm("Load this game? Progress since your last save is lost.", [this, path] { LoadSavedGame(path); });
         else
             LoadSavedGame(path);
     }
-    if (mUi->Button("DELETE", 580, 700, 200, 48, hasSelection)) {
+    if (mUi->Button("DELETE", kLeft + 160, kButtonY, 144, kButtonH, hasSelection)) {
         const SaveInfo save = mSaves[mSaveSelected];
         Confirm(TrF("Delete \"%1\"?", {save.title}), [this, save] {
             DeleteSave(save);
@@ -314,7 +318,6 @@ void App::DrawLoadGame() {
             Toast("Saved game deleted");
         });
     }
-    if (mUi->Button("BACK", 34, 700, 200, 48)) GoBack();
 }
 
 void App::DrawSaveGame() {

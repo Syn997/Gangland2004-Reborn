@@ -548,11 +548,21 @@ std::vector<std::string> Ui::WrapText(const UiFont* font, const std::string& tex
 }
 
 float Ui::TextBox(const UiFont* font, const std::string& text, float x, float y, float width, UiColor color,
-                  float scale, float wantedLineHeight) {
+                  float scale, float wantedLineHeight, int maxLines) {
     if (!font) return 0;
     const float lineHeight = wantedLineHeight > 0 ? wantedLineHeight : font->size * 1.25f * scale;
+    std::vector<std::string> lines = WrapText(font, text, width, scale);
+    if (maxLines > 0 && (int)lines.size() > maxLines) {   // cut: the last line shown ends in "..."
+        lines.resize((size_t)maxLines);
+        std::string& last = lines.back();
+        while (!last.empty() && TextWidthRaw(font, last + " ...", scale) > width) {
+            const size_t space = last.rfind(' ');
+            last.resize(space == std::string::npos ? 0 : space);
+        }
+        last += " ...";
+    }
     float cursorY = y;
-    for (const std::string& line : WrapText(font, text, width, scale)) {
+    for (const std::string& line : lines) {
         TextRaw(font, line, x, cursorY, color, scale);
         cursorY += lineHeight;
     }
@@ -586,11 +596,14 @@ bool Ui::Button(const std::string& label, float x, float y, float w, float h, bo
     Draw(Image(art), x, y, w, h, enabled ? UiColor{} : UiColor{1, 1, 1, 0.45f});
 
     if (const UiFont* font = Font(mTheme.widgetFont, mTheme.widgetFontSize)) {
-        const float scale = h / 40.f;   // the artwork is designed for 40 px high buttons
+        // the artwork is designed for 40 px high buttons; a label wider than the button (German) shrinks
+        const std::string shown = Tr(label);
+        const float scale = std::min(h / 40.f, (w - 14) / std::max(1.f, TextWidthRaw(font, shown)));
         const UiColor color = !enabled ? UiColor{0.6f, 0.6f, 0.6f, 0.6f}
                               : hover  ? UiColor{1.f, 0.85f, 0.35f, 1}
                                        : UiColor{0.95f, 0.95f, 0.9f, 1};
-        TextCentered(font, Tr(label), x + w * 0.5f, y + (h - font->size * 1.2f * scale) * 0.5f, color, scale);
+        TextRaw(font, shown, x + (w - TextWidthRaw(font, shown, scale)) * 0.5f, y + (h - font->size * 1.2f * scale) * 0.5f,
+                color, scale);
     }
     return hover && mClicked;
 }
@@ -677,6 +690,196 @@ void Ui::Panel(float x, float y, float w, float h, const std::string& heading) {
     Rect(x + w - 2, y, 2, h, edge);
     if (!heading.empty())
         Text(Font("impact", 23), Tr(heading), x + 16, y + 10, {0.35f, 0.9f, 1.f, 1});
+}
+
+
+// ----------------------------------------------------------------------------------------- the main menu's widgets
+
+namespace {
+
+// the menu's colours (docs/design/main_menu_mockup.html)
+const UiColor kMenuCyan{0.15f, 0.77f, 1.f, 1.f};
+const UiColor kMenuCyanDim{0.08f, 0.47f, 0.66f, 1.f};
+const UiColor kMenuIdleEdge{0.33f, 0.38f, 0.42f, 1.f};
+const UiColor kMenuActiveEdge{0.81f, 0.86f, 0.89f, 1.f};
+const UiColor kMenuWhite{1.f, 1.f, 1.f, 1.f};
+const UiColor kMenuOff{0.34f, 0.39f, 0.42f, 1.f};
+
+/// How far a rounded corner of radius r cuts into a row whose middle is `dy` from the corner's centre line.
+float CornerInset(float r, float dy) {
+    return r - std::sqrt(std::max(0.f, r * r - dy * dy));
+}
+
+UiColor Mix(UiColor a, UiColor b, float t) {
+    return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t};
+}
+
+}  // namespace
+
+void Ui::RoundRect(float x, float y, float w, float h, float radius, UiColor color) {
+    RoundRect(x, y, w, h, radius, color, color);
+}
+
+void Ui::RoundRect(float x, float y, float w, float h, float radius, UiColor top, UiColor bottom) {
+    const float r = std::min({radius, w * 0.5f, h * 0.5f});
+    // rows of at most half a unit in the corners (smooth at 4K), at most 4 units in between for the shading
+    const int cornerRows = r > 0.25f ? (int)std::ceil(r / 0.5f) : 0;
+    const float rowH = cornerRows > 0 ? r / cornerRows : 0;
+    auto row = [&](float rowY, float rowHeight, float inset) {
+        const UiColor color = Mix(top, bottom, h > 0 ? (rowY + rowHeight * 0.5f - y) / h : 0);
+        Rect(x + inset, rowY, w - 2 * inset, rowHeight, color);
+    };
+    for (int i = 0; i < cornerRows; ++i) {
+        const float inset = CornerInset(r, r - (i + 0.5f) * rowH);
+        row(y + i * rowH, rowH, inset);
+        row(y + h - (i + 1) * rowH, rowH, inset);
+    }
+    const float middle = h - 2 * r;
+    const bool shaded = top.r != bottom.r || top.g != bottom.g || top.b != bottom.b || top.a != bottom.a;
+    const int bands = shaded ? std::max(1, (int)std::ceil(middle / 4.f)) : 1;
+    for (int i = 0; i < bands && middle > 0; ++i) row(y + r + middle * i / bands, middle / bands, 0);
+}
+
+void Ui::RoundFrame(float x, float y, float w, float h, float radius, float thickness, UiColor color) {
+    const float r = std::min({radius, w * 0.5f, h * 0.5f}), t = std::min(thickness, std::min(w, h) * 0.5f);
+    const float inner = std::max(0.f, r - t);   // the inner edge's radius
+    const int cornerRows = r > 0.25f ? (int)std::ceil(r / 0.5f) : 0;
+    const float rowH = cornerRows > 0 ? r / cornerRows : 0;
+    for (int i = 0; i < cornerRows; ++i) {
+        const float middle = (i + 0.5f) * rowH;   // from the top (and, mirrored, from the bottom)
+        const float outer = CornerInset(r, r - middle);
+        for (const float rowY : {y + i * rowH, y + h - (i + 1) * rowH}) {
+            if (middle < t) {   // the frame's top (bottom) edge
+                Rect(x + outer, rowY, w - 2 * outer, rowH, color);
+                continue;
+            }
+            const float in = t + (middle - t < inner ? CornerInset(inner, inner - (middle - t)) : 0.f);
+            Rect(x + outer, rowY, in - outer, rowH, color);
+            Rect(x + w - in, rowY, in - outer, rowH, color);
+        }
+    }
+    if (cornerRows == 0) {   // square corners
+        Rect(x, y, w, t, color);
+        Rect(x, y + h - t, w, t, color);
+    }
+    const float sideTop = cornerRows > 0 ? r : t, sideH = h - 2 * sideTop;
+    if (sideH > 0) {
+        Rect(x, y + sideTop, t, sideH, color);
+        Rect(x + w - t, y + sideTop, t, sideH, color);
+    }
+}
+
+void Ui::Frame(float x, float y, float w, float h, const std::string& heading) {
+    constexpr float kRadius = 12;
+    RoundFrame(x - 3, y - 3, w + 6, h + 6, kRadius + 3, 3, {0.47f, 0.53f, 0.57f, 0.35f});   // the grey ring around it
+    RoundRect(x, y, w, h, kRadius, {0, 0, 0, 0.86f});
+    RoundFrame(x, y, w, h, kRadius, 2, kMenuCyan);
+    if (heading.empty()) return;
+    const UiFont* font = Font("impact", 16);
+    const float textW = TextWidth(font, heading);
+    Rect(x + 12, y - 2, textW + 12, 4, {0.02f, 0.09f, 0.11f, 1});   // the border gives way to the heading
+    Text(font, heading, x + 18, y - 11, kMenuCyan);
+}
+
+bool Ui::Tab(const std::string& label, float x, float y, float w, float h, bool active) {
+    const bool hover = Pressable(x, y, w, h);
+    if (active) {   // a soft cyan glow around it
+        SetAdditive(true);
+        RoundRect(x - 5, y - 5, w + 10, h + 10, 11, {0.15f, 0.77f, 1.f, 0.14f});
+        RoundRect(x - 2, y - 2, w + 4, h + 4, 8, {0.15f, 0.77f, 1.f, 0.16f});
+        SetAdditive(false);
+    }
+    const std::string& art = active || hover ? (hover && mMouseDown ? mTheme.buttonPressed : mTheme.buttonHover) : mTheme.buttonNormal;
+    Draw(Image(art), x, y, w, h);
+    TextFit(Font("impact", 16), label, x + 8, y + (h - 16 * 1.2f) * 0.5f, w - 16, active || hover ? kMenuWhite : kMenuCyan, 1.f,
+            true);
+    return hover && mClicked;
+}
+
+bool Ui::SubTab(const std::string& label, float x, float y, float w, float h, bool active, bool enabled) {
+    const bool hover = Pressable(x, y, w, h, enabled && !active);
+    RoundRect(x, y, w, h, 5, {0, 0, 0, 1});
+    RoundFrame(x, y, w, h, 5, 2, !enabled ? UiColor{0.34f, 0.39f, 0.42f, 0.6f} : active ? kMenuActiveEdge : hover ? kMenuCyan : kMenuIdleEdge);
+    const UiColor text = !enabled ? kMenuOff : active || hover ? kMenuWhite : kMenuCyan;
+    TextFit(Font("impact", 14), label, x + 6, y + (h - 14 * 1.2f) * 0.5f, w - 12, text, 1.f, true);
+    return hover && mClicked;
+}
+
+bool Ui::ToolButton(const std::string& label, float x, float y, float w, float h, bool active, UiColor accent) {
+    const bool hover = Pressable(x, y, w, h);
+    const bool lit = hover || active;
+    RoundRect(x, y, w, h, 5, {0, 0, 0, 1});
+    RoundFrame(x, y, w, h, 5, 1, lit ? accent : UiColor{0.23f, 0.27f, 0.29f, 1});
+    TextFit(Font("impact", 14), label, x + 4, y + (h - 14 * 1.2f) * 0.5f, w - 8, lit ? accent : UiColor{0.65f, 0.63f, 0.6f, 1},
+            1.f, true);
+    return hover && mClicked;
+}
+
+bool Ui::Card(float x, float y, float w, float h, bool selected, bool enabled, float* lift) {
+    const bool hover = Pressable(x, y, w, h, enabled);
+    const float dy = hover ? -2.f : 0.f;
+    if (lift) *lift = dy;
+    y += dy;
+    if (selected) {
+        SetAdditive(true);
+        RoundRect(x - 6, y - 6, w + 12, h + 12, 20, {0.15f, 0.77f, 1.f, 0.12f});
+        SetAdditive(false);
+        RoundFrame(x - 3, y - 3, w + 6, h + 6, 19, 3, {0.47f, 0.53f, 0.57f, 0.35f});
+    }
+    RoundRect(x, y, w, h, 14, {0, 0, 0, 0.86f});
+    RoundFrame(x, y, w, h, 14, 2, !enabled ? UiColor{0.08f, 0.47f, 0.66f, 0.5f} : selected || hover ? kMenuCyan : kMenuCyanDim);
+    return hover && mClicked;
+}
+
+bool Ui::PrimaryButton(const std::string& label, float x, float y, float w, float h, bool enabled) {
+    const bool hover = Pressable(x, y, w, h, enabled);
+    const float dy = hover ? -1.f : 0.f;
+    y += dy;
+    if (!enabled) {
+        RoundRect(x, y, w, h, 8, {0.25f, 0.25f, 0.24f, 0.9f}, {0.16f, 0.16f, 0.15f, 0.9f});
+        RoundFrame(x, y, w, h, 8, 2, {0.45f, 0.45f, 0.42f, 1});
+    } else {
+        // the glow breathes slowly (additive), the face shades from light to deep gold
+        const float pulse = 0.18f + 0.06f * std::sin(mTime * 2.4f);
+        SetAdditive(true);
+        RoundRect(x - 8, y - 8, w + 16, h + 16, 16, {1.f, 0.78f, 0.32f, pulse * 0.6f});
+        RoundRect(x - 3, y - 3, w + 6, h + 6, 11, {1.f, 0.78f, 0.32f, pulse});
+        SetAdditive(false);
+        const float lit = hover ? 1.12f : 1.f;
+        RoundRect(x, y, w, h, 8, {std::min(1.f, 1.f * lit), std::min(1.f, 0.85f * lit), std::min(1.f, 0.47f * lit), 1},
+                  {std::min(1.f, 0.94f * lit), std::min(1.f, 0.65f * lit), std::min(1.f, 0.16f * lit), 1});
+        RoundFrame(x, y, w, h, 8, 2, {1.f, 0.94f, 0.76f, 1});
+    }
+    const UiFont* font = Font("impact", 26);
+    const float size = std::min(1.f, h / 44.f);
+    TextFit(font, label, x + 8, y + (h - 26 * 1.2f * size) * 0.5f, w - 16,
+            enabled ? UiColor{0.1f, 0.06f, 0.f, 1} : UiColor{0.6f, 0.6f, 0.58f, 1}, size, true);
+    return hover && mClicked;
+}
+
+bool Ui::Pill(const std::string& label, float x, float y, float w, float h, UiColor border, bool selected) {
+    const bool hover = Pressable(x, y, w, h, !selected);
+    RoundRect(x, y, w, h, h * 0.5f, selected ? UiColor{border.r * 0.35f, border.g * 0.35f, border.b * 0.35f, 1} : UiColor{0, 0, 0, 1});
+    RoundFrame(x, y, w, h, h * 0.5f, 2, hover || selected ? border : UiColor{border.r, border.g, border.b, 0.55f});
+    TextFit(Font("impact", 14), label, x + h * 0.5f, y + (h - 14 * 1.2f) * 0.5f, w - h, selected || hover ? kMenuWhite : kMenuCyan,
+            1.f, true);
+    return hover && mClicked;
+}
+
+void Ui::TextFit(const UiFont* font, const std::string& text, float x, float y, float width, UiColor color, float scale,
+                 bool centred) {
+    TextFitRaw(font, Tr(text), x, y, width, color, scale, centred);
+}
+
+void Ui::TextFitRaw(const UiFont* font, const std::string& shown, float x, float y, float width, UiColor color, float scale,
+                    bool centred) {
+    if (!font) return;
+    const float natural = TextWidthRaw(font, shown, scale);
+    const float fitted = natural > width && natural > 0 ? scale * width / natural : scale;
+    const float textW = TextWidthRaw(font, shown, fitted);
+    // a shrunk line keeps its middle where the full one would have it
+    const float dy = (scale - fitted) * font->size * 0.6f;
+    TextRaw(font, shown, centred ? x + (width - textW) * 0.5f : x, y + dy, color, fitted);
 }
 
 }  // namespace reborn

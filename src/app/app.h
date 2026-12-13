@@ -3,22 +3,22 @@
 //  app/app.h - The application: window, main loop and the screen state machine
 // =====================================================================================================
 //                     +-----------+
-//        start ------>| MainMenu  |<---------------------------------------------+
-//                     +-----------+                                              |
-//          Continue /  |  |  |  |  \  Settings (also from Paused)                |
-//     Single player  v   |  |  |   +--> Settings                                 |
-//  +--------------+      |  |  +------> Scenarios / FreeRoam ----+               |
-//  | PlayerSelect |<-----+  +---------> LoadGame (also Paused) --+ |               |
-//  +--------------+                                             | |               |
-//     | CreateProfile                                           v v               |
-//     v                                         +-----------+  loaded  +--------+ |  Esc  +--------+
-//  +----------+  Play mission ----------------->|  Loading  |--------->| InGame |<------->| Paused |
-//  | Campaign |                                 +-----------+          +--------+         +--------+
-//  +----------+                                                                   SaveGame <-+
+//        start ------>| MainMenu  |  draws nothing: forwards to the menu's tab used last (milestone X)
+//                     +-----------+<------------------------------------------------+
+//   the top bar's tabs:  PROFILE        CAMPAIGN      FREE MODE     SCENARIOS        |
+//                        PlayerSelect   Campaign      Skirmish      Scenarios /      |
+//                        CreateProfile  LoadGame                    FreeRoam         |
+//   and its buttons:     MODS -> Mods, SETTINGS -> Settings / Controls (also from Paused), QUIT
+//                                                                                    |
+//                                               +-----------+  loaded  +--------+   |  Esc  +--------+
+//            Play / Start / Load -------------->|  Loading  |--------->| InGame |<--------->| Paused |
+//                                               +-----------+          +--------+           +--------+
+//                                                                  SaveGame, LoadGame, Settings <-+
 //
 //  Files:
 //      app.cpp                 window, main loop, loading, input
-//      app_screens.cpp         main menu, scenario lists, loading screen, HUD, pause menu, confirmations
+//      app_menu_shell.cpp      the menu's frame: top bar, stage, title, sub-tabs, footer (screens/menu_layout.h)
+//      app_screens.cpp         scenario lists, loading screen, HUD, pause menu, confirmations
 //      app_player_screens.cpp  player (profile) selection, new profile, campaign
 //      app_settings_screen.cpp settings (display, frame rate, graphics, audio)
 //      app_save_screens.cpp    saving and loading games, the save / load screens
@@ -96,10 +96,25 @@ private:
     GameContext Context();
     void Toast(const std::string& text);
 
+    // --- app_menu_shell.cpp (milestone X: the main menu like the original - a top bar, a stage, cards)
+    enum class MenuTab { Profile, Campaign, FreeMode, Scenarios, Mods, Settings };
+    /// Every menu screen calls this first: the backdrop, the stage's bands and rails, the top bar with its tabs and
+    /// buttons (clicks handled), the section title, the sub-tabs and the footer. Returns the sub-tab clicked this frame
+    /// (-1: none). `back`: a BACK button in the strip (sub-screens); opened from the pause menu (WorldVisible) the
+    /// shell has no tabs and no MODS / QUIT, only the title, the sub-tabs and BACK. `disabledSubs`: a bit per sub-tab.
+    int DrawMenuShell(MenuTab tab, const std::string& title, const std::vector<std::string>& subTabs = {},
+                      int selectedSub = -1, bool back = false, unsigned disabledSubs = 0);
+    void OpenTab(MenuTab tab);
+    /// The screen MainMenu forwards to: PROFILE without a profile, else the tab used last (CAMPAIGN at first).
+    Screen LandingScreen();
+    /// QUIT and Esc on a tab: the confirmation box, then the original's good-bye.
+    void AskQuit();
+    float mTabGlideFrom = -1, mTabGlideTo = -1, mTabGlideStart = 0;   // the active tab's underline glides
+    int mSettingsPage = 0;   // the SETTINGS sub-tab (0 - 4 the settings, 5 - 6 the keys and the mouse: Controls)
+
     // --- app_screens.cpp
     void DrawMenuBackground(float dim);
     void DrawLogo(float y, float width);
-    void DrawMainMenu();
     /// The original's start-up (Launcher::Init 0x485510): the MediaMobsters logo 6 s, the burning GANGLAND
     /// lettering (gangland_logo/logo_01..20, logofire.wav + intro_logo.wav), then the menu. Any key or click skips.
     void DrawIntro(float dt);
@@ -164,6 +179,7 @@ private:
     bool mModsChanged = false;           // enabled / priority changed: takes effect after a restart
 
     // --- app_settings_screen.cpp
+    void DrawSettingsShell();   // the shell with SETTINGS' pages as sub-tabs (Settings and Controls)
     void DrawSettings();
     void DrawControls();   // milestone Q.10: keys and mouse (app_settings_screen.cpp)
     void ChangeDisplay(DisplayMode mode, const Resolution& resolution);

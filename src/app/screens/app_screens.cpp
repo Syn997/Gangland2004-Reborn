@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// app/screens/app_screens.cpp - main menu, scenario lists, loading screen, HUD, pause menu and the shared
+// app/screens/app_screens.cpp - scenario lists, loading screen, HUD, pause menu and the shared
 // overlays (confirmation box, toast messages, FPS counter) of the App (see app.h)
 //
 // Everything is laid out on the 1024 x 768 canvas of ui/ui.h, using the original game's artwork:
@@ -8,6 +8,7 @@
 //   data/user_interface/preplay/main_button_*    buttons (see UiTheme)
 //   data/user_interface/preplay/arrowleft.png / arrowright.png   the pause menu's hint pages
 #include "app/app.h"
+#include "app/screens/menu_layout.h"
 
 #include "audio/audio.h"
 #include "core/localization.h"
@@ -26,13 +27,12 @@ namespace {
 const UiColor kGold{1.f, 0.78f, 0.32f, 1.f};
 const UiColor kText{0.92f, 0.9f, 0.86f, 1.f};
 const UiColor kDim{0.65f, 0.63f, 0.6f, 1.f};
-const UiColor kPanel{0, 0, 0, 0.55f};
 
 const char* const kHeadingFont = "impact";
 constexpr float kToastSeconds = 2.5f;
 const char* const kBodyFont = "impact";   // fonts.ini [PrePlayMenu] Text = 20 Impact
 
-// main menu / pause menu button column
+// the pause menu's button column
 constexpr float kButtonX = 362, kButtonWidth = 300, kButtonHeight = 46, kButtonGap = 55;
 
 }  // namespace
@@ -136,110 +136,52 @@ void App::DrawLogo(float y, float width) {
     mUi->TextCentered(font, word, centre, textY, {1.f, 0.85f, 0.4f, 0.35f * flicker}, scale);        // highlight
 }
 
-void App::DrawMainMenu() {
-    DrawMenuBackground(0.15f);
-    DrawLogo(14, 560);
-
-    // the active player at the top right (click: change player)
-    if (const Profile* profile = ActiveProfile()) {
-        const float x = 760, y = 18, w = 244, h = 64;
-        const bool hover = mUi->Pressable(x, y, w, h);
-        mUi->Rect(x, y, w, h, hover ? UiColor{1, 1, 1, 0.12f} : UiColor{0, 0, 0, 0.45f});
-        mUi->Draw(mUi->Image(PortraitImage(profile->portrait)), x + 6, y + 6, 52, 52);
-        mUi->Text(mUi->Font(kHeadingFont, 21), profile->name, x + 68, y + 8, kGold);
-        mUi->Text(mUi->Font(kHeadingFont, 15), TrF("%1  -  change player", {Tr(DifficultyName(profile->difficulty))}),
-                  x + 68, y + 36, kDim);
-        if (hover && mUi->Clicked()) GoTo(Screen::PlayerSelect);
-    }
-
-    // CONTINUE loads the newest save of the active player (mSaves is refreshed when the menu opens)
-    const std::vector<SaveInfo>& saves = mSaves;
-    constexpr float kTop = 290, kGap = 52;   // eight buttons (MODS since milestone T.7)
-    float y = kTop;
-    if (mUi->Button("CONTINUE", kButtonX, y, kButtonWidth, kButtonHeight, !saves.empty()))
-        LoadSavedGame(saves.front().path);
-    y += kGap;
-    if (mUi->Button("SINGLE PLAYER", kButtonX, y, kButtonWidth, kButtonHeight)) GoTo(Screen::PlayerSelect);
-    y += kGap;
-    if (mUi->Button("LOAD GAME", kButtonX, y, kButtonWidth, kButtonHeight)) GoTo(Screen::LoadGame);
-    y += kGap;
-    if (mUi->Button("SCENARIOS", kButtonX, y, kButtonWidth, kButtonHeight)) GoTo(Screen::Scenarios);
-    y += kGap;
-    if (mUi->Button("FREE ROAM", kButtonX, y, kButtonWidth, kButtonHeight)) GoTo(Screen::FreeRoam);
-    y += kGap;
-    if (mUi->Button("MODS", kButtonX, y, kButtonWidth, kButtonHeight)) {
-        mModSelected = mScroll = 0;
-        GoTo(Screen::Mods);
-    }
-    y += kGap;
-    if (mUi->Button("SETTINGS", kButtonX, y, kButtonWidth, kButtonHeight)) GoTo(Screen::Settings);
-    y += kGap;
-    if (mUi->Button("QUIT", kButtonX, y, kButtonWidth, kButtonHeight)) {
-        GetAudio().PlaySound("data/sound/ui/outro_logo.wav");   // the original's good-bye (Launcher 0x485510)
-        SDL_Delay(400);
-        mRunning = false;
-    }
-
-    // what CONTINUE would load
-    const UiFont* small = mUi->Font(kHeadingFont, 17);
-    if (!saves.empty() && mUi->Hover(kButtonX, kTop, kButtonWidth, kButtonHeight))
-        mUi->TextCentered(small, saves.front().title + "  -  " + saves.front().created.substr(0, 16), 512, kTop - 20, kText);
-
-    std::string footer = Tr("GANGLAND REBORN  -  new engine, original game data");
-    if (mActiveMods > 0) footer += "  -  " + TrF(mActiveMods == 1 ? "%1 mod active" : "%1 mods active", {std::to_string(mActiveMods)});
-    const std::string requirement = "requires the original Gangland installation";
-    mUi->Text(small, footer, 20, 740, kDim);
-    mUi->Text(small, requirement, 1004 - mUi->TextWidth(small, requirement), 740, kDim);
-    if (!mStatus.empty()) mUi->TextCentered(small, mStatus, 512, 716, {1, 0.4f, 0.3f, 1});
-}
-
 void App::DrawScenarioList(bool freeRoam) {
-    DrawMenuBackground(0.55f);
+    // the SCENARIOS tab (milestone X): Reborn's scenarios, and under MAP VIEWER every map of the original
+    using namespace menu;
+    const int sub = DrawMenuShell(MenuTab::Scenarios, "SCENARIOS", {"SCENARIOS", "MAP VIEWER"}, freeRoam ? 1 : 0);
+    if (sub >= 0 && sub != (freeRoam ? 1 : 0)) GoTo(sub == 1 ? Screen::FreeRoam : Screen::Scenarios);
     std::vector<Scenario>& list = freeRoam ? mLevels : mScenarios;
-    const UiFont* title = mUi->Font(kHeadingFont, 50);
     const UiFont* small = mUi->Font(kHeadingFont, 17);
     const UiFont* body = mUi->Font(kBodyFont, 20);
 
-    mUi->Text(title, freeRoam ? "FREE ROAM" : "SCENARIOS", 60, 40, kGold, 0.9f);
-    mUi->Text(small,
-             freeRoam ? "Every map of the original game - fly around any district at any time of day."
-                      : "Test scenarios for Gangland Reborn. Add your own in Reborn/scenarios or in a mod.",
-             62, 100, kDim);
-
-    // --- list (left)
-    const float listX = 60, listY = 140, listW = 400, rowH = 34;
-    const int visibleRows = 15;
-    mUi->Rect(listX - 6, listY - 6, listW + 12, visibleRows * rowH + 12, kPanel);
-    if (mUi->Hover(listX, listY, listW, visibleRows * rowH)) mScroll -= (int)mWheel;
+    // --- the list (left)
+    const float listX = kLeft, listW = 300, listH = kPanelBottom - kPanelTop, rowH = 26;
+    mUi->Frame(listX, kPanelTop, listW, listH);
+    const int visibleRows = (int)((listH - 20) / rowH);
+    if (mUi->Hover(listX, kPanelTop, listW, listH)) mScroll -= (int)mWheel;
     mScroll = std::clamp(mScroll, 0, std::max(0, (int)list.size() - visibleRows));
     for (int row = 0; row < visibleRows && mScroll + row < (int)list.size(); ++row) {
         const int index = mScroll + row;
-        if (mUi->ListItem(list[index].name, listX, listY + row * rowH, listW, rowH - 2, index == mSelected))
+        if (mUi->ListItem(list[index].name, listX + 8, kPanelTop + 10 + row * rowH, listW - 16, rowH - 2, index == mSelected))
             mSelected = index;
     }
-    if (list.empty()) mUi->Text(small, "No scenarios found.", listX + 10, listY + 10, kText);
+    if (list.empty()) mUi->Text(small, "No scenarios found.", listX + 16, kPanelTop + 16, kText);
 
-    // --- details (right): the level's lobby picture, name, description
-    const float panelX = 500, panelY = 140, panelW = 470;
-    mUi->Rect(panelX - 6, panelY - 6, panelW + 12, 520, kPanel);
+    // --- the chosen one (right): the level's lobby picture, name, description
+    const float px = listX + listW + 14, pw = kRight - px;
+    mUi->Frame(px, kPanelTop, pw, listH);
     const bool hasSelection = mSelected < (int)list.size();
     if (hasSelection) {
         const Scenario& s = list[mSelected];
         IniFile levelIni;
         const std::string picture = levelIni.Load(s.level) ? levelIni.Get("lobby", "image") : "";
+        const float picH = 150, picW = picH * 2;   // the lobby pictures are 2 : 1
         if (!picture.empty())
-            if (const UiImage* image = mUi->Image(picture)) mUi->Draw(image, panelX, panelY, 460, 230);
-        mUi->Text(mUi->Font(kHeadingFont, 26), s.name, panelX, panelY + 268, kGold);
-        std::string description = s.description;
-        if (description.size() > 600) description = description.substr(0, 600) + "...";
-        mUi->TextBox(body, description, panelX, panelY + 305, panelW - 10, kText, 0.85f);
-        if (!freeRoam) mUi->Text(small, TrF("Type: %1   -   from %2", {s.type, s.source}), panelX, panelY + 488, kDim);
+            if (const UiImage* image = mUi->Image(picture)) mUi->Draw(image, px + (pw - picW) * 0.5f, kPanelTop + 16, picW, picH);
+        mUi->TextFit(mUi->Font(kHeadingFont, 26), s.name, px + 16, kPanelTop + 176, pw - 32, kGold);
+        mUi->TextBox(body, s.description, px + 16, kPanelTop + 212, pw - 32, kText, 0.8f, 0, freeRoam ? 5 : 4);
+        if (!freeRoam) mUi->Text(small, TrF("Type: %1   -   from %2", {s.type, s.source}), px + 16, kPanelTop + 308, kDim);
     }
-    if (mUi->Button("START", 690, 680, 200, 48, hasSelection)) {
+
+    // --- the strip: a help line and START
+    mUi->TextBox(small, freeRoam ? "Every map of the original game - fly around any district at any time of day."
+                                 : "Test scenarios for Gangland Reborn. Add your own in Reborn/scenarios or in a mod.",
+                 kLeft, kHelpY - 10, kPrimaryX - kLeft - 30, kDim);
+    if (mUi->PrimaryButton("START", kPrimaryX, kPrimaryY, kPrimaryW, kPrimaryH, hasSelection)) {
         mCampaignMissionId.clear();
         StartScenario(list[mSelected]);
     }
-    if (mUi->Button("BACK", 60, 680, 200, 48)) GoBack();
 }
 
 bool App::DrawLoading() {
@@ -430,10 +372,13 @@ void App::DrawToastAndFps() {
         else
             std::snprintf(fps, sizeof(fps), "%s   %d FPS", api, (int)std::lround(mFps.Fps()));
         const UiFont* font = mUi->Font(kHeadingFont, 17);
-        // in the game at the top in the middle, clear of the minimap (top right) and the leader bar (top left)
-        const bool game = mScreen == Screen::InGame || mScreen == Screen::Paused;
-        const float x = game ? 512 - mUi->TextWidth(font, fps) * 0.5f : mUi->VisibleLeft() + mUi->VisibleWidth() - mUi->TextWidth(font, fps) - 12;
-        mUi->Text(font, fps, x, 4, {0.5f, 1, 0.5f, 0.9f});
+        // in the game at the top in the middle, clear of the minimap (top right) and the leader bar (top left); in the
+        // menu in the middle of the footer, clear of the top bar's buttons
+        const bool game = mScreen == Screen::InGame || mScreen == Screen::Paused || mScreen == Screen::SaveGame || WorldVisible();
+        const bool menuFooter = !game && mScreen != Screen::Loading && mScreen != Screen::Intro;
+        const float x = game || menuFooter ? 512 - mUi->TextWidth(font, fps) * 0.5f
+                                           : mUi->VisibleLeft() + mUi->VisibleWidth() - mUi->TextWidth(font, fps) - 12;
+        mUi->Text(font, fps, x, menuFooter ? 732.f : 4.f, {0.5f, 1, 0.5f, 0.9f});
     }
 }
 

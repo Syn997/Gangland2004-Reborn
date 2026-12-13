@@ -11,6 +11,7 @@
 //   data/user_interface/preplay/map/arrow-left.png, arrow-right.png                  the arrows
 //   data/user_interface/preplay/profileview/pic_*.png, herobackground.png            the boss
 #include "app/app.h"
+#include "app/screens/menu_layout.h"
 
 #include "core/localization.h"
 #include "core/log.h"
@@ -91,14 +92,14 @@ void App::StartSkirmish() {
 }
 
 void App::DrawSkirmish() {
-    DrawMenuBackground(0.6f);
+    // the FREE MODE tab (milestone X; its three numbered panels follow in X.B.4): the maps, the chosen map, the players
+    using namespace menu;
+    DrawMenuShell(MenuTab::FreeMode, "FREE MODE", {OriginalText(text::kSkirmish), "SANDBOX"}, 0, false, 1u << 1);
     Profile* profile = ActiveProfile();
     const UiFont* small = mUi->Font(kFont, 17);
     const UiFont* body = mUi->Font(kFont, 19);
-    mUi->Text(mUi->Font(kFont, 50), OriginalText(text::kSkirmish), 34, 22, kGold, 0.9f);
     if (mSkirmishMaps.empty()) {
-        mUi->Text(small, "The multiplayer maps were not found in the game files.", 40, 120, kText);
-        if (mUi->Button("BACK", 34, 700, 200, 48)) GoBack();
+        mUi->Text(small, "The multiplayer maps were not found in the game files.", kLeft, kPanelTop, kText);
         return;
     }
     const int mapCount = (int)mSkirmishMaps.size();
@@ -109,8 +110,9 @@ void App::DrawSkirmish() {
     if ((int)mSkirmishSlots.size() != computerSlots) mSkirmishSlots.assign(computerSlots, 3);
 
     // --- the maps (left), by area
-    const float lx = 30, ly = 92, lw = 300, lh = 590, rowH = 24;
-    mUi->Panel(lx, ly, lw, lh);
+    constexpr float kTop = 172, kHeight = 366;   // the band, a little taller than the other tabs' panels
+    const float lx = kLeft, ly = kTop, lw = 230, lh = kHeight, rowH = 24;
+    mUi->Frame(lx, ly, lw, lh);
     struct Row {
         int map;            // -1: an area heading
         std::string text;
@@ -146,9 +148,9 @@ void App::DrawSkirmish() {
     }
 
     // --- the map (middle): the lobby picture in the original's frame with its arrows, then the splash text
-    const float mx = 344, my = 92, mw = 380, mh = 590;
-    mUi->Panel(mx, my, mw, mh);
-    const float picW = 320, picH = 160, picX = mx + (mw - picW) * 0.5f, picY = my + 18;
+    const float mx = lx + lw + 14, my = kTop, mw = 300, mh = kHeight;
+    mUi->Frame(mx, my, mw, mh);
+    const float picW = 260, picH = 130, picX = mx + (mw - picW) * 0.5f, picY = my + 16;
     // the lobby picture brings its own rounded frame
     if (const UiImage* picture = map.image.empty() ? nullptr : mUi->Image(map.image))
         mUi->Draw(picture, picX, picY, picW, picH);
@@ -158,12 +160,12 @@ void App::DrawSkirmish() {
     mUi->Draw(mUi->Image(kMapArt + "arrow-left.png"), mx + 2, arrowY, 22, 48);
     mUi->Draw(mUi->Image(kMapArt + "arrow-right.png"), mx + mw - 24, arrowY, 22, 48);
     const float tx = mx + 22, tw = mw - 44;
-    float ty = picY + picH + 22;
-    mUi->TextRaw(mUi->Font(kFont, 26), map.headline.empty() ? ToUpper(map.area + " - " + map.name) : map.headline, tx,
-                 ty, kGold);
-    ty += 34;
+    float ty = picY + picH + 14;
+    mUi->TextFitRaw(mUi->Font(kFont, 26), map.headline.empty() ? ToUpper(map.area + " - " + map.name) : map.headline, tx,
+                    ty, tw, kGold);
+    ty += 32;
     mUi->Text(small, TrF("%1  -  %2 families", {Tr(map.setup), std::to_string(map.numPlayers)}), tx, ty, kCyan);
-    ty += 30;
+    ty += 26;
     // milestone 10.5: the Hall of Fame's four tabs (the original lobby, 0x42f4f0); a tab clicked again shows the story
     const float tabW = (mw - 24) / 4.f;
     for (int t = 0; t < 4; ++t) {
@@ -182,21 +184,20 @@ void App::DrawSkirmish() {
     } else {
         std::string story = map.story;
         for (size_t p; (p = story.find("\\n")) != std::string::npos;) story.replace(p, 2, " ");
-        if (story.size() > 440) story = story.substr(0, story.rfind(' ', 440)) + " ...";
-        mUi->TextBox(mUi->Font(kFont, 19), story, tx, ty, tw, kText, 0.85f);
+        mUi->TextBox(mUi->Font(kFont, 19), story, tx, ty, tw, kText, 0.85f, 0, (int)((my + mh - 8 - ty) / (19 * 1.25f * 0.85f)));
     }
 
     // --- the players (right): you and your boss, then the computer slots
-    const float px = 738, py = 92, pw = 256, ph = 590;
-    mUi->Panel(px, py, pw, ph);
+    const float px = mx + mw + 14, py = kTop, pw = kRight - px, ph = kHeight;
+    mUi->Frame(px, py, pw, ph);
     const text::BossTexts& boss = text::kBosses[mSkirmishBoss];
-    mUi->Text(small, OriginalText(text::kSelectedBoss), px + 16, py + 14, kCyan);
-    const float bx = px + 16, by = py + 40;
-    mUi->Draw(mUi->Image(kProfileArt + "herobackground.png"), bx, by, 76, 76);
-    mUi->Draw(mUi->Image(PortraitImage(ToLower(boss.id))), bx + 10, by + 10, 56, 56);
-    if (profile) mUi->TextRaw(mUi->Font(kFont, 24), profile->name, bx + 88, by + 6, kGold);
+    mUi->Text(small, OriginalText(text::kSelectedBoss), px + 14, py + 8, kCyan);
+    const float bx = px + 14, by = py + 32;
+    mUi->Draw(mUi->Image(kProfileArt + "herobackground.png"), bx, by, 64, 64);
+    mUi->Draw(mUi->Image(PortraitImage(ToLower(boss.id))), bx + 8, by + 8, 48, 48);
+    if (profile) mUi->TextFitRaw(mUi->Font(kFont, 24), profile->name, bx + 74, by + 2, pw - 102, kGold);
     // < boss > to change him (stored as the profile's hero like the original's profile key Hero)
-    const int step = Cycler(*mUi, OriginalText(boss.name), bx + 88, by + 42, pw - 120, 30);
+    const int step = Cycler(*mUi, OriginalText(boss.name), bx + 74, by + 34, pw - 102, 30);
     if (step) {
         mSkirmishBoss = (mSkirmishBoss + step + 4) % 4;
         if (profile) {
@@ -204,53 +205,49 @@ void App::DrawSkirmish() {
             mProfiles.Save(*profile);
         }
     }
-    float sy = by + 90;
+    float sy = by + 74;
     const std::pair<uint32_t, uint32_t> facts[] = {{text::kBestWeapon, boss.weapon},
                                                    {text::kPrimarySkill, boss.primary},
                                                    {text::kSecondarySkill, boss.secondary},
                                                    {text::kWeakness, boss.weakness}};
     for (const auto& [label, value] : facts) {
-        mUi->TextRaw(small, OriginalText(label), bx, sy, kDim);
-        mUi->TextRaw(small, OriginalText(value), bx + 112, sy, kText);
-        sy += 21;
+        mUi->TextFitRaw(small, OriginalText(label), bx, sy, 100, kDim);
+        mUi->TextFitRaw(small, OriginalText(value), bx + 104, sy, pw - 132, kText);
+        sy += 20;
     }
     // the description when the mouse is over the boss
     if (mUi->Hover(px, by, pw, sy - by)) {
-        const float dx = mx + 10, dy = my + 230, dw = mw - 20;
-        mUi->Rect(dx, dy, dw, 250, {0, 0, 0, 0.92f});
+        const float dx = mx + 10, dy = my + 150, dw = mw - 20;
+        mUi->Rect(dx, dy, dw, mh - 160, {0, 0, 0, 0.92f});
         mUi->TextBox(body, OriginalText(boss.description), dx + 12, dy + 10, dw - 24, kText, 0.85f);
     }
 
-    sy += 16;
-    mUi->Text(small, "Computer families", px + 16, sy, kCyan);
-    sy += 26;
+    sy += 12;
+    mUi->Text(small, "Computer families", px + 14, sy, kCyan);
+    sy += 24;
     for (int i = 0; i < computerSlots; ++i) {
         const int level = mSkirmishSlots[i];
-        mUi->TextRaw(small, std::to_string(i + 2) + ".", px + 14, sy + 7, kDim);
-        const int change = Cycler(*mUi, SlotName(level), px + 36, sy, pw - 50, 32);
+        mUi->TextRaw(small, std::to_string(i + 2) + ".", px + 12, sy + 7, kDim);
+        const int change = Cycler(*mUi, SlotName(level), px + 32, sy, pw - 44, 30);
         if (change) mSkirmishSlots[i] = (level + change + 5) % 5;
-        sy += 36;
+        sy += 34;
     }
+    const bool anyComputer = std::any_of(mSkirmishSlots.begin(), mSkirmishSlots.end(), [](int l) { return l > 0; });
+    if (!anyComputer) mUi->TextFit(small, "Choose at least one computer family.", px + 14, py + ph - 26, pw - 28, {1, 0.4f, 0.3f, 1});
 
-    // Reborn's own option: how the game ends (the original always plays to the last family)
+    // the strip: Reborn's own option - how the game ends (the original always plays to the last family) - and START
     static const char* const kVictory[3] = {"Defeat all bosses", "Endless", "No winner"};
-    const float vy = std::max(sy + 6, py + ph - 76);
-    mUi->Text(small, "Victory", px + 16, vy, kCyan);
-    if (const int change = Cycler(*mUi, Tr(kVictory[mSkirmishVictory]), px + 36, vy + 22, pw - 50, 32))
+    mUi->Frame(kLeft, kCardY, 300, kCardH, "Victory");
+    if (const int change = Cycler(*mUi, Tr(kVictory[mSkirmishVictory]), kLeft + 16, kCardY + 22, 268, 32))
         mSkirmishVictory = (mSkirmishVictory + change + 3) % 3;
-    if (mUi->Hover(px + 16, vy, pw - 32, 56)) {
+    if (mUi->Hover(kLeft, kCardY, 300, kCardH)) {
         static const char* const kHelp[3] = {
             "The last family standing wins.",
             "Beaten families are out, but the game never ends - play on after the last rival is gone.",
             "Nobody wins or loses: families stay in the game even when their capo dies."};
-        mUi->Rect(mx + 10, my + 230, mw - 20, 90, {0, 0, 0, 0.92f});
-        mUi->TextBox(body, Tr(kHelp[mSkirmishVictory]), mx + 22, my + 240, mw - 44, kText, 0.85f);
+        mUi->TextBox(small, Tr(kHelp[mSkirmishVictory]), kLeft + 320, kHelpY - 10, kPrimaryX - kLeft - 340, kText);
     }
-
-    const bool anyComputer = std::any_of(mSkirmishSlots.begin(), mSkirmishSlots.end(), [](int l) { return l > 0; });
-    if (!anyComputer) mUi->Text(small, "Choose at least one computer family.", px + 16, py + ph - 24, {1, 0.4f, 0.3f, 1});
-    if (mUi->Button("START", 994 - 220, 700, 220, 48, anyComputer)) StartSkirmish();
-    if (mUi->Button("BACK", 34, 700, 200, 48)) GoBack();
+    if (mUi->PrimaryButton("START", kPrimaryX, kPrimaryY, kPrimaryW, kPrimaryH, anyComputer)) StartSkirmish();
 }
 
 void App::DrawHallOfFame(const std::string& map, float x, float y, float w, float h) {

@@ -263,6 +263,9 @@ const std::vector<std::pair<const char*, const char*>>& RebornGerman() {
         {"Kills", "Get\xF6tete"},
         {"Answer the phone", "Telefon abnehmen"},
         {"Your telephone", "Ihr Telefon"},
+        {"Easy campaign", "Leichte Kampagne"},
+        {"Normal campaign", "Normale Kampagne"},
+        {"Hard campaign", "Schwere Kampagne"},
         {"Hang up", "Auflegen"},
         {"Your family", "Ihre Familie"},
         {"Rivals", "Rivalen"},
@@ -392,6 +395,28 @@ const std::vector<std::pair<const char*, const char*>>& RebornGerman() {
         {"GANGLAND REBORN  -  new engine, original game data", "GANGLAND REBORN  -  neue Engine, originale Spieldaten"},
         {"%1 mod active", "%1 Mod aktiv"},
         {"%1 mods active", "%1 Mods aktiv"},
+        // the main menu's top bar, stage and tabs (milestone X)
+        {"FREE MODE", "FREIER MODUS"},
+        {"MAP VIEWER", "KARTENANSICHT"},
+        {"SANDBOX", "SANDBOX"},
+        {"INSTALLED", "INSTALLIERT"},
+        {"KEYS", "TASTEN"},
+        {"CONTROLS", "STEUERUNG"},
+        {"DEFAULTS", "STANDARD"},
+        {"Quit Gangland Reborn?", "Gangland Reborn beenden?"},
+        {"Profile name", "Profilname"},
+        {"Progress", "Fortschritt"},
+        {"Conquests", "Eroberungen"},
+        {"Played", "Gespielt"},
+        {"Saved games", "Gespeicherte Spiele"},
+        {"Your boss", "Ihr Boss"},
+        {"No saved game yet.", "Noch kein gespeichertes Spiel."},
+        {"CHALLENGE %1  -  %2", "HERAUSFORDERUNG %1  -  %2"},
+        {"Changes apply immediately. Saved in Reborn/settings.ini", "\xC4nderungen gelten sofort. Gespeichert in Reborn/settings.ini"},
+        {"Click a key, then press the new one. Fixed: arrows scroll, 0 - 9 select a group (Ctrl + number: make one), F1 - F4 the "
+         "function bar, F6 quick save, F9 quick load, Esc the menu",
+         "Eine Taste anklicken, dann die neue dr\xFC" "cken. Fest: Pfeile scrollen, 0 - 9 w\xE4hlen eine Gruppe (Strg + Zahl: bilden), "
+         "F1 - F4 die Funktionsleiste, F6 Schnellspeichern, F9 Schnellladen, Esc das Men\xFC"},
         // the MODS screen (milestone T.7)
         {"MODS", "MODS"},
         {"The mods in Reborn/mods, in their load order: the lower one wins when two change the same file.",
@@ -728,8 +753,13 @@ bool Localization::HasTranslation() {
 void Localization::AddRebornTexts(const std::string& language) {
     if (language != "Deutsch") return;
     for (const auto& [english, german] : RebornGerman()) {
-        mLcl.byEnglish.emplace(english, german);
-        mLcl.byLower.emplace(LowerLatin1(english), german);
+        // the copy's text wins, unless it is the same words in capitals: then Reborn's spelling keeps the nouns'
+        // capitals when the casing is fitted ("LEICHTE KAMPAGNE" -> "Leichte Kampagne", not "Leichte kampagne")
+        const auto sameInCaps = [&](const std::string& copy) { return AllCaps(copy) && copy == UpperLatin1(german); };
+        if (auto it = mLcl.byEnglish.find(english); it != mLcl.byEnglish.end() && sameInCaps(it->second)) it->second = german;
+        else mLcl.byEnglish.emplace(english, german);
+        if (auto it = mLcl.byLower.find(LowerLatin1(english)); it != mLcl.byLower.end() && sameInCaps(it->second)) it->second = german;
+        else mLcl.byLower.emplace(LowerLatin1(english), german);
         mLcl.reverse.emplace(german, english);
     }
     for (const auto& [english, german] : mExtraGerman) {

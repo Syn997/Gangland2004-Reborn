@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // app/screens/app_settings_screen.cpp - the settings screen (see app.h and app/settings.h)
 //
-// One page in three groups, every row a selector ("< value >") or a slider:
+// Pages on the menu's stage (milestone X: the sub-tabs of SETTINGS), every row a selector ("< value >") or a slider:
 //   DISPLAY   display mode, resolution (the screen's own marked native), VSync, frame limit, FPS counter
-//   INTERFACE HUD size, sharp text, language
 //   GRAPHICS  the look (Classic / Modern, the film look), weather, HD textures, open building under cursor, render
 //             scale - release polish: the effects are no longer switched one by one
+//   INTERFACE HUD size, sharp text, language
 //   AUDIO     music and effects volume
-// and the CONTROLS page (milestone Q.10, the original's KEY CONFIG and mouse settings): every key of core/keys.h -
-// a click on one waits for the new key (Esc keeps the old one) - and the mouse: border scroll, drag and turn speed,
-// inverted drag and turn, car driving (click / W A S D) and W A S D with men selected (scroll / turn them).
+//   GAMEPLAY  balance, damage numbers, reinforcements
+// and the Controls screen's two pages (milestone Q.10, the original's KEY CONFIG and mouse settings): KEYS - every
+// general key of core/keys.h; a click on one waits for the new key (Esc keeps the old one) - and CONTROLS - the men's
+// and the car's keys, car driving (click / W A S D), running over, drive-bys, and the mouse: border scroll, drag and
+// turn speed, inverted drag and turn, and W A S D with men selected (scroll / turn them).
 // Changes apply immediately. A new display mode or resolution has to be confirmed within 15 seconds,
 // otherwise it is reverted (in case the screen went black). Settings are written when leaving.
 #include "app/app.h"
+#include "app/screens/menu_layout.h"
 #include "game/world/balance.h"
 
 #include "audio/audio.h"
@@ -36,6 +39,10 @@ const UiColor kCyan{0.35f, 0.9f, 1.f, 1.f};
 
 const char* OnOff(bool value) { return value ? "On" : "Off"; }
 
+constexpr int kFirstControlsPage = 5;   // SETTINGS' sub-tabs 5 and 6 are the Controls screen's KEYS and CONTROLS
+// the pages' panel: a little taller than the other tabs' (the CONTROLS page's left column has 11 rows)
+constexpr float kPageTop = 172, kPageHeight = 366;
+
 template <typename T>
 T Cycle(T value, int step, int count) {
     return (T)(((int)value + step + count) % count);
@@ -49,30 +56,44 @@ void App::ChangeDisplay(DisplayMode mode, const Resolution& resolution) {
     ApplyDisplayMode(mWindow, mode, resolution);
 }
 
-void App::DrawSettings() {
-    if (!WorldVisible()) DrawMenuBackground(0.6f);
-    else mUi->Rect(mUi->VisibleLeft(), 0, mUi->VisibleWidth(), Ui::kCanvasHeight, {0, 0, 0, 0.65f});
-    mUi->Text(mUi->Font("impact", 50), Tr("SETTINGS"), 34, 22, kGold, 0.9f);
+void App::DrawSettingsShell() {
+    static const std::vector<std::string> kPages = {"DISPLAY", "GRAPHICS", "INTERFACE", "AUDIO", "GAMEPLAY", "KEYS", "CONTROLS"};
+    const int page = DrawMenuShell(MenuTab::Settings, "SETTINGS", kPages, mSettingsPage);
+    if (page < 0 || page == mSettingsPage) return;
+    mSettingsPage = page;
+    mRebinding = -1;
+    if (page >= kFirstControlsPage && mScreen != Screen::Controls) GoTo(Screen::Controls);
+    else if (page < kFirstControlsPage && mScreen != Screen::Settings) GoTo(Screen::Settings);
+}
 
-    // two columns (milestone G.7: the graphics options no longer fit under each other): display, interface and
-    // audio on the left, graphics on the right
-    constexpr float kLeft = 34, kRight = 520, kTop = 92;
-    float x = kLeft;
-    const float w = 470, rowH = 36, gap = 4;   // 4: the right column holds 10 graphics and 3 gameplay rows
-    float y = kTop;
-    const UiFont* group = mUi->Font("impact", 21);
-    auto heading = [&](const char* text) {
-        mUi->Text(group, Tr(text), x, y + 6, kCyan);
-        mUi->Rect(x, y + 32, w, 2, {0.1f, 0.75f, 0.95f, 0.5f});
-        y += 42;
+void App::DrawSettings() {
+    using namespace menu;
+    DrawSettingsShell();
+    mSettingsPage = std::clamp(mSettingsPage, 0, kFirstControlsPage - 1);
+    mUi->Frame(kLeft, kPageTop, kWidth, kPageHeight);
+    const float helpX = WorldVisible() ? kLeft + 160 : kLeft;   // (over the paused game BACK is there)
+    mUi->TextBox(mUi->Font("impact", 15), "Changes apply immediately. Saved in Reborn/settings.ini", helpX, kHelpY - 2,
+                 kPrimaryX - 30 - helpX, kDim);
+
+    // one column in the middle; GRAPHICS has up to ten rows: two columns
+    const bool twoColumns = mSettingsPage == 1;
+    const float w = twoColumns ? (kWidth - 60) / 2 : 560, rowH = 36, gap = 4;
+    float x = twoColumns ? kLeft + 20 : kLeft + (kWidth - w) * 0.5f;
+    float y = kPageTop + 18;
+    auto row = [&] {
+        y += rowH + gap;
+        if (twoColumns && y + rowH > kPageTop + kPageHeight - 14 && x < kLeft + 100) {   // on in the second column
+            x += w + 20;
+            y = kPageTop + 18;
+        }
     };
-    auto row = [&] { y += rowH + gap; };
+    auto show = [&](int page) { return mSettingsPage == page; };
 
     // --- display
-    heading("DISPLAY");
     const DisplayMode oldMode = mSettings.displayMode;
     const Resolution oldResolution = mSettings.resolution;
     bool displayChanged = false;
+    if (show(0)) {
     if (int step = mUi->Selector("Display mode", DisplayModeName(mSettings.displayMode), x, y, w, rowH)) {
         ChangeDisplay(Cycle(mSettings.displayMode, step, 3), mSettings.resolution);
         displayChanged = true;
@@ -117,12 +138,10 @@ void App::DrawSettings() {
     row();
     if (mUi->Selector("Show FPS", OnOff(mSettings.showFps), x, y, w, rowH)) mSettings.showFps = !mSettings.showFps;
     row();
+    }
 
-    const float leftY = y;
-    // --- graphics (right column)
-    x = kRight;
-    y = kTop;
-    heading("GRAPHICS");
+    // --- graphics
+    if (show(1)) {
     {   // Vulkan (the default) or OpenGL; the window and the device are made at start, so from the next one
         std::string value = mSettings.vulkan ? "Vulkan" : "OpenGL";
         if (mSettings.vulkan && gpu::ActiveApi() != gpu::Api::Vulkan) value += Tr(" (not available: OpenGL)");
@@ -206,8 +225,9 @@ void App::DrawSettings() {
         }
         row();
     }
-    // --- gameplay (right column, under the graphics)
-    heading("GAMEPLAY");
+    }
+    // --- gameplay
+    if (show(4)) {
     // milestone T.5: Reborn's fairer rules or the original's (game/world/balance.h)
     if (mUi->Selector("Balance", mSettings.rebornBalance ? "Reborn" : "Original", x, y, w, rowH)) {
         mSettings.rebornBalance = !mSettings.rebornBalance;
@@ -220,10 +240,9 @@ void App::DrawSettings() {
     if (mUi->Selector("Reinforcements", OnOff(mSettings.reinforce), x, y, w, rowH))   // T.2
         mSettings.reinforce = !mSettings.reinforce;
     row();
-    // --- interface (left column again)
-    x = kLeft;
-    y = leftY;
-    heading("INTERFACE");
+    }
+    // --- interface
+    if (show(2)) {
     // milestone Q.5: the HUD always follows the screen height (the original's size at 1200 lines); 100 % shows as Auto
     char hudSize[16];
     std::snprintf(hudSize, sizeof hudSize, "%d%%", (int)std::lround(mSettings.hudScale * 100));
@@ -248,21 +267,17 @@ void App::DrawSettings() {
         }
         row();
     }
-
-    // milestone Q.10: the keys and the mouse have their own page (the original's KEY CONFIG and mouse settings)
-    if (mUi->Button("KEYS AND MOUSE", x, y, w, rowH)) GoTo(Screen::Controls);
-    row();
+    }
 
     // --- audio
-    heading("AUDIO");
+    if (show(3)) {
     if (mUi->Slider("Music volume", mSettings.musicVolume, x, y, w, rowH)) GetAudio().SetMusicVolume(mSettings.musicVolume);
     row();
     if (mUi->Slider("Effects volume", mSettings.effectsVolume, x, y, w, rowH)) {
         GetAudio().SetSoundVolume(mSettings.effectsVolume);
     }
     row();
-
-    mUi->Text(mUi->Font("impact", 15), "Saved in Reborn/settings.ini", x, y + 4, kDim);
+    }
 
     if (displayChanged && !mDisplayPending) {
         mDisplayPending = true;
@@ -275,31 +290,29 @@ void App::DrawSettings() {
         });
     }
 
-    if (mUi->Button("RESET", 790, 700, 200, 48))
+    if (mUi->Button("DEFAULTS", kRight - 144, kButtonY, 144, kButtonH))
         Confirm("Reset all settings to their defaults?", [this] {
             mSettings = Settings();
             ResetKeys();
             UseDesktopDisplay(mSettings);
             ApplySettings(true);
         });
-    if (mUi->Button("BACK", 34, 700, 200, 48)) GoBack();
 }
 
 void App::DrawControls() {
-    if (!WorldVisible()) DrawMenuBackground(0.6f);
-    else mUi->Rect(mUi->VisibleLeft(), 0, mUi->VisibleWidth(), Ui::kCanvasHeight, {0, 0, 0, 0.65f});
-    mUi->Text(mUi->Font("impact", 50), Tr("KEYS AND MOUSE"), 34, 22, kGold, 0.9f);
-
-    constexpr float kLeft = 34, kRight = 520, kTop = 92;
-    // (T.3 / T.4 made the general keys a column of 22: the rows are a little lower than the settings screen's)
-    const float w = 470, keyH = 22, keyGap = 2, rowH = 32, gap = 5;
-    float x = kLeft, y = kTop;
-    const UiFont* group = mUi->Font("impact", 21);
+    using namespace menu;
+    DrawSettingsShell();
+    mSettingsPage = std::clamp(mSettingsPage, kFirstControlsPage, kFirstControlsPage + 1);
+    mUi->Frame(kLeft, kPageTop, kWidth, kPageHeight);
+    const float top = kPageTop + 14, colW = (kWidth - 60) / 2, secondX = kLeft + 40 + colW;
+    const float w = colW, keyH = 24, keyGap = 2, rowH = 30, gap = 2;
+    float x = kLeft + 20, y = top;
+    const UiFont* group = mUi->Font("impact", 19);
     const UiFont* font = mUi->Font("impact", 17);
     auto heading = [&](const char* text) {
-        mUi->Text(group, Tr(text), x, y + 6, kCyan);
-        mUi->Rect(x, y + 30, w, 2, {0.1f, 0.75f, 0.95f, 0.5f});
-        y += 38;
+        mUi->Text(group, Tr(text), x, y + 2, kCyan);
+        mUi->Rect(x, y + 26, w, 2, {0.1f, 0.75f, 0.95f, 0.5f});
+        y += 32;
     };
     auto keyRow = [&](KeyAction action) {
         const bool waiting = mRebinding == (int)action;
@@ -307,7 +320,7 @@ void App::DrawControls() {
         mUi->Rect(x, y, w, keyH, waiting ? UiColor{0.95f, 0.55f, 0.15f, 0.25f}
                                          : hover ? UiColor{1, 1, 1, 0.09f} : UiColor{0, 0, 0, 0.35f});
         const float textY = y + (keyH - (font ? font->size : 0) * 1.15f) * 0.5f;
-        mUi->Text(font, Tr(KeyInfo(action).name), x + 14, textY, {0.92f, 0.9f, 0.86f, 1});
+        mUi->TextFit(font, KeyInfo(action).name, x + 14, textY, w * 0.6f - 14, {0.92f, 0.9f, 0.86f, 1});
         std::string value = Tr(KeyName(BoundKey(action)));
         UiColor color = KeyClashes(action) ? UiColor{1, 0.35f, 0.3f, 1} : UiColor{1, 0.82f, 0.38f, 1};
         if (waiting) {
@@ -319,14 +332,26 @@ void App::DrawControls() {
         y += keyH + keyGap;
     };
 
-    // --- general keys (left column)
-    heading("GENERAL KEYS");
-    for (int i = 0; i < (int)KeyAction::Count; ++i)
-        if (KeyInfo((KeyAction)i).group == KeyGroup::General) keyRow((KeyAction)i);
+    // --- KEYS: the general keys in two columns
+    if (mSettingsPage == kFirstControlsPage) {
+        int general = 0, shown = 0;
+        for (int i = 0; i < (int)KeyAction::Count; ++i) general += KeyInfo((KeyAction)i).group == KeyGroup::General;
+        for (int i = 0; i < (int)KeyAction::Count; ++i) {
+            if (KeyInfo((KeyAction)i).group != KeyGroup::General) continue;
+            if (shown++ == (general + 1) / 2) {
+                x = secondX;
+                y = top;
+            }
+            keyRow((KeyAction)i);
+        }
+        mUi->TextBox(mUi->Font("impact", 15), "Click a key, then press the new one. Fixed: arrows scroll, 0 - 9 select a group (Ctrl + number: make one), "
+                     "F1 - F4 the function bar, F6 quick save, F9 quick load, Esc the menu", WorldVisible() ? kLeft + 160 : kLeft,
+                     kHelpY - 10, kPrimaryX - kLeft - (WorldVisible() ? 190 : 30), kDim);
+        if (mUi->Button("DEFAULT KEYS", kRight - 144, kButtonY, 144, kButtonH) && mRebinding < 0) ResetKeys();
+        return;
+    }
 
-    // --- the men's and the car's keys, the mouse (right column)
-    x = kRight;
-    y = kTop;
+    // --- CONTROLS: the men's and the car's keys (left), the mouse (right)
     heading("MEN");
     for (int i = 0; i < (int)KeyAction::Count; ++i)
         if (KeyInfo((KeyAction)i).group == KeyGroup::Character) keyRow((KeyAction)i);
@@ -343,8 +368,9 @@ void App::DrawControls() {
         mSettings.runOver = (mSettings.runOver + step + 3) % 3;
     y += rowH + gap;
     if (mUi->Selector("Drive-by shooting", OnOff(mSettings.driveBy), x, y, w, rowH)) mSettings.driveBy = !mSettings.driveBy;
-    y += rowH + gap + 4;
 
+    x = secondX;
+    y = top;
     heading("MOUSE");
     // the original's W A S D turned the selected men; Reborn scrolls with them unless this is set
     if (mUi->Selector("W A S D with men selected", mSettings.keysTurnMen ? "Turn them" : "Scroll", x, y, w, rowH))
@@ -360,14 +386,7 @@ void App::DrawControls() {
     y += rowH + gap;
     if (mUi->Selector("Invert turning", OnOff(mSettings.invertRotation), x, y, w, rowH))
         mSettings.invertRotation = !mSettings.invertRotation;
-    y += rowH + gap + 6;
-    const UiFont* note = mUi->Font("impact", 15);
-    mUi->Text(note, Tr("Fixed: arrows scroll, 0 - 9 select a group (Ctrl + number: make one),"), x, y, kDim);
-    mUi->Text(note, Tr("F1 - F4 the function bar, F6 quick save, F9 quick load, Esc the menu"), x, y + 19, kDim);
-
-    // beside BACK: the right column runs down to the bottom since the CARS rows of T.6
-    if (mUi->Button("DEFAULT KEYS", 254, 700, 200, 48) && mRebinding < 0) ResetKeys();
-    if (mUi->Button("BACK", 34, 700, 200, 48) && mRebinding < 0) GoBack();
+    if (mUi->Button("DEFAULT KEYS", kRight - 144, kButtonY, 144, kButtonH) && mRebinding < 0) ResetKeys();
 }
 
 }  // namespace reborn

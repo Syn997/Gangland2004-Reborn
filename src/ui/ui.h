@@ -145,9 +145,10 @@ public:
     void TextRaw(const UiFont* font, const std::string& text, float x, float y, UiColor color, float scale = 1.f);
     void TextCentered(const UiFont* font, const std::string& text, float centreX, float y, UiColor color,
                       float scale = 1.f);
-    /// Word-wrapped text; returns the height used. lineHeight 0: 1.25 x the font's size.
+    /// Word-wrapped text; returns the height used. lineHeight 0: 1.25 x the font's size. maxLines > 0: at most that
+    /// many lines, the last one ending in "..." when the text goes on.
     float TextBox(const UiFont* font, const std::string& text, float x, float y, float width, UiColor color,
-                  float scale = 1.f, float lineHeight = 0.f);
+                  float scale = 1.f, float lineHeight = 0.f, int maxLines = 0);
     /// The lines TextBox would draw (translated, word-wrapped to `width`).
     std::vector<std::string> WrapText(const UiFont* font, const std::string& text, float width, float scale = 1.f) const;
     void DrawCursor();
@@ -166,6 +167,34 @@ public:
     /// A framed panel with an optional heading (the original rounded dialog frame look).
     void Panel(float x, float y, float w, float h, const std::string& heading = "");
 
+    // --- the main menu's widgets (milestone X, docs/design/main_menu_mockup.html)
+    /// A filled rectangle with rounded corners; the second form shades it from `top` to `bottom`.
+    void RoundRect(float x, float y, float w, float h, float radius, UiColor color);
+    void RoundRect(float x, float y, float w, float h, float radius, UiColor top, UiColor bottom);
+    /// The outline of a rounded rectangle, `thickness` units wide, inside x, y, w, h.
+    void RoundFrame(float x, float y, float w, float h, float radius, float thickness, UiColor color);
+    /// A dark panel in a rounded cyan frame with its heading on the top border (Panel has the heading inside).
+    void Frame(float x, float y, float w, float h, const std::string& heading = "");
+    /// A tab of the top bar on the original's button art; the active one glows. True when clicked.
+    bool Tab(const std::string& label, float x, float y, float w, float h, bool active);
+    /// A small framed button: a sub-tab on the stage's rail (the active one white, a disabled one grey).
+    bool SubTab(const std::string& label, float x, float y, float w, float h, bool active, bool enabled = true);
+    /// A small button of the top bar (MODS, SETTINGS, QUIT): dim, `accent` under the mouse and while active.
+    bool ToolButton(const std::string& label, float x, float y, float w, float h, bool active, UiColor accent);
+    /// A card of the strip: a dark rounded box that rises 2 units under the mouse; `lift` gets that offset for what
+    /// the caller draws on it. True when clicked.
+    bool Card(float x, float y, float w, float h, bool selected, bool enabled = true, float* lift = nullptr);
+    /// The one primary action of a menu screen (PLAY, START): gold and glowing.
+    bool PrimaryButton(const std::string& label, float x, float y, float w, float h, bool enabled = true);
+    /// A rounded choice with a coloured border (the campaign's difficulty); the selected one is filled.
+    bool Pill(const std::string& label, float x, float y, float w, float h, UiColor border, bool selected);
+    /// Text shrunk to fit `width` (German labels are longer), from x or centred in x .. x + width; translated (Tr)
+    /// first, the Raw version draws names and other texts as they are.
+    void TextFit(const UiFont* font, const std::string& text, float x, float y, float width, UiColor color,
+                 float scale = 1.f, bool centred = false);
+    void TextFitRaw(const UiFont* font, const std::string& text, float x, float y, float width, UiColor color,
+                    float scale = 1.f, bool centred = false);
+
     // --- input in canvas units
     float MouseX() const { return mMouseX; }
     float MouseY() const { return mMouseY; }
@@ -178,6 +207,8 @@ public:
     bool Pressable(float x, float y, float w, float h, bool enabled = true);
     /// While blocked, widgets ignore the mouse (screens under a confirmation box).
     void BlockInput(bool blocked) { mInputBlocked = blocked; }
+    /// The app's clock in seconds (the menu's glows breathe with it).
+    void SetTime(float seconds) { mTime = seconds; }
 
     // --- canvas placement inside the window
     float Scale() const { return mScale; }
@@ -228,6 +259,7 @@ private:
     float mMouseX = 0, mMouseY = 0;
     bool mMouseDown = false, mClicked = false;
     bool mInputBlocked = false;
+    float mTime = 0;
     uint32_t mHoverKey = 0, mHoverKeyBefore = 0;   // the pressable under the mouse this frame / the last one
 };
 

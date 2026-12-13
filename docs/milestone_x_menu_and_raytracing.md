@@ -274,6 +274,51 @@ SKIRMISH"; note that in `milestone_u_sandbox_plan.md`.
 Send the main session the shots of X.B.1 + X.B.2 before going on: the user looks at the stage in the game once
 before the other tabs are built on it.
 
+### The original's art for the stage, the boss and the super units (looked up 2026-12-13)
+
+From `user_interface.lfm`, folder `data/user_interface/preplay/` (read only, nothing copied into the repo):
+
+* **Rail art exists.** `preplay/bg-green.png` (8 x 512) and `preplay/bg-blue.png` (8 x 256) are the original's
+  bands with their rails, meant to be stretched across the screen: rows 0 - 6 the top rail (light grey 179/187/193
+  over darker rows), then the band (teal 96/147/159 at alpha 77), then the bottom rail (green: rows 319 - 327, blue:
+  137 - 145), transparent below. X.B.1 draws the band from `bg-green.png` and the strip from `bg-blue.png`, the
+  rails at their own height and the band stretched, over the guide's dark band colour (the original's tint alone
+  is too light behind text); without the files it falls back to the `Rect` rails above. `options/options_4pixelsgreenbar.png`
+  (1024 x 4) is the options screen's green bar, not used.
+* **The boss figure is a model, not a picture.** The profile view has no large boss picture: only the 64 x 64
+  portraits `profileview/pic_mario|angelo|romano|sonny.png`, the fire `profileview/herobackground.png` (256 x 256,
+  with its own cyan rounded frame) and frames (`bg_characterbg.png` = the fire in a grey frame, `bg_characterdata.png`
+  "Character Data", `herotextbackground.png`, `herotransparentbg.png`); `characterviewer/chex00r.png` is a checker
+  test texture of a 3D character viewer. So the PROFILE tab shows the portrait scaled up on the fire.
+* **Super-unit icons.** `profileview/bg_unlockedcharacters.png` (256 x 256) is the panel "Unlocked Characters" with
+  a 4 x 3 grid of dark slots baked in, `profileview/unlockedcharacters.png` (256 x 128) the same grid lit with
+  green borders - both show the same few placeholder figures, not one picture per unit. The units' own icons are
+  `data/user_interface/functionbar/character_icons_32x32/<type>.png` (32 x 32; there are `assassin`, `bazookaunit`,
+  `blackwidow`, `bodyguard`, `bomber`, `businessman`, `fakecop`, `infiltrator`, `ninja`, `sniper`,
+  `storemanager`, `superbouncer`, `superninja`, `thief`, ... - the types `game/campaign/hall_of_fame.cpp` lists as
+  super units). For X.B.3: the twelve slots from the challenges' unit types, each its 32 x 32 icon, grey while
+  locked.
+
+### X.B.1 and X.B.2 as built (2026-12-13)
+
+* `app/screens/app_menu_shell.cpp` + `menu_layout.h`: `App::DrawMenuShell(tab, title, subTabs, selectedSub, back,
+  disabledSubs)`; `Ui` gained `RoundRect`, `RoundFrame`, `Frame` (heading on the border), `Tab` (on
+  `main_button_*.png`), `SubTab`, `ToolButton`, `Card`, `PrimaryButton`, `Pill`, `TextFit` / `TextFitRaw`, and
+  `TextBox(..., maxLines)`; `Button` shrinks a label wider than itself. `MainMenu` forwards to `LandingScreen()`;
+  the tab is remembered as `[Profiles] Tab` in `savefiles/profiles.ini`. The underline glide (0.12 s), the card
+  rise and the glows are in; the panel fade, the keyboard (1 - 4, Q / E, Tab, Enter) and the five sizes are X.B.6.
+* Every menu screen is in the shell already, the not yet restructured ones as an interim fit: PROFILE (band: name
+  and progress with LOAD GAME / DELETE, the boss on the fire, his description and facts; strip: the profile cards
+  with arrows, CREATE PROFILE as the last card - boss arrows, super units, the x on the card and HALL OF FAME
+  remain X.B.3); FREE MODE (today's three panels in x 122 - 902, SANDBOX disabled, *Victory* and START in the
+  strip - X.B.4); SCENARIOS / MAP VIEWER, MODS and LOAD GAME close to the mock-up; SETTINGS had to get its
+  sub-tabs now (today's two long columns do not fit the band): DISPLAY, GRAPHICS, INTERFACE, AUDIO, GAMEPLAY, KEYS
+  (the general keys, two columns) and CONTROLS (the men's and the car's keys, car options, the mouse) - KEYS and
+  CONTROLS are the `Controls` screen. From the pause menu SETTINGS / LOAD GAME show no tabs, MODS or QUIT, and
+  BACK in the strip. SETTINGS' rows still lack the hover explanation (X.B.5).
+* Esc on a tab asks to quit; on SETTINGS / MODS it returns to the tab it came from; QUIT asks first, then the
+  good-bye sound.
+
 ### Not part of this
 
 The pause menu, the in-game HUD, the intro, the loading screen; milestone U's settings themselves (only their

@@ -2,6 +2,7 @@
 // game/campaign/save_game.cpp - see save_game.h
 #include "game/campaign/save_game.h"
 
+#include "core/localization.h"
 #include "core/log.h"
 #include "core/strings.h"
 
@@ -115,6 +116,27 @@ std::string HexDecode(const std::string& hex) {
 
 // ------------------------------------------------------------------------------------------ reading
 
+namespace {
+
+/// A save's title in the language shown: it is written in English ("chapter - objective"), each part translated on its
+/// own (an objective's clock " [2:00]" stays as it is).
+std::string ShownTitle(const std::string& title) {
+    std::string shown;
+    size_t from = 0;
+    while (from <= title.size()) {
+        size_t to = title.find(" - ", from);
+        if (to == std::string::npos) to = title.size();
+        const std::string part = title.substr(from, to - from);
+        const size_t clock = part.find(" [");
+        if (!shown.empty()) shown += " - ";
+        shown += Tr(part.substr(0, clock)) + (clock == std::string::npos ? "" : part.substr(clock));
+        from = to + 3;
+    }
+    return shown;
+}
+
+}  // namespace
+
 bool ReadSaveFile(const std::string& diskPath, IniFile& out) {
     std::ifstream in(fs::u8path(diskPath), std::ios::binary);
     if (!in) return false;
@@ -144,7 +166,7 @@ bool ReadSaveInfo(const std::string& diskPath, SaveInfo& info) {
     if (!ini.Find("save")) return false;
     info.path = diskPath;
     info.thumbnail = fs::u8path(diskPath).replace_extension(".bmp").u8string();
-    info.title = SaveValue(ini, "save", "title", fs::u8path(diskPath).stem().u8string());
+    info.title = ShownTitle(SaveValue(ini, "save", "title", fs::u8path(diskPath).stem().u8string()));
     info.profile = SaveValue(ini, "save", "profile");
     info.scenario = SaveValue(ini, "save", "scenario");
     info.campaign = SaveValue(ini, "save", "campaign");
