@@ -55,14 +55,18 @@ void App::DrawMenuBackground(float dim) {
 
 void App::DrawIntro(float dt) {
     // gangland.exe Launcher::Init (0x485510): MM_logo_Classic2.png fades in (100 ms), stays 6 s ([0x66f358]) and
-    // fades out (200 ms); after loading the 20 frames of data/user_interface/startup/gangland_logo/ burn in with
+    // fades out (200 ms); then, while it loads, the story line data/user_interface/startup/loaderpic.png (512 x 128,
+    // centred, fading in; the locale file maps it to data/locale/loaderpic.png - the German text); after loading the 20 frames of data/user_interface/startup/gangland_logo/ burn in with
     // data/sound/fx/logofire.wav and data/sound/ui/intro_logo.wav, then the menu with the glowing logo.
     mIntroTime += dt;
     const float left = mUi->VisibleLeft(), top = mUi->VisibleTop();
     mUi->Rect(left, top, mUi->VisibleWidth(), mUi->VisibleHeight(), {0, 0, 0, 1});
     constexpr float kMmIn = 0.1f, kMmHold = 6.f, kMmOut = 0.2f, kGap = 0.4f, kFrame = 1.f / 12.f, kHoldLogo = 2.2f;
+    // Reborn: the original shows the story line as long as it loads; here it fades in, stays and fades out
+    constexpr float kStoryIn = 1.f, kStoryHold = 4.f, kStoryOut = 0.6f;
     const float mmEnd = kMmIn + kMmHold + kMmOut;
-    const float fireStart = mmEnd + kGap, fireEnd = fireStart + 20 * kFrame, end = fireEnd + kHoldLogo;
+    const float storyStart = mmEnd + kGap, storyEnd = storyStart + kStoryIn + kStoryHold + kStoryOut;
+    const float fireStart = storyEnd + kGap, fireEnd = fireStart + 20 * kFrame, end = fireEnd + kHoldLogo;
     if (mIntroTime >= end) {
         mIntroStage = -1;
         mScreen = Screen::MainMenu;
@@ -74,6 +78,15 @@ void App::DrawIntro(float dt) {
         const float w = 1024, h = 512;
         mUi->Draw(mUi->Image("data/user_interface/startup/MM_logo_Classic2.png"), (Ui::kCanvasWidth - w) * 0.5f,
                   (Ui::kCanvasHeight - h) * 0.5f, w, h, {1, 1, 1, std::clamp(alpha, 0.f, 1.f)});
+        return;
+    }
+    if (mIntroTime >= storyStart && mIntroTime < storyEnd) {
+        const float t = mIntroTime - storyStart;
+        const float alpha = t < kStoryIn ? t / kStoryIn : t > kStoryIn + kStoryHold ? 1 - (t - kStoryIn - kStoryHold) / kStoryOut : 1.f;
+        const std::string story = Tr("data/user_interface/startup/loaderpic.png");   // the language's picture
+        const float w = 512, h = 128;   // its own size, as at 1024 x 768
+        mUi->Draw(mUi->Image(story), (Ui::kCanvasWidth - w) * 0.5f, (Ui::kCanvasHeight - h) * 0.5f, w, h,
+                  {1, 1, 1, std::clamp(alpha, 0.f, 1.f)});
         return;
     }
     if (mIntroTime < fireStart) return;
