@@ -88,8 +88,14 @@ Reborn: `modes/conquest/conquest_ai.cpp` (on the original's AI settings: `[AIPla
 CapoPassive, RecruitLimit, Exploration*).
 
 Known "Reborn" rules:
-* hiring: one man every 30 s while the family has a safehouse, free of charge (W.4a replaces it with the
-  original's Recruiting task below)
+* W.4a done: hiring is the original's Recruiting task (a leader walks to a man for hire and pays his RecruitCost;
+  the free man every 30 s is gone). Reborn's parts: a computer family hires only at the tables of businesses it
+  owns or extorts (the tables of every owned or extorted business now fill, not only yours; only yours offer
+  their men to you, speech 37); the need weighs less per man of the type it has (need x RecruitScale /
+  (1 + men of the type)); one Recruiting task per type at a time; the free leaders go to the most urgent of
+  TakingBiz and Recruiting first; the only money plan held back is a take-over under way (its price)
+* W.4b done: hit to hire for every family (World::onHitForHire: TacticalMode::HitForHire for yours,
+  ConquestMode::AiHitForHire for the computer families); a man won so does not count as a hurt civilian
 * the money test for "wealthy" is Reborn's reading
 * a refused extortion is not tried again at once; a task that ends is not asked again every second
 * the capo leaves the fight to his men and sends one of them to the counter
@@ -120,7 +126,7 @@ Research so far (main session, 2026-12-13):
 * Hit to hire (0x4978f0, the man for hire's take-damage, vtable +0x38): a man of a family who hits him wins him
   for nothing with the chance damage x 0.007 (random 0..1 at 0x4f02b0) when that family's leaders can command
   another (specialists: 0x4f6840); the hitter learns the man's hit points (vtable +0x60), the family's count of
-  men recruited goes up (0x5aad90). Reborn has no such rule yet (W.4b).
+  men recruited goes up (0x5aad90). Reborn: done (W.4b).
 * Family command 0x30 (sent only by 0x56e950, handled at 0x4f5dae) is a family transaction: spend an amount from a
   resource account (0x507810: fails without enough), optionally recruit a man type at the family's first SAFEHOUSE
   (World::RecruitCharacter 0x5bb460), optionally add money, optionally capo XP. Its senders: MoneyManager (0x59b4f0,

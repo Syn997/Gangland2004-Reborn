@@ -22,7 +22,14 @@
 //      from its heroes and children (milestone 9.5). The capo learns CapoXPPerSecond.
 //  UnitManager (0x59c080): the needs GunmanNeed, HenchmanNeed, BouncerNeed, StreetGirlNeed; nothing while the
 //      family has [AIPlayers] RecruitLimit (x the modifier) men or more, nor while its leaders cannot command another
-//      (0x4f6960). It does not test money. Reborn: one man every 30 s joins at the safehouse.
+//      (0x4f6960). It does not test money. Each need becomes the leader task Recruiting (priority need x
+//      [FamilyManager] RecruitScale, Reborn: / (1 + the men it has of the type)): a free leader walks to a man for
+//      hire of that type waiting at a table - Reborn: only of a business the family owns or extorts - whom he can
+//      reach, whom its leaders can command and whose RecruitCost the family can pay from what its other plans of
+//      the same or higher priority leave (Reborn: a take-over under way holds back its price), pays and hires him
+//      (0x594115 / 0x59b5c0); he learns the man's hit points (0x4978f0). Its money is MinMoney and what its
+//      businesses bring in - it grows slower than with free men (the original's pace). A man for hire hit by one
+//      of its men may join it for nothing (W.4b, AiHitForHire).
 //  AttackManager (task COMBAT_PERSON / COMBAT_BUILDING): men of hostile families within MaxPersonDist of the
 //      safehouse, a hostile safehouse; DefenceManager (DefenceBusiness / DefenceCharacter): a man of the family
 //      hurt, its business with an enemy inside; IntelligenceManager: exploration teams of MinTeamSize ..
@@ -48,6 +55,7 @@
 #include "game/city/level.h"
 #include "game/campaign/scenario.h"
 #include "game/characters/weapons.h"
+#include "game/world/speech.h"
 
 #include <algorithm>
 #include <cmath>
@@ -69,7 +77,6 @@ constexpr float kRichMoney = 40000.f;          // above: 1.4 instead of 2.5 (0x5
 // --- Reborn's pacing and measures (not found in the original)
 constexpr float kCombatSeconds = 2.f;
 constexpr float kExploreSeconds = 5.f;
-constexpr float kHireSeconds = 30.f;           // one man at a time (Reborn)
 constexpr float kFightRadius = 20.f;           // the enemy's strength around a target
 constexpr float kDealDistance = 3.f;
 constexpr float kTaskTimeout = 180.f;
@@ -80,6 +87,9 @@ constexpr float kRefusedRetrySeconds = 90.f;   // a business that refused is ask
 constexpr float kHomeRadius = 25.f;
 constexpr float kRememberSeconds = 30.f;       // a man seen is a target this long
 constexpr float kSeeBuildingDistance = 30.f;
+constexpr int kRecruitPathTries = 3;           // Recruiting: path searches per look (the nearest men first)
+constexpr int kRecruitPathNodes = 40000;       // ... each at most this many cells
+constexpr float kHitToHireChance = 0.007f;     // W.4b: per point of damage
 
 bool IsType(const Agent& a, const char* type) { return ToUpper(a.type->Id()) == type; }
 }  // namespace
@@ -325,14 +335,16 @@ void ConquestMode::AiEconomy(AiFamily& ai, ScriptFamily& f) {
 }
 
 void ConquestMode::AiUnits(AiFamily& ai, ScriptFamily& f) {
-    // UnitManager: the men it needs, while it has fewer than RecruitLimit
+    // UnitManager (0x59c080): the men it needs, while it has fewer than RecruitLimit and its leaders can command
+    // another; each need becomes the leader task Recruiting (AiLeaders)
+    if (Economy* economy = ActiveEconomy()) economy->SetHires(f.id);   // its tables fill with men for hire
     if (mGameTime < ai.nextUnits) return;
     ai.nextUnits = mGameTime + kUnitsSeconds;
+    ai.recruitNeeds.clear();
     int members = 0;
     for (int id : f.F().members)
         if (const Agent* a = mWorld.FindAgent(id); a && a->alive && !a->removed) ++members;
-    Vec3 home;
-    if (members >= ai.recruitLimit || mGameTime < ai.nextHire || !AiHome(f, home) || !HostLeaders(f.id).CanAddMan()) return;
+    if (members >= ai.recruitLimit || !HostLeaders(f.id).CanAddMan()) return;
     struct Need {
         const char* type;
         float need;
@@ -341,30 +353,123 @@ void ConquestMode::AiUnits(AiFamily& ai, ScriptFamily& f) {
                           {"HENCHMAN", ai.settings.Get("UnitManager", "HenchmanNeed")},
                           {"BOUNCER", ai.settings.Get("UnitManager", "BouncerNeed")},
                           {"STREETGIRL", ai.settings.Get("UnitManager", "StreetGirlNeed")}};
-    // the type it needs most for the men it has of it
-    const Need* best = nullptr;
-    float bestScore = 0;
     for (const Need& n : needs) {
+        if (n.need <= 0) continue;
+        // Reborn: the need weighs less for every man it has of the type (the original's weighing is not known)
         int have = 0;
         for (int id : f.F().members)
             if (const Agent* a = mWorld.FindAgent(id); a && a->alive && IsType(*a, n.type)) ++have;
-        const float score = n.need * ai.settings.Get("FamilyManager", "RecruitScale") / (1.f + have);
-        if (score > bestScore) {
-            bestScore = score;
-            best = &n;
+        ai.recruitNeeds.push_back({n.type, n.need * ai.settings.Get("FamilyManager", "RecruitScale") / (1.f + have)});
+    }
+}
+
+bool ConquestMode::AiCanLead(int family, const Agent& man) {
+    const leaders::Count lead = HostLeaders(family);
+    return leaders::IsSuperUnit(man.type) ? lead.CanAddSuperUnit() : lead.CanAddMan();
+}
+
+bool ConquestMode::AiStartRecruit(AiFamily& ai, ScriptFamily& f, std::vector<Agent*>& leaders, const std::string& type,
+                                  float priority) {
+    // the leader task Recruiting (0x594115): one at a time per type (Reborn)
+    Economy* economy = ActiveEconomy();
+    const CharacterType* wanted = GetCharacters().Get(type);
+    if (!economy || !wanted || leaders.empty()) return false;
+    for (const AiTask& t : ai.tasks)
+        if (t.kind == AiTask::Kind::Recruit)
+            if (const Agent* man = mWorld.FindAgent(t.targetAgent); man && IsType(*man, type.c_str())) return false;
+    // the money test (0x59b5c0): his RecruitCost from the family's money less what its other plans of the same or
+    // higher priority hold back. Reborn has no list of money plans: a take-over under way holds back its price.
+    const float takeBizScale = ai.settings.Get("FamilyManager", "TakeBizScale");
+    int held = 0;
+    for (const AiTask& t : ai.tasks)
+        if (t.kind == AiTask::Kind::TakeBusiness && t.takeOver && t.business >= 0 && t.priority * takeBizScale >= priority)
+            held += economy->Businesses()[(size_t)t.business].Cost();
+    if (wanted->Stats().recruitCost > f.Money() - held) return false;
+    // the men for hire of the type: Reborn - only at the tables of the family's own businesses (it owns or extorts
+    // them), as you hire only in yours
+    struct Candidate {
+        Agent* man;
+        Agent* leader;
+        float distance;
+    };
+    std::vector<Candidate> candidates;
+    for (const Business& b : economy->Businesses()) {
+        if (!Economy::CanHireIn(b, f.id) || b.destroyed) continue;
+        for (const Business::Recruit& r : b.recruits) {
+            Agent* man = mWorld.FindAgent(r.agentId);
+            if (!man || !man->alive || man->removed || man->team != Team::Civilian || !IsType(*man, type.c_str())) continue;
+            if (!AiCanLead(f.id, *man)) continue;
+            for (Agent* leader : leaders) candidates.push_back({man, leader, DistanceXZ(man->position, leader->position)});
         }
     }
-    CharacterType* type = best ? GetCharacters().Get(best->type) : nullptr;
-    if (!type) return;
-    // milestone 10.6 / 11: gangland.exe's UnitManager (0x59c080) weighs the needs and takes the men waiting for it; it
-    // does not test the family's money (MoneyManager keeps a computer family at MinMoney, $1500 on Normal - never
-    // enough for a $10000 gunman). Reborn: one man every kHireSeconds while it has a safehouse, free of charge.
-    Agent* a = mWorld.Spawn(best->type, Team::Enemy, mWorld.Nav().RandomWalkable(mRandom, home, 3.f), 0);
-    if (!a) return;
-    a->family = f.id;
-    f.F().members.push_back(a->id);
-    ai.nextHire = mGameTime + kHireSeconds;
-    LogInfo("AI family %d hires a %s (%d men)", f.id, best->type, members + 1);
+    std::sort(candidates.begin(), candidates.end(), [](const Candidate& x, const Candidate& y) { return x.distance < y.distance; });
+    for (size_t i = 0; i < candidates.size() && i < (size_t)kRecruitPathTries; ++i) {
+        Agent* leader = candidates[i].leader;
+        Agent* man = candidates[i].man;
+        if (candidates[i].distance > kDealDistance &&
+            mWorld.Nav().FindPath(leader->position, man->position, kRecruitPathNodes).empty())
+            continue;   // he cannot get there
+        AiTask task;
+        task.id = mNextAiTask++;
+        task.kind = AiTask::Kind::Recruit;
+        task.targetAgent = man->id;
+        task.leader = leader->id;
+        task.where = man->position;
+        task.priority = priority;
+        task.started = mGameTime;
+        leader->aiTask = task.id;
+        task.men.push_back(leader->id);
+        mWorld.MoveTo(*leader, man->position, false);
+        leaders.erase(std::find(leaders.begin(), leaders.end(), leader));
+        LogInfo("AI family %d: %s goes to hire a %s (priority %.2f)", f.id, leader->name.c_str(), man->type->Id().c_str(), priority);
+        ai.tasks.push_back(std::move(task));
+        return true;
+    }
+    return false;
+}
+
+bool ConquestMode::AiHire(ScriptFamily& f, Agent& leader, Agent& man) {
+    // the hire (0x4bbfea -> 0x4bc0ee): the family pays his RecruitCost and he joins it; the leader learns his hit points (0x4978f0)
+    Economy* economy = ActiveEconomy();
+    const int cost = man.type->Stats().recruitCost;
+    if (!economy || f.Money() < cost || !AiCanLead(f.id, man)) return false;
+    f.Money() -= cost;
+    economy->TakeRecruit(man.id);
+    man.team = Team::Enemy;
+    man.family = f.id;
+    man.stationary = false;
+    f.F().members.push_back(man.id);
+    f.F().group.push_back(man.id);   // his leaders command him (HostLeaders counts him)
+    mWorld.Say(man, speech::kHired, true);
+    mWorld.AddXp(leader, man.health);
+    LogInfo("AI family %d: %s hires a %s for $%d", f.id, leader.name.c_str(), man.type->Id().c_str(), cost);
+    return true;
+}
+
+bool ConquestMode::AiHitForHire(Agent& victim, Agent& attacker, float amount) {
+    // W.4b: a man of a computer family hit a man for hire (at any table): with the chance damage x 0.007 he joins it
+    // for nothing if its leaders can command another; the hitter learns his hit points. Men without a family
+    // (mission enemies, cops, civilians) never win anyone.
+    Economy* economy = ActiveEconomy();
+    if (!economy || attacker.family <= 0 || !attacker.alive || victim.team != Team::Civilian || !economy->HiringAt(victim.id))
+        return false;
+    ScriptFamily* family = nullptr;
+    for (ScriptFamily& f : mFamilies)
+        if (f.id == attacker.family && f.F().ai && !f.lost) family = &f;
+    if (!family || !AiCanLead(family->id, victim)) return false;
+    if (mRandom.Next01() >= std::min(1.f, amount * kHitToHireChance)) return false;
+    economy->TakeRecruit(victim.id);
+    victim.team = Team::Enemy;
+    victim.family = family->id;
+    victim.stationary = false;
+    victim.targetId = 0;
+    family->F().members.push_back(victim.id);
+    family->F().group.push_back(victim.id);
+    mWorld.Say(victim, speech::kHired, true);
+    mWorld.AddXp(attacker, victim.health);
+    LogInfo("AI family %d: %s wins a %s by hitting him (recruited, %.0f damage)", family->id, attacker.name.c_str(),
+            victim.type->Id().c_str(), amount);
+    return true;
 }
 
 // ================================================================================================ businesses
@@ -435,10 +540,27 @@ void ConquestMode::AiLeaders(AiFamily& ai, ScriptFamily& f) {
                                                      leaders.size() < 2 && capo->id != f.F().bossId)
         leaders.push_back(capo);
     const float minNeed = ai.settings.Get("FamilyManager", "TakeBizMinNeed");
-    for (size_t i = 0; i < ai.businessWanted.size(); ++i) {
+    const float takeBizScale = ai.settings.Get("FamilyManager", "TakeBizScale");
+    // the leader tasks TakingBiz and Recruiting (W.4a); Reborn: the free leaders go to the most urgent first
+    struct Plan {
+        bool recruit;
+        size_t index;
+        float priority;
+    };
+    std::vector<Plan> plans;
+    for (size_t i = 0; i < ai.businessWanted.size(); ++i) plans.push_back({false, i, ai.businessWanted[i].second * takeBizScale});
+    for (size_t i = 0; i < ai.recruitNeeds.size(); ++i) plans.push_back({true, i, ai.recruitNeeds[i].second});
+    std::stable_sort(plans.begin(), plans.end(), [](const Plan& x, const Plan& y) { return x.priority > y.priority; });
+    for (const Plan& plan : plans) {
+        if (leaders.empty()) break;
+        if (plan.recruit) {
+            AiStartRecruit(ai, f, leaders, ai.recruitNeeds[plan.index].first, plan.priority);
+            continue;
+        }
+        const size_t i = plan.index;
         const int business = ai.businessWanted[i].first;
         const float priority = ai.businessWanted[i].second;
-        if (priority * ai.settings.Get("FamilyManager", "TakeBizScale") < minNeed || leaders.empty()) continue;
+        if (plan.priority < minNeed) continue;
         if (std::any_of(ai.tasks.begin(), ai.tasks.end(), [&](const AiTask& t) { return t.business == business; })) continue;
         if (const auto retry = ai.retryAt.find(business); retry != ai.retryAt.end() && mGameTime < retry->second) continue;
         Economy* economy = ActiveEconomy();
@@ -791,6 +913,30 @@ void ConquestMode::AiRunTasks(AiFamily& ai, ScriptFamily& f) {
                     LogInfo("AI family %d extorts the %s", f.id, b.Name().c_str());
                 }
             }
+            done = true;
+            break;
+        }
+        case AiTask::Kind::Recruit: {
+            // W.4a: the leader walks up to the man for hire and hires him; the task ends when the man is gone or
+            // hired by somebody else (or after kTaskTimeout)
+            Agent* leader = mWorld.FindAgent(t.leader);
+            Agent* man = mWorld.FindAgent(t.targetAgent);
+            const Business* at = economy && man ? economy->HiringAt(man->id) : nullptr;
+            if (!leader || !leader->alive || leader->aiTask != t.id || !man || !man->alive || man->team != Team::Civilian || !at ||
+                !Economy::CanHireIn(*at, f.id)) {
+                done = true;
+                break;
+            }
+            t.where = man->position;
+            if (DistanceXZ(leader->position, man->position) > kDealDistance) {
+                if (!leader->IsMoving() && !leader->targetId) {
+                    mWorld.MoveTo(*leader, man->position, false);
+                    if (leader->path.empty()) done = true;   // he cannot get there
+                }
+                break;
+            }
+            if (!AiHire(f, *leader, *man))
+                LogInfo("AI family %d: %s cannot hire the %s", f.id, leader->name.c_str(), man->type->Id().c_str());
             done = true;
             break;
         }

@@ -526,13 +526,39 @@ bool TacticalMode::CanLeadAnother(const Agent& recruit) const {
     return leaders::IsSuperUnit(recruit.type) ? lead.CanAddSuperUnit() : lead.CanAddMan();
 }
 
+// W.4b: hit to hire - a man for hire (waiting at any business's table) hit by one of your men joins your gang for
+// nothing with the chance damage x 0.007, if your leaders can command another; the hitter learns his hit points
+// (as the recruiter does, 0x4978f0) and the hit does no harm. In a conquest game he counts as recruited
+// (ConquestMode::AdoptPlayerUnits).
+bool TacticalMode::HitForHire(Agent& victim, Agent& attacker, float amount) {
+    constexpr float kChancePerDamage = 0.007f;
+    Economy* economy = ActiveEconomy();
+    if (!economy || !mFeatures.recruiting || attacker.team != Team::Player || !attacker.alive) return false;
+    if (victim.team != Team::Civilian || !economy->HiringAt(victim.id) || !CanLeadAnother(victim)) return false;
+    if (mHireRandom.Next01() >= std::min(1.f, amount * kChancePerDamage)) return false;
+    const CharacterStats& stats = victim.type->Stats();
+    const std::string name = stats.uiName.empty() ? victim.name : stats.uiName;
+    economy->TakeRecruit(victim.id);
+    victim.team = Team::Player;
+    victim.stationary = false;
+    victim.name = name;
+    victim.targetId = 0;
+    mWorld.AddXp(attacker, victim.health);
+    mPlayerIds.push_back(victim.id);
+    mWorld.Say(victim, speech::kHired, true);
+    GetAudio().PlaySound(kCollectSound, 0.6f);
+    Say(TrF("%1 joins your gang", {Tr(name)}));
+    LogInfo("hit to hire: %s wins a %s for your gang (%.0f damage)", attacker.name.c_str(), victim.type->Id().c_str(), amount);
+    return true;
+}
+
 // ================================================================================================ recruiting
 
 bool TacticalMode::HireOne() {
     Economy* economy = ActiveEconomy();
     if (!economy || !mFeatures.recruiting) return false;
     for (Business& b : economy->Businesses()) {
-        if (!Economy::CanHireIn(b, 0)) continue;
+        if (!Economy::CanHireIn(b, kPlayerFamily) || b.destroyed) continue;   // W.4: only at your own tables
         for (const Business::Recruit& r : b.recruits) {
             Agent* recruit = mWorld.FindAgent(r.agentId);
             if (!recruit || !recruit->alive) continue;
@@ -620,7 +646,7 @@ void TacticalMode::QueueRecruitMarkers(GameContext& ctx) {
 void TacticalMode::DrawRecruitLabels(GameContext& ctx) {
     if (!mFeatures.recruiting || !PlayerInputEnabled()) return;
     const Agent* a = mWorld.FindAgent(mWorld.Highlighted());
-    if (!a || !a->alive || !mEconomy.HiringAt(a->id)) return;
+    if (!a || !a->alive || !mEconomy.HiringAt(a->id, kPlayerFamily)) return;   // W.4: not at a rival's table
     Ui& ui = ctx.ui;
     const UiFont* font = ui.Font("impact", 15);
     const CharacterStats& stats = a->type->Stats();
@@ -635,7 +661,7 @@ void TacticalMode::DrawRecruitLabels(GameContext& ctx) {
 void TacticalMode::DrawHireDialog(GameContext& ctx) {
     if (mHireAgent == 0) return;
     Agent* recruit = mWorld.FindAgent(mHireAgent);
-    if (!recruit || !recruit->alive || !mEconomy.HiringAt(mHireAgent)) {
+    if (!recruit || !recruit->alive || !mEconomy.HiringAt(mHireAgent, kPlayerFamily)) {
         mHireAgent = 0;
         return;
     }

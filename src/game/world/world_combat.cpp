@@ -723,6 +723,15 @@ void World::Damage(Agent& victim, float amount, Agent* attacker) {
         if (attacker && onHit) onHit(victim, *attacker);
         return;
     }
+    // W.4b: a man for hire hit by a family's man may join that family for nothing (the game mode decides, see
+    // onHitForHire); then the hit does no harm - no wound, no crime reported
+    if (attacker && attacker != &victim && onHitForHire && onHitForHire(victim, *attacker, amount)) {
+        if (attacker->targetId == victim.id) {   // one of his own now: he stops
+            attacker->targetId = 0;
+            attacker->orderedAttack = false;
+        }
+        return;
+    }
     const float difficulty = victim.team == Team::Player ? mTuning.playerDamageTaken
                              : victim.team == Team::Enemy ? mTuning.enemyDamageTaken
                                                           : 1.f;

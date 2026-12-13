@@ -471,6 +471,9 @@ public:
     std::function<bool(Agent&)> onUseMedikit;
     /// Called when an agent is hurt by another one (before onDeath if the hit kills).
     std::function<void(Agent& victim, Agent& attacker)> onHit;
+    /// W.4b: asked first when an agent is hit by another one; `amount` is the damage before armour. True: the victim
+    /// (a man for hire) joined the attacker's family - the hit does no harm. Unset: nobody is won by a hit.
+    std::function<bool(Agent& victim, Agent& attacker, float amount)> onHitForHire;
     /// Called when an agent dies (killer may be null).
     std::function<void(Agent& victim, Agent* killer)> onDeath;
 

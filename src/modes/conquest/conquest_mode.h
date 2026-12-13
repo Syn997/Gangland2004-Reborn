@@ -343,6 +343,7 @@ private:
     bool mTestNavChecked = false;
     bool mTestTalkWanted = false;   // a job asked "Talk to ..." (another objective may have replaced the text at once)
     float mTestKillBossesAt = -1;   // [Test] KillBosses
+    float mTestAiRecruitAt = -1;    // [Test] AiRecruit (W.4a)
 
     // ---------------------------------------------------------------------------------- drawing
 
@@ -359,14 +360,14 @@ private:
     // (modes/conquest/conquest_ai.cpp, milestone 9.4)
 
     struct AiTask {
-        enum class Kind { Attack, Defend, Explore, TakeBusiness };
+        enum class Kind { Attack, Defend, Explore, TakeBusiness, Recruit };
         int id = 0;
         Kind kind = Kind::Attack;
         Vec3 where;                 // the target's place (a person's: updated)
-        int targetAgent = 0;        // a man to fight
+        int targetAgent = 0;        // a man to fight; Recruit: the man for hire
         int business = -1;          // the business to take / defend
         bool takeOver = false;
-        int leader = 0;             // TakeBusiness: the leader who deals
+        int leader = 0;             // TakeBusiness: the leader who deals; Recruit: the leader who hires
         float priority = 0;
         float started = 0;
         int waypoints = 0;          // Explore: points visited
@@ -386,11 +387,12 @@ private:
         Vec3 explorationCentre;
         float explorationRadius = 0;
         std::vector<AiIcmOffer> icm;
-        float nextIcm = 0, nextMoney = 0, nextAmmo = 0, nextUnits = 0, nextHire = 0, nextBusiness = 0, nextLeaders = 0,
+        float nextIcm = 0, nextMoney = 0, nextAmmo = 0, nextUnits = 0, nextBusiness = 0, nextLeaders = 0,
               nextCombat = 0, nextExplore = 0;
         float capoXp = 0;
         std::vector<std::pair<int, float>> businessWanted;   // business index, priority (the BusinessManager's list)
         std::vector<bool> businessTakeOver;
+        std::vector<std::pair<std::string, float>> recruitNeeds;   // type, priority (the UnitManager's needs, W.4a)
         std::vector<AiTask> tasks;
         std::unordered_map<int, float> retryAt;   // business index -> game seconds: refused there, try again then
         // what its men have seen (the IntelligenceManager's knowledge): men (id -> game seconds), safehouses
@@ -415,6 +417,14 @@ private:
     void AiUnits(AiFamily& ai, ScriptFamily& f);
     void AiBusinesses(AiFamily& ai, ScriptFamily& f);
     void AiLeaders(AiFamily& ai, ScriptFamily& f);
+    /// W.4a: the leader task Recruiting - a free leader walks to a man for hire the family wants and can pay.
+    bool AiStartRecruit(AiFamily& ai, ScriptFamily& f, std::vector<Agent*>& leaders, const std::string& type, float priority);
+    /// W.4a: the leader stands at the man for hire: he pays his RecruitCost and the man joins (false: he cannot).
+    bool AiHire(ScriptFamily& f, Agent& leader, Agent& man);
+    /// W.4b, World::onHitForHire for the computer families: a man for hire hit by one of their men may join them.
+    bool AiHitForHire(Agent& victim, Agent& attacker, float amount);
+    /// The family's leaders can command one more man like this one (a specialist: the specialist test).
+    bool AiCanLead(int family, const Agent& man);
     void AiCombat(AiFamily& ai, ScriptFamily& f);
     void AiLookRound(AiFamily& ai, ScriptFamily& f);
     void AiExplore(AiFamily& ai, ScriptFamily& f);

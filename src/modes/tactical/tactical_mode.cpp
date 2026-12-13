@@ -78,6 +78,7 @@ bool TacticalMode::Start(GameContext& ctx) {
             mTestPoliceChaseAt = (float)std::atof(v[0].c_str());
             mTestPoliceRunTo = Vec3((float)std::atof(v[1].c_str()), 0, (float)std::atof(v[2].c_str()));
         }
+        mTestHitToHireAt = ini.GetFloat("test", "hittohire", -1);
         if (const std::vector<std::string> v = SplitList(ini.Get("test", "cardamage")); v.size() == 2) {
             mTestCarDamageAt = (float)std::atof(v[0].c_str());
             mTestCarDamage = (float)std::atof(v[1].c_str());
@@ -208,6 +209,8 @@ bool TacticalMode::Start(GameContext& ctx) {
         NoteAttack(victim, attacker);   // T.3: the empire's "last attack"
         AlertIfBusinessAttacked(victim, attacker);   // T.8
     };
+    // W.4b: your men win men for hire by hitting them (ConquestMode adds the computer families')
+    mWorld.onHitForHire = [this](Agent& victim, Agent& attacker, float amount) { return HitForHire(victim, attacker, amount); };
     // your men's level-ups are announced with the reward sound (0x4c9d60)
     mWorld.onLevelUp = [this](Agent& agent, const char* kind, int level) {
         LogInfo("levels: %s (%s) %s level %d, %d XP", agent.name.c_str(), agent.type->Id().c_str(), kind, level, agent.xp);
@@ -749,6 +752,37 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
                 }
         }
     }
+    // [Test] HitToHire = seconds: your first man hits the nearest man for hire (200 damage a hit, twice a second)
+    // until he joins (W.4b)
+    if (mTestHitToHireAt >= 0 && mWorldTime > mTestHitToHireAt && !mPlayerIds.empty()) {
+        Agent* lead = mWorld.FindAgent(mPlayerIds.front());
+        Agent* man = mWorld.FindAgent(mTestHitToHireTarget);
+        if (!lead || !lead->alive) {
+            mTestHitToHireAt = -1;
+        } else if (!man || !mEconomy.HiringAt(man->id)) {
+            if (man && man->team != Team::Civilian) {
+                LogInfo("test: hit to hire - %s is a man of family %d now (team %d)", man->name.c_str(), Economy::FamilyOf(*man),
+                        (int)man->team);
+                mTestHitToHireAt = -1;
+            } else {   // the nearest man for hire
+                mTestHitToHireTarget = 0;
+                float best = 1e9f;
+                for (const Business& b : mEconomy.Businesses())
+                    for (const Business::Recruit& r : b.recruits)
+                        if (const Agent* a = mWorld.FindAgent(r.agentId); a && a->alive && DistanceXZ(a->position, lead->position) < best) {
+                            best = DistanceXZ(a->position, lead->position);
+                            mTestHitToHireTarget = a->id;
+                        }
+                if (mTestHitToHireTarget) LogInfo("test: hit to hire - %s hits the man for hire %d", lead->name.c_str(), mTestHitToHireTarget);
+                mTestHitToHireAt = mWorldTime + 0.5f;
+            }
+        } else {
+            LogInfo("test: hit to hire - %s hits %s for 200 (recruiting %d, your leaders can lead him %d)", lead->name.c_str(),
+                    man->name.c_str(), (int)mFeatures.recruiting, (int)CanLeadAnother(*man));
+            mWorld.Hurt(*man, 200.f, lead);
+            mTestHitToHireAt = mWorldTime + 0.5f;
+        }
+    }
     // [Test] Crouch = seconds: the whole gang crouches (F3)
     if (mTestCarDamageAt >= 0 && mWorldTime > mTestCarDamageAt && !mPlayerIds.empty()) {
         mTestCarDamageAt = -1;
@@ -1266,7 +1300,7 @@ void TacticalMode::GiveOrder(GameContext& ctx, int windowX, int windowY, bool ru
     if (!attack && clicked && !units.empty() && ChiefOrder(*clicked, units, run)) return;
     // right click on a man for hire: the "hire" dialog
     if (Economy* economy = ActiveEconomy();
-        !attack && economy && mFeatures.recruiting && clicked && economy->HiringAt(clicked->id)) {
+        !attack && economy && mFeatures.recruiting && clicked && economy->HiringAt(clicked->id, kPlayerFamily)) {
         mHireAgent = clicked->id;   // (his offer, 37, is his own: Economy::UpdateRecruits)
         return;
     }

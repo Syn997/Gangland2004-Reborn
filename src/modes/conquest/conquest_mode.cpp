@@ -42,6 +42,7 @@ bool ConquestMode::Start(GameContext& ctx) {
     if (!ActiveEconomy()) SetFeature(ctx, "economy", true);   // the scripts deal with businesses
     mTestRun = ctx.automatedTest && ctx.autopilot;
     if (mTestRun) mTestKillBossesAt = ctx.scenario.ini.GetFloat("test", "killbosses", -1);
+    if (mTestRun) mTestAiRecruitAt = ctx.scenario.ini.GetFloat("test", "airecruit", -1);
     const IniFile& ini = ctx.scenario.ini;
 
     const IniFile* restore = ctx.restore;   // a saved game: no map setup, everything comes from the save
@@ -93,6 +94,12 @@ bool ConquestMode::Start(GameContext& ctx) {
         if (previousHit) previousHit(victim, attacker);
         FamilyRulesOnHit(victim, attacker);
         for (AiFamily& ai : mAi) ai.dynasty->OnHit(victim, WorldTime());
+    };
+    // W.4b: hit to hire - yours (TacticalMode::HitForHire), then the computer families'
+    auto previousHitForHire = mWorld.onHitForHire;
+    mWorld.onHitForHire = [this, previousHitForHire](Agent& victim, Agent& attacker, float amount) {
+        if (previousHitForHire && previousHitForHire(victim, attacker, amount)) return true;
+        return AiHitForHire(victim, attacker, amount);
     };
 
     // the AI families' managers and households (modes/conquest/conquest_ai.cpp; before the map setup, which gives the capos

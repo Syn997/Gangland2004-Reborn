@@ -57,7 +57,7 @@ std::string TacticalMode::CursorAction(GameContext& ctx, int windowX, int window
             if (mDynasty.IsSpouse(agent->id) && mDynasty.Married()) return "mate";
         }
         Economy* economy = ActiveEconomy();
-        if (economy && mFeatures.recruiting && economy->HiringAt(agent->id)) return "hire";
+        if (economy && mFeatures.recruiting && economy->HiringAt(agent->id, kPlayerFamily)) return "hire";
         if (std::string special = SpecialCursor(agent, agent->position); !special.empty()) return special;
         if (agent->team == Team::Enemy || agent->Muscle()) return "attack";
         if (economy && economy->ManagedBy(agent->id)) return "talk";

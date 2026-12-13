@@ -240,6 +240,11 @@ Business* Economy::HiringAt(int agentId) {
     return nullptr;
 }
 
+Business* Economy::HiringAt(int agentId, int family) {
+    Business* b = HiringAt(agentId);
+    return b && CanHireIn(*b, family) && !b->destroyed ? b : nullptr;
+}
+
 void Economy::TakeRecruit(int agentId) {
     for (Business& b : mBusinesses) {
         auto& list = b.recruits;
@@ -284,8 +289,13 @@ void Economy::UpdateRecruits(float time) {
     const int thinks = (int)std::clamp<long long>(tick - mRecruitTick, 0, 4);
     mRecruitTick = tick;
     for (Business& b : mBusinesses) {
-        // men leave their tables when they are hired, die or the business is no longer the family's
-        const bool open = CanHireIn(b, kPlayerFamily) && !b.destroyed;
+        // men leave their tables when they are hired, die or nobody owns or extorts the business any more. W.4a: the
+        // tables are open for every family, not only yours - a computer family hires in its own businesses (the
+        // leader's task Recruiting, modes/conquest/conquest_ai.cpp); the player only in his (CanHireIn). Only the
+        // families that hire (SetHires) fill their tables: a mission's families do not
+        const bool open = !b.destroyed && std::any_of(mHiringFamilies.begin(), mHiringFamilies.end(),
+                                                     [&](int family) { return CanHireIn(b, family); });
+        const bool yours = CanHireIn(b, kPlayerFamily);   // he offers himself to your boss only there
         for (size_t i = 0; i < b.recruits.size();) {
             Agent* a = mWorld->FindAgent(b.recruits[i].agentId);
             const bool gone = !a || !a->alive || a->team != Team::Civilian || a->fleeing || !b.RecruitOn(a->type->Id());
@@ -305,7 +315,7 @@ void Economy::UpdateRecruits(float time) {
                     if (dx * dx + dz * dz < 0.8f * 0.8f) a->yaw = place.yaw;
                 }
             }
-            for (int k = 0; r.seated && k < thinks; ++k) mWorld->Say(*a, speech::kWantsToJoin, true);
+            for (int k = 0; yours && r.seated && k < thinks; ++k) mWorld->Say(*a, speech::kWantsToJoin, true);
             ++i;
         }
         if (!open || time < b.nextRecruit) continue;

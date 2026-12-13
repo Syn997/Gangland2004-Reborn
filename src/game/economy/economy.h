@@ -57,10 +57,14 @@
 //  ammunition every minute. The stocks are the families' (FamilySystem): the economy hands goods and
 //  ammunition over through onGoods / onUseGoods / onAmmo.
 //
-//  Recruits (milestone 7.3): businesses your family owns or extorts have men for hire at their tables -
+//  Recruits (milestone 7.3, W.4): businesses a family owns or extorts have men for hire at their tables -
 //  up to TableRecruitSize per part, picked from the part's Recruit1..3 lists by Attraction (the original
 //  keeps them in per-part table lists, business +0x90 / +0x9c, and refuses text 0x6948e0 elsewhere).
-//  They carry the original "for hire" marker; hiring costs the character's RecruitCost.
+//  They carry the original "for hire" marker; hiring costs the character's RecruitCost. A family hires only at
+//  the tables of its own businesses (CanHireIn; for the computer families Reborn's reading): you through the hire
+//  dialog, a computer family through a leader who walks up to the man and pays (task Recruiting,
+//  modes/conquest/conquest_ai.cpp). Only the men at your tables offer themselves to you (speech 37). A man for
+//  hire hit by a family's man may join it for nothing (W.4b, World::onHitForHire).
 // =====================================================================================================
 #pragma once
 
@@ -221,10 +225,17 @@ public:
     Business* ManagedBy(int agentId);
     /// The business where this agent waits to be hired, or null.
     Business* HiringAt(int agentId);
+    /// The business where this agent waits to be hired, if `family` may hire there (it owns or extorts it), or null.
+    Business* HiringAt(int agentId, int family);
     /// Takes a waiting recruit off his table (he is being hired).
     void TakeRecruit(int agentId);
     /// True if the family may hire in this business (it owns or extorts it).
     static bool CanHireIn(const Business& b, int family) { return b.owner == family || b.extortioner == family; }
+    /// W.4a: this family hires men at its tables (the player always; conquest adds its computer families). Tables of
+    /// other families - a mission's - stay empty.
+    void SetHires(int family) {
+        if (std::find(mHiringFamilies.begin(), mHiringFamilies.end(), family) == mHiringFamilies.end()) mHiringFamilies.push_back(family);
+    }
     /// Which family an agent works for (kNoFamily for civilians).
     static int FamilyOf(const Agent& agent);
 
@@ -338,6 +349,7 @@ private:
     float mNextCustomerCheck = 0, mNextCollection = 0, mNextRespect = 0;
     std::unordered_map<int, float> mRespect;   // family -> respect
     float mTime = 0;
+    std::vector<int> mHiringFamilies{kPlayerFamily};   // families whose tables fill (SetHires)
     long long mRecruitTick = 0;   // the last world tick (64 ms) the men for hire thought in (UpdateRecruits)
 };
 

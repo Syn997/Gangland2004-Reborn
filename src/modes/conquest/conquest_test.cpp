@@ -11,6 +11,7 @@
 #include "game/families/boss_graph.h"
 #include "game/characters/character_library.h"
 #include "game/economy/economy.h"
+#include "game/families/leaders.h"
 #include "game/city/level.h"
 #include "game/characters/weapons.h"
 #include "game/campaign/save_game.h"
@@ -43,6 +44,42 @@ void ConquestMode::AnswerForTest() {
 
 void ConquestMode::TestAutopilot() {
     TestReportFamilies();
+    // [Test] AiRecruit = seconds: the first computer family gets $50000 and the business with tables for men for hire
+    // nearest its home (nobody's or its own); its tables fill at once - a leader of the family should hire there (W.4a)
+    if (mTestAiRecruitAt >= 0 && mGameTime >= mTestAiRecruitAt) {
+        mTestAiRecruitAt = -1;
+        Economy* economy = ActiveEconomy();
+        ScriptFamily* family = nullptr;
+        for (ScriptFamily& f : mFamilies)
+            if (!family && f.F().ai && !f.lost) family = &f;
+        Vec3 home;
+        Business* best = nullptr;
+        if (economy && family && AiHome(*family, home))
+            for (Business& b : economy->Businesses()) {
+                const bool tables = (b.frontPart && b.frontPart->tableRecruitSize > 0 && !b.frontPart->recruits.empty()) ||
+                                    (b.backPart && b.backPart->tableRecruitSize > 0 && !b.backPart->recruits.empty());
+                if (!tables || b.destroyed || (b.owner != kNoFamily && b.owner != family->id)) continue;
+                if (!best || DistanceXZ(b.entrance, home) < DistanceXZ(best->entrance, home)) best = &b;
+            }
+        if (best) {
+            if (best->owner != family->id) economy->SetOwner(*best, family->id);
+            best->nextRecruit = 0;
+            family->Money() = 50000;
+            // the test wants a hire: no recruit limit, the capo may go (a passive capo without caposottos never would)
+            const leaders::Count lead = HostLeaders(family->id);
+            AiFamily* ai = FindAi(family->id);
+            LogInfo("test: AI family %d owns %s now and has $50000 (%zu members, recruit limit %d, leaders command %d of %d, "
+                    "%zu caposottos, capo %s) - recruit limit off, capo active",
+                    family->id, best->Name().c_str(), family->F().members.size(), ai ? ai->recruitLimit : -1, lead.men, lead.capacity,
+                    family->F().caposottos.size(), ai && ai->capoPassive ? "passive" : "active");
+            if (ai) {
+                ai->recruitLimit = 1000;
+                ai->capoPassive = false;
+            }
+        } else {
+            LogInfo("test: AiRecruit - no computer family with a home or no business with tables");
+        }
+    }
     // [Test] KillBosses = seconds: from then on, once a minute, every hostile family's capo and boss die by your capo's
     // hand - the chapter's own scripts must then see the objective done (the campaign test of milestone 12)
     if (mTestKillBossesAt >= 0 && mGameTime >= mTestKillBossesAt) {

@@ -219,6 +219,8 @@ protected:
     float mTestPoliceChaseAt = -1;                 // [Test] PoliceChase = seconds, x, z ...
     Vec3 mTestPoliceRunTo;                         // ... where the gang runs once a cop is after one of them
     int mTestPoliceStep = 0;                       // 1: walking to the cops, 2: running away
+    float mTestHitToHireAt = -1;                   // [Test] HitToHire = seconds (W.4b)
+    int mTestHitToHireTarget = 0;                  // ... the man for hire your first man hits
     std::vector<float> mTestExtortAt;              // [Test] Extort = seconds, ...
     float mTestCrouchAt = -1;                      // [Test] Crouch = seconds
     float mTestCarDamageAt = -1, mTestCarDamage = 0;   // [Test] CarDamage = seconds, amount: the car nearest your gang
@@ -241,6 +243,10 @@ protected:
     void HiredBy(const Agent& recruit);
     /// Your leaders can command one more man like this one (a specialist: fewer than 8).
     bool CanLeadAnother(const Agent& recruit) const;
+    /// W.4b, World::onHitForHire: one of your men hit a man for hire - with the chance damage x 0.007 he joins your
+    /// gang for nothing (true: the hit does no harm).
+    bool HitForHire(Agent& victim, Agent& attacker, float amount);
+    Random mHireRandom{0x4b1e};                // W.4b: its own dice (the fights' stay as they were)
     std::vector<int> mOpenBuildings;
 
     // T.8 (tactical_alerts.cpp): every minimap alert is kept in a list (the last 20, key L or the HUD's button
