@@ -1,0 +1,90 @@
+# Milestone W - the game's systems, compared with the original (plan, 2026-12-13)
+
+The campaign review of chapters 1 - 4 ([campaign_review.md](campaign_review.md)) found the chapters' scripts
+complete: every chapter runs to its epilogue, the level files have no key Reborn misses, no script function is
+missing. What it did not check is how the systems behave that no script drives: the police, the people in the
+streets, the businesses and the rival families. Reborn built them in milestones 9 - Q from what was known then; where
+the original's rule was not found, Reborn chose its own and marked it in the code ("Reborn: ..."). Milestone W goes
+through them system by system against the original's code, as the review did for the news boys.
+
+## Method (the same for every package)
+
+1. **Inventory.** Every rule of the system in Reborn's code, as a table: what it does, the original's address if it
+   has one, or "Reborn" if it is Reborn's own choice. The "Reborn" lines are the work list.
+2. **The original.** For each "Reborn" line: the original's code (Ghidra), the data files, and where the code
+   leaves it open, the player's sessions with the original (it can run beside Reborn).
+3. **Fix** what differs; keep a Reborn rule only where the original has none (then say so in the code).
+4. **Check** in an automated chapter run (`--trainer`, the log) and with screenshots; the player plays the package's
+   chapter in both games at the end.
+5. The package's table goes into this file (status per rule); the finding into campaign_review.md if a chapter
+   showed it.
+
+Small items go to agents in batches (their own worktrees); the main session reviews, merges, runs the regression and
+commits. Packages that change a whole behaviour stay in the main session.
+
+## W.1 The police
+
+Reborn: `game/world/world_police.cpp` (street cops, the wanted level), `modes/tactical/tactical_police.cpp` (the
+Chief of Police's visits).
+
+Known "Reborn" rules:
+* the wanted level falls by 1 a second - the original's way down is bribing the Chief of Police; whether it also
+  falls with time is not known
+* a pair of street cops per police station - the number per station (mPoliceStationID / mFollowCopID) is not known
+* a cop's tick is taken as 0.1 s (the beat: every 45 - 52 ticks)
+* his partner joins in when he is free (0x49fae0 only names the first cop)
+* the chief's escort is always street cops - the original sends FBI agents when the station's value +0xc8 is above 5
+  (what that value counts is not known)
+* one chief at a time
+* the FBI after the sixth dead cop: the original counts per station, Reborn all stations together
+
+## W.2 The people in the streets
+
+Reborn: the civilians and the traffic in `game/world/world.cpp` / `world_driving.cpp`, the panic and the witnesses in
+`world_combat.cpp`, the numbers from `[Logic] NumCivilians` / `NumVehicles`.
+
+To compare: how many walk at once and where (the level's 300 against what is on screen), what they do when shots
+fall (event 20 at 0x48f412: who runs, how far, when they come back), who calls the police and how, the traffic's
+reaction to shots and to your cars, civilians' cars parking and leaving, day and night.
+
+## W.3 The businesses
+
+Reborn: `game/economy/economy.cpp`, `modes/tactical/tactical_economy.cpp`, `game/economy/goods.cpp`.
+
+Known "Reborn" rules:
+* Reborn's pacing constants (economy.cpp "Reborn's pacing (not in the data files)")
+* the muscle stops chasing 30 m from the door
+* workers: one at a time, the nearest within reach (0x579200 calls a free prospect at once)
+* the collector stands 1.5 s after a hit (Reborn has no hit state)
+* the people leaving a taken-over business become ordinary passers-by (0x492e50)
+
+To compare as well: extortion and takeover step by step (the store manager's answers, the muscle's warning and
+attack), the income and when it is paid, the businesses' own production (ICM simulator), what a business costs and
+gives per kind.
+
+## W.4 The rival families
+
+Reborn: `modes/conquest/conquest_ai.cpp` (on the original's AI settings: `[AIPlayers]`, PlayerN_Modifiers,
+CapoPassive, RecruitLimit, Exploration*).
+
+Known "Reborn" rules:
+* hiring: one man every 30 s while the family has a safehouse, free of charge - the original's money test
+  (0x4f6960) is read differently
+* the money test for "wealthy" is Reborn's reading
+* a refused extortion is not tried again at once; a task that ends is not asked again every second
+* the capo leaves the fight to his men and sends one of them to the counter
+* money bags: within 25 m, the nearest man, one bag at a time
+
+To compare as well: when a family attacks you and with how many, what it extorts and takes over first, how
+CapoPassive and the modifiers change that, what it does when its boss is under attack.
+
+## W.5 Leftovers and the player's notes
+
+What the player notices while playing chapters 1 - 4 in both games goes here first and is sorted into W.1 - W.4 or
+fixed on its own. Already open from the review: 2.1 (the start soldiers of chapters 2 - 4), whether speech texts
+show behind the pause menu.
+
+## Order
+
+W.1 and W.4 first (they decide how hard the chapters play: the wanted level and the rivals' growth), then W.3, then
+W.2. After W the campaign review goes on with chapters 5 - 16 (Docks, Poor, Vegas) the same way as chapters 1 - 4.
