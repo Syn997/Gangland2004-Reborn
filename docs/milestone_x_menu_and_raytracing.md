@@ -107,7 +107,57 @@ below that the shots call for; say in your report which ones you skipped and why
 * OpenGL, the classic look and `RayTracing = 0` give byte-identical shots to before. Validation layers clean.
 * The regression runs green.
 
+### What the shots showed, what was done (2026-12-13)
+
+Shots: a street with three parked cars, lamps and a facade (`movement` scenario, no traffic, no civilians, camera
+132,80,3.14,0.6,22 on Little Italy), at 22:00 and at 12:00 with `--weather rain`, plus 22:00 with rain; 2560 x 1440,
+`--seconds 5 --shot-every 4.9`, the user's settings (Vulkan, modern, temporal, `RayTracing = 1`, render scale auto).
+The shots stay out of the repository (they show the original's pictures).
+
+* **`--ray-debug 1` removed the grain**, nothing else did: the woven pattern in the lamp pools on the street and on the
+  car roofs is gone with the reflection rays (high-frequency energy in a lamp pool 6.0 -> 3.7, on a roof 6.0 -> 2.0);
+  N = 2 and N = 3 left it as it was. So the lamps' and the sun's shadow rays are not part of it, and the last point of
+  X.A.1 (the lamp's four rays in half shadow) was skipped.
+* N = 5 showed the cause at night: the dew (`kNightDew`, `uRainState.z` = 0.35 every night) made every street pixel
+  trace (a quarter of the picture green, the rest grey misses). **The blue patches are blue in N = 5: a solid item's
+  glass** (kind 1: car glass, the lamps' glass, 0.2 - 0.3 % of the picture), with see-through items (kind 2, cyan, 0.65 %)
+  near the facades; in N = 4 the mirrored light is bluer than red by about a quarter (the night's sky tint).
+* Car windows that are pale grey-white by day are as pale with `RayTracing = 0` and with N = 1: that is the glass's own
+  shading, not the ray tracing. A hard white patch showed in the night with rain: a puddle where N = 5 has lamp hits
+  (red), burnt white with the noise's weave (gone with the ceiling below).
+
+Done (X.A.1): the traced reflection fades out between `mirrorRough` 0.25 and 0.5 and is not traced below `amount`
+0.03 (the dewy street no longer traces: only cars, glass, water and puddles do); cut-outs mirror nothing (wet leaf cards
+facing the sky turned white in the rain once the misses were sky - their texture's smallest mip has alpha < 0.98);
+a hit and the glows are limited to 12 x the ambient's luminance + the lamps' light where the ray starts (4 x, the
+guide's start, left a lamp in a puddle a grey smudge; 12 x keeps it a warm glint without the weave); `RayRandom`'s second
+number is an integer hash of the pixel instead of the same noise moved (the R2 step per frame is kept).
+
+**Not done as written: "a miss is the sky".** Mixing `ToLinear(uFogColor) * uLightScale * 0.6` at `amount` on a miss
+made the rainy day's streets 54 % brighter (mean 54 -> 83 on 0-255 over the street) and, in the night with rain
+(`02_little_italy_night --weather rain`), laid a blue sheen over every wet street - the night's fog colour is blue. A
+miss keeps what it had: the wet path's own sky sheen (`lit.frag`, before the traced block). With the ceiling and the
+roughness fade the street's grain is gone anyway. Open question for the main session: wanted as written after all?
+
+Done (X.A.2): glass is passed through - the ray geometry's record has a glass bit (2; 4 = a see-through item's, for
+N = 5) and the batch's opacity in its last word; kinds 1 and 2 are built non-opaque, `RayReflect` keeps up to four panes
+in front of the hit and tints what lies behind by `mix(1, texture colour, texture alpha x opacity)`; lit windows and lamp
+heads still end the ray. N = 5 after: no blue, no cyan left (0.00 %). The hit gets the haze between the mirror and it
+(`HazeAt(p, from)`) and the fog of war (`ExploredAt(p)`). The sky term needed no day / night factor: it already uses the
+same `uOutdoorLight` as the primary shading. Measured on the rainy day (a facade mirrored in the pavement, `amount`
+taken out): the mirrored facade is darker than the facade (35 against 66 on 0-255), not brighter - the 10 % match was
+not reached; the hit has no batch colour / shade, no bloom, and sees the facade's darker foot. Untextured hits stay grey
+0.2 (an instance colour would need a record per instance).
+
+Results: grain in a lamp pool 6.0 -> 3.7 (= N 1), with `RayTracing = 2` 6.4 -> 4.0; the night with rain 5.6 -> 5.0; the
+rainy day's street brightness unchanged (54.1 / 54.1). `--pan-speed 2,0`: no trails, the weave on the moving street is
+gone. GPU time on the night shot 7.47 -> 7.09 ms (-5 %, interleaved runs, other programs on the card), the rainy day
+3.59 -> 3.62 ms. RayTracing 0, the classic look and OpenGL give byte-identical shots (OpenGL in the rain flickers one
+pixel by one level from run to run, with the old build too). Validation: nothing new (the vertex attribute warning of
+before).
+
 ---
+
 
 ## X.B  The main menu like the original: a top bar, a stage, visuals
 

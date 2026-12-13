@@ -12,6 +12,8 @@ struct RayGeometry {
     uint32_t firstIndex = 0, indexCount = 0;
     uint32_t texture = 0;   // device texture id
     bool cutOut = false;    // tested against the texture's alpha
+    uint8_t glass = 0;      // milestone X.A: 1 a solid item's glass (a batch with opacity), 2 a see-through item's
+    float opacity = 1.f;    // ... the batch's opacity
 };
 
 }  // namespace reborn::vk

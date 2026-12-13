@@ -93,6 +93,8 @@ vec3 BumpNormal(vec3 n, vec2 uv) {
 }
 float Outdoors();
 vec3 RayLampsAt(vec3 p, vec3 n);
+float HazeAt(vec3 p, vec3 from);
+float ExploredAt(vec3 p);
 #include "world/raytrace.glsl"
 // 1 where a room's lamp's box (its building's footprint) holds this point: inside a building, not under a tree or an
 // awning outside it
@@ -246,26 +248,34 @@ vec3 PointShine(vec3 normal, vec3 view) {
     return sum;
 }
 
-// the haze between the eye and this point: the even haze of the day plus the ground fog, which thins with height
-// (its integral along the ray, exact for an exponential layer) and drifts slowly
-float Haze() {
-    float len = length(vWorld - uEye);
+// the haze between `from` and the point p: the even haze of the day plus the ground fog, which thins with height
+// (its integral along the ray, exact for an exponential layer) and drifts slowly (milestone X.A.2: also between a
+// reflection ray's start and what it meets)
+float HazeAt(vec3 p, vec3 from) {
+    float len = length(p - from);
     float amount = uFogDensity * len;
     if (uGroundFog.x > 0.0) {
         float h = uGroundFog.y;
-        float e0 = exp(-max(uEye.y, 0.0) / h), e1 = exp(-max(vWorld.y, 0.0) / h);
-        float dy = vWorld.y - uEye.y;
+        float e0 = exp(-max(from.y, 0.0) / h), e1 = exp(-max(p.y, 0.0) / h);
+        float dy = p.y - from.y;
         float layer = abs(dy) < 0.05 ? len * e1 : len * h * (e0 - e1) / dy;
-        float drift = 0.7 + 0.6 * Noise(vWorld.xz * 0.025 + vec2(uTime * 0.012, uTime * 0.007));
+        float drift = 0.7 + 0.6 * Noise(p.xz * 0.025 + vec2(uTime * 0.012, uTime * 0.007));
         amount += uGroundFog.x * layer * drift;
     }
     return clamp(1.0 - exp(-amount), 0.0, 1.0);
 }
+// ... between the eye and this point
+float Haze() { return HazeAt(vWorld, uEye); }
 
 // The original's fog of war: what your men have never seen is black. Glowing marks (markers, rings) stay.
 float Explored() {
     if (uExploredScale.x <= 0.0 || uEmissive >= 0.5) return 1.0;
     return texture(uExplored, vWorld.xz * uExploredScale.xy).r;
+}
+// ... at the point p (milestone X.A.2: what a reflection ray meets; no derivatives there)
+float ExploredAt(vec3 p) {
+    if (uExploredScale.x <= 0.0) return 1.0;
+    return textureLod(uExplored, p.xz * uExploredScale.xy, 0.0).r;
 }
 
 // `diffuse` = how directly the sun hits the surface; grazing light needs a larger depth bias
@@ -416,7 +426,8 @@ void main() {
             light += sun * nl;
             spec += sun * Specular(n, view, -uSunDirection, rough, vec3(uMaterial.y));
         }
-        light += TileLights(n, view, albedo, rough, spec);
+        vec3 lamps = TileLights(n, view, albedo, rough, spec);   // (milestone X.A.1: the reflection's ceiling)
+        light += lamps;
         vec3 color = albedo * light + spec * (uBlendMode > 1.5 ? 0.0 : 1.0);
         if (uInterior < 0.5 && uRim.b > 0.0) {   // edges turned from the eye catch the sky: men stand out of the dark
             float edge = pow(1.0 - max(dot(normal, view), 0.0), 3.0) * (0.6 + 0.4 * max(normal.y, 0.0));
@@ -442,29 +453,55 @@ void main() {
         // milestone S.5b: the reflections traced here, on every face and of what is off the screen too - car paint
         // and glass, wet streets and puddles (along the ripples), the water; the screen-space pass gets nothing to do
         float mirroredAlpha = uBlendMode > 0.5 ? tex.a * uColor.a : 0.0;
-        if (uBlendMode < 1.5) {
+        vec3 rayTerm = vec3(0.0);   // milestone X.A.0: what the reflection added (--ray-debug 4), what it met (5)
+        int rayHit = 0;
+        if (uBlendMode < 1.5 && RayDebug() != 1) {
             float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(normal, view), 0.0), 5.0);
             if (uMaterial.w > 0.0 && !water) reflectivity = max(reflectivity, uMaterial.w * (0.25 + fresnel));
             if (water) reflectivity = 0.25 + 0.6 * fresnel;
-            if (reflectivity > 0.01) {
+            // milestone X.A.1: traced only where the surface is smooth enough to show a mirror - in full below a
+            // roughness of 0.25, none above 0.5 (a damp street keeps the sky's sheen above and costs no ray); puddles,
+            // water, car paint and glass still trace. A faint one is not worth a ray
+            float amount = clamp(reflectivity, 0.0, 0.9) * (1.0 - smoothstep(0.25, 0.5, mirrorRough));
+            // nor do cut-outs mirror (wet leaves facing the sky turned white with it): their texture's smallest mip has
+            // the clear parts in its alpha
+            if (uBlendMode < 0.5 && textureLod(uTexture, vUv, 16.0).a < 0.98) amount = 0.0;
+            if (amount >= 0.03) {
                 vec3 r = reflect(-view, shineNormal);
                 float above = dot(r, normal);   // a bent normal may send it under the surface: along it instead
                 if (above < 0.02) r = normalize(r + normal * (0.02 - above));
                 vec3 origin = vWorld + normal * (0.02 + 0.0005 * length(vWorld - uEye));
                 vec3 glow;
                 vec4 seen = RayReflect(origin, RayCone(r, mirrorRough * mirrorRough * 0.5, RayRandom(9)), 400.0, 0xFFu, glow);
-                float amount = clamp(reflectivity, 0.0, 0.9);
+                rayHit = gRayHit;
+                // one ray brings no more than the scene's light: rare bright hits among dark ones are what the smoothing
+                // over time evens out worst (the sky and the lamps here set the ceiling; lit windows still read as lit)
+                float ceiling = kRayCeilingAmbient * dot(ToLinear(uAmbient) * uLightScale, kLuminance) +
+                                kRayCeilingLamps * dot(lamps, kLuminance);
+                glow *= min(1.0, ceiling / max(dot(glow, kLuminance), 1e-4));
+                // a miss keeps the sky the wet surfaces already mix in above (X.A.1 tried the sky at `amount`: the
+                // rainy day's streets came out half again as bright, the night's blue - see the milestone X guide)
                 if (seen.a > 0.0) {
-                    color = mix(color, seen.rgb, amount);
+                    vec3 mirrored = seen.rgb * min(1.0, ceiling / max(dot(seen.rgb, kLuminance), 1e-4));
+                    color = mix(color, mirrored, amount);
                     mirroredAlpha = uBlendMode > 0.5 ? max(mirroredAlpha, amount) : 0.0;
+                    rayTerm = mirrored * amount;
                 }
                 color += glow * amount;   // the glows in front of it (or against the sky)
+                rayTerm += glow * amount;
             }
         }
 #else
         if (uMaterial.w > 0.0 && !water) {   // glossy car paint and glass mirror the street (upward faces: the SSR plane)
             float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(normal, view), 0.0), 5.0);
             reflectivity = max(reflectivity, uMaterial.w * (0.25 + fresnel) * smoothstep(0.6, 0.9, normal.y));
+        }
+#endif
+#ifdef RAYTRACED
+        if (RayDebug() >= 4) {   // milestone X.A.0: the reflection alone, or what its ray met; additive glows add nothing
+            oColor = uBlendMode > 1.5 ? vec4(0.0)
+                   : vec4(RayDebug() == 4 ? rayTerm : RayDebugColor(rayHit), uBlendMode > 0.5 ? 1.0 : 0.0);
+            return;
         }
 #endif
         float fog = Haze();

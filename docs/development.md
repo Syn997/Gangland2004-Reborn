@@ -149,6 +149,10 @@ across modules: `python tools/check_includes.py` checks it, and so does every pu
                            with their DLLs next to the exe)
 --raytracing on|off|full   ray-traced shadows and reflections in this run; full: also global illumination (Vulkan,
                            Modern look, a card with ray tracing)
+--ray-debug N              the ray tracing's debug views: 1 no reflection rays, 2 the lamps / 3 the sun unshadowed,
+                           4 only the reflection, 5 what the reflection rays meet (dark grey a miss, green opaque, blue a
+                           solid item's glass, cyan a see-through item, yellow a lit window, red a lit lamp, magenta
+                           untextured; black: no ray)
 --weather clear|fog|rain|snow   force the weather for this run
 --language auto|english    this run in the copy's language or in English
 --list                     list all levels

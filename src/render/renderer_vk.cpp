@@ -146,7 +146,9 @@ int Renderer::RayModel(const GpuModel& model, const GpuLayer& layer, int kind) {
     for (const DrawBatch& batch : layer.batches) {
         if (kind < 2 && (batch.opacity < 1.f) != (kind == 1)) continue;
         const bool cutOut = kind == 3 || (kind == 0 && batch.texture->hasAlpha);
-        geometries.push_back({batch.firstIndex, batch.indexCount, batch.texture->id, cutOut});
+        // milestone X.A: kinds 1 and 2 are glass - the record says so, with the batch's opacity
+        const uint8_t glass = kind == 1 || kind == 2 ? (uint8_t)kind : (uint8_t)0;
+        geometries.push_back({batch.firstIndex, batch.indexCount, batch.texture->id, cutOut, glass, batch.opacity});
     }
     return rays.MakeModel(key, model.vbo, model.ibo, geometries);
 }

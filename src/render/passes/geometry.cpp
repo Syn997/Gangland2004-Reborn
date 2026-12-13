@@ -336,6 +336,7 @@ void Renderer::ApplyFrameUniforms(ShaderProgram& p, const Mat4& viewProj, const 
     p.Set("uRaySamples", mTemporalThisFrame ? 1.f : 8.f);
     p.Set("uRayBounce", mRayBounceThisFrame ? 1.f : 0.f);   // S.5c: one ray a pixel needs the smoothing over time
     p.Set("uSunSize", kRaySunSize);
+    p.Set("uRayDebug", (float)mRayDebug);   // milestone X.A.0: --ray-debug N
 }
 
 }  // namespace reborn

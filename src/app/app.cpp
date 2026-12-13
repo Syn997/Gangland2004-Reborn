@@ -145,6 +145,7 @@ void App::ApplyLook() {
     mRenderSettings.upscaler = mSettings.temporalAa ? mSettings.upscaler : 0;   // milestone S.4
     mRenderSettings.rayTracing = mSettings.rayTracing > 0;   // milestone S.5
     mRenderSettings.rayBounce = mSettings.rayTracing > 1;     // S.5c: global illumination
+    mRenderSettings.rayDebug = mOptions.rayDebug;              // milestone X.A.0
     mRenderSettings.lightShadows = true;
 }
 

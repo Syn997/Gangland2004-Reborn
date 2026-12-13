@@ -4,8 +4,8 @@
 #ifdef RAYTRACED
 layout(set = 1, binding = 0) uniform accelerationStructureEXT uRayScene;
 // per geometry three uvec4: its texture coordinates' address, its first index's address; its texture's slot, the
-// floats between two vertices, the uv's place in a vertex, flags (1: no texture); its positions' address, the floats
-// between two of them, -
+// floats between two vertices, the uv's place in a vertex, flags (1: no texture, 2: glass, 4: a see-through item's
+// glass); its positions' address, the floats between two of them, the batch's opacity (float bits)
 layout(set = 1, binding = 1, std430) readonly buffer RayGeometries { uvec4 uRayGeometry[]; };
 layout(set = 1, binding = 2) uniform sampler2D uRayTextures[];
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RayFloats { float v[]; };
@@ -14,12 +14,32 @@ uniform float uRayFrame;     // counts the frames: each frame's rays take other 
 uniform float uRaySamples;   // rays per pixel for the sun (1 while the picture is smoothed over time)
 uniform float uRayBounce;    // milestone S.5c: 1 = the ambient light traced (RayIndirect)
 uniform float uSunSize;      // the sun's disc as seen: its radius in radians (the softness of the edges)
+// milestone X.A.0 (--ray-debug N): 1 no reflection rays, 2 the lamps unshadowed, 3 the sun unshadowed, 4 only the
+// reflection (black elsewhere), 5 what the reflection ray met as a colour (RayDebugColor)
+uniform float uRayDebug;
+int RayDebug() { return int(uRayDebug + 0.5); }
+// milestone X.A.1: the most one reflection ray may bring (luminance): so many times the scene's ambient light plus the
+// lamps' light where the ray starts (tuned on the night shots: 4 x left a lamp in a puddle a grey smudge)
+const float kRayCeilingAmbient = 12.0, kRayCeilingLamps = 1.0;
+const vec3 kLuminance = vec3(0.2126, 0.7152, 0.0722);
+// what the last RayReflect met (for --ray-debug 5): 0 nothing traced, 1 a miss, 2 an opaque surface, 3 a solid item's
+// glass, 4 a see-through item, 5 a lit window, 6 a lit lamp, 7 untextured
+int gRayHit = 0;
+vec3 RayDebugColor(int hit) {
+    const vec3 colors[8] = vec3[](vec3(0.0), vec3(0.08), vec3(0.0, 0.6, 0.0), vec3(0.0, 0.2, 1.0), vec3(0.0, 0.8, 0.8),
+                                  vec3(1.0, 0.8, 0.0), vec3(1.0, 0.0, 0.0), vec3(1.0, 0.0, 1.0));
+    return colors[clamp(hit, 0, 7)];
+}
 const uint kRayWorld = 1u, kRayLamps = 2u, kRayMen = 4u, kRayGlass = 8u;   // the instance masks (vk::RayScene)
 const uint kRayShadow = kRayWorld | kRayLamps | kRayMen;   // what casts the sun's shadow
 
-// a cut-out (leaves, fences, railings) lets the ray through where its texture is clear, as the shadow maps' discard
-bool RayBlocked(rayQueryEXT q) {
-    uint g = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, false) + rayQueryGetIntersectionGeometryIndexEXT(q, false));
+// the record of the triangle a ray is offered (not yet committed)
+uint RayCandidateRecord(rayQueryEXT q) {
+    return uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, false) + rayQueryGetIntersectionGeometryIndexEXT(q, false));
+}
+// its texture at the point the ray is offered
+vec4 RayCandidateTexel(rayQueryEXT q) {
+    uint g = RayCandidateRecord(q);
     uvec4 a = uRayGeometry[g * 3u], b = uRayGeometry[g * 3u + 1u];
     RayIndices indices = RayIndices(a.zw);
     RayFloats vertices = RayFloats(a.xy);
@@ -31,7 +51,11 @@ bool RayBlocked(rayQueryEXT q) {
         uint at = indices.i[triangle + k] * b.y + b.z;
         uv += vec2(vertices.v[at], vertices.v[at + 1u]) * weight[k];
     }
-    return textureLod(uRayTextures[nonuniformEXT(b.x)], uv, 0.0).a >= 0.45;
+    return textureLod(uRayTextures[nonuniformEXT(b.x)], uv, 0.0);
+}
+// a cut-out (leaves, fences, railings) lets the ray through where its texture is clear, as the shadow maps' discard
+bool RayBlocked(rayQueryEXT q) {
+    return RayCandidateTexel(q).a >= 0.45;
 }
 
 // 1 when nothing the mask sees stands between origin and origin + dir * far
@@ -43,11 +67,17 @@ float RayVisible(vec3 origin, vec3 dir, float far, uint mask) {
     return rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
 }
 
-// two numbers in 0..1 per pixel, ray and frame: interleaved gradient noise moved along the R2 sequence
+// two numbers in 0..1 per pixel, ray and frame: interleaved gradient noise and an integer hash of the pixel, moved
+// along the R2 sequence. Milestone X.A.1: the second number was the same noise moved by (47, 13) - not independent of
+// the first, the two drew the noise's woven pattern into the reflections; a hash has no pattern of its own
 vec2 RayRandom(int ray) {
     vec2 p = gl_FragCoord.xy;
-    vec2 n = vec2(fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))),
-                  fract(52.9829189 * fract(dot(p + vec2(47.0, 13.0), vec2(0.06711056, 0.00583715)))));
+    uvec2 pixel = uvec2(p);
+    uint h = pixel.x * 0x8da6b343u ^ pixel.y * 0xd8163841u;   // (Teschner's spatial hash primes, then a mixer)
+    h = (h ^ (h >> 16)) * 0x7feb352du;
+    h = (h ^ (h >> 15)) * 0x846ca68bu;
+    h ^= h >> 16;
+    vec2 n = vec2(fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))), float(h >> 8) * (1.0 / 16777216.0));
     return fract(n + (uRayFrame + float(ray) * 7.0) * vec2(0.7548777, 0.5698403));
 }
 
@@ -63,6 +93,7 @@ vec3 RayCone(vec3 dir, float radius, vec2 u) {
 // ray at a new point of the disc each frame while the picture is smoothed over time; else several spread over the
 // disc as a spiral (Vogel's), turned per pixel, so the edges are smooth without a pattern
 float RaySun(vec3 normal, vec3 toSun) {
+    if (RayDebug() == 3) return 1.0;
     vec3 origin = vWorld + normal * (0.015 + 0.0006 * length(vWorld - uEye));
     int count = max(1, int(uRaySamples + 0.5));
     float turn = RayRandom(0).x;
@@ -93,31 +124,36 @@ float RaySun(vec3 normal, vec3 toSun) {
 // the city (the sky the wet surfaces already mix in)
 // an additive glow the ray passes (a lamp's halo, a fire): its light, as the additive pass draws it
 vec3 RayGlow(rayQueryEXT q) {
-    uint g = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, false) + rayQueryGetIntersectionGeometryIndexEXT(q, false));
-    uvec4 a = uRayGeometry[g * 3u], b = uRayGeometry[g * 3u + 1u];
-    RayIndices indices = RayIndices(a.zw);
-    RayFloats vertices = RayFloats(a.xy);
-    uint triangle = uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, false)) * 3u;
-    vec2 bc = rayQueryGetIntersectionBarycentricsEXT(q, false);
-    float weight[3] = float[](1.0 - bc.x - bc.y, bc.x, bc.y);
-    vec2 uv = vec2(0.0);
-    for (uint k = 0u; k < 3u; ++k) {
-        uint at = indices.i[triangle + k] * b.y + b.z;
-        uv += vec2(vertices.v[at], vertices.v[at + 1u]) * weight[k];
-    }
-    vec4 tex = textureLod(uRayTextures[nonuniformEXT(b.x)], uv, 0.0);
+    vec4 tex = RayCandidateTexel(q);
     return ToLinear(tex.rgb) * tex.a * 1.6;
 }
+
+// milestone X.A.2: what the glass panes the last RayReflect passed before what it met let through (on a miss: of the
+// sky), per colour
+vec3 gRayPass = vec3(1.0);
 
 vec4 RayReflect(vec3 origin, vec3 dir, float far, uint mask, out vec3 glow) {
     rayQueryEXT q;
     rayQueryInitializeEXT(q, uRayScene, gl_RayFlagsNoneEXT, mask, origin, 0.0, dir, far);
-    // the glows met on the way, kept until the nearest surface is known (they come in no order)
+    // the glows met on the way, kept until the nearest surface is known (they come in no order); so are the glass panes
+    // (milestone X.A.2: see-through, they do not end the ray but tint what lies behind them by their colour and opacity)
     vec4 glows[4] = vec4[](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
-    int glowCount = 0;
+    vec4 panes[4] = vec4[](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
+    int glowCount = 0, paneCount = 0;
     while (rayQueryProceedEXT(q)) {
-        if (rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(q, false) == 4u) {
+        uint instanceFlags = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(q, false);
+        if (instanceFlags == 4u) {
             if (glowCount < 4) glows[glowCount++] = vec4(RayGlow(q), rayQueryGetIntersectionTEXT(q, false));
+            continue;
+        }
+        uint g = RayCandidateRecord(q);
+        if ((uRayGeometry[g * 3u + 1u].w & 2u) != 0u) {   // glass: lit windows and lamps end the ray as solid
+            if (instanceFlags == 1u || instanceFlags == 2u) rayQueryConfirmIntersectionEXT(q);
+            else if (paneCount < 4) {
+                vec4 tex = RayCandidateTexel(q);
+                float opacity = clamp(tex.a * uintBitsToFloat(uRayGeometry[g * 3u + 2u].w), 0.0, 1.0);
+                panes[paneCount++] = vec4(mix(vec3(1.0), ToLinear(tex.rgb), opacity), rayQueryGetIntersectionTEXT(q, false));
+            }
             continue;
         }
         if (RayBlocked(q)) rayQueryConfirmIntersectionEXT(q);
@@ -127,6 +163,10 @@ vec4 RayReflect(vec3 origin, vec3 dir, float far, uint mask, out vec3 glow) {
     glow = vec3(0.0);
     for (int i = 0; i < glowCount; ++i)
         if (glows[i].w < nearest) glow += glows[i].rgb;
+    gRayPass = vec3(1.0);
+    for (int i = 0; i < paneCount; ++i)
+        if (panes[i].w < nearest) gRayPass *= panes[i].rgb;
+    gRayHit = 1;
     if (!found) return vec4(0.0);
     uint g = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, true) + rayQueryGetIntersectionGeometryIndexEXT(q, true));
     uvec4 a = uRayGeometry[g * 3u], b = uRayGeometry[g * 3u + 1u], c = uRayGeometry[g * 3u + 2u];
@@ -153,8 +193,10 @@ vec4 RayReflect(vec3 origin, vec3 dir, float far, uint mask, out vec3 glow) {
     vec3 albedo = (b.w & 1u) != 0u ? vec3(0.2)
                 : ToLinear(textureLod(uRayTextures[nonuniformEXT(b.x)], uv, clamp(log2(max(t, 1.0)) - 1.0, 0.0, 6.0)).rgb);
     uint flags = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(q, true);
+    gRayHit = flags == 1u ? 5 : flags == 2u ? 6 : (b.w & 4u) != 0u ? 4 : (b.w & 2u) != 0u ? 3 : (b.w & 1u) != 0u ? 7 : 2;
     // lit windows and lit lamp heads glow as DrawStaticItems draws them (their emissive mix, near enough)
-    if (flags == 1u || flags == 2u) return vec4(albedo * (1.5 + 0.7 * uNight) * mix(vec3(1.0), uWindowTint, uNight), 1.0);
+    if (flags == 1u || flags == 2u)
+        return vec4(albedo * (1.5 + 0.7 * uNight) * mix(vec3(1.0), uWindowTint, uNight) * gRayPass, 1.0);
     vec3 amb = ToLinear(uAmbient) * uLightScale * uOutdoorLight;
     vec3 light = mix(amb * 0.34, amb * uSkyTint, n.y * 0.5 + 0.5);
     float nl = max(dot(n, -uSunDirection), 0.0);
@@ -162,7 +204,12 @@ vec4 RayReflect(vec3 origin, vec3 dir, float far, uint mask, out vec3 glow) {
         light += ToLinear(uSunColor) * uLightScale * 1.6 * uOutdoorLight * nl *
                  RayVisible(hit + n * 0.03, -uSunDirection, 2000.0, kRayShadow);
     light += RayLampsAt(hit, n);   // milestone S.5c: the street lamps' light on it too
-    return vec4(albedo * light, 1.0);
+    // milestone X.A.2: lit like the world - the haze between it and the mirror (mixed as the primary shading mixes it,
+    // in its gamma space) and the fog of war where it stands
+    vec3 hazeColor = ToLinear(uFogColor) * uLightScale * 0.75;
+    vec3 shaded = pow(mix(pow(max(albedo * light, vec3(0.0)), vec3(1.0 / 2.2)), pow(hazeColor, vec3(1.0 / 2.2)),
+                          HazeAt(hit, origin)), vec3(2.2)) * ExploredAt(hit);
+    return vec4(shaded * gRayPass, 1.0);
 }
 
 // milestone S.5c: the light that comes to this point from all around (one bounce): rays spread as the surface takes
@@ -178,7 +225,7 @@ vec3 RayIndirect(vec3 normal, vec3 sky) {
     vec3 dir = normalize((t * cos(a) + b * sin(a)) * r + normal * sqrt(max(0.0, 1.0 - u.x)));
     vec3 glow;
     vec4 seen = RayReflect(origin, dir, 60.0, 0xFFu, glow);
-    return (seen.a > 0.0 ? seen.rgb : sky) + glow;
+    return (seen.a > 0.0 ? seen.rgb : sky * gRayPass) + glow;
 }
 
 // a lamp of radius 12 cm seen from this point (its own switched head is left out: kRayLamps). The ray ends half a
@@ -192,6 +239,7 @@ float RayLampRay(vec3 origin, vec3 lamp, vec2 u) {
     return RayVisible(origin, to / max(len, 1e-4), max(len - 0.5, 0.0), kRayWorld | kRayMen);
 }
 float RayLamp(vec3 normal, vec3 lamp, float d) {
+    if (RayDebug() == 2) return 1.0;
     vec3 origin = vWorld + normal * (0.02 + 0.003 * d);
     if (uRaySamples > 1.5) {
         float lit = 0.0;

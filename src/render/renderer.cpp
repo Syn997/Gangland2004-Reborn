@@ -317,6 +317,7 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     }
     // milestone S.5c: the traced ambient (one ray a pixel) only where the picture is smoothed over time
     mRayBounceThisFrame = mRayThisFrame && mTemporalThisFrame && settings.rayBounce;
+    mRayDebug = mRayThisFrame ? settings.rayDebug : 0;   // milestone X.A.0
     if (!mTemporalThisFrame) mMotionValid = false;   // a temporal frame after others starts without history
     mRecordMotion = mTemporalThisFrame;
     mSceneWidth = width;

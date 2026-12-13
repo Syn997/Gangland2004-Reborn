@@ -45,6 +45,7 @@
 //      --key <s>:<key>          press a key at s simulated seconds (SDL key names: F5, Escape, Ctrl+1 ...)
 //      --hold <s>:<key>:<t>     hold a key down from s simulated seconds for t seconds (driving tests; repeatable)
 //      --pan-speed r,f          the camera glides right / forward, metres per second (motion tests)
+//      --ray-debug <n>          ray tracing's debug views (milestone X.A.0; RenderSettings::rayDebug)
 // =====================================================================================================
 #pragma once
 
@@ -100,6 +101,7 @@ struct AppOptions {
     std::string look;           // --look classic|modern|film: this run only
     std::string antiAliasing;   // --aa temporal|msaa|fsr3|dlss|xess: this run only (milestones S.2, S.4)
     std::string rayTracing;     // --raytracing on|off|full: this run only (milestone S.5)
+    int rayDebug = 0;           // --ray-debug N: a debug view of the ray tracing (milestone X.A.0)
     int renderScale = -1;       // --render-scale percent (0 = auto): this run only (milestone G.8)
     std::string weather;        // --weather clear|fog|rain (milestone G.10)
     std::string testMouse;   // --mouse x,y: the cursor rests there (window pixels) during the test, no click

@@ -276,9 +276,12 @@ int RayScene::MakeModel(const void* key, uint32_t vertexBuffer, uint32_t indexBu
         uint32_t slot = TextureSlot(g.texture), flags = 0;
         bool cutOut = g.cutOut;
         if (slot == UINT32_MAX) cutOut = false, slot = 0, flags = kRecordNoTexture;
+        if (g.glass) flags |= kRecordGlass | (g.glass == 2 ? kRecordSeeThroughItem : 0u);
+        uint32_t opacity;
+        std::memcpy(&opacity, &g.opacity, sizeof(opacity));
         VkAccelerationStructureGeometryKHR geometry{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
         geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-        geometry.flags = cutOut ? 0 : VK_GEOMETRY_OPAQUE_BIT_KHR;
+        geometry.flags = cutOut || g.glass ? 0 : VK_GEOMETRY_OPAQUE_BIT_KHR;   // (X.A.2: glass is passed through)
         auto& t = geometry.geometry.triangles;
         t.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
         t.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
@@ -295,7 +298,7 @@ int RayScene::MakeModel(const void* key, uint32_t vertexBuffer, uint32_t indexBu
         counts.push_back(range.primitiveCount);
         const VkDeviceAddress first = indices + (VkDeviceAddress)g.firstIndex * sizeof(uint32_t);
         records.push_back({(uint32_t)vertices, (uint32_t)(vertices >> 32), (uint32_t)first, (uint32_t)(first >> 32),
-                           slot, 8u, 6u, flags, (uint32_t)vertices, (uint32_t)(vertices >> 32), 8u, 0u});
+                           slot, 8u, 6u, flags, (uint32_t)vertices, (uint32_t)(vertices >> 32), 8u, opacity});
     }
     if (!vertices || !indices || vertexBytes < kStride || build.geometries.empty()) {
         mModelOf[key] = -1;
@@ -367,7 +370,7 @@ void RayScene::AddMan(const ManPose& pose, const Mat4& world, uint8_t mask) {
         const VkDeviceAddress first = indices + (VkDeviceAddress)g.firstIndex * sizeof(uint32_t);
         // (his positions: where Build poses him)
         mManRecords.push_back({(uint32_t)uvs, (uint32_t)(uvs >> 32), (uint32_t)first, (uint32_t)(first >> 32), slot, 2u, 0u,
-                               flags, 0u, 0u, 3u, 0u});
+                               flags, 0u, 0u, 3u, 0x3F800000u});   // (opacity 1.0)
     }
     if ((uint32_t)mManRecords.size() == man.firstRecord) return;
     mMen.push_back(man);
