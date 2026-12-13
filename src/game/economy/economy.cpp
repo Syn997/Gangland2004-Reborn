@@ -788,6 +788,7 @@ void Economy::UpdateStoreManagers(float time) {
         FindCustomerSpot(b);
         a->yaw = b.counterYaw;
         a->stationary = true;
+        a->keepsShop = true;
         b.storeManagerId = a->id;
     }
 }

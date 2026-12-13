@@ -176,6 +176,7 @@ struct Agent {
     float speed = 0;                // m/s this frame
     float wanderTimer = 0;          // civilians: seconds until they think about strolling again
     bool stationary = false;        // civilians with something to do (store managers, customers): no strolling
+    bool keepsShop = false;         // a store manager: in a panic he stays in his shop (World::ScareCivilians)
     // W.2d: two civilians who pass each other stop and talk (World::UpdateCivilianTalk; not saved)
     int talkTarget = 0;             // the man he talks with (or walks to, to talk), 0: none
     float talkEnd = -100.f;         // World::Clock() when the talk ends (once it has: when it ended)

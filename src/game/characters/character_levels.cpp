@@ -74,10 +74,20 @@ void Progress(const Agent& agent, int& done, int& needed) {
     if (agent.level >= LevelCount(agent.type) - 1 && agent.xp >= to) done = needed = 0;   // at the top
 }
 
+namespace {
+// Reborn (the user's request, campaign review): your own leaders - the boss and the capos - are stronger than the
+// original's: they aim better, hit harder and run half as long again (the rivals' leaders keep the original's values)
+bool PlayerLeader(const Agent& agent) { return agent.team == Team::Player && leaders::CanLead(agent.type); }
+constexpr float kPlayerLeaderAim = 0.65f;      // x the aim error (about one level better)
+constexpr float kPlayerLeaderDamage = 1.3f;    // x the damage of his hits
+}  // namespace
+
 float Accuracy(const Agent& agent) {
     const CharacterStats& s = agent.type->Stats();
-    return s.accuracyLevels[(size_t)std::clamp(agent.level, 0, 5)];
+    return s.accuracyLevels[(size_t)std::clamp(agent.level, 0, 5)] * (PlayerLeader(agent) ? kPlayerLeaderAim : 1.f);
 }
+
+float DamageFactor(const Agent& agent) { return PlayerLeader(agent) ? kPlayerLeaderDamage : 1.f; }
 
 float Armor(const Agent& agent) {
     const CharacterStats& s = agent.type->Stats();
@@ -98,12 +108,12 @@ int Loyalty(const Agent& agent) {
 }
 
 // 0x4ac8e0: stamina -= ms x StaminaDecreaseN x 0.00001 (+= ... StaminaIncreaseN) - per second x 0.01
-// Reborn (the user's request): your hired men - not the heroes - have half as much breath again as the original's,
+// Reborn (the user's requests): your hired men and your leaders have half as much breath again as the original's,
 // so running costs them only 2/3 of it; resting fills them up as fast as before
 float StaminaDecrease(const Agent& agent) {
-    constexpr float kHiredCost = 2.f / 3.f;
-    const bool hiredMan = agent.team == Team::Player && !leaders::CanLead(agent.type);
-    return agent.type->Stats().staminaDecrease[(size_t)std::clamp(agent.level, 0, 5)] * 0.01f * (hiredMan ? kHiredCost : 1.f);
+    constexpr float kPlayerCost = 2.f / 3.f;
+    const bool yours = agent.team == Team::Player;
+    return agent.type->Stats().staminaDecrease[(size_t)std::clamp(agent.level, 0, 5)] * 0.01f * (yours ? kPlayerCost : 1.f);
 }
 
 float StaminaIncrease(const Agent& agent) {

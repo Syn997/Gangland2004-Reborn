@@ -25,6 +25,7 @@ void Load() {
     gOriginal.fistStun = 1;     // HIT_PARALYZE
     gOriginal.poisonStun = 15;  // HIT_POISON
     gOriginal.gunDamage = 1;
+    gOriginal.shotgunDamage = 1;
     IniFile ini;
     if (!ini.Load("data/text/reborn/balance.ini")) return;   // Reborn's own defaults (balance.h)
     gReborn.stunImmunity = ini.GetFloat("stun", "immunity", gReborn.stunImmunity);
@@ -32,6 +33,7 @@ void Load() {
     gReborn.fistStun = ini.GetFloat("stun", "fist", gReborn.fistStun);
     gReborn.poisonStun = ini.GetFloat("stun", "poison", gReborn.poisonStun);
     gReborn.gunDamage = std::max(0.f, ini.GetFloat("damage", "guns", gReborn.gunDamage));
+    gReborn.shotgunDamage = std::max(0.f, ini.GetFloat("damage", "shotguns", gReborn.shotgunDamage));
     LogInfo("balance: data/text/reborn/balance.ini");
 }
 
@@ -44,8 +46,9 @@ float BalanceRules::StunSeconds(const char* type) const {
     return 0;
 }
 
-float BalanceRules::DamageFactor(const char* type) const {
-    return std::strcmp(type, "BULLET") == 0 ? gunDamage : 1.f;
+float BalanceRules::DamageFactor(const char* type, const char* weaponId) const {
+    const float gun = std::strcmp(type, "BULLET") == 0 ? gunDamage : 1.f;
+    return gun * (std::strncmp(weaponId, "SHOTGUN", 7) == 0 ? shotgunDamage : 1.f);
 }
 
 const BalanceRules& GetBalance() {

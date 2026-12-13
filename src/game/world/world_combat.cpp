@@ -483,7 +483,7 @@ void World::FireShot(Agent& shooter, Agent& target) {
         if (Car* car = FindCar(target.vehicleId)) {
             const float chance = std::clamp(1.f - AimError(shooter, target) / 6.f, 0.3f, 0.95f);
             if (mRandom.Chance(chance))
-                DamageCar(*car, weapon.damage * ShotDamageFactor(shooter) * GetBalance().DamageFactor(weapon.type.c_str()), &shooter);
+                DamageCar(*car, weapon.damage * ShotDamageFactor(shooter) * levels::DamageFactor(shooter) * GetBalance().DamageFactor(weapon.type.c_str(), weapon.id.c_str()), &shooter);
         }
         return;
     }
@@ -498,7 +498,7 @@ void World::FireShot(Agent& shooter, Agent& target) {
         if (!victim) return;
     }
     // Reborn balance (T.5): guns hit harder (balance.h)
-    Damage(*victim, weapon.damage * ShotDamageFactor(shooter) * GetBalance().DamageFactor(weapon.type.c_str()), &shooter);
+    Damage(*victim, weapon.damage * ShotDamageFactor(shooter) * levels::DamageFactor(shooter) * GetBalance().DamageFactor(weapon.type.c_str(), weapon.id.c_str()), &shooter);
     // stun weapons and sprays paralyze (the original sets miParalyzeUntilTime = now + time, keeps the longer one,
     // so every hit starts the time again: a pepper spray keeps a man down for good). Reborn balance (T.5): a hit
     // while he is stunned, or as long again after it (at most Immunity), does not stun him (balance.h).
@@ -899,6 +899,31 @@ World::PanicCount World::ScareCivilians(const Vec3& noise, float radius) {
         EndTalk(c, "scared");   // W.2d: his partner walks on (unless the noise scares him too)
         c.fleeing = true;
         c.panicUntil = mClock + kPanicSeconds;   // run or stay: the 14 s count from now
+        if (c.keepsShop) {
+            // Reborn (the user's request): a store manager does not leave his shop - he ducks behind his counter or
+            // runs to another corner of it, and goes back to the counter when the panic is over (Economy)
+            const int shop = BuildingTileAt(c.position.x, c.position.z);
+            Vec3 spot = c.position;
+            bool found = false;
+            if (shop >= 0 && mRandom.Chance(0.5f))
+                for (int attempt = 0; attempt < 12 && !found; ++attempt) {
+                    spot = mNav.RandomWalkable(mRandom, c.position, 4.f);
+                    found = BuildingTileAt(spot.x, spot.z) == shop && DistanceXZ(spot, c.position) > 1.5f;
+                }
+            if (found) {
+                MoveTo(c, spot, true, kShortWalkNodes);
+                ++count.ran;
+            } else {
+                if (c.seated) StandUp(c);
+                c.path.clear();
+                c.pathIndex = 0;
+                c.wantsRun = c.running = false;
+                c.sitting = true;   // crouched
+                ++count.stayed;
+            }
+            Say(c, speech::kPanic);
+            return;
+        }
         if (mRandom.Chance(0.5f)) {
             // RUN (silent): 20 m away from the noise, plus +-r/2 on x and z, r = 20, 25 ... 45; the first spot outside
             // any building that is walkable, else the last one tried, snapped to the nearest walkable point

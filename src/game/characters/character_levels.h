@@ -43,11 +43,13 @@ void AddXp(Agent& agent, float amount, bool inFamily, const LevelUp& onLevelUp);
 void Progress(const Agent& agent, int& done, int& needed);
 
 /// The character's values at his level (characterproperties [Levels]).
-float Accuracy(const Agent& agent);   // aim error, percent (lower is better)
+float Accuracy(const Agent& agent);   // aim error, percent (lower is better); Reborn: x 0.65 for your leaders
+/// Reborn: how much harder his hits are (1.3 for your leaders - the boss and the capos - else 1).
+float DamageFactor(const Agent& agent);
 float Armor(const Agent& agent);      // percent of the damage that hurts
 int Loyalty(const Agent& agent);
 /// Stamina used per second while running / won back per second at rest (fractions of the full 1.0). Reborn: your
-/// hired men (not the heroes) use only 2/3 of it running.
+/// men and your leaders use only 2/3 of it running.
 float StaminaDecrease(const Agent& agent);
 float StaminaIncrease(const Agent& agent);
 /// StealthN / RevealStealthN (0x4ca610 / 0x4ca5e0; World::Stealth adds the ninjas' rule).

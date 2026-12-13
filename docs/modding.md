@@ -70,7 +70,7 @@ Paths are case-insensitive and accept `/` or `\`. The log says which layer serve
 | where a HUD element sits | `data/reborn/hud_layout.ini`: `[CapoPortrait]` `Anchor = TopLeft`, `X`, `Y`, `W`, `H` in the original's pixels at 1600 x 1200 (box names: `src/hud/hud_layout.cpp`; the talk dialog is `[NpcDialog]`, the store manager's `[DealDialog]`) |
 | a script (from milestone 5) | `data/.../name.lua` (plain Lua overrides the shipped `.luac`) |
 | a test map or mini game | `scenarios/my_scenario.ini` |
-| Reborn's balance rules (with Balance = Reborn): stun times, the stun lock, gun damage | `data/text/reborn/balance.ini` (`[Stun] Immunity, Spray, Fist, Poison` in seconds, `[Damage] Guns` a factor; see `src/game/world/balance.h`) |
+| Reborn's balance rules (with Balance = Reborn): stun times, the stun lock, gun damage | `data/text/reborn/balance.ini` (`[Stun] Immunity, Spray, Fist, Poison` in seconds, `[Damage] Guns` and `Shotguns` factors; see `src/game/world/balance.h`) |
 
 ## Example: Little Italy at night
 

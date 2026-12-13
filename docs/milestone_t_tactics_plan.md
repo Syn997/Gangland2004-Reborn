@@ -136,7 +136,7 @@ can ship one; `src/game/world/balance.h` lists the keys).
     units or health <= 10). Nothing in the data or the code makes a Rager: it is unused.
   * Stun (0x4ab520): HIT_PARALYZE 1 s, sprays 5 s, HIT_POISON 15 s; every hit sets the time again.
 * **Stun lock** (Reborn): a man who is stunned cannot be stunned again, and after the stun ends he cannot be
-  stunned again for as long as it lasted, at most `[Stun] Immunity` (3 s). Sprays stun 3 s, poison 8 s, fists
+  stunned again for as long as it lasted, at most `[Stun] Immunity` (3 s; 1.87 s since the campaign review of the Docks - with 3 s a store's shotgun guard shot his way out of the sprays). Sprays stun 3 s, poison 8 s, fists
   and bats 1 s. A flat 3 s after every stun was tried first; it made the bouncer's 1 s fists far too weak (the
   chapter 1 autopilot lost the T-gun mission's fight), so short stuns now give short immunity.
 * **Gunfights** (Reborn): guns (WeaponType BULLET) do 2x damage (`[Damage] Guns`). With the original's numbers a
