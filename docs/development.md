@@ -198,6 +198,12 @@ across modules: `python tools/check_includes.py` checks it, and so does every pu
     [--upscale-limit N]    only the first N textures (tests)
 ```
 
+To compare a chapter with the original, `python tools/unlock_chapters.py original <Gangland folder>` and
+`python tools/unlock_chapters.py reborn <run folder>/savefiles/<name>/profile.ini` open every chapter and challenge in both
+games' profiles with the same hero experience per chapter (3000; a chapter starts with the sum of the ones before it)
+and the challenges' super units. Close both games first; each profile is backed up once (`.bak`). The original's
+profile checksum is described in the tool.
+
 Set `REBORN_VK_PROFILE=1` to have the Vulkan renderer time each pass on the GPU (and the CPU's submit, acquire,
 present and waits, draws and descriptor sets per frame); the totals go into `reborn.log` when the game ends.
 

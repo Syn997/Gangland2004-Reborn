@@ -39,6 +39,8 @@ void TacticalMode::StartTestSequence(const IniFile& ini) {
     mTest.selectCar = ini.GetInt("test", "selectcar", 0) != 0;
     mTest.follow = ini.GetInt("test", "followcamera", 0) != 0;
     mTest.steal = ini.GetInt("test", "stealcar", 0) != 0;
+    mTest.reorder = ini.GetFloat("test", "reorder", 0.f);
+    mTest.nextReorder = mTest.reorder;
     for (const std::string& phase : SplitList(ini.Get("test", "keydrive"), ';')) {
         std::array<float, 3> p{};
         if (std::sscanf(phase.c_str(), "%f,%f,%f", &p[0], &p[1], &p[2]) == 3) mTest.keyDrive.push_back(p);
@@ -62,6 +64,14 @@ void TacticalMode::UpdateTestSequence(GameContext& ctx) {
     Car* car = mTest.carId ? mWorld.FindCar(mTest.carId) : PlayerCar();
     auto everyone = [&](auto predicate) { return std::all_of(gang.begin(), gang.end(), predicate); };
 
+    if (mTest.reorder > 0 && mWorldTime >= mTest.nextReorder && !gang.empty()) {   // orders as by the mouse
+        mTest.nextReorder = mWorldTime + mTest.reorder;
+        std::vector<Agent*> men;
+        for (Agent* a : gang)
+            if (!a->InVehicle()) men.push_back(a);
+        const float side = ++mTest.reorders % 2 ? 8.f : -8.f;
+        if (!men.empty()) MoveUnitsTo(men, men.front()->position + Vec3(side, 0, 0), false);
+    }
     if (mTest.step == TestStep::Walk) {   // how far apart the gang gets on the way (P.7)
         float nearest = 1e9f, farthest = 0;
         for (const Agent* a : gang)

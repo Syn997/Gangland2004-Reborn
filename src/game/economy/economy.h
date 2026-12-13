@@ -338,6 +338,7 @@ private:
     float mNextCustomerCheck = 0, mNextCollection = 0, mNextRespect = 0;
     std::unordered_map<int, float> mRespect;   // family -> respect
     float mTime = 0;
+    long long mRecruitTick = 0;   // the last world tick (64 ms) the men for hire thought in (UpdateRecruits)
 };
 
 }  // namespace reborn

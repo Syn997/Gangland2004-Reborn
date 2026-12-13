@@ -74,16 +74,20 @@ public:
     void SetSoundVolume(float volume);
     float SoundVolume() const { return mSoundVolume; }
 
-    /// Fire-and-forget sound effect; pan from -1 (left) to 1 (right).
-    void PlaySound(const std::string& vfsPath, float volume = 1.f, float pan = 0.f);
+    /// Fire-and-forget sound effect; pan from -1 (left) to 1 (right). `voiceId`: if given, a handle for StopSound
+    /// (0 when nothing started).
+    void PlaySound(const std::string& vfsPath, float volume = 1.f, float pan = 0.f, int* voiceId = nullptr);
 
     /// Where the sounds are heard from: the point the camera looks at, and the camera's yaw (radians around Y, as
     /// render/scene/camera.h) for left and right.
     void SetListener(float x, float y, float z, float yaw);
     /// A sound at a point of the world (the original's 0x50a620). `minDistance`: full volume up to here. `cull`: not
-    /// started further than kCullDistance from the listener. False if it was not started.
+    /// started further than kCullDistance from the listener. False if it was not started. `voiceId`: if given, a
+    /// handle for StopSound (0 when nothing started).
     bool PlaySoundAt(const std::string& vfsPath, float x, float y, float z, SoundKind kind, float minDistance = 1.f,
-                     bool cull = true, float volume = 1.f);
+                     bool cull = true, float volume = 1.f, int* voiceId = nullptr);
+    /// Stops a sound started with a handle (PlaySound / PlaySoundAt `voiceId`, StartLoop) if it still plays.
+    void StopSound(int id);
     /// A looping sound at a point (an engine); 0 if it was not started (too far, or the sample is missing).
     int StartLoop(const std::string& vfsPath, float x, float y, float z, SoundKind kind, float minDistance = 1.f,
                   bool cull = true, float volume = 1.f);
@@ -123,7 +127,7 @@ private:
         double position;              // in frames
         float gainLeft, gainRight;
         float step = 1.f;             // frames per output frame (pitch)
-        int id = 0;                   // loops: the handle
+        int id = 0;                   // the handle (loops, and sounds started with a voiceId)
         bool loop = false;
         bool placed = false;          // in the world: the gains follow the listener
         float x = 0, y = 0, z = 0, minDistance = 1.f, volume = 1.f;

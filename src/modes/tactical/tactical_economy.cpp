@@ -1117,13 +1117,11 @@ void TacticalMode::DrawWeaponShop(GameContext& ctx) {
     }
     if (ui.Button("BUY", px(140), by, 130, 36, selected && buyers > 0 && mFamily.money >= price)) {
         // every man of the type who can take it gets it (0x408490), each paying the difference
-        bool thanked = false;
         for (Agent* a : men)
             if (a->type == type && upgrades::CanUpgrade(*a, *selected)) {
                 mFamily.money -= upgrades::Price(*a, *selected);
                 mWorld.GiveWeapon(*a, selected->id);
-                if (!thanked) mWorld.Say(*a, speech::kNewWeapon);   // one of them is pleased
-                thanked = true;
+                mWorld.Say(*a, speech::kNewWeapon);   // every man rolls (0x4cb450: 34, 0.2); one is heard at a time
             }
         GetAudio().PlaySound(kCollectSound, 0.6f);
         LogInfo("shop: %d x %s bought %s for $%d", buyers, mShopType.c_str(), selected->id.c_str(), price);

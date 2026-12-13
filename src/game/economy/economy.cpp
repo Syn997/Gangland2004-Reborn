@@ -276,6 +276,13 @@ bool Economy::RandomSpotInside(const Business& b, bool back, Vec3& out) {
 }
 
 void Economy::UpdateRecruits(float time) {
+    // a man for hire thinks once a world tick (64 ms of game time, 0x5ba1c8); waiting at his table he offers himself
+    // to the player's boss each time (0x4970b0 -> 0x49725b, speech 37: Probability 0.05, MinInterval 60 s - about
+    // once a minute, heard near the camera)
+    constexpr float kWorldTick = 0.064f;
+    const long long tick = (long long)(time / kWorldTick);
+    const int thinks = (int)std::clamp<long long>(tick - mRecruitTick, 0, 4);
+    mRecruitTick = tick;
     for (Business& b : mBusinesses) {
         // men leave their tables when they are hired, die or the business is no longer the family's
         const bool open = CanHireIn(b, kPlayerFamily) && !b.destroyed;
@@ -298,6 +305,7 @@ void Economy::UpdateRecruits(float time) {
                     if (dx * dx + dz * dz < 0.8f * 0.8f) a->yaw = place.yaw;
                 }
             }
+            for (int k = 0; r.seated && k < thinks; ++k) mWorld->Say(*a, speech::kWantsToJoin, true);
             ++i;
         }
         if (!open || time < b.nextRecruit) continue;

@@ -1215,13 +1215,15 @@ void TacticalMode::GiveOrder(GameContext& ctx, int windowX, int windowY, bool ru
     // right click on a man for hire: the "hire" dialog
     if (Economy* economy = ActiveEconomy();
         !attack && economy && mFeatures.recruiting && clicked && economy->HiringAt(clicked->id)) {
-        mHireAgent = clicked->id;
-        mWorld.Say(*clicked, speech::kWantsToJoin, true);   // he offers himself (37)
+        mHireAgent = clicked->id;   // (his offer, 37, is his own: Economy::UpdateRecruits)
         return;
     }
     if (clicked && Attackable(*clicked, attack) && !units.empty()) {
-        for (Agent* a : units) mWorld.Attack(*a, *clicked, true);
-        mWorld.Say(*units.front(), speech::kAttackOrder);   // the one you clicked first answers (Q.6)
+        // every man answers (command 1, 0x4ca8b1: event 33); up to 3 battle lines are heard at once (Speech)
+        for (Agent* a : units) {
+            mWorld.Attack(*a, *clicked, true);
+            mWorld.Say(*a, speech::kAttackOrder);
+        }
         StartMarch(units, clicked->id);
         mMarker = clicked->position;
         mMarkerTime = mTime;
@@ -1239,6 +1241,7 @@ void TacticalMode::GiveOrder(GameContext& ctx, int windowX, int windowY, bool ru
                 // in front of his counter, on the customers' side
                 const float angle = i * 2.39996f, radius = i == 0 ? 0.f : 0.9f * std::sqrt((float)i);
                 mWorld.MoveTo(*units[i], b->customerSpot + Vec3(std::cos(angle) * radius, 0, std::sin(angle) * radius), run);
+                if (!units[i]->path.empty()) mWorld.Say(*units[i], speech::kOrderTaken);   // a walk like any (32)
                 mDealUnits.push_back(units[i]->id);
             }
             mPendingDeal = b->index;
@@ -1275,8 +1278,12 @@ void TacticalMode::MoveUnitsTo(const std::vector<Agent*>& units, const Vec3& tar
         // spread the group on a sunflower spiral around the target so they do not bunch up
         const float angle = i * 2.39996f, radius = i == 0 ? 0.f : 1.1f * std::sqrt((float)i);
         mWorld.MoveTo(*units[i], target + Vec3(std::cos(angle) * radius, 0, std::sin(angle) * radius), run);
-        // the order taken (0x4a9304: event 32, a 20 % chance); one voice for the group, not a choir
-        if (!units[i]->path.empty() && accepted++ == 0) mWorld.Say(*units[i], speech::kOrderTaken);
+        // the order taken: every man rolls (message 0 of 0x4a9250, 0x4a9304: event 32, a 20 % chance); one ambience
+        // line is heard at a time in the whole game (Speech), so the group answers with one voice, not a choir
+        if (!units[i]->path.empty()) {
+            ++accepted;
+            mWorld.Say(*units[i], speech::kOrderTaken);
+        }
     }
     StartMarch(units, 0);
     for (Car& c : mWorld.Cars())

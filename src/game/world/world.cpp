@@ -475,6 +475,15 @@ void World::Update(float dt) {
                 "heard from %.0f,%.0f (%d of %d cars within 20 m)", st.played, st.muffled, st.tooFar, st.tooSoon,
                 GetAudio().RunningLoops(),
                 st.loopsStarted, mListener.x, mListener.z, nearCars, (int)mCars.size());
+        const Speech::Stats& sp = mSpeech.GetStats();
+        auto list = [](const std::map<int, int>& counts) {
+            std::string out;
+            for (const auto& [event, n] : counts) out += " " + std::to_string(event) + "x" + std::to_string(n);
+            return out;
+        };
+        LogInfo("speech: %d heard, %d too far, %d not the player's; not made: %d MinInterval, %d Probability, "
+                "%d priority, %d pool full; heard:%s; too far:%s", sp.heard, sp.tooFar, sp.notPlayers, sp.interval,
+                sp.roll, sp.priority, sp.poolFull, list(sp.heardByEvent).c_str(), list(sp.tooFarByEvent).c_str());
     }
     DecayWanted(dt);
     UpdateNews(dt);

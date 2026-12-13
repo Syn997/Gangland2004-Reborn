@@ -641,10 +641,33 @@ The role is Character+0x210 (FUN_004ccc30 sets it).
   Priority, Pool (0 battle, 1 ambience, 2 information, 3 answers, 4 dialog - played flat), PlayerOnly, Probability,
   MinInterval (seconds, per man). One section per character type (characters.ini keys) with `SampleN` (a file
   `data/sound/voice/SampleN.ogg`, moved to `data/locale/speech/` by the locale) and `SampleNLength` in ms.
+- Character::Say (0x4b94f0) and the man's speech object (Character+0x80; tick 0x4b9450, start 0x4b9250), 2026-12-13:
+  1. MinInterval: while the event is on the man's list he does not say it; it goes on the list when a line is made,
+     heard or not (0x4b9884), and leaves it MinInterval seconds later (0x4b94a8, x 0.001 at 0x671b1c).
+  2. Pool 0..4 (0x4b9586), then the roll: Probability against 0x4f02b0.
+  3. Priority: the man keeps his last line object, also after it ended (only Say replaces it, 0x4b9845): the new
+     event needs at least its priority (0x4b95bc). So after a high line (hit 6 and taunt 5: 1000, medikit 45: 1050,
+     89 / 90: 1200) he never again says a lower one (32 / 33 / 34: 100, 84: 10). Reborn applies the rule only while
+     the old line plays, so a man once hit still answers orders. The new line stops the old one's
+     sound if it still plays (0x4b97b9, FMOD channel at +0x14).
+  4. Pools: a global count of lines not yet over (0x6b1900 + 0x10 + pool x 4): 3 for pool 0, 1 for each other
+     (0x50b8a0); +1 when the line is made (0x4b9851), -1 when its SampleNLength has passed (0x4b9450) or it is
+     replaced before (0x4b9785). A line holds its place whether it is heard or not.
+  5. Within 200 ms the line starts (0x4b9250; later it is dropped): PlayerOnly lines need the speaker or the listener
+     (default: the speaker) to be the player's (0x4ad630), else they stay silent (still holding their place). Pool 4:
+     a flat 2D sound. Others: a 3D sound at (x, 2.0, z) of the speaker (0x4b9337 / 0x4b934c), not started when it is
+     more than 20 m (0x66e788) from where the camera's view ray is 2 m above the ground (0x50a740 -> 0x60df90 with
+     2.0; checked only for 3D samples, +0xc of the sample). Not started: only AlwaysText shows the text (0x4b93f6).
 - Situations found at their calls: 1 / 3 the boss greets you when his dialog opens (0x57fd00), 5 a taunt when
   attacking (0x4ab2f5), 6 hit (0x4aa910), 7 dying (0x4acf93), 11, 12, 77 the family's orders, 20 a civilian starts to
   run (0x48f412), 21 - 28 store managers, 32 / 33 / 34 your men, 37 / 38 hiring and weapons, 45 healing, 57 / 59 the
   priest, 60 / 87 / 88 the wife.
+- Your men: 32 every man given a move order (message 0 of the base command handler 0x4a9250, 0x4a9304; the stop,
+  message 0x11, says nothing); 33 every man given an attack order (command 1 of the family member's handler 0x4ca6c0,
+  0x4ca8b1); 34 every man who gets a weapon (command 0x1b, 0x4cb450); 37 a man for hire waiting at his recruit
+  place, every tick (think 0x4970b0, 0x49725b; listener the player's boss); 38 hired (0x4bc117). No call in the exe
+  for 8, 13, 14, 29, 30, 84 (idle chatter), 86, 91, 92, 96 - 99: those lines are never said by the code (only a
+  script's character.talk could).
 - Sound effects named in the exe: `fx/Ricochet1-8.wav` (bullets off walls), `vehicle/car_leave_last.wav`,
   `ui/health_foley.wav` (medikit), `ui/reload.wav`, `ui/police.wav`, the car engines (`vehicle/<car>.wav`).
 

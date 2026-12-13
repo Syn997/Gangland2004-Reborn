@@ -271,14 +271,16 @@ void Audio::SetSoundVolume(float volume) {
     mSoundVolume = std::clamp(volume, 0.f, 1.f);
 }
 
-void Audio::PlaySound(const std::string& path, float volume, float pan) {
+void Audio::PlaySound(const std::string& path, float volume, float pan, int* voiceId) {
+    if (voiceId) *voiceId = 0;
     if (!mDevice) return;
     volume *= mSoundVolume;
     const Clip* clip = LoadClip(path);
     if (!clip) return;
     pan = std::clamp(pan, -1.f, 1.f);
     // constant-power panning
-    const Voice voice{clip, 0, volume * std::sqrt(0.5f * (1 - pan)), volume * std::sqrt(0.5f * (1 + pan))};
+    Voice voice{clip, 0, volume * std::sqrt(0.5f * (1 - pan)), volume * std::sqrt(0.5f * (1 + pan))};
+    if (voiceId) *voiceId = voice.id = mNextLoopId++;
     ++mStats.played;
     SDL_LockAudioDevice(mDevice);
     if ((int)mVoices.size() < kMaxVoices) mVoices.push_back(voice);
@@ -352,7 +354,8 @@ bool Audio::Allowed(const Clip* clip, float x, float, float z, SoundKind kind, b
 }
 
 bool Audio::PlaySoundAt(const std::string& path, float x, float y, float z, SoundKind kind, float minDistance, bool cull,
-                        float volume) {
+                        float volume, int* voiceId) {
+    if (voiceId) *voiceId = 0;
     const Clip* clip = LoadClip(path);
     if (!clip || !Allowed(clip, x, y, z, kind, cull)) return false;
     ++mStats.played;
@@ -365,6 +368,7 @@ bool Audio::PlaySoundAt(const std::string& path, float x, float y, float z, Soun
     voice.z = z;
     voice.minDistance = minDistance;
     voice.volume = volume;
+    if (voiceId) *voiceId = voice.id = mNextLoopId++;
     SDL_LockAudioDevice(mDevice);
     Place(voice);
     if ((int)mVoices.size() < kMaxVoices) mVoices.push_back(voice);
@@ -410,7 +414,9 @@ void Audio::MoveLoop(int id, float x, float y, float z, float frequency) {
     if (mDevice) SDL_UnlockAudioDevice(mDevice);
 }
 
-void Audio::StopLoop(int id) {
+void Audio::StopLoop(int id) { StopSound(id); }
+
+void Audio::StopSound(int id) {
     if (!id) return;
     if (mDevice) SDL_LockAudioDevice(mDevice);
     mVoices.erase(std::remove_if(mVoices.begin(), mVoices.end(), [id](const Voice& v) { return v.id == id; }),

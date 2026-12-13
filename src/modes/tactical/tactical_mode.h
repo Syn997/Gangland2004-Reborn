@@ -558,6 +558,9 @@ private:
         float keyDriveFrom = -1;
         size_t keyDrivePhase = 0;
         float widestGap = 0;  // the gang at most this far apart on the way (P.7)
+        float reorder = 0;     // [Test] Reorder = S: every S seconds a move order as by the mouse (their answers)
+        float nextReorder = 0;
+        int reorders = 0;
         int carId = 0;         // the car the gang boards
         Vec3 moveTo, driveTo;
         TestStep step = TestStep::Walk;

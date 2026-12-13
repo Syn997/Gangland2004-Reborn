@@ -16,7 +16,8 @@ namespace reborn {
 
 namespace {
 
-constexpr int kDialogPool = 4;
+constexpr int kDialogPool = 4, kPools = 5;   // pools 0 battle .. 4 dialog (0x4b9586: 0 <= pool < 5)
+constexpr int kBattleLines = 3;              // 0x50b8a0: battle lines at a time (every other pool: 1)
 
 std::string TypeKey(std::string id) {
     id = ToUpper(id);
@@ -66,33 +67,74 @@ bool Speech::HasLine(const Agent& speaker, int event) {
     return e.present && LinesFor(speaker, e);
 }
 
+int Speech::Running(int pool, float now) const {
+    int n = 0;
+    for (const auto& [id, line] : mCurrent) n += line.pool == pool && line.until > now ? 1 : 0;
+    return n;
+}
+
 bool Speech::Say(const Agent& speaker, int event, bool forPlayer, const Vec3& listener, float now) {
     Event& e = Load(event);
-    if (!e.present || (e.playerOnly && !forPlayer)) return false;
+    if (!e.present || e.pool < 0 || e.pool >= kPools) return false;
     const std::vector<Event::Line>* lines = LinesFor(speaker, e);
     if (!lines) return false;
+    // 0x4b94f0: not while the event is on his MinInterval list, then the roll, then his last line's priority (while
+    // it plays: Reborn, below), then a free place in the pool (0x50b8a0: 3 battle lines, 1 of each other pool)
     const long long key = (long long)speaker.id * 1000 + event;
-    if (auto last = mLast.find(key); last != mLast.end() && now - last->second < e.minInterval) return false;
-    if (auto busy = mBusyUntil.find(speaker.id); busy != mBusyUntil.end() && now < busy->second) return false;
-    if (!mRandom.Chance(e.probability)) return false;
-    // dialog lines are flat (pool 4); the others are sounds in the world (0x50b720: type 2, not started more than
-    // 20 m from where the camera looks, quieter with the distance)
-    const bool placed = e.pool != kDialogPool;
-    if (placed && DistanceXZ(speaker.position, listener) > Audio::kCullDistance) {
-        if (e.alwaysText) {
-            const Event::Line& line = (*lines)[mRandom.Index((int)lines->size())];
-            ShowText(speaker.id, line.text, line.seconds, now);
-        }
+    if (auto last = mLast.find(key); last != mLast.end() && now - last->second < e.minInterval) {
+        ++mStats.interval;
+        return false;
+    }
+    if (!mRandom.Chance(e.probability)) {
+        ++mStats.roll;
+        return false;
+    }
+    auto current = mCurrent.find(speaker.id);
+    // Reborn: only while his line still plays - the original keeps the ended line's priority for good (0x4b95bc), so
+    // a man who once said a hit (1000) or medikit line (1050) never takes an order aloud again (32 - 34: 100)
+    if (current != mCurrent.end() && current->second.until > now && e.priority < current->second.priority) {
+        ++mStats.priority;
+        return false;
+    }
+    if (Running(e.pool, now) >= (e.pool == 0 ? kBattleLines : 1)) {
+        ++mStats.poolFull;
         return false;
     }
     const Event::Line& line = (*lines)[mRandom.Index((int)lines->size())];
-    const std::string sample = "data/sound/voice/" + line.sample + ".ogg";
-    if (placed) GetAudio().PlaySoundAt(sample, speaker.position.x, speaker.position.y + 1.6f, speaker.position.z, SoundKind::Speech);
-    else GetAudio().PlaySound(sample, 1.f);
+    // the new line replaces his last one and stops it if it still plays (0x4b976e)
+    if (current != mCurrent.end() && current->second.voice && current->second.until > now) {
+        GetAudio().StopSound(current->second.voice);
+        mCaptions.erase(std::remove_if(mCaptions.begin(), mCaptions.end(),
+                                       [&](const Caption& c) { return c.speakerId == speaker.id; }),
+                        mCaptions.end());
+    }
+    Current& made = mCurrent[speaker.id];
+    made = {e.priority, e.pool, now + line.seconds, 0};
     mLast[key] = now;
-    mBusyUntil[speaker.id] = now + line.seconds;
-    // the dialogs (pool 4: the boss's greeting ...) have their own card with the text
-    if (placed) ShowText(speaker.id, line.text, line.seconds, now);
+    // when it starts (0x4b9250): PlayerOnly needs the player's speaker or listener; the line keeps its place anyway
+    if (e.playerOnly && !forPlayer) {
+        ++mStats.notPlayers;
+        return false;
+    }
+    const std::string sample = "data/sound/voice/" + line.sample + ".ogg";
+    if (e.pool == kDialogPool) {   // flat (2D), never culled
+        GetAudio().PlaySound(sample, 1.f, 0.f, &made.voice);
+        ++mStats.heard;
+        ++mStats.heardByEvent[event];
+        return true;   // the dialogs (the boss's greeting ...) have their own card with the text
+    }
+    // a 3D sound at the man, 2 m up; not started more than 20 m from where the camera looks (0x50a740)
+    if (DistanceXZ(speaker.position, listener) > Audio::kCullDistance) {
+        if (e.alwaysText) ShowText(speaker.id, line.text, line.seconds, now);
+        ++mStats.tooFar;
+        ++mStats.tooFarByEvent[event];
+        return false;
+    }
+    GetAudio().PlaySoundAt(sample, speaker.position.x, speaker.position.y + 2.f, speaker.position.z, SoundKind::Speech,
+                           1.f, true, 1.f, &made.voice);
+    ++mStats.heard;
+    ++mStats.heardByEvent[event];
+    ShowText(speaker.id, line.text, line.seconds, now);
     return true;
 }
 
