@@ -95,6 +95,22 @@ Known "Reborn" rules:
 * the capo leaves the fight to his men and sends one of them to the counter
 * money bags: within 25 m, the nearest man, one bag at a time
 
+Research so far (main session, 2026-12-13):
+* UnitManager (0x59c080) hires nobody itself: it sets a need per man type (its settings x a factor) and sets the factor
+  to 0 when the family has [AIPlayers] RecruitLimit x UnitManager RecruitLimit men (0x4f3f40) or its leaders cannot
+  command another (0x4f6960).
+* FamilyManager (0x5937e0) turns each need > 0 into a leader task "Recruiting" (task 2 of Idling, TakingBiz,
+  Recruiting, Mating, IdlingInSafehouse, InOffice; table 0x697e28) with the priority need x RecruitScale
+  (0x593cea - 0x593d0b). How the leader then hires (the men for hire in the family's businesses, the cost) is the
+  next step to trace.
+* Family command 0x30 (sent only by 0x56e950, handled at 0x4f5dae) is a family transaction: spend an amount from a
+  resource account (0x507810: fails without enough), optionally recruit a man type at the family's first SAFEHOUSE
+  (World::RecruitCharacter 0x5bb460), optionally add money, optionally capo XP. Its senders: MoneyManager (0x59b4f0,
+  every 2009 ms below MinMoney: + MinMoney), the capo's XP per second (0x5937e0, every 1000 ms), the ammunition
+  manager (0x58d650) and the ICM simulator (0x5969d0: every 50 s a weighted pick from
+  data/text/icmsimulator/multiplayer.ini - Type, Chance, ResourceCost, ResourceType, MoneyGained; types 0x17 / 0x19
+  at most 2). None of them hires the ordinary men: Reborn's free man every 30 s has no counterpart there.
+
 To compare as well: when a family attacks you and with how many, what it extorts and takes over first, how
 CapoPassive and the modifiers change that, what it does when its boss is under attack.
 
