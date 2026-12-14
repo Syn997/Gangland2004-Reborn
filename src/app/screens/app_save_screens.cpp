@@ -14,6 +14,7 @@
 #include "core/localization.h"
 #include "core/log.h"
 #include "core/strings.h"
+#include "game/campaign/sandbox.h"
 #include "render/gpu.h"
 
 #include <algorithm>
@@ -158,6 +159,10 @@ void App::PerformPendingSave() {
         out.Set("SkirmishBoss", boss);
         out.Set("SkirmishLevels", levels);
         out.Set("SkirmishVictory", mScenario.ini.Get("conquest", "victory", "all"));
+        // milestone U: a sandbox game keeps its rules (game/campaign/sandbox.h)
+        bool sandbox = false;
+        const SandboxRules rules = SandboxRules::FromIni(mScenario.ini, &sandbox);
+        if (sandbox) out.Set("Sandbox", rules.Serialize());
     }
     out.Set("Campaign", mCampaignMissionId);
     out.Set("Created", NowText());
@@ -212,13 +217,17 @@ bool App::LoadSavedGame(const std::string& path) {
             map.level = chapter;
             for (const SkirmishMap& m : SkirmishMaps())
                 if (ToLower(m.level) == ToLower(chapter)) map = m;
+            for (const SkirmishMap& m : SandboxMaps())   // the joined city is no skirmish map
+                if (ToLower(m.level) == ToLower(chapter)) map = m;
             std::vector<int> levels;
             for (const std::string& level : SplitList(SaveValue(save, "save", "skirmishlevels"), ','))
                 levels.push_back(std::atoi(level.c_str()));
             const Profile* active = ActiveProfile();
             const std::string victory = ToLower(SaveValue(save, "save", "skirmishvictory"));
-            scenario = MakeSkirmishScenario(map, active ? active->name : std::string(), boss, levels,
-                                            victory == "endless" ? 1 : victory == "none" ? 2 : 0);
+            const std::string name = active ? active->name : std::string();
+            if (const std::string sandbox = SaveValue(save, "save", "sandbox"); !sandbox.empty())
+                scenario = MakeSandboxScenario(map, name, boss, levels, SandboxRules::Parse(sandbox));
+            else scenario = MakeSkirmishScenario(map, name, boss, levels, victory == "endless" ? 1 : victory == "none" ? 2 : 0);
         }
     } else if (!LoadScenarioFile(scenarioPath, "Saved game", scenario)) {
         Toast("The scenario of this save is missing.");

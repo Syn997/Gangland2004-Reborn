@@ -112,6 +112,7 @@ bool ConquestMode::Start(GameContext& ctx) {
     else if (!setup.empty()) mRuntime->RunNow(setup, 0, {}, 10);
     AdoptPlayerUnits(ctx);
     if (!restore) ApplyCarriedFamily(ctx);
+    StartSandbox(ctx, restore != nullptr);   // milestone U: the [Sandbox] rules on top of the map's setup
     if (!restore) {   // the original selects your capo when he joins your family (gangland.exe 0x4f5a93): the game starts
                       // with him chosen - also when the setup put him somewhere first (chapter 16: at his desk)
         const bool anySelected = std::any_of(mWorld.Agents().begin(), mWorld.Agents().end(),
@@ -139,7 +140,7 @@ bool ConquestMode::Start(GameContext& ctx) {
 
     // 3. the boss's chain of jobs
     const std::string graph = ini.Get("conquest", "bossgraph");
-    if (!graph.empty() && mGraph.Load(graph)) {
+    if (!graph.empty() && ToLower(graph) != "none" && mGraph.Load(graph)) {
         mNextJob = mGraph.First();
         // StartJob = Mission3_3: begin the chain later (tests, mods)
         if (const std::string start = ini.Get("conquest", "startjob"); !start.empty()) {
@@ -330,6 +331,7 @@ void ConquestMode::Update(GameContext& ctx, float dt) {
     UpdateAiFamilies(dt);
     probe::Mark("ai families");
     UpdateWinningCriteria();
+    UpdateSandbox();
     UpdateStatistics();
     StopJobsWithoutBoss();
     UpdateJobs(dt);
@@ -373,6 +375,7 @@ void ConquestMode::DrawHud(GameContext& ctx) {
     mContext = &ctx;
     TacticalMode::DrawHud(ctx);   // with the boss corner and the messages (FillHud)
     DrawTimer(ctx);
+    DrawSandboxGoals(ctx);
     DrawWinLose(ctx);
     if (mSplash.active || mEnd.active) DrawSplash(ctx);
     else if (mOpenCall.active) DrawCall(ctx);

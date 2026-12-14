@@ -162,6 +162,9 @@ public:
                  bool enabled = true);
     /// A settings row with a 0..1 slider; drags change `value`. Returns true while it changes.
     bool Slider(const std::string& label, float& value, float x, float y, float w, float h);
+    /// A bare slider bar without label or number (the SANDBOX's rows draw their own): drags change `value` (0..1).
+    /// `id` names it while it is dragged. True while it changes.
+    bool SliderBar(const std::string& id, float& value, float x, float y, float w, float h);
     /// A text input box (the text itself is edited by the caller from SDL text events).
     void TextField(const std::string& text, float x, float y, float w, float h, bool focused, bool caretVisible);
     /// A framed panel with an optional heading (the original rounded dialog frame look).

@@ -49,6 +49,10 @@ public:
     /// everything mounted before it. Used for mods; returns the number of files it provides.
     size_t AddOverrideDirectory(const std::string& directory, const std::string& label);
 
+    /// A file of Reborn's own that exists only in memory (e.g. the level ini of the joined city, game/city/city_join.h).
+    /// Every layer comes before it: a mod or the install replaces it by shipping a file with the same path.
+    void AddBuiltInFile(const std::string& path, const std::string& text);
+
     bool Exists(const std::string& path) const;
     bool Read(const std::string& path, std::vector<uint8_t>& out) const;
     bool ReadText(const std::string& path, std::string& out) const;
@@ -89,6 +93,7 @@ private:
     std::string mGameRoot;
     std::vector<std::unique_ptr<LfmArchive>> mArchives;
     std::vector<Layer> mLayers;   // index 0 = lowest priority
+    std::unordered_map<std::string, std::string> mBuiltIn;   // normalized path -> text (below every layer)
     std::vector<std::pair<std::string, std::string>> mRedirects;   // normalized from -> to
 };
 

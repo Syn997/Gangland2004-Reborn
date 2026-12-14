@@ -93,6 +93,7 @@ bool FmpMap::Parse(const uint8_t* data, size_t size, std::string* error) {
 }
 
 std::vector<FmpMapPoint> FmpMap::MapPoints(const std::string& layerName) const {
+    if (const auto set = pointLayers.find(layerName); set != pointLayers.end()) return set->second;
     std::vector<FmpMapPoint> points;
     const std::vector<uint8_t>& d = helperData;
     auto u32 = [&](size_t at) {

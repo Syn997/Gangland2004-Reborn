@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // game/economy/economy.cpp - see economy.h
 #include "core/frame_probe.h"
+#include "game/economy/price_rules.h"
 #include "game/economy/economy.h"
 
 #include "core/ini_file.h"
@@ -991,6 +992,7 @@ void Economy::EndVisit(Visitor& v, bool walkOut) {
 }
 
 void Economy::Credit(Business& b, int amount, const Vec3& where) {
+    amount = GamePrices().Income(amount);   // the sandbox's income level (milestone U.5)
     int toOwner = 0, toExtortioner = 0;
     if (b.owner != kNoFamily) toOwner = Percent(amount, kOwnerShare);
     if (b.extortioner != kNoFamily) toExtortioner = std::max(1, Percent(amount, b.extortShare));

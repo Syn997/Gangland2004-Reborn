@@ -14,6 +14,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -86,6 +87,8 @@ struct FmpMap {
     int32_t height = 0;          // rows (z)
     std::vector<FmpTile> tiles;  // row-major: index = ty * width + tx
     std::vector<uint8_t> helperData;   // trailing section (start positions etc.), kept raw for now
+    /// Point layers set by code instead of the helper section (a map joined from several: game/city/city_join.h).
+    std::map<std::string, std::vector<FmpMapPoint>> pointLayers;
 
     bool Parse(const uint8_t* data, size_t size, std::string* error = nullptr);
 

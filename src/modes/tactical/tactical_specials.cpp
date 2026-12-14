@@ -13,6 +13,8 @@
 //    In office (state 10): sitting at work in a building of the family, he raises every business of his family within
 //        BoostRange (Reborn: the order is a right click on your safehouse - he takes a seat inside).
 #include "modes/tactical/tactical_mode.h"
+#include "game/city/building_cost_map.h"
+#include "game/city/level.h"
 #include "modes/tactical/tactical_internal.h"
 
 #include "audio/audio.h"
@@ -35,10 +37,30 @@ constexpr float kStopChance = 0.9f;        // 0x66f7e0 ...
 constexpr float kStopPerRespect = 0.0001f; // 0x670978 x the family's respect
 
 bool CanBribe(const Agent& a) { return a.alive && !a.removed && !a.InVehicle() && a.type->Stats().bribeCost > 0; }
-bool CanSitInOffice(const Agent& a) {
-    return a.alive && !a.removed && !a.InVehicle() && (a.type->Stats().inOfficeBoost > 0 || a.type->Stats().inShopBoost > 0);
-}
+constexpr float kChairClick = 3.f;         // Reborn: your capo sits down on a click this near his office chair
 }  // namespace
+
+bool TacticalMode::CanSitInOffice(const Agent& a) const {
+    // the original's businessman and lawyer; Reborn: also your capo - the setup without a boss seats him there
+    // (charactercmd.inoffice), and he may take his chair again
+    return a.alive && !a.removed && !a.InVehicle() &&
+           (a.type->Stats().inOfficeBoost > 0 || a.type->Stats().inShopBoost > 0 || a.id == CapoId());
+}
+
+bool TacticalMode::OfficeChair(const Business& b, Vec3& chair) const {
+    const Level* level = mEconomy.GetLevel();
+    if (!level) return false;
+    for (int id : {b.front, b.back}) {
+        if (id < 0) continue;
+        const LevelBuilding& part = level->Buildings()[(size_t)id];
+        BuildingCostMap costMap;
+        Vec3 spot;
+        if (!costMap.Load(part) || !costMap.WorkSpot(spot)) continue;
+        chair = BuildingCostMap::ToWorld(part, spot);
+        return true;
+    }
+    return false;
+}
 
 const Agent* TacticalMode::SelectedBriber() const {
     for (const Agent& a : mWorld.Agents())
@@ -63,8 +85,10 @@ std::string TacticalMode::SpecialCursor(const Agent* clicked, const Vec3& ground
     if (!ActiveEconomy()) return "";
     const Business* b = PickedBusiness(ground);
     if (!b || b->destroyed || b->owner != kPlayerFamily || b->kind != BusinessKind::Safehouse) return "";
+    Vec3 chair;
+    const bool atChair = OfficeChair(*b, chair) && DistanceXZ(chair, ground) < kChairClick;
     for (const Agent& a : mWorld.Agents())
-        if (a.selected && a.team == Team::Player && !a.busy && CanSitInOffice(a)) return "inoffice";
+        if (a.selected && a.team == Team::Player && !a.busy && CanSitInOffice(a) && (a.id != CapoId() || atChair)) return "inoffice";
     return "";
 }
 
@@ -105,10 +129,17 @@ bool TacticalMode::SpecialOrder(Agent* clicked, const Vec3& ground, std::vector<
     Business* b = PickedBusiness(ground);
     if (!b || b->destroyed || b->owner != kPlayerFamily || b->kind != BusinessKind::Safehouse) return false;
     bool any = false;
+    Vec3 officeChair;
+    const bool hasChair = OfficeChair(*b, officeChair);
     for (Agent* a : units) {
         if (!CanSitInOffice(*a)) continue;
         Vec3 chair;
-        if (!mEconomy.SpotInside(*b, false, chair)) continue;
+        if (a->id == CapoId()) {   // your capo: only his own chair, and only when you click there
+            if (!hasChair || DistanceXZ(officeChair, ground) >= kChairClick) continue;
+            chair = mWorld.Nav().NearestWalkable(officeChair, 2.f);
+        } else if (!mEconomy.SpotInside(*b, false, chair)) {
+            continue;
+        }
         mWorld.MoveTo(*a, chair, run);
         mOfficeJobs.erase(std::remove_if(mOfficeJobs.begin(), mOfficeJobs.end(), [&](const OfficeJob& j) { return j.agentId == a->id; }),
                           mOfficeJobs.end());
@@ -179,7 +210,7 @@ void TacticalMode::UpdateSpecials() {
             done = true;
             if (DistanceXZ(a->position, mOfficeJobs[i].chair) < 1.2f && !a->targetId) {
                 mWorld.SitDown(*a);
-                mWorld.Say(*a, speech::kInOffice, true);   // the businessman sits down (53)
+                if (a->id != CapoId()) mWorld.Say(*a, speech::kInOffice, true);   // the businessman sits down (53)
                 LogInfo("office: %s works in the office", a->name.c_str());
             }
         }

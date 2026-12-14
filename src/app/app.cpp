@@ -320,6 +320,29 @@ void App::HandleStartupOptions() {
             if (parts.size() > 4) mSkirmishVictory = std::clamp(std::atoi(parts[4].c_str()), 0, 2);   // 0 all, 1 endless, 2 none
             StartSkirmish();
         }
+    } else if (o.shotScreen == "sandbox" || o.shotScreen.rfind("sandbox:", 0) == 0) {
+        // tests: --screen sandbox shows the SANDBOX tab; sandbox:<map number>:<boss 0-3>:<AI levels>[:<preset number>
+        // [:<rules, e.g. money=50000;goalmoney=60000>]] starts a game like START (the preset first, the rules over it)
+        OpenSkirmish();
+        SetSandboxTab(true);
+        const std::vector<std::string> parts = SplitList(o.shotScreen, ':');
+        if (parts.size() > 1) mSandboxMap = std::atoi(parts[1].c_str());
+        if (parts.size() > 2) mSkirmishBoss = std::clamp(std::atoi(parts[2].c_str()), 0, 3);
+        if (parts.size() > 3 && mSandboxMap >= 0 && mSandboxMap < (int)mSandboxMaps.size()) {
+            mSkirmishSlots.assign(mSandboxMaps[mSandboxMap].numPlayers - 1, 3);
+            const std::vector<std::string> levels = SplitList(parts[3], ',');
+            for (size_t i = 0; i < levels.size() && i < mSkirmishSlots.size(); ++i)
+                mSkirmishSlots[i] = std::clamp(std::atoi(levels[i].c_str()), 0, 4);
+            if (parts.size() > 4 && !parts[4].empty())
+                mSandboxRules = SandboxPresets()[std::clamp(std::atoi(parts[4].c_str()), 0, (int)SandboxPresets().size() - 1)].rules;
+            if (parts.size() > 5) {
+                const SandboxRules extra = SandboxRules::Parse(parts[5]);
+                for (const SandboxOption& option : mSandboxOptions)
+                    if (!extra.Text(option.key).empty() && extra.Text(option.key) != SandboxRules().Text(option.key))
+                        mSandboxRules.Set(option.key, extra.Text(option.key));
+            }
+            StartSkirmish();
+        }
     } else if (o.shotScreen.rfind("fame:", 0) == 0) {
         // tests: --screen fame:<map number>:<tab 0-3> shows the SKIRMISH screen's Hall of Fame (milestone 10.5)
         OpenSkirmish();
@@ -564,10 +587,15 @@ void App::UpdateBuildingViews() {
 // the city is on the screen.
 void App::UpdateWeather() {
     // a mod's world.setweather comes before the setting and the day's own weather (milestone T.7)
-    const WeatherOverride forced = ParseWeatherOverride(mModWeather != "auto" ? mModWeather : mOptions.weather);
+    // ... and so does the scenario's ([Scenario] Weather - the sandbox's choice, milestone U.4); "changing" is the
+    // day's own weather whatever the setting says
+    const std::string& ofScenario = mLevelLoaded ? mScenario.weather : mOptions.weather;
+    const WeatherOverride forced =
+        ParseWeatherOverride(mModWeather != "auto" ? mModWeather : !mOptions.weather.empty() ? mOptions.weather : ofScenario);
+    const bool changing = mLevelLoaded && mScenario.weather == "changing";
     Weather w;
     mWeather.SetWinter(mSettings.weather == 2);
-    if (!mLevelLoaded || (mSettings.weather == 0 && forced == WeatherOverride::None)) w = Weather();
+    if (!mLevelLoaded || (mSettings.weather == 0 && forced == WeatherOverride::None && !changing)) w = Weather();
     else if (forced == WeatherOverride::Clear) w = Weather();
     // forced fog: thick in the fog's hours (morning and evening), a thin mist over the streets for the rest of the day
     else if (forced == WeatherOverride::Fog) w.fog = 0.3f + 0.7f * WeatherSchedule::FogHours(mClock.hour);

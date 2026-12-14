@@ -176,11 +176,15 @@ across modules: `python tools/check_includes.py` checks it, and so does the buil
 --test-path ax,az,bx,bz    with --dump-nav: can somebody walk from a to b?
 --check-doors              every building model with an interior: its door layers, cost map and street door
 --list-buildings           with --level/--scenario: list every building (id, name, position, rotation)
---shot out.bmp [--screen main|player|newprofile|campaign|skirmish|load|settings|scenarios|freeroam|mods|loading]
+--shot out.bmp [--screen main|player|newprofile|campaign|skirmish|sandbox|load|settings|scenarios|freeroam|mods|loading]
                [--seconds S] [--click [r:]x,y[@S]] [--key S:F5] [--mouse x,y]
                            automated test: render off-screen, save a screenshot, exit
 --screen skirmish:M:B:L,L   with --shot: start skirmish map M (0 = first of the list) as boss B (0 Mario, 1 Sonny,
                            2 Romano, 3 Angelo) with these computer levels (0 none, 1 weak ... 4 hard)
+--screen sandbox[:M:B:L,L[:P[:rules]]]   with --shot: the SANDBOX tab; with a map number (0 Little Italy, 1 Docks,
+                           2 Suburbs, 3 The Strip, 4 the joined city) it starts a game like START: boss, computer
+                           levels, preset P (0 Standard ... 4 Endless) and rules over it, e.g.
+                           sandbox:4:0:3,3,3:1:goalfamilies=0;goalmoney=80000 (keys: game/campaign/sandbox.cpp)
 --shot-every S             with --shot: also save numbered frames every S seconds (also: draw every frame, so a
                            temporal method has its history - a plain --shot draws only the last two)
 --shot-from S              with --shot-every: the numbered frames start at S seconds

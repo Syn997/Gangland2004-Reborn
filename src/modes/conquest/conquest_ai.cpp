@@ -43,6 +43,7 @@
 //  Safehouses change hands (0x4bc450 / 0x4cd420): a man of another family inside while none of the owner's men are.
 // =====================================================================================================
 #include "modes/conquest/conquest_mode.h"
+#include "game/economy/price_rules.h"
 #include "modes/conquest/conquest_internal.h"
 
 #include "core/ini_file.h"
@@ -386,7 +387,7 @@ bool ConquestMode::AiStartRecruit(AiFamily& ai, ScriptFamily& f, std::vector<Age
     for (const AiTask& t : ai.tasks)
         if (t.kind == AiTask::Kind::TakeBusiness && t.takeOver && t.business >= 0 && t.priority * takeBizScale >= priority)
             held += economy->Businesses()[(size_t)t.business].Cost();
-    if (wanted->Stats().recruitCost > f.Money() - held) return false;
+    if (GamePrices().Hire(wanted->Stats().recruitCost) > f.Money() - held) return false;
     // the men for hire of the type: Reborn - only at the tables of the family's own businesses (it owns or extorts
     // them), as you hire only in yours
     struct Candidate {
@@ -435,7 +436,7 @@ bool ConquestMode::AiHire(ScriptFamily& f, Agent& leader, Agent& prospect) {
     // the hire (0x4bbfea -> 0x4bc0ee): the family pays his RecruitCost and he joins it; the leader learns his hit points
     // (0x4978f0). W.2a: a prospect pays and joins as his hidden type (0x497a65)
     Economy* economy = ActiveEconomy();
-    const int cost = World::HireType(prospect)->Stats().recruitCost;
+    const int cost = GamePrices().Hire(World::HireType(prospect)->Stats().recruitCost);
     if (!economy || f.Money() < cost || !AiCanLead(f.id, prospect)) return false;
     Agent* man = economy->TakeHired(prospect);
     if (!man) return false;

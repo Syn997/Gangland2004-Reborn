@@ -32,6 +32,7 @@
 //      conquest_hud.cpp      markers, objective, clock, messages, phone, dialogs, splash screens
 //      conquest_test.cpp     the autopilot of automated test runs
 //      conquest_ai.cpp       the AI families' managers (milestone 9.4)
+//      conquest_sandbox.cpp  the SANDBOX's start resources, rival rules and goals (milestone U)
 // =====================================================================================================
 #pragma once
 
@@ -41,6 +42,7 @@
 #include "game/families/boss_graph.h"
 #include "game/families/dynasty.h"
 #include "game/campaign/hall_of_fame.h"
+#include "game/campaign/sandbox.h"
 #include "modes/tactical/tactical_mode.h"
 #include "script/original_api.h"
 #include "script/original_runtime.h"
@@ -460,6 +462,23 @@ private:
     int mNextAiTask = 1;
     std::vector<AiFamily> mAi;
     float mNextCapture = 0;
+
+    // ===================================================================================== the sandbox
+    // (modes/conquest/conquest_sandbox.cpp, milestone U: the scenario's [Sandbox] rules, game/campaign/sandbox.h)
+
+    struct SandboxGoal {
+        std::string text, state;   // "Own businesses", "4 / 20"
+        bool done = false;
+    };
+    /// After the map's setup: your start resources, the rivals' money, limits and alliance.
+    void StartSandbox(GameContext& ctx, bool restored);
+    /// Twice a second: how far every goal is; all reached = won, the time limit over = lost.
+    void UpdateSandbox();
+    void DrawSandboxGoals(GameContext& ctx);
+    bool mSandbox = false;
+    SandboxRules mSandboxRules;
+    std::vector<SandboxGoal> mSandboxGoals;
+    float mNextSandboxCheck = 0;
 
     GameContext* mContext = nullptr;
     std::unique_ptr<OriginalApi> mApi;

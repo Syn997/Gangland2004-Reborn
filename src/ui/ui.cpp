@@ -680,6 +680,23 @@ bool Ui::Slider(const std::string& label, float& value, float x, float y, float 
     return changed;
 }
 
+bool Ui::SliderBar(const std::string& id, float& value, float x, float y, float w, float h) {
+    const float barY = y + h * 0.5f - 2;
+    Rect(x, barY, w, 4, {1, 1, 1, 0.18f});
+    Rect(x, barY, w * value, 4, {0.95f, 0.55f, 0.15f, 1});
+    Rect(x + w * value - 4, barY - 6, 8, 16, {1, 0.85f, 0.45f, 1});
+    if (Clicked() && Hover(x - 6, y, w + 12, h)) mDragLabel = id;
+    if (!mMouseDown) {
+        if (mDragLabel == id) mDragLabel.clear();
+        return false;
+    }
+    if (mDragLabel != id) return false;
+    const float newValue = std::clamp((mMouseX - x) / w, 0.f, 1.f);
+    const bool changed = std::fabs(newValue - value) > 0.0005f;
+    value = newValue;
+    return changed;
+}
+
 void Ui::TextField(const std::string& text, float x, float y, float w, float h, bool focused, bool caretVisible) {
     Draw(Image(mTheme.inputField), x, y, w, h, focused ? UiColor{} : UiColor{0.8f, 0.8f, 0.8f, 1});
     const UiFont* font = Font(mTheme.widgetFont, mTheme.widgetFontSize);

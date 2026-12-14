@@ -39,6 +39,7 @@ std::unordered_map<int, Footprint> CollectFootprints(const FmpMap& map) {
 }
 
 void BuildStreetTile(const FmpTile& tile, const TileCatalog& catalog, std::vector<LevelObject>& out) {
+    bool hasGround = false;   // the tile's ground piece is laid: further pieces of a ground catalogue stand on it
     for (const FmpObject& o : tile.objects) {
         const TileObjectDef* def = catalog.Object(o.id);
         if (!def || def->model.empty()) continue;
@@ -53,8 +54,19 @@ void BuildStreetTile(const FmpTile& tile, const TileCatalog& catalog, std::vecto
         // an accessory's models face -z at yaw 0 (a bench's backrest, the wall side of rubbish_wall / grass_wall
         // point to the edge of the tile they stand at only so: 2672 of 2974 placements in the shipped maps, against
         // 55 with the yaw as stored); the ground pieces are laid as stored
-        const float yaw = object.kind == LevelObjectKind::Accessory ? o.rotation + kPi : o.rotation;
+        // The pieces of a ground catalogue that stand on the tile's ground piece - a canal's walls and bridge ends,
+        // the harbour's pier walls, the freeway's blockers - face like the accessories (the Strip's canal had both
+        // walls in its middle and the bridge ends a tile off without it), and of those the ones with Mirror = 1
+        // (Bridge_end [61], pier_s_corner, concreteblocker_end ...) are the mirror image of their model.
+        const bool standing = object.kind == LevelObjectKind::Ground && hasGround;
+        if (object.kind == LevelObjectKind::Ground) hasGround = true;
+        const float yaw = object.kind == LevelObjectKind::Accessory || standing ? o.rotation + kPi : o.rotation;
         object.render.world = Mat4::Translate({tile.x + o.dx, tile.height, tile.z + o.dz}) * Mat4::RotateY(yaw);
+        if (standing && def->mirror) {
+            Mat4 mirror = Mat4::Identity();
+            mirror.m[0] = -1;
+            object.render.world = object.render.world * mirror;
+        }
         ApplyObjectType(*def, object.render);
         if (def->type == "lightpost") {   // 0x524af0: each lamp goes on at its own moment, from its tile
             object.render.lamp = true;

@@ -17,6 +17,7 @@
 #include "core/ini_file.h"
 #include "game/economy/business_catalog.h"
 #include "formats/fmp_map.h"
+#include "game/city/city_join.h"
 #include "game/city/daylight_curve.h"
 #include "game/city/tile_catalog.h"
 #include "render/scene/scene_types.h"
@@ -60,6 +61,11 @@ public:
     const TileCatalog& Catalog() const { return mCatalog; }
     const std::vector<LevelObject>& Objects() const { return mObjects; }
     const std::vector<LevelBuilding>& Buildings() const { return mBuildings; }
+    /// The level's districts: one (the whole map) for a map of the original, several for a joined city
+    /// (game/city/city_join.h).
+    const std::vector<LevelDistrict>& Districts() const { return mDistricts; }
+    /// The district a point lies in (index into Districts()), or -1: an avenue or the grass between them.
+    int DistrictAt(const Vec3& point) const;
     /// A walkable spot 1.5 m in front of a building's street door: the gap in the outline of the original's
     /// cost map (game/city/building_cost_map.h), else the "door closed" layer, else the front wall's centre.
     /// False for an unknown id.
@@ -121,6 +127,7 @@ private:
     DaylightCurve mDaylight;
     std::vector<LevelObject> mObjects;
     std::vector<LevelBuilding> mBuildings;
+    std::vector<LevelDistrict> mDistricts;
     std::vector<int> mPartners;
     BusinessCatalog mBusinesses;
     float mStartHour = 12.f;

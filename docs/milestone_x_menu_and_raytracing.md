@@ -248,7 +248,7 @@ a fixed help area at its foot where hover texts appear; panel 3 holds the rules.
 (Defeat all bosses / Endless / No winner). Milestone U's settings (U.3 - U.6: start resources, world, rivals
 and economy, goals) go into panel 3 as further rows, scrolling if needed, and are live under the SANDBOX
 sub-tab; under SKIRMISH they are not shown (the mock-up shows them greyed with a tag only to show where they
-go). Until U.1 exists the SANDBOX sub-tab is drawn disabled. This replaces U.2's "SANDBOX screen next to
+go). The SANDBOX sub-tab is live since milestone U (2026-12-14; milestone_u_sandbox_plan.md, "As built"). This replaces U.2's "SANDBOX screen next to
 SKIRMISH"; note that in `milestone_u_sandbox_plan.md`.
 
 ### How to build it

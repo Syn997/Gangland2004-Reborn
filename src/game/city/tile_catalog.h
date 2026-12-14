@@ -12,6 +12,9 @@
 //      5          ground_general.ini                                      roads, pavements ...
 //      6          <GroundArea> named by the level ini                     district specific ground
 //
+//  A city joined from several districts (game/city/city_join.h) has an area pair per district: district k (1, 2 ...)
+//  uses catalogues 10 k + 3 and 10 k + 6, and its tiles' ids are renumbered when the maps are joined.
+//
 //  Buildings (buildings.ini) and the TopGenerator parts (walls, roofs, windows, fire stairs) have
 //  their own id spaces. Since all of this is plain ini read through the VFS, a mod can add or change
 //  any object without code.
@@ -55,6 +58,12 @@ class TileCatalog {
 public:
     /// The two area catalogues are named by the level ini ([TileObjects] GroundArea / StreetAccessoriesArea).
     bool Load(const std::string& groundAreaIni, const std::string& accessoriesAreaIni);
+    /// The area catalogues of district `district` (1, 2 ...) of a joined city: catalogues 10 x district + 3 / + 6.
+    void AddArea(int district, const std::string& groundAreaIni, const std::string& accessoriesAreaIni);
+    /// The catalogue number an area catalogue (3 or 6) has in district `district`; every other one is shared.
+    static int AreaCatalogue(int catalogue, int district) {
+        return (catalogue == 3 || catalogue == 6) ? catalogue + 10 * district : catalogue;
+    }
 
     /// Object by tile-map id (catalogue * 1000 + section). Null if unknown.
     const TileObjectDef* Object(int tileObjectId) const;
@@ -67,7 +76,7 @@ public:
     /// Catalogue number of a tile-map id.
     static int CatalogueOf(int tileObjectId) { return tileObjectId / 1000; }
     /// Ground catalogues (4 water, 5 general ground, 6 area ground) define the tile's surface.
-    static bool IsGroundCatalogue(int catalogue) { return catalogue >= 4 && catalogue <= 6; }
+    static bool IsGroundCatalogue(int catalogue) { return catalogue % 10 >= 4 && catalogue % 10 <= 6; }
 
 private:
     using Table = std::map<int, TileObjectDef>;
@@ -77,6 +86,7 @@ private:
     static void LoadTable(const std::string& iniPath, Table& out);
 
     Table mCatalogues[kCatalogueCount];
+    std::map<int, Table> mAreaCatalogues;   // 10 x district + 3 / + 6
     Table mBuildings, mWalls, mRoofs, mWindows, mFireStairs;
 };
 

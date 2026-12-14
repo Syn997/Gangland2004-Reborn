@@ -137,6 +137,7 @@ bool ProfileStore::LoadProfile(const std::string& folder, Profile& p) const {
     p.spouseType = ToUpper(Trim(ini.Get("family", "spouse")));
     for (const std::string& type : SplitList(ini.Get("campaign", "superunits"))) p.superUnits.push_back(ToUpper(Trim(type)));
     p.carriedFrom = ToLower(Trim(ini.Get("family", "from")));
+    p.sandboxRules = Trim(ini.Get("sandbox", "rules"));
     for (const std::string& entry : SplitList(ini.Get("family", "children"))) {   // TYPE:xp, ...
         const size_t colon = entry.find(':');
         p.children.push_back({ToUpper(Trim(entry.substr(0, colon))), colon == std::string::npos ? 0 : std::atoi(entry.substr(colon + 1).c_str())});
@@ -218,6 +219,7 @@ bool ProfileStore::Save(const Profile& p) const {
         << "Spouse = " << p.spouseType << "\n"
         << "Children = " << children << "\n"
         << "From = " << p.carriedFrom << "\n";
+    if (!p.sandboxRules.empty()) out << "\n[Sandbox]\nRules = " << p.sandboxRules << "\n";
     return true;
 }
 

@@ -131,13 +131,22 @@ const Vfs::Source* Vfs::LookupLayers(const std::string& key, const Layer** layer
     return nullptr;
 }
 
+void Vfs::AddBuiltInFile(const std::string& path, const std::string& text) { mBuiltIn[Normalize(path)] = text; }
+
 bool Vfs::Exists(const std::string& path) const {
-    return Lookup(Normalize(path)) != nullptr;
+    const std::string key = Normalize(path);
+    return Lookup(key) != nullptr || mBuiltIn.count(key) != 0;
 }
 
 bool Vfs::Read(const std::string& path, std::vector<uint8_t>& out) const {
-    const Source* src = Lookup(Normalize(path));
-    if (!src) return false;
+    const std::string key = Normalize(path);
+    const Source* src = Lookup(key);
+    if (!src) {
+        const auto builtIn = mBuiltIn.find(key);
+        if (builtIn == mBuiltIn.end()) return false;
+        out.assign(builtIn->second.begin(), builtIn->second.end());
+        return true;
+    }
     if (src->archive) return src->archive->Read(src->archive->Entries()[src->entryIndex], out);
 
     FILE* f = fopen(src->diskPath.c_str(), "rb");
@@ -178,13 +187,13 @@ std::string Vfs::Resolve(const std::string& path) const {
             if (LookupLayers(moved, nullptr)) return moved;
         }
     }
-    return LookupLayers(key, nullptr) ? key : std::string();
+    return LookupLayers(key, nullptr) || mBuiltIn.count(key) ? key : std::string();
 }
 
 std::string Vfs::Origin(const std::string& path) const {
     const Layer* layer = nullptr;
     const Source* src = Lookup(Normalize(path), &layer);
-    if (!src) return "";
+    if (!src) return mBuiltIn.count(Normalize(path)) ? "Reborn" : "";
     if (src->archive) return fs::path(src->archive->Path()).filename().string();
     return layer->label;
 }

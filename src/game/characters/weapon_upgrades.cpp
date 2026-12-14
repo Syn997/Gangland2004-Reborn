@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // game/characters/weapon_upgrades.cpp - see weapon_upgrades.h
 #include "game/characters/weapon_upgrades.h"
+#include "game/economy/price_rules.h"
 
 #include "core/strings.h"
 #include "game/characters/character_library.h"
@@ -36,7 +37,7 @@ bool CanUpgrade(const Agent& man, const WeaponDef& weapon) {
 
 int Price(const Agent& man, const WeaponDef& weapon) {
     if (!CanUpgrade(man, weapon)) return 0;
-    return weapon.cost - (man.weapon ? man.weapon->cost : 0);
+    return GamePrices().Weapon(weapon.cost - (man.weapon ? man.weapon->cost : 0));   // x the sandbox's price level
 }
 
 }  // namespace reborn::upgrades

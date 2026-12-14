@@ -71,6 +71,11 @@ bool TileCatalog::Load(const std::string& groundAreaIni, const std::string& acce
     return !mBuildings.empty();
 }
 
+void TileCatalog::AddArea(int district, const std::string& groundAreaIni, const std::string& accessoriesAreaIni) {
+    LoadTable(accessoriesAreaIni, mAreaCatalogues[AreaCatalogue(3, district)]);
+    LoadTable(groundAreaIni, mAreaCatalogues[AreaCatalogue(6, district)]);
+}
+
 const TileObjectDef* TileCatalog::Find(const Table& table, int id) {
     auto it = table.find(id);
     return it == table.end() ? nullptr : &it->second;
@@ -79,7 +84,10 @@ const TileObjectDef* TileCatalog::Find(const Table& table, int id) {
 const TileObjectDef* TileCatalog::Object(int tileObjectId) const {
     if (tileObjectId < 0) return nullptr;
     const int catalogue = CatalogueOf(tileObjectId);
-    if (catalogue >= kCatalogueCount) return nullptr;
+    if (catalogue >= kCatalogueCount) {
+        const auto area = mAreaCatalogues.find(catalogue);
+        return area == mAreaCatalogues.end() ? nullptr : Find(area->second, tileObjectId % 1000);
+    }
     return Find(mCatalogues[catalogue], tileObjectId % 1000);
 }
 

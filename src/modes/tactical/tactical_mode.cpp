@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // modes/tactical/tactical_mode.cpp - TacticalMode: setup, saving, the frame, selection and orders, features (see tactical_mode.h, tactical_internal.h)
 #include "core/frame_probe.h"
+#include "game/economy/price_rules.h"
 #include "modes/tactical/tactical_mode.h"
 #include "modes/tactical/tactical_internal.h"
 
@@ -153,6 +154,11 @@ bool TacticalMode::Start(GameContext& ctx) {
     mWorld.SpawnTraffic(ini.GetInt("units", "traffic", 6), seed + 1, ctx.renderer.Models(),
                         ListOrDefault(ini.Get("units", "traffictypes"), World::DefaultTrafficTypes()));
     if (ini.GetInt("units", "police", 1) != 0) SpawnPolice(ctx);
+    mChiefAllowed = ini.GetInt("units", "chief", 1) != 0;
+    {   // the sandbox's price levels (game/economy/price_rules.h); 100 % in every other game
+        auto percent = [&](const char* key) { return std::clamp(ini.GetInt("sandbox", key, 100), 1, 1000) / 100.f; };
+        GamePrices() = {percent("income"), percent("menprice"), percent("weaponprice")};
+    }
     if (ctx.restore) {
         for (const std::string& entry : SplitList(ctx.restore->Get("world", "wanted"))) {   // "family:level"
             const size_t colon = entry.find(':');
@@ -517,7 +523,10 @@ void TacticalMode::SpawnPolice(GameContext& ctx) {
         Vec3 door;
         // W.1b: their station (mPoliceStationID) is the economy's police station business
         const Business* station = economy ? economy->OfBuilding(b.id) : nullptr;
-        if (ctx.level.BuildingEntrance(b.id, door)) cops += mWorld.SpawnPolicePatrol(door, station ? station->index : -1);
+        if (!ctx.level.BuildingEntrance(b.id, door)) continue;
+        // [Units] Police = 2: a second patrol at every station (the sandbox's "Strong", milestone U.4)
+        for (int patrol = 0; patrol < std::clamp(ctx.scenario.ini.GetInt("units", "police", 1), 1, 3); ++patrol)
+            cops += mWorld.SpawnPolicePatrol(door + Vec3(0, 0, patrol * 1.2f), station ? station->index : -1);
     }
     if (cops) LogInfo("police: %d street cops", cops);
     // W.1b: where the police stations are (the original's area kind 9): the economy's businesses of that kind

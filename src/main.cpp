@@ -101,6 +101,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     LogInfo("Game folder: %s", options.gameRoot.c_str());
+    RegisterRebornLevels();   // Reborn's own levels (the joined city, milestone U.7)
 
     ModManager mods;
     mods.Discover((fs::u8path(options.rebornRoot) / "mods").u8string());

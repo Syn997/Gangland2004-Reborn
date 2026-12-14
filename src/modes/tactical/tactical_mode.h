@@ -526,6 +526,12 @@ private:
     float mWantedNoted = -1;   // the level the last NoteWanted saw (-1: not yet - no message for a loaded level)
     void StartChiefVisit(ChiefVisit& v);
     void ChiefGoTo(ChiefVisit& v, int business);
+    /// Where the Chief of Police stands in a safehouse: before the boss's desk. False: anywhere inside.
+    bool ChiefSpot(const Business& b, Vec3& spot) const;
+    /// The office chair of your safehouse (the cost map's work spot behind the desk), for a man who sits down there.
+    bool OfficeChair(const Business& b, Vec3& chair) const;
+    /// May this man sit in the office: a businessman or lawyer (InOfficeBoost / InShopBoost), or your capo.
+    bool CanSitInOffice(const Agent& a) const;
     void ChiefRaid(ChiefVisit& v);
     void ChiefGoHome(ChiefVisit& v);
     void ChiefAnswered(int visit, bool paid);
@@ -545,6 +551,7 @@ private:
     bool ChiefOrder(Agent& clicked, const std::vector<Agent*>& units, bool run);
     std::vector<ChiefVisit> mChiefs;
     bool mPoliceStarted = false;
+    bool mChiefAllowed = true;   // [Units] Chief (the sandbox can switch the Chief of Police off)
     int mChiefDialog = -1;                // the visit whose "Pay your 'taxes'" dialog is open
     int mChiefTalker = 0, mChiefTalkVisit = -1;   // your man on his way to the chief
     float mTestChiefAt = -1;              // [Test] ChiefVisit = seconds[, pay|refuse]

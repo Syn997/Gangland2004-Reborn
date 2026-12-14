@@ -22,6 +22,8 @@
 //  A computer family is let off (0x4f6220 is the slot's AI flag), as in the original.
 // =====================================================================================================
 #include "modes/tactical/tactical_mode.h"
+#include "game/city/building_cost_map.h"
+#include "game/city/level.h"
 #include "game/campaign/save_game.h"
 #include "modes/tactical/tactical_internal.h"
 
@@ -60,6 +62,7 @@ const char* const kPoliceSound = "data/sound/ui/police.wav";
 
 void TacticalMode::StartPolice() {
     mPoliceStarted = true;
+    if (!mChiefAllowed) return;   // [Units] Chief = 0 (the sandbox, milestone U.4)
     for (const Business& b : mEconomy.Businesses()) {
         if (b.kind != BusinessKind::PoliceStation || b.destroyed) continue;
         Vec3 spot;
@@ -127,12 +130,32 @@ void TacticalMode::RestoreChief(ChiefVisit& v, const IniFile::Section& saved) {
     LogInfo("police: the Chief of Police is back in %s (restored)", b.Name().c_str());
 }
 
+bool TacticalMode::ChiefSpot(const Business& b, Vec3& spot) const {
+    // in a safehouse he comes to the boss's desk and stands before it, his men around him (the user's memory of
+    // the original, 2026-12-14; not yet read in gangland.exe): the desk is the building's work point, the chair
+    // the cost map's work spot behind it
+    if (b.kind != BusinessKind::Safehouse || !mEconomy.GetLevel()) return false;
+    Vec3 desk;
+    int office = b.front;
+    for (int id : {b.front, b.back})
+        if (id >= 0 && mEconomy.GetLevel()->BusinessWorkPoint(id, desk, &office)) {
+            const Vec3 centre = mEconomy.GetLevel()->Buildings()[office].centre;
+            Vec3 toRoom(centre.x - desk.x, 0, centre.z - desk.z);
+            const float length = Length(toRoom);
+            if (length < 0.01f) return false;
+            const Vec3 wanted = desk + toRoom * (1.6f / length);
+            spot = mWorld.Nav().NearestWalkable(wanted, 2.5f);
+            return mWorld.Nav().WalkableAt(spot);
+        }
+    return false;
+}
+
 void TacticalMode::ChiefGoTo(ChiefVisit& v, int business) {
     Agent* chief = mWorld.FindAgent(v.chiefId);
     if (!chief || business < 0) return;
     const Business& b = mEconomy.Businesses()[(size_t)business];
     Vec3 spot;
-    if (!mEconomy.SpotInside(b, false, spot)) spot = b.entrance;
+    if (!ChiefSpot(b, spot) && !mEconomy.SpotInside(b, false, spot)) spot = b.entrance;
     mWorld.MoveTo(*chief, spot, false);
     if (chief->path.empty()) mWorld.MoveTo(*chief, b.entrance, false);
     v.target = business;

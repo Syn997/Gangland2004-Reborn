@@ -55,6 +55,7 @@ struct Profile {
     std::vector<std::pair<std::string, int>> children;   // grown character type, XP
     std::string carriedFrom;                             // the chapter they were saved after
     std::vector<std::string> superUnits;                 // unlocked by the challenges (world.addunlockedsuperunit)
+    std::string sandboxRules;                            // milestone U: the SANDBOX's rules as set last (SandboxRules::Serialize)
     std::string created, lastPlayed;
     std::string folder;                   // disk folder of the profile and its saves
 

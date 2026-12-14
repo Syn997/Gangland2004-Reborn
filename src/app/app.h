@@ -37,6 +37,7 @@
 #include "game/city/level.h"
 #include "game/campaign/profiles.h"
 #include "game/campaign/save_game.h"
+#include "game/campaign/sandbox.h"
 #include "game/campaign/scenario.h"
 #include "render/scene/camera.h"
 #include "render/renderer.h"
@@ -275,6 +276,17 @@ private:
     int mSkirmishVictory = 0;   // 0 defeat all bosses, 1 endless, 2 none (Reborn's option, milestone 10)
     int mFameTab = -1;   // the Hall of Fame tab shown instead of the three panels (-1: the panels)
     int mSkirmishListMap = -1;   // the map the list last scrolled to (it follows the arrows and the chips)
+    // milestone U: the SANDBOX sub-tab - whole districts and the joined city, with the rules of game/campaign/sandbox.h
+    bool mSandboxTab = false;
+    std::vector<SkirmishMap> mSandboxMaps;
+    int mSandboxMap = 0, mSandboxScroll = 0;
+    int mSandboxPreset = 0;   // the built-in preset shown (-1: your own rules)
+    SandboxRules mSandboxRules;
+    std::vector<SandboxOption> mSandboxOptions;
+    float mSandboxSaveAt = -1;   // the changed rules go into the profile then
+    void SetSandboxTab(bool sandbox);
+    /// Panel 3 of the SANDBOX: the preset, the scrolling rules with their sliders, the hovered rule's help.
+    void DrawSandboxRules(float x, float y, float w, float h);
     int mProfilePage = 0, mProfileFameTab = 0;   // PROFILE: GENERAL / HALL OF FAME, and the latter's tab
 
     // saved games

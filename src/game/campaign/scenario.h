@@ -53,6 +53,8 @@ struct Scenario {
     bool hasCamera = false;
     CameraStart camera;
     std::string chapter;       // level ini of the original chapter it runs ("" = none)
+    std::string fameKey;       // the Hall of Fame's section of this game ("": the chapter's)
+    std::string weather;       // [Scenario] Weather: clear | rain | snow | fog | changing ("": as the settings say)
     IniFile ini;               // the whole file, for the game mode's own sections
 
     bool IsFreeRoam() const { return file.empty(); }
@@ -70,6 +72,9 @@ IniFile OverlayIni(const IniFile& top, const IniFile& base);
 Scenario MakeChapterScenario(const std::string& levelIniPath, const std::string& familyName = "", int capoXp = 0);
 /// Milestone 10: the setup a multiplayer map runs when its [Logic] names none (gangland.exe's default).
 inline constexpr const char* kDefaultMapSetup = "data/lua/mapsetup/stdsetup.lua";
+/// The sandbox's two starts (milestone U): the setup without a boss, and the boss graph of the skirmish maps with one.
+inline constexpr const char* kNoBossMapSetup = "data/lua/mapsetup/noboss.lua";
+inline constexpr const char* kSkirmishBossGraph = "data/maps/multiplayer/smalltest/Boss.ini";
 /// The boss of skirmish slot `slot`: 0 is yours, the computer families take the other brothers in turn.
 std::string SkirmishBoss(int slot, const std::string& yours);
 /// Milestone 10.2: a map of the SKIRMISH screen (data/maps/multiplayer.ini, Type MULTIPLAYER CONQUEST; the
@@ -87,6 +92,14 @@ std::vector<SkirmishMap> SkirmishMaps();
 /// the slot stays empty). The computer families take the other brothers in turn (SkirmishBoss).
 Scenario MakeSkirmishScenario(const SkirmishMap& map, const std::string& familyName, const std::string& boss,
                               const std::vector<int>& computerLevels, int victory = 0);
+/// Milestone U: the maps of the SANDBOX - every district whole (the skirmish maps on a district's base map) and
+/// Reborn's joined city (game/city/city_join.h).
+std::vector<SkirmishMap> SandboxMaps();
+/// A sandbox game: a skirmish on `map` with the rules of game/campaign/sandbox.h (the scenario's [Sandbox]).
+Scenario MakeSandboxScenario(const SkirmishMap& map, const std::string& familyName, const std::string& boss,
+                             const std::vector<int>& computerLevels, const class SandboxRules& rules);
+/// The Hall of Fame's section of sandbox games on a map (they are kept apart from the Skirmish's).
+std::string SandboxFameKey(const std::string& level);
 /// The level ini of campaign chapter `number` (1 = the first Conquest map of data/maps/singleplayer.ini), or "".
 std::string ChapterLevel(int number);
 

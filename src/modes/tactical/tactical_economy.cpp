@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // modes/tactical/tactical_economy.cpp - TacticalMode: businesses, deals, hiring, the weapon shop (see tactical_mode.h, tactical_internal.h)
 #include "modes/tactical/tactical_mode.h"
+#include "game/economy/price_rules.h"
 #include "modes/tactical/tactical_internal.h"
 
 #include "audio/audio.h"
@@ -597,7 +598,7 @@ bool TacticalMode::HireOne() {
             if (!recruit || !recruit->alive) continue;
             if (!CanLeadAnother(*recruit)) continue;   // your leaders command as many men as they can
             const CharacterType* type = World::HireType(*recruit);   // W.2a: a prospect is hired as his hidden type
-            const int cost = type->Stats().recruitCost;
+            const int cost = GamePrices().Hire(type->Stats().recruitCost);
             if (mFamily.money < cost) return false;
             // a man whose weapon has no ammunition in the family's stock is no help (Streetgirl: chemicals)
             const WeaponDef* weapon = World::StartWeapon(*type);
@@ -694,7 +695,7 @@ void TacticalMode::DrawRecruitLabels(GameContext& ctx) {
     Ui& ui = ctx.ui;
     const UiFont* font = ui.Font("impact", 15);
     const CharacterStats& stats = World::HireType(*a)->Stats();   // W.2a: the prospect's hidden type
-    const std::string text = TrF("Hire %1 - Cost: %2", {Tr(HireName(*a)), Dollars(stats.recruitCost)});
+    const std::string text = TrF("Hire %1 - Cost: %2", {Tr(HireName(*a)), Dollars(GamePrices().Hire(stats.recruitCost))});
     const float w = ui.TextWidth(font, text) + 12;
     float x = ui.MouseX() + 22, y = ui.MouseY() + 30;
     x = std::min(x, ui.VisibleLeft() + ui.VisibleWidth() - w - 4);   // milestone Q.5: the screen's edge on wide screens
@@ -713,7 +714,7 @@ void TacticalMode::DrawHireDialog(GameContext& ctx) {
     const CharacterType* type = World::HireType(*recruit);   // W.2a: a prospect shows his hidden type
     const CharacterStats& stats = type->Stats();
     const std::string name = HireName(*recruit);
-    const int cost = stats.recruitCost;
+    const int cost = GamePrices().Hire(stats.recruitCost);
     const float w = 460, h = 176, x = (Ui::kCanvasWidth - w) * 0.5f, y = Ui::kCanvasHeight - h - 60;
     mHireRect = {x, y, w, h};
     // text 0x68905c (the original's tooltip)

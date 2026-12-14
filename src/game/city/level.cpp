@@ -45,20 +45,26 @@ bool Level::Load(const std::string& levelIniPath) {
     }
     mName = mIni.Get("lobby", "area") + " - " + mIni.Get("lobby", "name");
 
-    const std::string tileMap = mIni.Get("maps", "tilemap");
-    std::vector<uint8_t> bytes;
-    if (!GetVfs().Read(tileMap, bytes)) {
-        LogError("tile map not found: %s", tileMap.c_str());
-        return false;
+    if (IsJoinedCity(mIni)) {
+        // milestone U.7: several districts joined into one map (game/city/city_join.h)
+        if (!JoinCity(mIni, mMap, mCatalog, mDistricts)) return false;
+        LogInfo("Level '%s': %zu districts joined, %dx%d tiles", mName.c_str(), mDistricts.size(), mMap.width, mMap.height);
+    } else {
+        const std::string tileMap = mIni.Get("maps", "tilemap");
+        std::vector<uint8_t> bytes;
+        if (!GetVfs().Read(tileMap, bytes)) {
+            LogError("tile map not found: %s", tileMap.c_str());
+            return false;
+        }
+        std::string error;
+        if (!mMap.Parse(bytes.data(), bytes.size(), &error)) {
+            LogError("tile map %s: %s", tileMap.c_str(), error.c_str());
+            return false;
+        }
+        LogInfo("Level '%s': %s, %dx%d tiles", mName.c_str(), tileMap.c_str(), mMap.width, mMap.height);
+        mCatalog.Load(mIni.Get("tileobjects", "groundarea"), mIni.Get("tileobjects", "streetaccessoriesarea"));
+        mDistricts = {{Trim(mIni.Get("lobby", "area")), mPath, 0, 0, mMap.width, mMap.height}};
     }
-    std::string error;
-    if (!mMap.Parse(bytes.data(), bytes.size(), &error)) {
-        LogError("tile map %s: %s", tileMap.c_str(), error.c_str());
-        return false;
-    }
-    LogInfo("Level '%s': %s, %dx%d tiles", mName.c_str(), tileMap.c_str(), mMap.width, mMap.height);
-
-    mCatalog.Load(mIni.Get("tileobjects", "groundarea"), mIni.Get("tileobjects", "streetaccessoriesarea"));
     // the hour the player takes over: the original simulates [Startup] SimulationSteps (default 300) steps of 100 ms
     // before (gangland.exe 0x5b1662 / 0x56d238), and its clock runs a game hour in 30 s (0x4efce0: steps x ms x
     // 0.024 / 720) - chapter 1 (StartHour 9) opens at 10:00 (milestone Q.2, measured on its colours)
@@ -91,6 +97,12 @@ bool Level::Load(const std::string& levelIniPath) {
         }
     LogInfo("Level built: %zu objects", mObjects.size());
     return true;
+}
+
+int Level::DistrictAt(const Vec3& point) const {
+    for (size_t i = 0; i < mDistricts.size(); ++i)
+        if (mDistricts[i].Contains(point.x, point.z)) return (int)i;
+    return -1;
 }
 
 bool Level::BuildingEntrance(int buildingId, Vec3& outside) const {

@@ -54,3 +54,48 @@ After U.6 the sandbox is playable on single districts; U.7 - U.9 turn it into th
   later as a separate "trip".
 * The connecting streets need a look the user agrees with: show a screenshot of the borders after U.7's first
   step.
+
+## As built (2026-12-14)
+
+* **Where.** FREE MODE has two sub-tabs, SKIRMISH and SANDBOX, sharing the three panels (app/screens/
+  app_skirmish_screen.cpp). The SANDBOX offers one map per district - the district's whole `base.fmp` with the
+  most families (the four "Entire Area" skirmish maps) - and **The City**.
+* **The City** (U.7, game/city/city_join.cpp) is `data/maps/reborn/city.ini`, a level built into the exe
+  (`Vfs::AddBuiltInFile`; a mod may replace it). Its `[City]` section names the district levels (`District1..9`)
+  and their layout in rows (`Row1 = 1, 2`, `Row2 = 4, 3`): Little Italy and the Docks in the north, the Strip and
+  the Suburbs in the south, 153 x 149 tiles, joined in memory. Between two districts of a row and between two
+  rows runs an avenue `Avenue` tiles wide; the first row's districts stand on the avenue south of them, the
+  others hang from the one north of them, so every district's streets reach it. The avenue's ground pieces are
+  copied "by example" from tiles of district `AvenueDistrict` with the same street pattern around them; the
+  borders' red crosses are dropped, what no district covers is grass. Where sunken ground ran out of a
+  district's map (the Docks' harbour, the Strip's canal, the Suburbs' freeway trench) and now meets an avenue,
+  the border tile takes the pieces of a tile of its own district with land on the same sides - the quay wall,
+  the trench's end at a bridge. Each district keeps its own tile catalogues 3 and 6 (renumbered 10 x k + 3 /
+  + 6, `TileCatalog::AddArea`), its buildings, map points and helper layers (`FmpMap::pointLayers`).
+  `Level::Districts()` / `DistrictAt()` say which district a point is in. No game data is in the repository:
+  the level is put together from the player's own maps.
+* **The rules** (game/campaign/sandbox.h, the list in sandbox.cpp): sliders, choices and switches in four
+  groups. *Your start*: money, men and their type, bullets, medikits, businesses, a car. *The city*: police
+  (off / normal / strong), Chief of Police, people, start hour, clock speed, weather, fog of war. *Rivals and
+  economy*: rival money, rival men (their hire limit), rivals allied, income, price of men, price of weapons
+  (game/economy/price_rules.h). *Goals*: wipe out the rivals, own N businesses, own a district, own the city,
+  reach money, survive days, and a time limit. Five presets (Standard, Rich start, Hard times, Businessman,
+  Endless); changed rules are "Your own" and are kept in the profile (`[Sandbox] Rules`).
+* **In the game.** `MakeSandboxScenario` (game/campaign/scenario.cpp) is a skirmish scenario with a `[Sandbox]`
+  section; modes/conquest/conquest_sandbox.cpp gives the start resources, checks the goals twice a second and
+  draws them top centre (green when reached, the time left). All goals reached: the win screen, and the game
+  goes on; time over: lost. A save keeps the rules (`Sandbox` key). The Hall of Fame counts sandbox games per
+  map apart from skirmish games.
+* **Checked.** Each district and the city start and run (the city: 8 families, 15 game minutes, simulation
+  2.7 ms a frame; drawing at 2560 x 1440 about 4 ms on Vulkan, 14 ms on OpenGL); a goal won; quick save and
+  load; skirmish and chapter 1 as before.
+* **Left open.** The AI plays the city with its skirmish rules (it takes what is near; no plan for crossing a
+  district). The avenues are plain street pieces - no pavements, markings or district signs.
+* **After the first play test (2026-12-14).** *Under a boss* is a rule (on by default): the standard setup with
+  the skirmish maps' boss graph - jobs from Vincenzo, the telephone once you took his place; off: `noboss.lua`.
+  The ground no district covers is a park (grass, trees, bushes). The avenue is laid the way most of its examples
+  are, one look along its whole length. Your capo may sit down on his office chair again (click near it in your
+  safehouse), and the Chief of Police comes to the boss's desk (both Reborn's reading, not yet read in
+  gangland.exe). Found on the way, for every map: the pieces of a ground catalogue that stand on a tile's ground
+  piece (canal walls, bridge ends, pier walls, the freeway's blockers) were turned half round, and `Mirror = 1`
+  was not read for them - the Strip's canal had both walls in its middle (game/city/city_builder.cpp).

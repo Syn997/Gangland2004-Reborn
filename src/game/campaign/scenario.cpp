@@ -5,6 +5,9 @@
 #include "core/localization.h"
 #include "core/log.h"
 #include "core/strings.h"
+#include "core/vfs.h"
+#include "game/campaign/sandbox.h"
+#include "game/city/city_join.h"
 #include "render/scene/lighting.h"
 
 #include <algorithm>
@@ -62,6 +65,7 @@ void ReadHeader(Scenario& s) {
     s.hour = s.ini.GetFloat("scenario", "hour", -1.f);
     s.timeSpeed = s.ini.GetFloat("scenario", "timespeed", 0.f);
     s.hasCamera = ParseCameraStart(s.ini.Get("scenario", "camera"), s.camera);
+    s.weather = ToLower(Trim(s.ini.Get("scenario", "weather")));
 }
 
 }  // namespace
@@ -88,27 +92,85 @@ std::string ChapterLevel(int number) {
     return {};
 }
 
+namespace {
+
+/// A map of the lobby from its level ini; false if that is no conquest map.
+bool ReadSkirmishMap(const std::string& level, SkirmishMap& m, std::string* tileMap = nullptr) {
+    IniFile info;
+    if (level.empty() || !info.Load(level)) return false;
+    if (ToUpper(info.Get("lobby", "type")).find("CONQUEST") == std::string::npos) return false;
+    m.level = level;
+    m.area = Trim(info.Get("lobby", "area"));
+    m.name = Trim(info.Get("lobby", "name", level));
+    m.setup = Trim(info.Get("lobby", "setup"));
+    m.image = info.Get("lobby", "image");
+    m.headline = info.Get("startup", "splashheadline");
+    m.story = info.Get("startup", "splashtext");
+    m.numPlayers = std::clamp(info.GetInt("logic", "numplayers", 2), 2, 8);
+    if (tileMap) *tileMap = Vfs::Normalize(info.Get("maps", "tilemap"));
+    return true;
+}
+
+}  // namespace
+
 std::vector<SkirmishMap> SkirmishMaps() {
     std::vector<SkirmishMap> maps;
     IniFile list;
     if (!list.Load("data/maps/multiplayer.ini")) return maps;
     for (const IniFile::Section& section : list.Sections()) {
-        const std::string level = section.Get("mapfile");
-        IniFile info;
-        if (level.empty() || !info.Load(level)) continue;
-        if (ToUpper(info.Get("lobby", "type")).find("CONQUEST") == std::string::npos) continue;
         SkirmishMap m;
-        m.level = level;
-        m.area = Trim(info.Get("lobby", "area"));
-        m.name = Trim(info.Get("lobby", "name", level));
-        m.setup = Trim(info.Get("lobby", "setup"));
-        m.image = info.Get("lobby", "image");
-        m.headline = info.Get("startup", "splashheadline");
-        m.story = info.Get("startup", "splashtext");
-        m.numPlayers = std::clamp(info.GetInt("logic", "numplayers", 2), 2, 8);
-        maps.push_back(m);
+        if (ReadSkirmishMap(section.Get("mapfile"), m)) maps.push_back(m);
     }
     return maps;
+}
+
+std::vector<SkirmishMap> SandboxMaps() {
+    // a district's whole map is its base.fmp (the chapters and the smaller skirmish maps use 01 - 04); of the maps
+    // on it, the one with the most families
+    std::vector<SkirmishMap> maps;
+    IniFile list;
+    if (list.Load("data/maps/multiplayer.ini"))
+        for (const IniFile::Section& section : list.Sections()) {
+            SkirmishMap m;
+            std::string tileMap;
+            if (!ReadSkirmishMap(section.Get("mapfile"), m, &tileMap) || !EndsWith(tileMap, "/base.fmp")) continue;
+            auto same = std::find_if(maps.begin(), maps.end(), [&](const SkirmishMap& other) { return other.area == m.area; });
+            if (same == maps.end()) maps.push_back(m);
+            else if (m.numPlayers > same->numPlayers) *same = m;
+        }
+    SkirmishMap city;
+    if (ReadSkirmishMap(kCityLevel, city)) maps.push_back(city);
+    return maps;
+}
+
+std::string SandboxFameKey(const std::string& level) { return Vfs::Normalize(level) + " (sandbox)"; }
+
+Scenario MakeSandboxScenario(const SkirmishMap& map, const std::string& familyName, const std::string& boss,
+                             const std::vector<int>& computerLevels, const SandboxRules& rules) {
+    // the families die out as in an endless skirmish; the sandbox's goals decide who wins (ConquestMode)
+    Scenario s = MakeSkirmishScenario(map, familyName, boss, computerLevels, 1);
+    const int civilians = s.ini.GetInt("units", "civilians", 45) * std::clamp(rules.Int("people"), 0, 200) / 100;
+    const std::string police = ToLower(rules.Text("police"));
+    std::string text = "[Units]\nCivilians = " + std::to_string(civilians) + "\nPolice = " +
+                       (police == "off" ? "0" : police == "strong" ? "2" : "1") + "\nChief = " + std::to_string(rules.Int("chief")) +
+                       "\n[Scenario]\nFogOfWar = " + std::to_string(rules.Int("fogofwar")) + "\n";
+    const std::string weather = ToLower(rules.Text("weather"));
+    if (weather != "settings" && !weather.empty()) text += "Weather = " + weather + "\n";
+    // under a boss: the standard setup and the skirmish maps' boss graph (as the "Vincenzo Safehouse" maps); else
+    // the map's own setup without a boss, or noboss.lua
+    const std::string own = s.ini.Get("conquest", "mapsetup");
+    if (rules.On("boss")) text += std::string("[Conquest]\nMapSetup = ") + kDefaultMapSetup + "\nBossGraph = " + kSkirmishBossGraph + "\n";
+    else
+        text += "[Conquest]\nMapSetup = " + (ToLower(own).find("noboss") != std::string::npos ? own : std::string(kNoBossMapSetup)) +
+                "\nBossGraph = none\n";
+    IniFile overlay;
+    overlay.Parse(text + rules.IniText());
+    s.ini = Overlay(overlay, s.ini);
+    if (const int hour = rules.Int("hour"); hour >= 0) s.hour = (float)std::min(hour, 23);
+    s.timeSpeed = s.timeSpeed * (float)std::clamp(rules.Int("clock"), 0, 1000) / 100.f;
+    s.weather = weather == "settings" ? std::string() : weather;
+    s.fameKey = SandboxFameKey(map.level);
+    return s;
 }
 
 Scenario MakeSkirmishScenario(const SkirmishMap& map, const std::string& familyName, const std::string& boss,
