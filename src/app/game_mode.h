@@ -152,6 +152,9 @@ public:
     virtual bool ModAddMoney(int amount) { (void)amount; return false; }
     /// Your men back to full health; returns how many were healed.
     virtual int ModHealAll() { return 0; }
+    /// Your men take no damage / reload without using up the family's ammunition (until switched off or the game ends).
+    virtual void ModSetGodMode(bool on) { (void)on; }
+    virtual void ModSetInfiniteAmmo(bool on) { (void)on; }
     /// A man of this character type joins your gang next to your leader; returns his id (0: not possible).
     virtual int ModSpawnMan(GameContext& ctx, const std::string& type) { (void)ctx; (void)type; return 0; }
     /// A car of this type next to your leader (yours to drive); false if not possible.

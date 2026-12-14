@@ -73,7 +73,7 @@ const std::vector<std::pair<const char*, HudBox>>& Defaults() {
         {"WeaponIcon", {A::BottomLeft, 97, 180, 32, 32}},
         {"KillsIcon", {A::BottomLeft, 97, 146, 32, 32}},
         {"PanelText", {A::BottomLeft, 37, 7, 0, 0}},       // number next to an icon: x / y from its top left
-        {"OtherSelected", {A::BottomLeft, 4, 209, 32, 32}},   // more selected men: a row above the portrait
+        {"OtherSelected", {A::BottomLeft, 4, 216, 32, 32}},   // more selected men: a row above the portrait, 5 px clear of its top edge (179)
         {"FunctionBar", {A::BottomLeft, 2, 53, 32, 32}},   // first button; the next ones 33 px to the right
         {"FunctionStep", {A::BottomLeft, 33, 0, 0, 0}},
         {"HoldFireButton", {A::BottomLeft, 134, 53, 32, 32}},      // place 4: hold fire / auto attack

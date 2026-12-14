@@ -7,6 +7,7 @@
 //  One game day is 720 s at normal speed (the original's clock, see game/city/daylight_curve.h), one game hour 30 s.
 //
 //      morning fog   on 45 % of the days: thickens from 3:30, thickest 5:00 - 8:00, gone by about 10:30
+//      evening fog   on 35 % of the days: comes from 17:30, thickest 19:30 - 22:30, gone by midnight
 //      rain          0, 1 or 2 showers a day (50 / 35 / 15 %), 1.5 - 4 game hours each, some light, some heavy,
 //                    a shower may run over midnight; clouds come 45 minutes before it and go an hour after
 //      wet streets   wetness rises while it rains (full after about 50 minutes of heavy rain) and dries slowly
@@ -42,6 +43,9 @@ public:
 
     /// The weather at `hour` of game day `day`.
     Weather At(int day, float hour) const;
+    /// How much of a foggy day's fog stands at `hour` (0..1): the morning's (thick 5:00 - 8:00, gone by 10:30) and
+    /// the evening's (from 17:30, thick 19:30 - 22:30, gone by midnight); `shift` hours moves when it lifts / comes.
+    static float FogHours(float hour, float shift = 0.f);
 
 private:
     struct Shower {

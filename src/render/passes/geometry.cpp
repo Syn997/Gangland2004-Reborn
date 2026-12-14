@@ -31,12 +31,12 @@ void Renderer::DrawStaticItems(ShaderProgram& program, BlendMode blend, bool nig
             // milestone Q.2: Classic draws a lit window at its full texture colour, as the original (171 / 175 / 160
             // on screen at 21:00, with the world's gain); Modern lets it glow into the bloom
             float emissive = litWindow ? (mModernThisFrame ? kLitWindowGlow : 1.f) : item.emissive;
+            const bool room = item.part == Part::Interior;
             if (mModernThisFrame) {   // milestone M.2: rooms have their own light instead of the original's full colour
-                const bool room = item.part == Part::Interior;
                 if (room) emissive = 0.f;
                 if (item.lampSwitch >= 0 && item.lampLit) emissive = 0.9f;   // a lit lamp head glows (and shows in the wet)
-                program.Set("uInterior", room ? 1.f : 0.f);
             }
+            program.Set("uInterior", room ? 1.f : 0.f);   // (both looks: no snow lies in a room)
             program.Set("uEmissive", emissive);
             if (item.receivesShadows != receivingShadows) {   // interiors: lit evenly, like the original
                 receivingShadows = item.receivesShadows;
@@ -109,7 +109,7 @@ void Renderer::DrawDynamics(ShaderProgram& program, BlendMode blend, bool shadow
         float shade = d.emissive >= 0.5f ? 1.f : ShadeAt(d.world.TransformPoint(Vec3()));
         // the modern look adds flashes in linear light x 1.6: a white texel reaches ~1.6, over the bloom threshold
         // (1.4); at 0.85 it stays ~1.1 - bright, but without the glowing blob around the fighters
-        if (d.noGlow && mModernThisFrame && d.blend == BlendMode::Additive) shade *= 0.85f;
+        if ((d.noGlow || d.marker) && mModernThisFrame && d.blend == BlendMode::Additive) shade *= 0.85f;
         // milestone Q.3b: the cars' beams and pools warm, like the lamps (1920s bulbs), instead of a grey veil
         const Vec3 tint = d.headlight && mModernThisFrame ? Vec3(d.tint.x * kLampColor.x, d.tint.y * kLampColor.y,
                                                                  d.tint.z * kLampColor.z) : d.tint;

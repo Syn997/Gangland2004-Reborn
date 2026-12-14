@@ -35,6 +35,44 @@ void MoveMod(std::vector<ModInfo>& mods, int index, int step) {
     for (size_t i = 0; i < mods.size(); ++i) mods[i].priority = (int)(i + 1) * 10;
 }
 
+// --- the mods' widgets (script/mod_scripts.h)
+
+struct WidgetBox {
+    float x = 0, y = 0, w = 0, h = 0;
+    bool shown = false;   // it and every panel it is on are visible
+    bool Contains(float px, float py) const { return px >= x && px < x + w && py >= y && py < y + h; }
+};
+
+/// Where every widget is on the canvas this frame. The anchor names the point of the area (the visible screen, or
+/// the parent) and of the widget that x, y measure from: "bottomright" with x = -10 is 10 units in from the right,
+/// on any aspect ratio. A parent comes before its widgets (ModScripts makes sure), so one pass does.
+std::vector<WidgetBox> LayOutWidgets(const Ui& ui, const ModScripts& scripts) {
+    const std::vector<ModScripts::Widget>& widgets = scripts.Widgets();
+    std::vector<WidgetBox> boxes(widgets.size());
+    const WidgetBox screen{ui.VisibleLeft(), ui.VisibleTop(), ui.VisibleWidth(), ui.VisibleHeight(), true};
+    for (size_t i = 0; i < widgets.size(); ++i) {
+        const ModScripts::Widget& w = widgets[i];
+        const int parent = scripts.ParentIndex(i);
+        const WidgetBox& area = parent >= 0 ? boxes[(size_t)parent] : screen;
+        WidgetBox& b = boxes[i];
+        b.w = w.w;
+        b.h = w.h;
+        b.x = area.x + (area.w - b.w) * 0.5f * (float)w.anchorX + w.x;
+        b.y = area.y + (area.h - b.h) * 0.5f * (float)w.anchorY + w.y;
+        b.shown = area.shown && w.visible;
+    }
+    return boxes;
+}
+
+/// Panels and buttons keep their clicks from the world; a label only when it has an onclick.
+bool TakesClicks(const ModScripts::Widget& w, const WidgetBox& box) {
+    return box.shown && (w.kind != ModScripts::WidgetKind::Label || w.clickable);
+}
+
+UiColor ToUi(const ModScripts::Color& c) {
+    return {c.r, c.g, c.b, c.a};
+}
+
 }  // namespace
 
 void App::DrawMods() {
@@ -141,8 +179,57 @@ bool App::ModAddMoney(int amount) {
     return mMode && mMode->ModAddMoney(amount);
 }
 
+bool App::OverModWidget(float canvasX, float canvasY) const {
+    if (mScreen != Screen::InGame || !mUi) return false;
+    const std::vector<ModScripts::Widget>& widgets = mModScripts.Widgets();
+    const std::vector<WidgetBox> boxes = LayOutWidgets(*mUi, mModScripts);
+    for (size_t i = 0; i < widgets.size(); ++i)
+        if (TakesClicks(widgets[i], boxes[i]) && boxes[i].Contains(canvasX, canvasY)) return true;
+    return false;
+}
+
+void App::DrawModWidgets() {
+    const std::vector<ModScripts::Widget>& widgets = mModScripts.Widgets();
+    if (mScreen != Screen::InGame || widgets.empty()) return;
+    const std::vector<WidgetBox> boxes = LayOutWidgets(*mUi, mModScripts);
+    // the topmost widget under the mouse that takes clicks: it alone lights up and gets the click
+    int over = -1;
+    for (size_t i = 0; i < widgets.size(); ++i)
+        if (TakesClicks(widgets[i], boxes[i]) && mUi->Hover(boxes[i].x, boxes[i].y, boxes[i].w, boxes[i].h)) over = (int)i;
+    for (size_t i = 0; i < widgets.size(); ++i) {
+        const ModScripts::Widget& w = widgets[i];
+        const WidgetBox& b = boxes[i];
+        if (!b.shown) continue;
+        const bool lit = (int)i == over && (w.kind == ModScripts::WidgetKind::Button || w.clickable) &&
+                         mUi->Pressable(b.x, b.y, b.w, b.h);   // (the buttons' sounds)
+        const ModScripts::Color back = lit && w.hoverColor.a > 0 ? w.hoverColor : w.color;
+        if (back.a > 0) mUi->RoundRect(b.x, b.y, b.w, b.h, w.radius, ToUi(back));
+        if (!w.image.empty())
+            if (const UiImage* image = mUi->Image(w.image)) mUi->Draw(image, b.x, b.y, b.w, b.h);   // (a missing one: logged once)
+        if (w.border.a > 0 && w.borderWidth > 0) mUi->RoundFrame(b.x, b.y, b.w, b.h, w.radius, w.borderWidth, ToUi(w.border));
+        if (!w.text.empty() && w.textColor.a > 0) {   // one line, centred in the height, shrunk to the width
+            const UiFont* font = mUi->Font(kFont, w.fontSize);
+            if (!font) continue;
+            const float pad = std::min(6.f, b.w * 0.1f), room = b.w - 2 * pad, ty = b.y + (b.h - font->size) * 0.5f;
+            const float width = mUi->TextWidthRaw(font, w.text);
+            if (w.align == 2 && width < room) mUi->TextRaw(font, w.text, b.x + pad + room - width, ty, ToUi(w.textColor));
+            else mUi->TextFitRaw(font, w.text, b.x + pad, ty, room, ToUi(w.textColor), 1.f, w.align == 1);
+        }
+    }
+    // after drawing: the click function may make, change or remove widgets
+    if (over >= 0 && widgets[(size_t)over].clickable && mUi->Clicked()) mModScripts.WidgetClick((size_t)over);
+}
+
 int App::ModHealAll() {
     return mMode ? mMode->ModHealAll() : 0;
+}
+
+void App::ModSetGodMode(bool on) {
+    if (mMode) mMode->ModSetGodMode(on);
+}
+
+void App::ModSetInfiniteAmmo(bool on) {
+    if (mMode) mMode->ModSetInfiniteAmmo(on);
 }
 
 int App::ModSpawnMan(const std::string& type) {

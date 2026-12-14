@@ -86,7 +86,7 @@ Reborn/
 │   ├── modding.md          how mods work
 │   └── milestone*.md       one plan per milestone: research, decisions, tests
 ├── scenarios/              Reborn's own scenarios and missions shown in the menu (*.ini)
-├── mods/                   mods go here; two examples with scripts (trainer, weather)
+├── mods/                   mods go here; an example with a script and its own buttons (toolbox)
 ├── dist/                   files the release puts next to the exe (player README, UpscaleTextures.bat)
 ├── site/                   the project page (GitHub Pages)
 ├── tools/                  comparison captures, the icon and the page picture, the archive tool, the FSR 3 build

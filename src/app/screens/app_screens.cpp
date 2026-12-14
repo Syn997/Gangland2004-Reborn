@@ -235,6 +235,7 @@ void App::DrawHud() {
         ctx.menuOpen = mScreen == Screen::Paused;
         mMode->DrawHud(ctx);
     }
+    DrawModWidgets();
 
     if (bars) {   // bottom bar: controls
         mUi->Rect(left, Ui::kCanvasHeight - 26, width, 26, {0, 0, 0, 0.45f});

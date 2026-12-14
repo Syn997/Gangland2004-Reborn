@@ -169,15 +169,10 @@ void ConquestMode::TestGoToBoss() {
     const Agent* boss = BossAgent();
     Agent* capo = mWorld.FindAgent(mFamilies.front().F().capo);
     if (!boss || !capo || !capo->alive) return;
-    if (BossWaiting()) {   // as a right click on him: the capo goes to talk
-        mTalkRequested = true;
-        mTalkUnits = {capo->id};
-    }
-    if (DistanceXZ(capo->position, boss->position) <= kTalkDistance && mAtBoss && mCalls.empty() && mJobHandle) {
-        // he is already there: as if he had just come in
-        mFamilies.front().events.push_back("GetMissionStatus");
-        LogInfo("autopilot: reporting to %s", mBossName.c_str());
-    } else if (DistanceXZ(capo->position, boss->position) > kTalkDistance - 1.f && !capo->IsMoving()) {
+    // as a right click on him: the capo goes to talk (UpdateBossTalk opens his dialog, or reports on the job)
+    mTalkRequested = true;
+    mTalkUnits = {capo->id};
+    if (DistanceXZ(capo->position, boss->position) > kTalkDistance - 1.f && !capo->IsMoving()) {
         capo->targetId = 0;
         mWorld.MoveTo(*capo, boss->position, true);
         LogInfo("autopilot: going to talk to %s", mBossName.c_str());

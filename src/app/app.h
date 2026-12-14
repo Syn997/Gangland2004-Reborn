@@ -172,9 +172,15 @@ private:
 
     // --- app_mods_screen.cpp (milestone T.7: the mods, their scripts' host)
     void DrawMods();
+    /// The mods' own widgets (ui.panel / ui.button / ui.label) over the running game; a click runs a widget's onclick.
+    void DrawModWidgets();
+    /// A shown panel or button of a mod (or a label with an onclick) is at this canvas point: the click is not the world's.
+    bool OverModWidget(float canvasX, float canvasY) const;
     int ModMoney() override;
     bool ModAddMoney(int amount) override;
     int ModHealAll() override;
+    void ModSetGodMode(bool on) override;
+    void ModSetInfiniteAmmo(bool on) override;
     int ModSpawnMan(const std::string& type) override;
     bool ModSpawnCar(const std::string& type) override;
     void ModMessage(const std::string& text) override;

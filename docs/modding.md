@@ -287,21 +287,69 @@ so each of them may `wait`:
 | `ui.message(text)` | the game's message line |
 | `family.getmoney()`, `family.addmoney(n)` | your family's money |
 | `gang.healall()` | your men back to full health; returns how many |
+| `gang.setgodmode(on)`, `gang.setinfiniteammo(on)` | your men take no damage; they reload without using up the family's ammunition (until switched off or the game ends) |
 | `gang.spawn(type)` | a man of that character type (`"GUNMAN"`, `"HOODLUM"` ...) joins your gang next to your leader; his id or nil |
 | `gang.spawncar(type)` | a car of that type (`data/text/vehicleproperties/<type>.ini`) parked next to your leader |
 | `world.setweather(kind)`, `world.getweather()` | `"clear"`, `"fog"`, `"rain"`, `"snow"`, or `"auto"` for the day's own weather |
 | `world.settime(hour)`, `world.gettime()` | the clock |
+| `ui.panel{...}`, `ui.button{...}`, `ui.label{...}` | a widget of the mod's own interface (see below); returns its id |
+| `ui.set(id, {...})` | changes the fields given |
+| `ui.show(id)`, `ui.hide(id)` | a hidden panel hides everything on it |
+| `ui.remove(id)` | the widget and everything on it go |
 
-A script that does not load (a syntax error) is found at start-up; a script that stops with an error is logged.
-Both show the mod as ERROR in the MODS screen with Lua's message, and the game goes on. The two mods in `mods/`
-are examples (they ship switched off):
+### The mod's own interface
+
+The game adds no button for mods. A mod that wants an interface draws it itself with widgets; a mod may have none
+(a mod that changes the weather, or adds a weapon). The widgets are made once and stay until they are removed or the
+game ends; the game draws them over the running game every frame, so a script changes them only when something
+changes (`ui.set`). A **panel** is a box that holds other widgets, a **button** is a box that lights up under the
+mouse, a **label** is text (with a background if it has a `color`). Panels and buttons keep the clicks on them from
+the world; a label lets them through unless it has an `onclick`.
+
+| Field | |
+|---|---|
+| `x`, `y`, `w`, `h` | position and size in the interface's units: the game's 1024 x 768 canvas, scaled to the window (default size 100 x 24) |
+| `anchor` | `"topleft"` (the default), `"top"`, `"topright"`, `"left"`, `"centre"`, `"right"`, `"bottomleft"`, `"bottom"`, `"bottomright"`: the point of the screen and of the widget that `x`, `y` measure from. The screen is the visible one: on a wide window the canvas has more room left and right, and an anchored widget stays at its edge (`anchor = "bottomright", x = -10, y = -40` is 10 units in from the right and 40 up from the bottom) |
+| `parent` | a panel's id: the widget is placed in the panel (the anchor then names the panel's points) and is hidden with it. The panel must be made first |
+| `visible` | `false` hides it (`ui.show` / `ui.hide` do the same) |
+| `text`, `align`, `fontsize`, `textcolor` | one line, centred in the height and shrunk to the width if it is too long; `align` is `"left"`, `"centre"` or `"right"` (buttons: centre, the others: left); the size in canvas units (15) |
+| `color`, `hovercolor`, `border`, `borderwidth`, `radius` | the background, the background under the mouse (buttons, and widgets with an `onclick`), the frame's colour and thickness, the corners' radius |
+| `image` | a picture over the background, stretched to the widget: a virtual path, so a mod ships its own under its `data/` folder (`image = "data/mods/mymod/icon.png"`) |
+| `onclick` | a function, run as a coroutine like a bound key's (it may `wait`); it gets the widget's id. `onclick = false` removes it |
+
+Colours are `"#rrggbb"`, `"#rrggbbaa"` or `{r, g, b, a}` from 0 to 1; `false` draws none. Without them a panel and a
+button are dark glass with a blue frame, and the text is light. Text is shown as it is (not translated). Widgets made
+later are drawn over those made earlier.
 
 ```lua
--- mods/trainer/scripts/trainer.lua
-bindkey("F7", function()
-    local amount = tonumber(modoption("Amount")) or 10000
-    family.addmoney(amount)
-    ui.message("Trainer: +$" .. amount)
+-- a button at the left edge that opens a panel with one switch
+local panel = ui.panel{ x = 80, y = 380, w = 200, h = 60, visible = false }
+local open = false
+ui.button{ x = 4, y = 400, w = 70, h = 22, text = "MY MOD", onclick = function()
+    open = not open
+    if open then ui.show(panel) else ui.hide(panel) end
+end }
+local god = false
+local row = ui.button{ parent = panel, x = 8, y = 8, w = 184, h = 24, text = "God mode: OFF" }
+ui.set(row, { onclick = function()
+    god = not god
+    gang.setgodmode(god)
+    ui.set(row, { text = god and "God mode: ON" or "God mode: OFF" })
+end })
+```
+
+A script that does not load (a syntax error) is found at start-up; a script that stops with an error is logged.
+Both show the mod as ERROR in the MODS screen with Lua's message, and the game goes on. `mods/toolbox` is an example
+(it ships switched off): god mode, infinite ammunition and money, the weather, the clock and healing, on keys and in
+a panel of its own behind a TOOLBOX button at the left edge; its options choose what is on at the start and whether
+the button is shown.
+
+```lua
+-- from mods/toolbox/scripts/toolbox.lua
+bindkey("F7", function() setgod(not god) ui.message("Toolbox: god mode " .. onoff(god)) end)
+on("second", function()
+    topup()       -- the money back to 1,000,000
+    showclock()   -- ui.set on the clock's label
 end)
 ```
 

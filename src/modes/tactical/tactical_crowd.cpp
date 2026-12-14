@@ -145,7 +145,8 @@ void TacticalMode::CrowdArrive(GameContext& ctx) {
     // the start's mix without the beauties (World::SpawnCivilians): a prospect, his hidden type for this spot
     const bool prospect = mCrowdRandom.Chance(kProspectShare / (1.f - Dynasty::kBeautyShare));
     const std::string hidden = prospect ? mEconomy.PickProspectType(at, false) : std::string();
-    const std::string type = hidden.empty() ? mCrowdTypes[(size_t)mCrowdRandom.Index((int)mCrowdTypes.size())] : "CIVILIAN_MALE";
+    const std::string type = hidden.empty() ? mCrowdTypes[(size_t)mCrowdRandom.Index((int)mCrowdTypes.size())]
+                                            : World::ProspectLook(hidden);
     Agent* a = mWorld.Spawn(type, Team::Civilian, at, mCrowdRandom.Range(0, 2 * kPi));
     if (!a) return;
     a->poor = mCrowdRandom.Chance(mCrowdPoor / 100.f);

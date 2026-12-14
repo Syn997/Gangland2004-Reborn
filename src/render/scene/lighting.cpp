@@ -83,9 +83,10 @@ void ApplyWeather(Lighting& light, const Weather& w) {
     light.fogColor = light.fogColor + (rainHaze - light.fogColor) * (0.7f * cloud);
     const Vec3 fogVeil = Vec3(0.94f, 0.95f, 0.97f) * std::clamp(luminance * 1.5f, 0.06f, 0.85f);
     light.fogColor = light.fogColor + (fogVeil - light.fogColor) * fog;
-    light.fogDensity += 0.0015f * fog + 0.003f * rain + 0.004f * snow;   // falling snow hides the distance
-    light.groundFog = 0.09f * fog;
-    light.groundFogHeight = 5.f;
+    light.fogDensity += 0.001f * fog + 0.003f * rain + 0.004f * snow;   // falling snow hides the distance
+    // the fog lies on the streets in drifting banks (lit.frag HazeAt): low and dense, the upper floors stand out of it
+    light.groundFog = 0.1f * fog;
+    light.groundFogHeight = 3.5f;
     light.rain = rain;
     light.wetness = std::clamp(w.wetness, 0.f, 1.f);
     light.wind = w.wind;

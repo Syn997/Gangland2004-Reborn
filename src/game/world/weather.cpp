@@ -77,11 +77,19 @@ float WeatherSchedule::RainAt(double time, float* cloud) const {
     return rain;
 }
 
+float WeatherSchedule::FogHours(float hour, float shift) {
+    const float morning = Ramp(hour, 3.5f, 5.f) * (1.f - Ramp(hour, 8.f + shift, 10.5f + shift));
+    const float evening = Ramp(hour, 17.5f + shift, 19.5f + shift) * (1.f - Ramp(hour, 22.5f, 24.f));
+    return std::max(morning, evening);
+}
+
 float WeatherSchedule::FogAt(int day, float hour) const {
-    if (Dice(mSeed, day, 2) >= 0.45f) return 0.f;
-    const float strength = 0.55f + 0.45f * Dice(mSeed, day, 3);
-    const float shift = (Dice(mSeed, day, 4) - 0.5f) * 1.f;   // some mornings it lifts earlier, some later
-    return strength * Ramp(hour, 3.5f, 5.f) * (1.f - Ramp(hour, 8.f + shift, 10.5f + shift));
+    // the morning's and the evening's fog are diced apart: 45 % of the mornings, 35 % of the evenings
+    const bool morning = hour < 12.f;
+    if (Dice(mSeed, day, morning ? 2 : 6) >= (morning ? 0.45f : 0.35f)) return 0.f;
+    const float strength = 0.55f + 0.45f * Dice(mSeed, day, morning ? 3 : 7);
+    const float shift = (Dice(mSeed, day, morning ? 4 : 8) - 0.5f) * 1.f;   // some days it lifts (comes) earlier, some later
+    return strength * FogHours(hour, shift);
 }
 
 Weather WeatherSchedule::At(int day, float hour) const {

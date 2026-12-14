@@ -24,6 +24,7 @@
 #include "ui/ui.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -214,7 +215,7 @@ void TacticalMode::DrawBusinessPanel(GameContext& ctx) {
                         recruitTypes.push_back(ToUpper(r.type));
     const bool recruitRow = !recruitTypes.empty();
     const bool safehouseRow = b.kind == BusinessKind::Safehouse && b.owner == kPlayerFamily && !b.destroyed;
-    const float w = 360, h = 285 + 23.f * ((made > 0) + showWorkers + liquorSwitch + boosted + b.destroyed) +
+    const float w = 360, h = 305 + 23.f * ((made > 0) + showWorkers + liquorSwitch + boosted + b.destroyed) +
                              (recruitRow ? 34.f : 0.f) + (safehouseRow ? 34.f : 0.f);
     const float x = ui.VisibleLeft() + ui.VisibleWidth() - w - 12, y = 268;
     mInfoRect = {x, y, w, h};
@@ -296,7 +297,10 @@ void TacticalMode::DrawBusinessPanel(GameContext& ctx) {
                              : liquorSwitch     ? OriginalText(text::kHelpLiquor)
                              : b.hasCounter ? Tr("Right click the store manager with your men to deal with him")
                                             : Tr("Nobody here to deal with");
-    ui.Text(small, hint, x + 16, y + h - 30, {0.85f, 0.85f, 0.85f, 0.8f});
+    // the hint wraps inside the panel; the box reserves two lines, and the text sits on the bottom edge whatever its length
+    const float hintLine = 19.f;
+    const float hintLines = (float)std::max<size_t>(1, ui.WrapText(small, hint, w - 32).size());
+    ui.TextBox(small, hint, x + 16, y + h - 12 - hintLines * hintLine, w - 32, {0.85f, 0.85f, 0.85f, 0.8f}, 1.f, hintLine);
     // close (x) in the corner
     const float cx = x + w - 30, cy = y + 8;
     const bool hover = ui.Pressable(cx, cy, 22, 22);
@@ -645,7 +649,7 @@ int TacticalMode::ReloadFromStock(Agent& agent, const WeaponDef& weapon) {
         agent.bulletPool = pool = mFamily.bulletPool;
     }
     // your family pays only with the weapons system switched on
-    if (!mFeatures.recruiting) return weapon.magazine;
+    if (!mFeatures.recruiting || mModInfiniteAmmo) return weapon.magazine;   // (or a mod's gang.setinfiniteammo)
     int& stock = mFamily.ammo[(size_t)pool];
     const int rounds = std::min(weapon.magazine, stock / weapon.ammoUsage);
     stock -= rounds * weapon.ammoUsage;
@@ -1062,15 +1066,28 @@ void TacticalMode::DrawFavorDialog(GameContext& ctx) {
         return;
     }
     Ui& ui = ctx.ui;
-    const CharacterStats& stats = prospect->type->Stats();
-    const std::string name = stats.uiName.empty() ? prospect->name : stats.uiName;
+    // what he will become (his hidden type's name), never the raw type id of the passer-by he is now
+    const CharacterType* hireType = World::HireType(*prospect);
+    std::string name = HireName(*prospect);
+    if (name == ToUpper(name) || name.empty()) name = hireType->Name();   // no UI name: the type id would show
+    std::string shown = Tr(name);
+    if (shown == name && !shown.empty()) shown[0] = (char)std::tolower((unsigned char)shown[0]);   // English: mid-sentence
+    const std::string article = std::string("aeiouAEIOU").find(shown.empty() ? ' ' : shown[0]) != std::string::npos ? "An" : "A";
+    // one of five variants by the man's id: stays the same while the dialog is open
+    static const char* const kHeads[5] = {"%2 %1 asks for a favour", "%2 %1 wants a word with you", "%2 %1 begs for your help",
+                                          "%2 %1 needs a friend", "%2 %1 offers you a deal"};
+    static const char* const kBodies[5] = {
+        "Kill one or two men of another family for him within %3 s, and he joins your gang for nothing.",
+        "He has trouble with another family. Take out one or two of their men within %3 s and he works for you, free of charge.",
+        "Do him a good turn: put one or two men of another family in the ground within %3 s. Then he is yours, no pay.",
+        "Somebody from another family has crossed him. Settle with one or two of them within %3 s and he joins your gang for free.",
+        "A favour for a favour: finish off one or two men of another family within %3 s, and he joins your gang without asking a cent."};
+    const size_t variant = (size_t)prospect->id % 5;
     const float w = 460, h = 176, x = (Ui::kCanvasWidth - w) * 0.5f, y = Ui::kCanvasHeight - h - 60;
     mHireRect = {x, y, w, h};
-    ui.Panel(x, y, w, h, TrF("%1 asks for a favour", {Tr(name)}));
+    ui.Panel(x, y, w, h, TrF(kHeads[variant], {shown, article, "160"}));
     const UiFont* font = ui.Font(GetFontTable().Get("NPCDialog", "Texts"));
-    ui.Text(font, Tr("Kill one or two men of a rival family for him within 160 s"), x + 18, y + 48,
-            {0.92f, 0.92f, 0.9f, 1}, 0.9f);
-    ui.Text(font, Tr("and he joins your gang for nothing."), x + 18, y + 74, {0.92f, 0.92f, 0.9f, 1}, 0.9f);
+    ui.TextBox(font, TrF(kBodies[variant], {shown, article, "160"}), x + 18, y + 48, w - 36, {0.92f, 0.92f, 0.9f, 1}, 0.9f, 0.f, 3);
     if (ui.Button("ACCEPT", x + 30, y + h - 58, 180, 40)) {
         AcceptFavor();
         return;

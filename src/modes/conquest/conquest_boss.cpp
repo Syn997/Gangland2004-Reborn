@@ -201,7 +201,6 @@ void ConquestMode::UpdateAlliedTalk() {
 
 void ConquestMode::UpdateBossTalk() {
     const Agent* boss = BossAgent();
-    const Agent* capo = mWorld.FindAgent(mFamilies.front().F().capo);
     if (!boss) return;
     // close by, or in the room where he sits (his office in the safehouse; Reborn: the business part he is in)
     Economy* economy = ActiveEconomy();
@@ -211,40 +210,36 @@ void ConquestMode::UpdateBossTalk() {
         const float d = DistanceXZ(a->position, boss->position);
         return d <= kTalkDistance || (office && d <= kRoomTalkDistance && economy->At(a->position) == office);
     };
-    const bool capoNear = closeBy(capo);
-    // a job he offers opens when you talk to him: you right-clicked him and one of the men you sent is there
-    // (the original); his answers to your report open by themselves
+    // As the original: a job begins and ends only when you talk to him - you right-clicked him and one of the men
+    // you sent is there. (Before, the capo walking past him was the report already, and the job was over.) What he
+    // says in the same talk - his answer to your report, the next line of a briefing - opens by itself
     bool talked = false;
     if (mTalkRequested)
         for (int id : mTalkUnits) talked = talked || closeBy(mWorld.FindAgent(id));
-    if (mDeclined.active && (talked || capoNear)) {   // the offer you put off with LATER (the telephone)
+    const bool talking = mGameTime - mTalkedAt < kTalkAnswerSeconds;
+    if (mDeclined.active && talked) {   // the offer you put off with LATER
         mCalls.push_back(mDeclined);
         mDeclined = Call{};
     }
-    if (!mCalls.empty() && (talked || (capoNear && !mCalls.front().withOk))) {
+    // (a job he offers is not part of the talk before it: it waits for your click on him)
+    if (!mCalls.empty() && (talked || (talking && !mCalls.front().withOk))) {
         OpenCall();
         mTalkRequested = false;
-        mAtBoss = mAtBoss || capoNear;
+        mTalkedAt = mGameTime;
         return;
     }
-    if (talked && mCalls.empty()) {   // nothing new: about the running job, or nothing at all
-        if (mJobHandle) mFamilies.front().events.push_back("GetMissionStatus");
-        else Say(TrF("%1 has nothing for you right now", {mBossName}));
+    if (talked) {   // nothing new: about the running job, or nothing at all
+        if (mJobHandle) {
+            mFamilies.front().events.push_back("GetMissionStatus");
+            mTalkedAt = mGameTime;
+            LogInfo("conquest: you talk to %s about the job", mBossName.c_str());
+        } else if ((mNextJob || mChooseNext) && mJobTimer <= kNextJobDelay) {
+            return;   // his next job is a moment away: your men wait with him for it
+        } else {
+            Say(TrF("%1 has nothing for you right now", {mBossName}));
+        }
         mTalkRequested = false;
-        if (capoNear) mAtBoss = true;
-        return;
     }
-    if (!capo || !capo->alive || capo->InVehicle()) return;
-    if (!capoNear) {
-        if (DistanceXZ(capo->position, boss->position) > kLeaveDistance) mAtBoss = false;
-        return;
-    }
-    // a new arrival: report on the running job
-    if (mJobHandle && !mAtBoss) {
-        mFamilies.front().events.push_back("GetMissionStatus");
-        LogInfo("conquest: you talk to %s about the job", mBossName.c_str());
-    }
-    mAtBoss = true;
 }
 
 void ConquestMode::StopJobsWithoutBoss() {
@@ -296,6 +291,7 @@ void ConquestMode::CloseCall(bool accept) {
         mDeclinedAt = mRealTime;
     } else {
         you.events.push_back(accept && mOpenCall.withOk ? "StartMission" : "MissionResponse");
+        mTalkedAt = mGameTime;   // what he says to that belongs to the same talk
     }
     mOpenCall = Call{};
 }

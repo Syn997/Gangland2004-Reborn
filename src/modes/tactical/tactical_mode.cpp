@@ -779,7 +779,8 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
     // ammunition arrived (shop, mission reward): units that ran dry can reload again
     for (Agent& a : mWorld.Agents())
         if (a.outOfAmmo && a.weapon && a.weapon->NeedsAmmo() &&
-            mFamily.ammo[(size_t)(a.weapon->UsesBulletType() ? mFamily.bulletPool : std::clamp(a.weapon->ammoPool, 0, Family::kAmmoTypes - 1))] >= a.weapon->ammoUsage)
+            ((mModInfiniteAmmo && a.team == Team::Player) ||
+             mFamily.ammo[(size_t)(a.weapon->UsesBulletType() ? mFamily.bulletPool : std::clamp(a.weapon->ammoPool, 0, Family::kAmmoTypes - 1))] >= a.weapon->ammoUsage))
             a.outOfAmmo = false;
     if (mTest.active) UpdateTestSequence(ctx);
     // [Test] HurtLeader = seconds, damage: the gang's first man gets hurt (automated runs: dying, healing)
@@ -1100,6 +1101,7 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
             d.world = Mat4::Translate(mMarker + Vec3(0, 0.08f, 0)) * Mat4::Scale(1.f + (mTime - mMarkerTime) * 0.4f);
             d.blend = BlendMode::Additive;
             d.emissive = 1;
+            d.marker = true;
             d.tint = mMarkerTint;
             renderer.dynamics.push_back(d);
         }
@@ -1378,6 +1380,7 @@ void TacticalMode::GiveOrder(GameContext& ctx, int windowX, int windowY, bool ru
     GetAudio().PlaySound(kOrderSound, 0.5f);
     LeaveMarches(units);   // a new order ends the walk with the group (P.7)
     mPendingDeal = -1;   // any new order ends a walk to a store manager
+    TalkOrderEnded();    // ... and one to the boss
     if (mDynastyStarted && std::any_of(units.begin(), units.end(), [&](const Agent* a) { return a->id == CapoId(); })) {
         mDynasty.CapoOrdered();   // ... and the capo's walk to a beauty, the priest or home
         mPendingBeauty = 0;
@@ -1642,6 +1645,15 @@ int TacticalMode::ModHealAll() {
             ++healed;
         }
     return healed;
+}
+
+void TacticalMode::ModSetGodMode(bool on) {
+    if (on == mModGodMode) return;
+    mModGodMode = on;
+    float& taken = mWorld.Tuning().playerDamageTaken;   // the difficulty's factor for what your men take
+    if (on) mModDamageBefore = taken;
+    taken = on ? 0.f : mModDamageBefore;
+    LogInfo("mod: god mode %s", on ? "on" : "off");
 }
 
 int TacticalMode::ModSpawnMan(GameContext& ctx, const std::string& type) {

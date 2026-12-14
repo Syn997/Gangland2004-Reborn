@@ -119,6 +119,8 @@ public:
     int ModMoney() const override { return mFamily.money; }
     bool ModAddMoney(int amount) override;
     int ModHealAll() override;
+    void ModSetGodMode(bool on) override;
+    void ModSetInfiniteAmmo(bool on) override { mModInfiniteAmmo = on; }
     int ModSpawnMan(GameContext& ctx, const std::string& type) override;
     bool ModSpawnCar(GameContext& ctx, const std::string& type) override;
     void ModMessage(const std::string& text) override { Say(text); }
@@ -274,6 +276,8 @@ protected:
     float mTestBribeAt = -1, mTestOfficeAt = -1;   // [Test] Bribe / Office = seconds
     float mTestHurtTypeAt = -1, mTestHurtTypeDamage = 0;   // [Test] HurtType
     float mTestCharInfoAt = -1;                           // [Test] CharInfo = seconds: the leader's info window (P.6)
+    bool mModGodMode = false, mModInfiniteAmmo = false;   // the mods' scripts: gang.setgodmode / gang.setinfiniteammo
+    float mModDamageBefore = 1.f;                         // ... the difficulty's damage factor god mode put aside
     bool mTestFetchMoney = false;                         // [Test] FetchMoney = 1: the gang picks up money bags (P.5)
     std::string mTestHurtType;
     int mTestHurtFamily = -1;
@@ -572,6 +576,8 @@ private:
         (void)clicked, (void)units, (void)run;
         return false;
     }
+    /// Your men got another order: a walk to talk to somebody is off (a new TalkOrder may follow at once).
+    virtual void TalkOrderEnded() {}
     /// The cursor shows "talk" over him.
     virtual bool TalksTo(const Agent& agent) const { (void)agent; return false; }
     void UpdateDynasty(GameContext& ctx);

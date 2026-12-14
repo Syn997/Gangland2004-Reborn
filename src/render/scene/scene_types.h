@@ -92,6 +92,8 @@ struct DynamicDraw {
     float emissive = 0;                // 0 = lit by the sun, 1 = full bright (lights, markers)
     Vec3 tint{1, 1, 1};
     bool noGlow = false;               // modern look: an additive flash kept below the bloom (melee hits, stun stars)
+    bool marker = false;               // an interface marker on the ground (objective, order, alert): modern look - below
+                                       // the bloom; ray tracing - not mirrored in the street it lies on
     bool headlight = false;            // a car's beams and their pool (milestone Q.3b: warm incandescent light in Modern)
     uint32_t motion = 0;               // milestone S.2: the same thing from frame to frame (MotionKey); 0 = does not move
 };

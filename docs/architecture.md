@@ -6,7 +6,7 @@ formats in [formats.md](formats.md); mods in [modding.md](modding.md).
 
 ## Principles
 
-* **The game's own data.** The city, the people, the sounds, the texts and the rules come from the player's Gangland installation. Reborn ships no game assets. Reborn's own are only what the original does not have: the weather's effects, the Modern look, sharp text drawn with the system's fonts, its test scenarios and two example mods.
+* **The game's own data.** The city, the people, the sounds, the texts and the rules come from the player's Gangland installation. Reborn ships no game assets. Reborn's own are only what the original does not have: the weather's effects, the Modern look, sharp text drawn with the system's fonts, its test scenarios and an example mod.
 * **Data driven.** Behaviour is configured by the game's own `.ini` files and Lua scripts. The engine provides the systems those files configure.
 * **Layers, not edits.** All files are read through the virtual file system. Mods are layers on top, and the installation is never written to.
 * **Written from notes.** `gangland.exe` was studied with Ghidra and the results written down ([formats.md](formats.md), the milestone plans). The code is written from those notes; no original code is copied.

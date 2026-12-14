@@ -484,6 +484,7 @@ private:
             d.world = Mat4::Translate(mMarkerPosition + Vec3(0, 0.1f, 0)) * Mat4::Scale(pulse);
             d.blend = BlendMode::Additive;
             d.emissive = 1;
+            d.marker = true;
             d.tint = Vec3(1.f, 0.35f, 0.2f);
             ctx.renderer.dynamics.push_back(d);
         }

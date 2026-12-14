@@ -22,6 +22,22 @@
 //      world.setweather(kind)        "clear", "fog", "rain", "snow" or "auto" (the weather of the day again)
 //      world.getweather()            the kind set by a mod ("auto" when none)
 //      world.settime(hour), world.gettime()
+//      gang.setgodmode(on), gang.setinfiniteammo(on)
+//
+//  A mod draws its own interface, if it wants one, with retained widgets (the game itself adds no mod button):
+//
+//      ui.panel{...}, ui.button{...}, ui.label{...}   a new widget; returns its id
+//      ui.set(id, {...})             changes the fields given
+//      ui.show(id), ui.hide(id)      (a hidden panel hides what is on it)
+//      ui.remove(id)                 the widget and what is on it go
+//
+//  Fields: x, y, w, h (canvas units, 1024 x 768), anchor ("topleft", "top", "topright", "left", "centre", "right",
+//  "bottomleft", "bottom", "bottomright": the point of the screen - or of the parent - and of the widget that x, y
+//  measure from), parent (a panel's id), visible, text, align ("left", "centre", "right"), fontsize, textcolor,
+//  color, hovercolor, border, borderwidth, radius, image (a virtual path, "data/..."), onclick (a function, run as a
+//  coroutine; false removes it). Colours are "#rrggbb", "#rrggbbaa" or {r, g, b, a} from 0 to 1. The App draws the
+//  widgets every frame of the running game (ModScripts::Widgets) and hands clicks back (WidgetClick); panels and
+//  buttons take the clicks on them from the world. Stop removes them all.
 //
 //  A script that fails to load or stops with an error is logged and named in the MODS screen; the game goes on.
 // =====================================================================================================
@@ -47,6 +63,8 @@ public:
     virtual int ModMoney() = 0;
     virtual bool ModAddMoney(int amount) = 0;
     virtual int ModHealAll() = 0;
+    virtual void ModSetGodMode(bool on) = 0;
+    virtual void ModSetInfiniteAmmo(bool on) = 0;
     virtual int ModSpawnMan(const std::string& type) = 0;
     virtual bool ModSpawnCar(const std::string& type) = 0;
     virtual void ModMessage(const std::string& text) = 0;
@@ -85,6 +103,35 @@ public:
         std::string error;   // the first error of this run (load or run time)
     };
     struct Script;   // one script's Lua state (mod_scripts.cpp)
+    /// A widget of a script's interface (ui.panel / ui.button / ui.label). The App lays it out and draws it.
+    enum class WidgetKind { Panel, Button, Label };
+    struct Color {
+        float r = 0, g = 0, b = 0, a = 0;   // a 0: not drawn
+    };
+    struct Widget {
+        Script* script = nullptr;
+        int id = 0;                          // the script's own numbering, from 1
+        int parent = 0;                      // a panel of the same script (made before this widget), 0: the screen
+        WidgetKind kind = WidgetKind::Label;
+        float x = 0, y = 0, w = 100, h = 24;
+        int anchorX = 0, anchorY = 0;        // 0 left / top, 1 centre, 2 right / bottom
+        int align = 0;                       // the text: 0 left, 1 centre, 2 right
+        bool visible = true, clickable = false;   // clickable: it has an onclick
+        std::string text, image;
+        int fontSize = 15;
+        Color textColor, color, hoverColor, border;
+        float borderWidth = 1, radius = 0;
+    };
+    /// In the order they were made: a parent comes before what is on it, later widgets are drawn on top.
+    const std::vector<Widget>& Widgets() const { return mWidgets; }
+    /// The index of the widget's parent in Widgets(), or -1 for none.
+    int ParentIndex(size_t index) const;
+    /// The widget was clicked: its onclick runs.
+    void WidgetClick(size_t index);
+    int WidgetAdd(Script& script, WidgetKind kind);
+    Widget* WidgetFind(Script& script, int id);
+    /// The widget and every widget on it go.
+    void WidgetRemove(Script& script, int id);
     ModScriptHost* Host() { return mHost; }
     double Time() const { return mTime; }
     const File& FileOf(size_t index) const { return mFiles[index]; }
@@ -95,6 +142,7 @@ private:
 
     std::vector<File> mFiles;
     std::vector<std::unique_ptr<Script>> mRunning;
+    std::vector<Widget> mWidgets;
     ModScriptHost* mHost = nullptr;
     double mTime = 0;     // game seconds since Start
     int mSeconds = 0;     // whole seconds announced ("second")

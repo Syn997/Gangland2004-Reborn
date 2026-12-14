@@ -51,6 +51,7 @@ void ConquestMode::QueueMarkers(GameContext& ctx) {
         d.world = Mat4::Translate(p + Vec3(0, 0.1f, 0)) * Mat4::Scale(1.4f + 0.4f * std::sin(mRealTime * 4.f));
         d.blend = BlendMode::Additive;
         d.emissive = 1;
+        d.marker = true;
         d.tint = tint;
         ctx.renderer.dynamics.push_back(d);
     };

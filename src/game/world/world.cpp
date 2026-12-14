@@ -201,6 +201,17 @@ CharacterType* World::HireType(const Agent& agent) {
     return hidden ? hidden : agent.type;
 }
 
+const char* World::ProspectLook(const std::string& hiddenType) {
+    // the original's prospect is always the townsman (0x496d10, look 0x30) - Reborn: one who becomes a woman is a
+    // townswoman, so that the "Streetgirl" offered at a table is not a man in a suit
+    static const char* const kWomen[] = {"STREETGIRL", "PROSTITUTE", "DANCER", "BLACKWIDOW", "SEDUCTRESS",
+                                         "GIRLSEDUCTRESS", "STOREMANAGER", "RECEPTIONIST"};
+    const std::string type = ToUpper(hiddenType);
+    for (const char* woman : kWomen)
+        if (type == woman) return "CIVILIAN_FEMALE";
+    return "CIVILIAN_MALE";
+}
+
 Agent* World::ConvertProspect(Agent& prospect) {
     if (prospect.prospectType.empty()) return &prospect;
     // 0x497a65: a new character of his hidden type where he stands; the prospect is gone
@@ -241,10 +252,10 @@ void World::SpawnCivilians(int count, uint32_t seed, float poorPercentage, const
                      mRandom.Range(0, mNav.CellsZ() * NavGrid::kCellSize));
         if (!mNav.WalkableAt(p) || mNav.RoadAt(p)) continue;   // civilians start on the pavement
         // W.2a (World::ActivateCivilian 0x5bb5e0): a prospect with prospectShare - Reborn: he looks like a townsman
-        // (CIVILIAN_MALE) and carries his hidden type (0x497600); the townspeople are `types` in turn as before
+        // (ProspectLook) and carries his hidden type (0x497600); the townspeople are `types` in turn as before
         const bool prospect = prospectShare > 0.f && prospectType && mRandom.Chance(prospectShare);
         const std::string hidden = prospect ? prospectType(p) : std::string();
-        Agent* a = Spawn(hidden.empty() ? types[(size_t)(spawned - prospects) % types.size()] : "CIVILIAN_MALE",
+        Agent* a = Spawn(hidden.empty() ? types[(size_t)(spawned - prospects) % types.size()] : ProspectLook(hidden),
                          Team::Civilian, p, mRandom.Range(0, 2 * kPi));
         if (!a) break;
         a->poor = mRandom.Chance(poorPercentage / 100.f);
@@ -1203,7 +1214,8 @@ void World::UpdateStamina(Agent& a, float dt) {
             Say(a, speech::kOutOfBreath);   // 0x4acdad: once, when he has to stop running
         }
     } else if (a.stamina < 1.f) {
-        a.stamina = std::min(1.f, a.stamina + dt * levels::StaminaIncrease(a) * (moving ? 0.5f : 1.f));
+        // Reborn: a man standing still gets his breath back half as fast again as the original's
+        a.stamina = std::min(1.f, a.stamina + dt * levels::StaminaIncrease(a) * (moving ? 0.5f : kStandingStaminaGain));
     }
     if (!a.running && a.wantsRun && moving && a.stamina > kRunAgainStamina && !Sneaks(a)) a.running = true;
 }

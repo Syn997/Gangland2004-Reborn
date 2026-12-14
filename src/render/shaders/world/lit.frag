@@ -41,6 +41,7 @@ uniform int uLightCount;
 uniform vec4 uLightPosition[kMaxLights];
 uniform vec4 uLightColor[kMaxLights];
 uniform vec4 uLightAttenuation[kMaxLights];
+uniform float uInterior;            // 1: a room (Modern: no sky, no sun, its own light; both looks: no snow)
 #ifdef MODERN
 // milestone M.2, the modern light: everything below works in linear light (the picture is tone mapped at the end,
 // post_process.cpp). The lights come from a list per screen tile (Renderer::BuildModernLights): 4 texels per light -
@@ -49,7 +50,6 @@ uniform vec4 uLightAttenuation[kMaxLights];
 uniform samplerBuffer uLightList;
 uniform usamplerBuffer uTileList;   // per tile: offset, count; then the light numbers
 uniform vec4 uTileInfo;             // tile size (pixels), tiles across, -, -
-uniform float uInterior;            // 1: a room (no sky, no sun: its own light)
 uniform vec3 uRoomAmbient;          // linear
 uniform float uMen;                 // 1: the men (under a roof they take the room's ambient: the review of S.5)
 uniform vec3 uMenFill;              // the men's even night fill outdoors (linear; replaces Q.3.7's blue rim)
@@ -259,13 +259,27 @@ float HazeAt(vec3 p, vec3 from) {
         float e0 = exp(-max(from.y, 0.0) / h), e1 = exp(-max(p.y, 0.0) / h);
         float dy = p.y - from.y;
         float layer = abs(dy) < 0.05 ? len * e1 : len * h * (e0 - e1) / dy;
-        float drift = 0.7 + 0.6 * Noise(p.xz * 0.025 + vec2(uTime * 0.012, uTime * 0.007));
-        amount += uGroundFog.x * layer * drift;
+        // banks: two layers of noise drifting across each other - thick fog here, nearly clear air a street on
+        // (one soft noise of +-30 % read as an even grey veil)
+        // - read where the ray is half the layer's height above its end, so the wisps hang over the street, not on it
+        vec2 q = p.xz;
+        if (from.y > p.y + 0.5) q = mix(p.xz, from.xz, clamp((0.5 * h) / (from.y - p.y), 0.0, 1.0));
+        float wide = Noise(q * 0.055 + vec2(uTime * 0.035, uTime * 0.02));
+        float fine = Noise(q * 0.17 - vec2(uTime * 0.03, -uTime * 0.05));
+        float banks = smoothstep(0.25, 0.8, wide * 0.65 + fine * 0.35);
+        amount += uGroundFog.x * layer * (0.15 + 1.6 * banks);
     }
     return clamp(1.0 - exp(-amount), 0.0, 1.0);
 }
 // ... between the eye and this point
-float Haze() { return HazeAt(vWorld, uEye); }
+// (a room is out of the weather: only a breath of it through the open roof of a cut-away)
+float Haze() {
+    float air = uInterior > 0.5 ? 0.3 : 1.0;
+#ifdef MODERN
+    if (uMen > 0.5) air = mix(0.3, 1.0, Outdoors());   // the men in it, too
+#endif
+    return HazeAt(vWorld, uEye) * air;
+}
 
 // The original's fog of war: what your men have never seen is black. Glowing marks (markers, rings) stay.
 float Explored() {
@@ -373,7 +387,8 @@ void main() {
     }
     // milestone G.11: snow on what faces the open sky - streets, roofs, sills; thin snow leaves patches; the tracks
     // show the trodden snow (greyer, with the ground through it)
-    if (uSnow.x > 0.0 && uEmissive < 0.5 && !water && uBlendMode < 1.5) {
+    // (not in a room: its floors and furniture are cut-outs too, and lay white under the open roof of a cut-away)
+    if (uSnow.x > 0.0 && uEmissive < 0.5 && !water && uBlendMode < 1.5 && uInterior < 0.5) {
         // cut-out leaves (tree crowns) stand under the open sky anyway: the rain map's texels would show as squares
         float lie = uSnow.x * (uAlphaRef > 0.05 ? 1.0 : Outdoors()) * smoothstep(0.35, 0.85, normal.y);
         if (lie > 0.0) {

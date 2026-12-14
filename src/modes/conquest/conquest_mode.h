@@ -155,6 +155,12 @@ protected:
     void FillHud(GameContext& ctx, HudState& state) override;
     /// Right click the boss: your men go to him, and the job he has for you opens when one of them is there.
     bool TalkOrder(Agent& clicked, const std::vector<Agent*>& units, bool run) override;
+    /// Without this a right click on the boss that you called off (the men sent elsewhere) stayed asked for, and the
+    /// job was reported as soon as one of them came near him again.
+    void TalkOrderEnded() override {
+        mTalkRequested = false;
+        mAlliedTalkWith = 0;
+    }
     bool TalksTo(const Agent& agent) const override;
     /// The family whose allied boss script (family.setalliedbossscript) this capo runs when you talk to him, else -1.
     int AlliedBossFamily(const Agent& agent) const;
@@ -281,8 +287,8 @@ private:
     /// He has something to say: a dialog waiting, or the job offer you put off.
     bool BossWaiting() const { return !mCalls.empty() || mDeclined.active; }
 
-    /// The capo walked up to the boss: his waiting dialog opens; while a job runs, coming to him is the report
-    /// (GetMissionStatus - the job scripts ask for the report with it).
+    /// You talked to the boss (a right click on him, and one of the men you sent has reached him): his waiting dialog
+    /// opens; while a job runs, that is the report (GetMissionStatus - the job scripts ask for the report with it).
     void UpdateBossTalk();
 
     /// The original's MissionManager (FUN_00580360) stops the boss's missions in boss modes NOBOSS and WAR.
@@ -491,7 +497,7 @@ private:
     std::set<int> mContracts, mBuildingMarkers;
     float mRealTime = 0, mGameTime = 0, mModalOpened = 0, mLastRing = -10, mCalledAt = -10, mLastTestAction = 0, mLastTestReport = 0;
     bool mTestRun = false;
-    bool mAtBoss = false;          // the capo stands with the boss (a report needs a new arrival)
+    float mTalkedAt = -10;         // game time of your last word with the boss (his answer opens by itself)
     bool mTalkRequested = false;   // you right-clicked the boss: his job opens when one of mTalkUnits is there
     std::vector<int> mTalkUnits;
 };

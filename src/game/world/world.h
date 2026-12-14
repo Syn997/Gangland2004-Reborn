@@ -312,6 +312,7 @@ struct WorldTuning {
 class World {
 public:
     static constexpr float kRunAgainStamina = 0.3f;   // 0x4ac8e0: [0x66f590]
+    static constexpr float kStandingStaminaGain = 1.5f;   // Reborn: StaminaIncrease while standing still, times this
     /// Default spawn lists (scenario ini keys CivilianTypes / TrafficTypes override them).
     static const std::vector<std::string>& DefaultCivilianTypes();
     static const std::vector<std::string>& DefaultTrafficTypes();
@@ -341,6 +342,8 @@ public:
                         float prospectShare = 0.f, const std::function<std::string(const Vec3&)>& prospectType = {});
     /// W.2a: the type a man is hired as - a prospect's hidden type (Agent::prospectType), else his own.
     static CharacterType* HireType(const Agent& agent);
+    /// The townsman a prospect of this hidden type looks like: CIVILIAN_MALE, or CIVILIAN_FEMALE for a woman's type.
+    static const char* ProspectLook(const std::string& hiddenType);
     /// W.2a: a prospect becomes his hidden type on the spot (0x497a65: a new character of that type where he
     /// stands, the prospect is removed). Returns the new man - the man himself if he is no prospect, null if the type
     /// is missing from the game files. It spawns: not from inside the agents' update (World::Update's loop).

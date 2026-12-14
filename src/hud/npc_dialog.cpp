@@ -24,6 +24,9 @@ constexpr float kNameX = 13, kNameY = 210, kNameH = 25;
 constexpr float kTextX = 222, kTextY = 36, kTextW = 266;
 constexpr float kButtonX[2] = {353, 220};
 constexpr float kButtonY = 200, kButtonW = 127, kButtonH = 25;
+// buttonnew.png is 256 x 32 with the pill in its top left 139 x 28: only that part fills the button (drawn whole,
+// the pill was half as wide as the button and its text stood outside it)
+constexpr float kButtonArtU = 139.f / 256.f, kButtonArtV = 28.f / 32.f;
 
 // fonts.ini's sizes are the original's font files; text measured on its screen is a little smaller
 constexpr float kFontShrink = 0.87f;
@@ -70,7 +73,8 @@ int DrawNpcDialog(HudLayout& layout, const NpcDialog& dialog) {
     for (size_t i = 0; i < dialog.buttons.size() && i < 2; ++i) {
         const HudBox b = inside(kButtonX[i], kButtonY, kButtonW, kButtonH);
         const bool hover = layout.Pressable(b);
-        layout.Image(kButton, b, hover ? UiColor{0.75f, 1, 0.7f, 1} : UiColor{0.5f, 1, 0.45f, 1});
+        layout.Image(kButton, b, hover ? UiColor{0.75f, 1, 0.7f, 1} : UiColor{0.5f, 1, 0.45f, 1}, 0, 0, kButtonArtU,
+                     kButtonArtV);
         layout.Text(buttons, dialog.buttons[i],
                     inside(kButtonX[i] + kButtonW * 0.5f, kButtonY + (kButtonH - buttons.size) * 0.5f, 0, 0),
                     HudAlign::Centre, hover ? UiColor{0.8f, 1, 0.7f, 1} : kGreen);

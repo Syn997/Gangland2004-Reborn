@@ -181,7 +181,9 @@ bool Renderer::BuildRayScene(bool night, const Vec3& centre, float radius) {
         }
     }
     for (const DynamicDraw& d : dynamics) {
-        if (!d.model) continue;
+        // not the interface's markers: lying a hand above the street, each was mirrored by the wet ground right under it
+        // at the night's glow gain - a white blob in place of the ring
+        if (!d.model || d.marker) continue;
         if (d.blend != BlendMode::Opaque) {
             const bool additive = d.blend == BlendMode::Additive;
             for (const GpuLayer* layer : d.layers)

@@ -569,7 +569,8 @@ void App::UpdateWeather() {
     mWeather.SetWinter(mSettings.weather == 2);
     if (!mLevelLoaded || (mSettings.weather == 0 && forced == WeatherOverride::None)) w = Weather();
     else if (forced == WeatherOverride::Clear) w = Weather();
-    else if (forced == WeatherOverride::Fog) w.fog = 1.f;
+    // forced fog: thick in the fog's hours (morning and evening), a thin mist over the streets for the rest of the day
+    else if (forced == WeatherOverride::Fog) w.fog = 0.3f + 0.7f * WeatherSchedule::FogHours(mClock.hour);
     else if (forced == WeatherOverride::Rain) {
         w.rain = w.wetness = w.cloud = 1.f;
         w.wind = Vec3(1.2f, 0, 0.7f);
@@ -882,6 +883,21 @@ void App::HandleEvent(const SDL_Event& e) {
     if (e.type == SDL_MOUSEMOTION) {
         mMouseX = e.motion.x;
         mMouseY = e.motion.y;
+    }
+    // the mods' panels and buttons take their clicks from the world (window -> drawable pixels -> canvas)
+    if (mScreen == Screen::InGame && mUi && (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP)) {
+        int drawableW, drawableH, windowW, windowH;
+        gpu::DrawableSize(mWindow, drawableW, drawableH);
+        SDL_GetWindowSize(mWindow, &windowW, &windowH);
+        const float cx = mUi->ToCanvasX(e.button.x * (float)drawableW / (float)std::max(1, windowW));
+        const float cy = mUi->ToCanvasY(e.button.y * (float)drawableH / (float)std::max(1, windowH));
+        if (OverModWidget(cx, cy)) {
+            if (e.button.button == SDL_BUTTON_LEFT) {
+                mMouseDown = e.type == SDL_MOUSEBUTTONDOWN;
+                mClicked = mClicked || mMouseDown;
+            }
+            return;
+        }
     }
     if (mScreen == Screen::InGame && mMode) {
         GameContext ctx = Context();
@@ -1231,7 +1247,8 @@ int App::RunAutomatedTest() {
                 e.button.button = right ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
                 e.button.x = mMouseX;
                 e.button.y = mMouseY;
-                if (mScreen == Screen::InGame && mMode) {
+                // (a mod's panel or button takes the click from the world, as in HandleEvent; mClicked is its click)
+                if (mScreen == Screen::InGame && mMode && !OverModWidget(cx, cy)) {
                     GameContext ctx = Context();
                     mMode->HandleEvent(ctx, e);
                     e.type = SDL_MOUSEBUTTONUP;   // a whole click (the world's selection happens on release)
