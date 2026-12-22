@@ -813,7 +813,7 @@ void TacticalMode::DrawHealthBars(GameContext& ctx) {
         // Q held (the original's Character_Stamina): every selected man's stamina; otherwise only while not full
         const bool tired = a.team == Team::Player && a.selected && (a.stamina < 1.f || KeyHeld(KeyAction::Stamina));
         float x, y;
-        if (!ProjectToCanvas(ctx, a.position + Vec3(0, a.type->Height() + 0.35f, 0), x, y)) continue;
+        if (!ProjectToCanvas(ctx, a.position + Vec3(0, a.Look()->Height() + 0.35f, 0), x, y)) continue;
         const float fraction = std::clamp(a.health / std::max(1.f, a.maxHealth), 0.f, 1.f);
         // milestone Q.11: the original's bar is the man's size - it grows with the zoom (measured in chapter 1 at
         // 4:3: 36 x 6 pixels of 640 at the nearest zoom, 7.2 m; 11 x 1 at the farthest, 22.9 m), pure green in a
@@ -848,7 +848,7 @@ void TacticalMode::DrawSpeechTexts(GameContext& ctx) {
         if (c.until <= mWorld.Clock()) continue;
         const Agent* a = mWorld.FindAgent(c.speakerId);
         if (!a || a->removed || !a->type || !Seen(a->position)) continue;
-        const Vec3 at = a->InVehicle() ? a->position + Vec3(0, 2.2f, 0) : a->position + Vec3(0, a->type->Height() + 1.0f, 0);
+        const Vec3 at = a->InVehicle() ? a->position + Vec3(0, 2.2f, 0) : a->position + Vec3(0, a->Look()->Height() + 1.0f, 0);
         float x, y;
         if (!ProjectToCanvas(ctx, at, x, y)) continue;
         const float w = ui.TextWidthRaw(font, c.text);

@@ -670,7 +670,7 @@ void TacticalMode::QueueRecruitMarkers(GameContext& ctx) {
             d.model = marker;
             for (const GpuLayer& layer : marker->layers) d.layers.push_back(&layer);
             const float bob = 0.08f * std::sin(mTime * 3.f + a->id);
-            d.world = Mat4::Translate(a->position + Vec3(0, a->type->Height() + 0.35f + bob, 0)) * Mat4::RotateY(mTime * 1.5f);
+            d.world = Mat4::Translate(a->position + Vec3(0, a->Look()->Height() + 0.35f + bob, 0)) * Mat4::RotateY(mTime * 1.5f);
             d.emissive = 1;
             ctx.renderer.dynamics.push_back(d);
         }

@@ -194,9 +194,14 @@ void ConquestMode::UpdateAlliedTalk() {
     for (int id : mTalkUnits)
         if (const Agent* a = mWorld.FindAgent(id); a && a->alive && DistanceXZ(a->position, capo->position) <= kTalkDistance) {
             LogInfo("conquest: talking to the allied boss of family %d", family);
-            HostStartScript(mApi->alliedBossScripts[family], 0, {});
+            mRuntime->RunNow(mApi->alliedBossScripts[family], 0, {}, 10);   // at once: his window stops the scripts
             mAlliedTalkWith = 0;
-            if (family == mBriefing.family) EndBriefing();
+            // the original has only his one spoken line (event 100); Reborn: his window with what he wants from you
+            // (CloseCall then gives the objective)
+            const std::string& wish = family == mBriefing.family ? mBriefing.objective : mDescription;
+            mOpenCall = Call{true, wish.empty() ? Tr("Good to see you, my friend.") : TrF("Good to see you, my friend. %1", {Tr(wish)}),
+                             false, capo->id};
+            mModalOpened = mRealTime;
             return;
         }
 }
@@ -314,6 +319,12 @@ void ConquestMode::OpenCall() {
 
 void ConquestMode::CloseCall(bool accept) {
     if (!mOpenCall.active) return;
+    if (mOpenCall.speaker) {   // an allied boss: no job of yours answers to that
+        mOpenCall = Call{};
+        if (mBriefing.family >= 0) EndBriefing();
+        else if (!mDescription.empty()) HostMessage(0, mDescription);
+        return;
+    }
     ScriptFamily& you = mFamilies.front();
     LogInfo("conquest: you answer %s", !mOpenCall.withOk ? "OK" : accept ? "I'M ON IT!" : "LATER");
     if (mOpenCall.withOk)   // Q.7: your capo answers the boss: yes (65) / no (66)

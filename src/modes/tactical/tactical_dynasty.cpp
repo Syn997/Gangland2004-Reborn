@@ -261,7 +261,7 @@ void TacticalMode::DrawBeautyHint(GameContext& ctx) {
     if (!beauty && ToUpper(a->type->Id()) == "PRIEST" && mDynasty.SpouseId() && !mDynasty.Married()) text = "Get married";
     if (!beauty && mDynasty.IsSpouse(a->id) && mDynasty.Married()) text = "Have a child";
     float x, y;
-    if (text.empty() || !ProjectToCanvas(ctx, a->position + Vec3(0, a->type->Height() + 0.6f, 0), x, y)) return;
+    if (text.empty() || !ProjectToCanvas(ctx, a->position + Vec3(0, a->Look()->Height() + 0.6f, 0), x, y)) return;
     const UiFont* font = ctx.ui.Font("impact", 17);
     const float w = ctx.ui.TextWidth(font, text) + 12;
     ctx.ui.Rect(x - w * 0.5f, y - 2, w, 21, {0, 0, 0, 0.6f});

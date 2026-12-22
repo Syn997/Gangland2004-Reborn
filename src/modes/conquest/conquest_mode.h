@@ -202,6 +202,7 @@ private:
         bool active = false;
         std::string text;
         bool withOk = false;
+        int speaker = 0;   // an allied boss who talks to you instead of your own (agent id)
     };
     struct Splash {
         bool active = false;

@@ -339,6 +339,7 @@ void TacticalMode::WriteSave(SaveWriter& out) {
         out.Set("Idle", a->idleState);
         out.Set("Family", a->family);
         if (a->combatFamily >= 0) out.Set("CombatFamily", a->combatFamily);
+        if (!a->visualType.empty()) out.Set("VisualType", a->visualType);
         out.Set("Stationary", a->stationary);
         out.Set("Xp", a->xp);
         if (a->level) out.Set("Level", a->level);
@@ -419,6 +420,7 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
             a->idleState = SaveValue(section, "idle", "idle");
             a->family = section.GetInt("family", -1);
             a->combatFamily = section.GetInt("combatfamily", -1);
+            a->visualType = SaveValue(section, "visualtype");
             a->stationary = section.GetInt("stationary", 0) != 0;
             a->stamina = std::clamp(section.GetFloat("stamina", 1.f), 0.f, 1.f);
             a->sitting = section.GetInt("sitting", 0) != 0;
@@ -434,6 +436,7 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
             a->hidden = section.GetInt("hidden", 0) != 0;
             a->bribedBy = section.GetInt("bribed", -1);
             a->prospectType = ToUpper(SaveValue(section, "prospect"));   // W.2a
+            World::SetLook(*a, a->visualType.empty() ? a->prospectType : a->visualType);
             if (const std::vector<std::string> p = SplitList(SaveValue(section, "patrol")); p.size() >= 7) {
                 const auto value = [&](size_t i) { return (float)std::atof(p[i].c_str()); };
                 a->patrolling = true;   // UpdatePatrol takes him back to it

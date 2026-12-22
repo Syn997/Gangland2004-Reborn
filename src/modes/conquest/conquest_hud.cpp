@@ -41,7 +41,8 @@ using namespace conquest;
 void ConquestMode::QueueMarkers(GameContext& ctx) {
     // the talk dialog shows the boss's live portrait
     if (mOpenCall.active)
-        if (const Agent* boss = UnderBoss() ? BossAgent() : nullptr) mWorld.AppendPortrait(ctx.renderer, *boss);
+        if (const Agent* boss = mOpenCall.speaker ? mWorld.FindAgent(mOpenCall.speaker) : UnderBoss() ? BossAgent() : nullptr)
+            mWorld.AppendPortrait(ctx.renderer, *boss);
     const GpuModel* marker = ctx.renderer.Models().Get(kMarkerModel);
     if (!marker) return;
     auto add = [&](const Vec3& p, const Vec3& tint) {
@@ -202,6 +203,11 @@ void ConquestMode::DrawCall(GameContext& ctx) {
     dialog.portraitImage = mPortrait;
     dialog.name = mBossName;
     dialog.text = Tr(mOpenCall.text);
+    if (const Agent* ally = mOpenCall.speaker ? mWorld.FindAgent(mOpenCall.speaker) : nullptr) {
+        dialog.portraitTexture = ctx.renderer.PortraitTexture(ally->id);
+        dialog.portraitImage.clear();
+        dialog.name = Tr(ally->name);
+    }
     // face to face there is only the accept button (the original's dialog, screenshot 2026-10-26); the telephone of a
     // boss of his own family offers LATER as well
     if (mOpenCall.withOk) dialog.buttons = UnderBoss() ? std::vector<std::string>{OriginalText(text::kOnIt)}

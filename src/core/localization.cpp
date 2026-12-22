@@ -616,6 +616,8 @@ const std::vector<std::pair<const char*, const char*>>& RebornGerman() {
         {"Defend", "Verteidigen"},
         {"Scout", "Erkunden"},
         {"Talk to %1", "Redet mit %1"},
+        {"Good to see you, my friend.", "Sch\xF6n, euch zu sehen, mein Freund."},
+        {"Good to see you, my friend. %1", "Sch\xF6n, euch zu sehen, mein Freund. %1"},
         {"Attack", "Angriff"},
         {"Takeover", "\xDC" "bernahme"},
         {"Extort", "Erpressung"},

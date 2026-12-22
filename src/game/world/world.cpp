@@ -212,6 +212,12 @@ const char* World::ProspectLook(const std::string& hiddenType) {
     return "CIVILIAN_MALE";
 }
 
+void World::SetLook(Agent& agent, const std::string& characterType) {
+    CharacterType* look = characterType.empty() ? nullptr : GetCharacters().Get(characterType);
+    if (!look && !characterType.empty()) LogWarn("no character type %s to look like", characterType.c_str());
+    agent.look = look == agent.type ? nullptr : look;
+}
+
 Agent* World::ConvertProspect(Agent& prospect) {
     if (prospect.prospectType.empty()) return &prospect;
     // 0x497a65: a new character of his hidden type where he stands; the prospect is gone
@@ -220,6 +226,7 @@ Agent* World::ConvertProspect(Agent& prospect) {
     man->position = prospect.position;
     man->family = prospect.family;
     man->poor = prospect.poor;
+    man->skin = prospect.skin;   // the same clothes: he looked like this all along (SetLook)
     LogInfo("World: the prospect %d becomes a %s (%d)", prospect.id, man->type->Id().c_str(), man->id);
     Remove(prospect);
     return man;
@@ -260,6 +267,7 @@ void World::SpawnCivilians(int count, uint32_t seed, float poorPercentage, const
         if (!a) break;
         a->poor = mRandom.Chance(poorPercentage / 100.f);
         a->prospectType = hidden;
+        SetLook(*a, hidden);
         prospects += hidden.empty() ? 0 : 1;
         ++spawned;
     }
@@ -732,7 +740,7 @@ void World::UpdateAgent(Agent& a, float dt) {
     if (!a.alive) {   // the die animation plays once and holds; the blood pool spreads at its blood frame
         a.animationTime += dt;
         a.blendLeft = std::max(0.f, a.blendLeft - dt);   // the fade from his last pose into the fall
-        const CharacterAnimation* die = a.type->FindAnimation(a.animation);
+        const CharacterAnimation* die = a.Look()->FindAnimation(a.animation);
         const float bloodTime = die && die->bloodTime >= 0 ? die->bloodTime : 1.5f;
         if (a.deadTime < bloodTime && a.deadTime + dt >= bloodTime) {
             const float bx = die ? die->bloodX : 0, bz = die ? die->bloodZ : 0;
@@ -800,7 +808,7 @@ void World::UpdateAgent(Agent& a, float dt) {
         // W.2d: talking (or waiting for his partner) he stands in idle facing him, no window shopping, no strolling
         if (a.talkTarget) {
             if (a.idleState == "idle_window") a.idleState = "idle";
-        } else if ((a.idleState == "idle" || a.idleState == "idle_window") && a.type->HasAnimation("idle_window") &&
+        } else if ((a.idleState == "idle" || a.idleState == "idle_window") && a.Look()->HasAnimation("idle_window") &&
             BuildingTileAt(a.position.x, a.position.z) < 0) {
             static const float kLook[4][2] = {{-2.f, 0}, {2.f, 0}, {0, -2.f}, {0, 2.f}};
             const char* idle = "idle";
@@ -1090,7 +1098,7 @@ void World::UpdateStance(Agent& a) {
 }
 
 bool World::StartHealing(Agent& a) {
-    if (!a.alive || a.InVehicle() || a.healing || a.health >= a.maxHealth || !a.type->HasAnimation("heal")) return false;
+    if (!a.alive || a.InVehicle() || a.healing || a.health >= a.maxHealth || !a.Look()->HasAnimation("heal")) return false;
     if (onUseMedikit && !onUseMedikit(a)) return false;
     a.healing = true;
     a.healTimer = 0;
@@ -1188,7 +1196,7 @@ void World::UpdateHealer(Agent& a, float dt) {
 }
 
 bool World::Limps(const Agent& a) const {
-    return a.Wounded() && a.type->HasAnimation("walk_deteriorated");
+    return a.Wounded() && a.Look()->HasAnimation("walk_deteriorated");
 }
 
 float World::BaseMoveSpeed(const Agent& a) const {
@@ -1224,7 +1232,7 @@ void World::UpdateAgentAnimation(Agent& a, float dt) {
     a.blendLeft = std::max(0.f, a.blendLeft - dt);
     if (a.oneShotPlaying) {
         a.animationTime += dt;
-        const CharacterAnimation* anim = a.type->Animation(a.animation);
+        const CharacterAnimation* anim = a.Look()->Animation(a.animation);
         if (!anim || a.animationTime >= anim->gpu.duration) {
             a.oneShotPlaying = false;
             // still fighting: hold the last frame, the next shot fades in from it (no idle pose in between)
@@ -1233,17 +1241,17 @@ void World::UpdateAgentAnimation(Agent& a, float dt) {
         return;
     }
     std::string state = a.healing || a.treating ? "heal" : a.IsMoving() && !a.Paralyzed() ? (a.running ? "run" : "walk") : "idle";
-    if (state == "idle" && a.idleState != "idle" && a.type->HasAnimation(a.idleState) && !a.targetId) state = a.idleState;
-    if (state == "run" && !a.type->HasAnimation("run")) state = "walk";
+    if (state == "idle" && a.idleState != "idle" && a.Look()->HasAnimation(a.idleState) && !a.targetId) state = a.idleState;
+    if (state == "run" && !a.Look()->HasAnimation("run")) state = "walk";
     // a collector with money walks with the briefcase (CARRY_MONEY, the Skimmer's state 0x15 in place of walk and run)
-    if (a.carryingMoney > 0 && (state == "walk" || state == "run") && a.type->HasAnimation("carry_money")) state = "carry_money";
+    if (a.carryingMoney > 0 && (state == "walk" || state == "run") && a.Look()->HasAnimation("carry_money")) state = "carry_money";
     const bool stepping = state == "walk" || state == "run" || state == "carry_money";
     // between shots behind furniture he stays down (the _SITTING animations)
     bool crouch = state == "idle" && a.sitting;   // ordered down (F3 / C)
     if (state == "idle" && a.targetId && !crouch)
         if (const Agent* target = FindAgent(a.targetId); target && target->alive) crouch = BehindCover(a, *target);
     const std::string wanted = AnimationVariant(a, state, crouch);   // limps when wounded
-    const CharacterAnimation* anim = a.type->Animation(wanted);
+    const CharacterAnimation* anim = a.Look()->Animation(wanted);
     if (wanted != a.animation) {
         // the original starts walk and run at their startframe (0x4b0a60: startframe / fps added to the time)
         const bool cycle = anim && anim->gpu.looping && stepping;
@@ -1498,18 +1506,18 @@ Car* World::CarAt(const Vec3& p) {
 
 void World::AppendPortrait(Renderer& renderer, const Agent& a) {
     if (!a.type || a.removed) return;
-    const CharacterAnimation* anim = a.type->Animation(a.animation);
+    const CharacterAnimation* anim = a.Look()->Animation(a.animation);
     if (!anim) return;
     PortraitDraw p;
     p.key = a.id;
-    p.character.mesh = &a.type->Mesh();
+    p.character.mesh = &a.Look()->Mesh();
     p.character.animation = &anim->gpu;
     p.character.animTime = a.animationTime;
-    p.character.textures = &a.type->SkinTextures(a.skin, a.poor, renderer.Textures());
+    p.character.textures = &a.Look()->SkinTextures(a.skin, a.poor, renderer.Textures());
     // the state's own camera (it follows him down when he crouches), else the idle one
-    const CharacterAnimation* withCamera = anim->hasPortraitCamera ? anim : a.type->FindAnimation("idle");
+    const CharacterAnimation* withCamera = anim->hasPortraitCamera ? anim : a.Look()->FindAnimation("idle");
     if (withCamera && withCamera->hasPortraitCamera) p.eye = withCamera->portraitCamera;
-    else p.eye = Vec3(0, a.type->Height() * 0.9f, 1.15f);
+    else p.eye = Vec3(0, a.Look()->Height() * 0.9f, 1.15f);
     p.eye.z = -p.eye.z;   // crwcampos counts +Z towards the face; Reborn's models face -Z
     p.target = Vec3(p.eye.x, p.eye.y - kPortraitLookDown, 0);
     p.fovY = kPortraitFov;
@@ -1637,20 +1645,20 @@ void World::AppendDraws(Renderer& renderer, bool night, float time) {
         if (a.InVehicle() || a.removed) continue;
         // a hidden man of another family is not seen; one of yours is drawn darker (Reborn's sign)
         if (a.hidden && a.alive && a.team != Team::Player) continue;
-        const CharacterAnimation* anim = a.type->Animation(a.animation);
+        const CharacterAnimation* anim = a.Look()->Animation(a.animation);
         CharacterDraw d;
-        d.mesh = &a.type->Mesh();
+        d.mesh = &a.Look()->Mesh();
         d.animation = anim ? &anim->gpu : nullptr;
         d.animTime = a.animationTime;
         if (a.blendLeft > 0)
-            if (const CharacterAnimation* from = a.type->Animation(a.blendFrom)) {
+            if (const CharacterAnimation* from = a.Look()->Animation(a.blendFrom)) {
                 d.blendFrom = &from->gpu;
                 d.blendFromTime = a.blendFromTime;
                 d.blendWeight = a.blendLeft / Agent::kAnimationBlend;
             }
         d.position = a.position;
         d.yaw = a.yaw;
-        d.textures = &a.type->SkinTextures(a.skin, a.poor, renderer.Textures());
+        d.textures = &a.Look()->SkinTextures(a.skin, a.poor, renderer.Textures());
         if (a.hidden && a.alive) d.tint = Vec3(0.45f, 0.45f, 0.55f);
         d.indoors = BuildingTileAt(a.position.x, a.position.z) >= 0;
         d.motion = MotionKey(MotionKind::Character, a.id);

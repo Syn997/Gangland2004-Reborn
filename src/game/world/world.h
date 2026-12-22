@@ -70,6 +70,11 @@ struct Agent {
     Team team = Team::Civilian;
     int family = -1;                // the family the agent belongs to (original scripts; -1 = by team)
     int combatFamily = -1;          // whom he fights for when that is not his family (FamilyRelations::kBossSide)
+    std::string visualType;         // the look a script gave him (world.activatecharacter's third argument); his voice goes by it
+    /// Whose model and animations he shows when that is not his own type's: the bosses the scripts dress (visualType),
+    /// and a man for hire, who looks like the man he will be (World::SetLook). Null: his type's.
+    CharacterType* look = nullptr;
+    CharacterType* Look() const { return look ? look : type; }
     Vec3 position;
     float yaw = 0;                  // the models face -Z: direction = (-sin yaw, 0, -cos yaw)
     int skin = 0;                   // clothing variant
@@ -337,14 +342,16 @@ public:
     static constexpr float kPlaceRadius = 3.f;   // metres
     Car* SpawnCar(const std::string& vehicleType, const Vec3& position, float yaw, bool traffic, ModelCache& models);
     /// `count` people on the pavements, of `types` in turn. W.2a (World::ActivateCivilian 0x5bb5e0): with a
-    /// `prospectShare` (0..1) that many of them are prospects instead - CIVILIAN_MALE to look at (Reborn), with the
+    /// `prospectShare` (0..1) that many of them are prospects instead - a CIVILIAN_MALE who shows (SetLook) the
     /// hidden type `prospectType` picks for his spot (Agent::prospectType); the others are `types` as before.
     void SpawnCivilians(int count, uint32_t seed, float poorPercentage, const std::vector<std::string>& types,
                         float prospectShare = 0.f, const std::function<std::string(const Vec3&)>& prospectType = {});
     /// W.2a: the type a man is hired as - a prospect's hidden type (Agent::prospectType), else his own.
     static CharacterType* HireType(const Agent& agent);
-    /// The townsman a prospect of this hidden type looks like: CIVILIAN_MALE, or CIVILIAN_FEMALE for a woman's type.
+    /// The townsman type a prospect of this hidden type lives as: CIVILIAN_MALE, or CIVILIAN_FEMALE for a woman's type.
     static const char* ProspectLook(const std::string& hiddenType);
+    /// He shows the model of this character type from now on (unknown or his own: his type's).
+    static void SetLook(Agent& agent, const std::string& characterType);
     /// W.2a: a prospect becomes his hidden type on the spot (0x497a65: a new character of that type where he
     /// stands, the prospect is removed). Returns the new man - the man himself if he is no prospect, null if the type
     /// is missing from the game files. It spawns: not from inside the agents' update (World::Update's loop).
@@ -691,7 +698,8 @@ private:
     /// Dum-dum and explosive bullets hit harder (Q.10, 0x4ab31c): x 1.5 / x 2 for guns of the bullet pools.
     static float ShotDamageFactor(const Agent& shooter);
     void UpdateProjectiles(float dt);
-    void Damage(Agent& victim, float amount, Agent* attacker);
+    /// `runOver`: by a car - that wins nobody for the driver's family (no hit to hire)
+    void Damage(Agent& victim, float amount, Agent* attacker, bool runOver = false);
     void Kill(Agent& victim, Agent* killer);
     /// Enemies that hear a shot go after the shooter, even without seeing him.
     void AlertEnemies(const Agent& shooter, float radius);

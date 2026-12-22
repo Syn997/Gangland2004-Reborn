@@ -151,6 +151,7 @@ void TacticalMode::CrowdArrive(GameContext& ctx) {
     if (!a) return;
     a->poor = mCrowdRandom.Chance(mCrowdPoor / 100.f);
     a->prospectType = hidden;
+    World::SetLook(*a, hidden);
     mCrowdIds.insert(a->id);
     ++mCrowdCame;
 }

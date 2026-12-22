@@ -148,7 +148,7 @@ bool World::OpenBuilding(const LevelBuilding& building) {
 void World::ArmWithFists(Agent& a) {
     // a man with weapon NONE fights with his fists where his character has the HANDS state (character.ini: HANDS
     // weapon = FIST, e.g. hero_0_punch.vta; the HUD's weapon tooltip shows "Fist") - civilians stay unarmed
-    if (a.weapon || a.team == Team::Civilian || !a.type->HasAnimation("hands")) return;
+    if (a.weapon || a.team == Team::Civilian || !a.Look()->HasAnimation("hands")) return;
     if (const WeaponDef* fist = GetWeapons().Get("FIST")) {
         a.weapon = fist;
         a.ammo = fist->magazine;
@@ -186,14 +186,23 @@ std::string World::AnimationVariant(const Agent& agent, const std::string& state
     const std::string sitting = crouch ? "_sitting" : "";
     const std::string wounded = agent.Wounded() ? "_deteriorated" : "";
     for (const std::string& name : {base + sitting + wounded, base + sitting, base + wounded})
-        if (agent.type->HasAnimation(name)) return name;
+        if (agent.Look()->HasAnimation(name)) return name;
     return base;
 }
 
 std::string World::AttackAnimation(const Agent& agent, bool crouch, bool reload) const {
     // the weapon names its state (SHOOTHANDGUN ...); generic characters only have ATTACK
     std::string state = ToLower(agent.weapon->attackState);
-    if (!agent.type->HasAnimation(state)) state = agent.type->HasAnimation("attack") ? "attack" : "hands";
+    if (!agent.Look()->HasAnimation(state)) {
+        state = agent.Look()->HasAnimation("attack") ? "attack" : "hands";
+        // a boss in another boss's look only has that one's own shooting (RUSSIANBOSS: SHOOTSHOTGUN)
+        if (!agent.Look()->HasAnimation(state))
+            for (const char* own : {"shoot2handgun", "shoothandgun", "shootmachinegun", "shootshotgun"})
+                if (agent.Look()->HasAnimation(own)) {
+                    state = own;
+                    break;
+                }
+    }
     return AnimationVariant(agent, reload ? state + "_reload" : state, crouch);
 }
 
@@ -415,7 +424,7 @@ void World::UpdateCombat(Agent& a, float dt) {
     if (a.oneShotPlaying) {
         // an attack or reload is running: fire at its attack frames
         if (a.reloading) return;
-        const CharacterAnimation* anim = a.type->FindAnimation(a.animation);
+        const CharacterAnimation* anim = a.Look()->FindAnimation(a.animation);
         const std::vector<float> fallback = {0.f};
         const std::vector<float>& times = anim && !anim->attackTimes.empty() ? anim->attackTimes : fallback;
         while (a.nextAttackTime < times.size() && a.animationTime >= times[a.nextAttackTime]) {
@@ -720,7 +729,7 @@ Agent* World::AimedShot(Agent& shooter, Agent& target) {
     return hit;
 }
 
-void World::Damage(Agent& victim, float amount, Agent* attacker) {
+void World::Damage(Agent& victim, float amount, Agent* attacker, bool runOver) {
     if (!victim.alive) return;
     if (victim.invulnerable) {   // the wife while a child is on the way: told about, but unhurt
         if (attacker && onHit) onHit(victim, *attacker);
@@ -728,7 +737,7 @@ void World::Damage(Agent& victim, float amount, Agent* attacker) {
     }
     // W.4b: a man for hire hit by a family's man may join that family for nothing (the game mode decides, see
     // onHitForHire); then the hit does no harm - no wound, no crime reported
-    if (attacker && attacker != &victim && onHitForHire && onHitForHire(victim, *attacker, amount)) {
+    if (attacker && attacker != &victim && !runOver && onHitForHire && onHitForHire(victim, *attacker, amount)) {
         if (attacker->targetId == victim.id) {   // one of his own now: he stops
             attacker->targetId = 0;
             attacker->orderedAttack = false;
@@ -753,7 +762,7 @@ void World::Damage(Agent& victim, float amount, Agent* attacker) {
     }
     victim.health -= amount * armour * mTuning.damageScale * difficulty;
     if (const float lost = before - std::max(0.f, victim.health); lost > 0 && mHitNumbers.size() < 64)   // T.5
-        mHitNumbers.push_back({victim.position + Vec3(0, victim.type ? victim.type->Height() : 1.8f, 0), lost, 0,
+        mHitNumbers.push_back({victim.position + Vec3(0, victim.type ? victim.Look()->Height() : 1.8f, 0), lost, 0,
                                victim.team, attacker && attacker->team == Team::Player});
     if (victim.carryingMoney > 0) DropMoney(victim);   // hit: the collector lets go of the money (P.5)
     if (attacker && attacker != &victim) victim.lastAttackerId = attacker->id;
@@ -959,10 +968,10 @@ World::PanicCount World::ScareCivilians(const Vec3& noise, float radius) {
 void World::AppendWeaponDraw(Renderer& renderer, const Agent& a) {
     // the collector's briefcase in his hand while he carries money (CARRY_MONEY: weapon = SUITCASE)
     if (a.carryingMoney > 0 && a.alive && !a.InVehicle()) {
-        const CharacterAnimation* anim = a.type->FindAnimation(a.animation);
+        const CharacterAnimation* anim = a.Look()->FindAnimation(a.animation);
         const GpuModel* model = anim && anim->weapon == "SUITCASE" ? renderer.Models().Get(kMoneyBagModel) : nullptr;
         Mat4 grip;
-        if (model && a.type->HandTransform(*anim, a.animationTime, true, grip))
+        if (model && a.Look()->HandTransform(*anim, a.animationTime, true, grip))
             if (const GpuLayer* bag = model->Layer("weapon")) {
                 DynamicDraw d;
                 d.model = model;
@@ -974,10 +983,11 @@ void World::AppendWeaponDraw(Renderer& renderer, const Agent& a) {
         return;
     }
     if (!a.Armed() || a.weapon->model.empty() || !a.alive || a.InVehicle()) return;
-    const CharacterAnimation* anim = a.type->FindAnimation(a.animation);
+    const CharacterAnimation* anim = a.Look()->FindAnimation(a.animation);
     if (!anim || anim->weapon.empty()) return;   // the state shows no weapon (e.g. walking unarmed)
     // the state names a weapon of a kind (weapon = HANDGUN); every weapon of that kind shows in it - the scope and
     // silencer versions, two pistols, the semi-automatic, the uzi: the same attack state without its "2"
+    const WeaponDef* drawn = a.weapon;
     if (anim->weapon != a.weapon->id) {
         const WeaponDef* shown = GetWeapons().Get(anim->weapon);
         auto kind = [](std::string state) {
@@ -985,15 +995,19 @@ void World::AppendWeaponDraw(Renderer& renderer, const Agent& a) {
             if (const size_t two = state.find('2'); two != std::string::npos) state.erase(two, 1);
             return state;
         };
-        if (!shown || shown->attackState.empty() || kind(shown->attackState) != kind(a.weapon->attackState)) return;
+        if (!shown || shown->attackState.empty() || kind(shown->attackState) != kind(a.weapon->attackState)) {
+            // in another boss's look he only has that one's shooting (AttackAnimation): the gun it is made for
+            if (!a.look || !shown || shown->model.empty()) return;
+            drawn = shown;
+        }
     }
-    const GpuModel* model = renderer.Models().Get(a.weapon->model);
+    const GpuModel* model = renderer.Models().Get(drawn->model);
     if (!model) return;
 
     const Mat4 body = Mat4::Translate(a.position) * Mat4::RotateY(a.yaw);
     for (int hand = 0; hand < std::min(2, anim->sockets); ++hand) {
         Mat4 grip;
-        if (!a.type->HandTransform(*anim, a.animationTime, hand == 0, grip)) return;
+        if (!a.Look()->HandTransform(*anim, a.animationTime, hand == 0, grip)) return;
         // the shot lights its surroundings for a moment (ShotsLighting, 0x4b3cc0): white, 1 / (0.5 + 0.5 d^2)
         if (a.muzzleFlash > 0 && hand == 0) {
             PointLight flash;

@@ -58,6 +58,9 @@ Speech::Event& Speech::Load(int event) {
 
 const std::vector<Speech::Event::Line>* Speech::LinesFor(const Agent& speaker, Event& e) {
     if (!speaker.type) return nullptr;
+    // a named boss is an NPCBOSS with another type's look (chapter 5's Igor: RUSSIANBOSS) and speaks its lines
+    if (!speaker.visualType.empty())
+        if (auto look = e.lines.find(TypeKey(speaker.visualType)); look != e.lines.end()) return &look->second;
     auto it = e.lines.find(TypeKey(speaker.type->Id()));
     return it == e.lines.end() ? nullptr : &it->second;
 }

@@ -112,6 +112,8 @@ W.2a, done (2026-12-13): the prospects.
   the "new man every 20 s" is gone). Hired (your dialog, `HireOne`, `AiHire`) or won by a hit he becomes his hidden
   type on the spot (`Economy::TakeHired` -> `World::ConvertProspect`, 0x497a65); the price, the hire dialog and the
   leader-room checks use the hidden type (`World::HireType`). Hit to hire works on every prospect, in the street too.
+  Not when a car hits him. On the player's wish (2026-12-22, unlike the original's townsman) a prospect shows his hidden
+  type's model from the start (`World::SetLook`) and keeps its clothes when he is hired.
 * Workers and collectors: the nearest free prospect of the wanted hidden type anywhere in the city first
   (`Economy::NearestProspect`; COLLECTER, a worker type's WorkerReplacement), else Reborn's old call.
 * Reborn's choices: prospects only in scenarios with the economy and recruiting; the day curve only for the original's

@@ -117,7 +117,7 @@ void TacticalMode::UpdateBombs() {
             if (!a->IsMoving()) {
                 if (DistanceXZ(a->position, job.spot) <= kWorkDistance) {
                     job.workStart = mWorldTime;
-                    if (a->type->HasAnimation("place_bomb")) a->idleState = "place_bomb";
+                    if (a->Look()->HasAnimation("place_bomb")) a->idleState = "place_bomb";
                     const Vec3 to = job.spot - a->position;
                     if (Length(Vec3(to.x, 0, to.z)) > 0.2f) a->yaw = std::atan2(-to.x, -to.z);
                 } else {

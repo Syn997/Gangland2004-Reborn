@@ -550,7 +550,7 @@ void World::CarMeetsPeople(Car& car) {
             LogInfo("%s is run over at %.1f m/s (%.0f damage)", a->name.c_str(), into, damage);
             PlaySoundAt(kCrashSounds[0], a->position, SoundKind::Attack, 1.f, false, 0.7f);
             mShake = std::max(mShake, 0.06f * std::clamp(1.f - DistanceXZ(a->position, mListener) / 30.f, 0.f, 1.f));
-            Damage(*a, damage, driver && driver != a ? driver : nullptr);
+            Damage(*a, damage, driver && driver != a ? driver : nullptr, true);
             if (a->alive) {   // knocked aside and down for a moment
                 a->push = thrown * std::min(9.f, 1.f + into * 0.8f);
                 a->pushLeft = 0.35f;
@@ -652,7 +652,7 @@ void World::UpdateDriveBy(Car& car, float dt) {
         car.flashAt = muzzle;
         car.flashLeft = 0.07f;
         // the pace of his attack animation: its length over the shots in it
-        const CharacterAnimation* anim = a->type->FindAnimation(AttackAnimation(*a, false, false));
+        const CharacterAnimation* anim = a->Look()->FindAnimation(AttackAnimation(*a, false, false));
         const float pace = anim && anim->gpu.duration > 0 ? anim->gpu.duration / (float)std::max<size_t>(1, anim->attackTimes.size()) : 0.8f;
         a->driveByReady = mClock + std::clamp(pace, 0.15f, 2.f);
     }

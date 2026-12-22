@@ -769,7 +769,7 @@ int CharGetVisualType(lua_State* L) {
     // the character type the model shows ("BOYLAWYER", "BLACKBOSS" ... - chapter 5, the challenges)
     Agent* a = UnitArg(L, 1);
     if (!a) return 0;
-    lua_pushstring(L, ToUpper(a->type->Id()).c_str());
+    lua_pushstring(L, ToUpper(a->Look()->Id()).c_str());
     return 1;
 }
 
@@ -1504,6 +1504,10 @@ int WorldActivateCharacter(lua_State* L) {
         return 0;
     }
     a->stationary = true;
+    if (lua_isstring(L, 3)) {
+        a->visualType = ToUpper(StringArg(L, 3));
+        World::SetLook(*a, a->visualType);
+    }
     return PushIdOrNil(L, a->id);
 }
 
