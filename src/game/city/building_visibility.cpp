@@ -5,6 +5,7 @@
 #include "core/log.h"
 #include "core/vfs.h"
 #include "formats/mmo_model.h"
+#include "game/city/building_cost_map.h"
 #include "game/city/level.h"
 #include "render/scene/camera.h"
 
@@ -20,6 +21,7 @@ namespace {
 constexpr float kFarCamera = 18.f;       // a camera at least this far from its target ...
 constexpr float kPullTowardsCamera = 4.f;   // ... cuts in front of a point this much closer to it
 constexpr float kNearCameraPoint = 14.f;    // closer cameras cut in front of a point this far ahead
+constexpr int kBareFloorCells = 4;           // a cost map with no more free cells than this: a room nobody enters
 constexpr float kRoomMargin = 0.3f;         // a unit in the doorway already counts as inside
 // Reborn: what is in the way of the view. The original only cuts by the line above (its camera is fixed at 30 m);
 // with Reborn's free camera a building beside the target can still cover the lower screen and your men. Rays from
@@ -61,6 +63,7 @@ void BuildingVisibility::Init(const Level& level) {
     // the room box in model space, once per model
     struct Box {
         bool valid = false;
+        bool lid = false;
         float minX = 0, maxX = 0, minZ = 0, maxZ = 0;
     };
     std::unordered_map<std::string, Box> boxes;
@@ -78,10 +81,11 @@ void BuildingVisibility::Init(const Level& level) {
             std::vector<uint8_t> bytes;
             MmoModel model;
             if (GetVfs().Read(b.model, bytes) && model.Parse(bytes.data(), bytes.size())) {
+                const bool lid = model.FindLayer("ceiling") != nullptr;
                 const MmoLayer* room = model.FindLayer("inside physics");
                 if (!room) room = model.FindLayer("inside");
                 if (room && !room->vertices.empty()) {
-                    box = {true, 1e9f, -1e9f, 1e9f, -1e9f};
+                    box = {true, lid, 1e9f, -1e9f, 1e9f, -1e9f};
                     for (const MmoVertex& v : room->vertices) {
                         box.minX = std::min(box.minX, v.pos[0]);
                         box.maxX = std::max(box.maxX, v.pos[0]);
@@ -89,11 +93,19 @@ void BuildingVisibility::Init(const Level& level) {
                         box.maxZ = std::max(box.maxZ, v.pos[2]);
                     }
                 }
+                box.lid = lid;
             }
             it = boxes.emplace(b.model, box).first;
         }
         mRooms[i].partner = level.BuildingPartner((int)i);
         const Box& box = it->second;
+        BuildingCostMap costMap;
+        if (box.lid && costMap.Load(b)) {
+            int floor = 0;
+            for (int row = 0; row < costMap.Rows(); ++row)
+                for (int column = 0; column < costMap.Columns(); ++column) floor += costMap.Walkable(column, row) ? 1 : 0;
+            mRooms[i].nobodyEnters = floor <= kBareFloorCells;
+        }
         if (!box.valid) continue;
         // model box -> world box (the buildings are turned in quarter steps, so it stays a box)
         const Vec3 a = b.world.TransformPoint(Vec3(box.minX, 0, box.minZ));
@@ -106,7 +118,8 @@ void BuildingVisibility::Init(const Level& level) {
         r.maxZ = std::max(a.z, c.z) + kRoomMargin;
     }
     const long withRoom = (long)std::count_if(mRooms.begin(), mRooms.end(), [](const Room& r) { return r.hasRoom; });
-    LogInfo("BuildingVisibility: %zu buildings, %ld with a room", mRooms.size(), withRoom);
+    const long bare = (long)std::count_if(mRooms.begin(), mRooms.end(), [](const Room& r) { return r.nobodyEnters; });
+    LogInfo("BuildingVisibility: %zu buildings, %ld with a room, %ld nobody can enter", mRooms.size(), withRoom, bare);
 }
 
 void BuildingVisibility::SetCursor(bool valid, const Vec3& origin, const Vec3& direction, double seconds) {
@@ -258,6 +271,8 @@ void BuildingVisibility::Update(const RtsCamera& camera, const std::vector<Vec3>
         const BuildingView shared = std::max(mViews[i], mViews[partner]);
         mViews[i] = mViews[partner] = shared;
     }
+    for (size_t i = 0; i < mRooms.size(); ++i)   // ... but an empty shell keeps its lid
+        if (mRooms[i].nobodyEnters && mViews[i] == BuildingView::Open) mViews[i] = BuildingView::CutAway;
 }
 
 }  // namespace reborn

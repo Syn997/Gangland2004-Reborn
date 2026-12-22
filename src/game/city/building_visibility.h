@@ -24,7 +24,9 @@
 //              cut while the cursor is over where the building stands, even over the street seen through it.
 //
 //  A two-part business (a "_front" and a "_back" model, e.g. the 2x4 safehouse or a restaurant with its
-//  speak-easy) is one building in the original: both halves always share the state of either.
+//  speak-easy) is one building in the original: both halves always share the state of either. Except (Reborn, the
+//  user's request) a half nobody can enter - the back of the trashy and the nice apartments and the "empty back" of
+//  some shops: a bare shell in the game's data. It is never Open, only CutAway: its lid stays on.
 //
 // =====================================================================================================
 #pragma once
@@ -72,6 +74,7 @@ private:
         Vec3 centre;                         // footprint centre
         float minX = 0, maxX = 0, minZ = 0, maxZ = 0;   // world-space box of the room
         bool hasRoom = false;
+        bool nobodyEnters = false;           // no floor to walk on in its cost map: an empty shell behind the front
         float footMinX = 0, footMaxX = 0, footMinZ = 0, footMaxZ = 0;   // the building's tiles (what can block)
         int partner = -1;   // the other half of a two-part business (front + back share one state)
     };

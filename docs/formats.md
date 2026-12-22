@@ -344,6 +344,10 @@ A building stays closed (CutAway with its lid when in the way or under the curso
 closes again when he leaves, as in the original (campaign review 2.4: 7.7b's rule that showed every building your units
 had been inside as Open from then on was removed at the player's request).
 
+**Halves nobody can enter (Reborn, user request):** the back halves of the trashy and nice apartments and
+`empty_back_2x2` have no walkable floor in their cost map (1 - 2 free cells of 256) and a bare or missing `inside`.
+They opened with their front half as an empty room; they now keep their `ceiling` lid (CutAway) instead.
+
 ## Businesses and income
 
 `data/text/businessproperties/*.ini` (37 files) describe each business with a `[FRONT]` and a `[BACK]` part
