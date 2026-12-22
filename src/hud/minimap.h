@@ -57,6 +57,7 @@ public:
         /// Boss (a family's home): the family's colour, for the square under the marker and the rim arrow; the
         /// original tints both with the player's colour (0x464bbd / 0x464c18).
         uint8_t r = 194, g = 2, b = 2;
+        int family = -1;   // Boss: whose home (the city map has its own colours)
     };
     /// The original's player colours (gangland.exe 0x699968, eight of them): a player gets the colour index of his
     /// slot, else the first one no other player has (0x5bacea; Family+0x10C index, +0x110 the colour). The minimap
@@ -74,6 +75,8 @@ public:
     /// Lifts the fog of war around a point (soft edge).
     void Reveal(const Vec3& position, float radius);
     void ClearFog();
+    /// No fog of war: everything counts as explored (what your men saw is still kept, and saved).
+    void ShowAll(bool on) { mShowAll = on; }
     /// 0 = never seen, 1 = explored.
     float Explored(const Vec3& position) const { return Fog(position.x, position.z); }
     // the fog of war itself: one byte per kFogCell square (0 = never seen .. 255 = explored), rows along +Z; the
@@ -117,6 +120,7 @@ private:
     int mFogX = 0, mFogZ = 0;
     std::vector<uint8_t> mFog;
     unsigned mFogVersion = 0;
+    bool mShowAll = false;
 
     bool mArtLoaded = false;
     Rgba mGlass, mRim, mBoss, mBossArrow, mAlert, mFavor, mProspect;

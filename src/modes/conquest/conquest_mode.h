@@ -110,6 +110,10 @@ public:
     void HostLevelEnd(bool won, const std::string& reason) override;
     void HostStartScript(const std::string& path, int family, const std::vector<std::string>& args) override;
     void HostAlert(float x, float y) override {
+        if (mBriefing.family >= 0) {
+            mBriefing.alerts.push_back(Vec3(x, 0, y));
+            return;
+        }
         mAlerts.push_back({Vec3(x, 0, y), mRealTime});
         RecordAlert(Vec3(x, 0, y));   // T.8: the alert history
     }
@@ -168,6 +172,23 @@ protected:
     int AlliedBossFamily(const Agent& agent) const;
     void UpdateAlliedTalk();
     int mAlliedTalkWith = 0;
+    /// Reborn: an allied boss who has something to tell you (chapter 5's Igor) tells it before the chapter's first
+    /// objective is given - the original puts the objective up at the start, before you met him. The world script runs
+    /// from the start as ever; its first objective and alerts wait here until you talked to him (or he is dead).
+    struct Briefing {
+        int family = -1;            // the family whose boss you should talk to (-1: none)
+        std::string objective;      // held back
+        std::vector<Vec3> alerts;   // held back
+    };
+    Briefing mBriefing;
+    void StartBriefing(int family);
+    void EndBriefing();
+    const Agent* BriefingBoss() const;
+
+    /// Your boss's household fights you (or no longer does): FamilyRelations::kBossSide.
+    void SetHouseholdHostile(bool on);
+    bool MayTurnOn(const Agent& agent) const override;
+    void AppendRivalActions(GameContext& ctx, std::vector<RivalAction>& actions) override;
     void HudBossClicked() override {
         if (!Modal()) PhoneClicked();
     }

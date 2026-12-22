@@ -7,6 +7,8 @@
 //  scenario's [Sandbox] section, one key per option, and are kept in a saved game:
 //
 //      [Sandbox]                 start resources
+//      Start       = arrival     arrival (a capo under a boss) | boss (your own safehouse, two guards) | takedown
+//                                (at war with the boss from the start, with the men to kill him)
 //      Money       = 15000       your start money in $
 //      Men         = 0           men who stand with your capo at the start ...
 //      MenType     = GUNMAN      ... of this character type
@@ -21,7 +23,7 @@
 //      Hour        = -1          the hour the game starts at (-1: the map's)
 //      Clock       = 100         % of the original's clock (0: the time stands still)
 //      Weather     = settings    settings | clear | rain | snow | fog | changing
-//      FogOfWar    = 1
+//      FogOfWar    = default     default | off (the whole city in view) | all (also every rival on the maps)
 //                                rivals and economy
 //      RivalMoney  = 2000        the computer families' start money
 //      RivalMen    = 100         % of the map's recruit limit of a computer family

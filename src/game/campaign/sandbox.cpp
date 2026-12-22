@@ -87,8 +87,10 @@ std::vector<SandboxOption> SandboxOptions(const std::vector<std::pair<std::strin
     }
     return {
         // --- your start
-        Toggle(Group::Start, "boss", "Under a boss",
-               "You begin as a capo: your boss gives you jobs until you take his place. Off: your own safehouse and no jobs.", true),
+        Choice(Group::Start, "start", "Starting style",
+               "Arrival: a capo with jobs from the boss - force an attack on him to take his place. Boss: your own safehouse and "
+               "two guards. Take him down: enough men to kill the boss at once.",
+               {"arrival", "boss", "takedown"}, {"Arrival", "Be the boss", "Take him down"}, "arrival"),
         Slider(Group::Start, "money", "Money", "The money your family starts with.", 0, 100000, 1000, 15000, "$"),
         Slider(Group::Start, "men", "Men", "Men who stand with your boss when the game starts.", 0, 10, 1, 0),
         Choice(Group::Start, "mentype", "Their type", "What kind of men they are.", men, menNames, men.front().c_str()),
@@ -107,7 +109,9 @@ std::vector<SandboxOption> SandboxOptions(const std::vector<std::pair<std::strin
         Choice(Group::World, "weather", "Weather", "As in SETTINGS, always the same, or changing with the day whatever SETTINGS say.",
                {"settings", "clear", "rain", "snow", "fog", "changing"}, {"As in settings", "Clear", "Rain", "Snow", "Fog", "Changing"},
                "settings"),
-        Toggle(Group::World, "fogofwar", "Fog of war", "Off: you see the whole city and everybody in it.", true),
+        Choice(Group::World, "fogofwar", "Fog of war",
+               "Off: you see the whole city. See everything: also every man of the rivals, and what they are up to, on the maps.",
+               {"default", "all", "off"}, {"Default", "See everything", "Off"}, "default"),
         // --- rivals and economy
         Slider(Group::Rivals, "rivalmoney", "Rival money", "The money every computer family starts with.", 0, 50000, 1000, 2000, "$"),
         Slider(Group::Rivals, "rivalmen", "Rival men", "How many men a computer family may hire, compared with the map's limit.", 25, 300, 25, 100,
@@ -173,8 +177,15 @@ std::string SandboxRules::Text(const std::string& key) const {
 }
 
 void SandboxRules::Set(const std::string& key, const std::string& value) {
-    const std::string k = ToLower(Trim(key));
-    if (!k.empty()) mValues[k] = Trim(value);
+    std::string k = ToLower(Trim(key)), v = Trim(value);
+    // the switches these two choices were at first (saved games and profiles of 2026-12-14)
+    if (k == "boss") {
+        k = "start";
+        v = v == "0" ? "boss" : "arrival";
+    } else if (k == "fogofwar" && (v == "0" || v == "1")) {
+        v = v == "0" ? "off" : "default";
+    }
+    if (!k.empty()) mValues[k] = v;
 }
 
 bool SandboxRules::HasGoal() const {
@@ -216,7 +227,7 @@ const std::vector<SandboxPreset>& SandboxPresets() {
         SandboxRules open;
         open.Set("goalfamilies", 0);
         open.Set("money", 30000);
-        open.Set("fogofwar", 0);
+        open.Set("fogofwar", "off");
         list.push_back({"Endless", "No goal and nobody wins: play as long as you like, with the whole city in view.", open});
         return list;
     }();

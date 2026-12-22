@@ -59,7 +59,7 @@ std::string TacticalMode::CursorAction(GameContext& ctx, int windowX, int window
         Economy* economy = ActiveEconomy();
         if (economy && mFeatures.recruiting && economy->HiringAt(agent->id, kPlayerFamily)) return "hire";
         if (std::string special = SpecialCursor(agent, agent->position); !special.empty()) return special;
-        if (agent->team == Team::Enemy || agent->Muscle()) return "attack";
+        if (HostileToYou(*agent)) return "attack";
         if (economy && economy->ManagedBy(agent->id)) return "talk";
         if (TalkableChief(*agent) >= 0) return "talk";
         if (TalksTo(*agent)) return "talk";
@@ -506,7 +506,14 @@ void TacticalMode::UpdateMinimap(GameContext& ctx) {
         if (mMinimap.Explored(a.position) < 0.5f) continue;
         if (!a.type->Stats().visibleInMinimap) continue;   // ninjas (VisibleInMinimap = 0, 0x463b8d)
         if (a.hidden) continue;                             // hidden (stealth)
-        if (a.team == Team::Enemy) {   // only near your men
+        const bool enemy = !a.Muscle() && HostileToYou(a);
+        if (enemy && mSeeEverything) {   // the SANDBOX's rule: every rival, in his family's colour
+            uint8_t r = 230, g = 30, b = 30;
+            if (a.team == Team::Enemy) Minimap::PlayerColour(std::max(0, a.family), r, g, b);
+            dots.push_back({a.position, r, g, b, 2.2f});
+        } else if (!enemy && a.team == Team::Enemy) {   // an allied family's men
+            dots.push_back({a.position, 150, 225, 150, 1.8f});
+        } else if (enemy) {   // only near your men
             const auto closeBy = [&a](const Agent* g) { return DistanceXZ(g->position, a.position) < kMinimapEnemySight; };
             const bool seen = std::any_of(gang.begin(), gang.end(), closeBy) || std::any_of(eyes.begin(), eyes.end(), closeBy);
             if (seen) dots.push_back({a.position, 230, 30, 30, 2.2f});
@@ -814,7 +821,7 @@ void TacticalMode::DrawHealthBars(GameContext& ctx) {
         const float w = std::max(12.f, 415.f / std::max(1.f, ctx.camera.distance)), h = std::max(2.f, w / 6.f);
         const float frame = std::max(1.f, w / 24.f);
         ui.Rect(x - w / 2 - frame, y - frame, w + 2 * frame, h + 2 * frame, {0, 0, 0, 0.85f});
-        const UiColor color = a.team == Team::Enemy || a.Muscle() ? UiColor{0.9f, 0.2f, 0.15f, 1}
+        const UiColor color = HostileToYou(a) ? UiColor{0.9f, 0.2f, 0.15f, 1}
                                                                   : UiColor{1.f - fraction, fraction, 0, 1};
         ui.Rect(x - w / 2, y, w * fraction, h, color);
         // your men's stamina (the original shows it while Q is held): a blue bar below

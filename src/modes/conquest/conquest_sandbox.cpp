@@ -21,8 +21,12 @@
 #include "core/strings.h"
 #include "game/campaign/scenario.h"
 #include "game/city/level.h"
+#include "game/characters/character_levels.h"
+#include "game/characters/character_library.h"
+#include "game/characters/weapons.h"
 #include "game/economy/economy.h"
 #include "render/renderer.h"
+#include "render/scene/camera.h"
 #include "ui/ui.h"
 
 #include <algorithm>
@@ -33,6 +37,7 @@ namespace reborn {
 
 namespace {
 
+constexpr float kTakedownDistance = 40.f;   // "Take him down": where you and your friends meet, metres from his door
 constexpr float kDaySeconds = 720.f;   // a game day at the original's clock (game/city/daylight_curve.h)
 
 std::string Money(int amount) { return "$" + std::to_string(amount); }
@@ -67,17 +72,60 @@ void ConquestMode::StartSandbox(GameContext& ctx, bool restored) {
     if (economy)
         for (const Business& b : economy->Businesses())
             if (b.owner == 0 && b.kind == BusinessKind::Safehouse) home = b.entrance;
-    int men = 0;
-    for (int i = 0; i < std::clamp(rules.Int("men"), 0, 20); ++i) {
-        const Vec3 at = mWorld.Nav().RandomWalkable(mRandom, home, 4.f);
-        Agent* a = mWorld.Spawn(ToUpper(rules.Text("mentype")), Team::Player, at, capo ? capo->yaw : 0.f);
-        if (!a) break;
-        a->family = 0;
-        you.F().members.push_back(a->id);
-        you.F().group.push_back(a->id);
-        mPlayerIds.push_back(a->id);
-        ++men;
+    const std::string start = ToLower(rules.Text("start"));
+    Vec3 gather = home;
+    if (start == "takedown") {
+        // at war with the boss from the first minute: you and your friends meet down the street, out of his men's sight
+        you.F().bossMode = BossMode::War;
+        SetHouseholdHostile(true);
+        float best = 1e9f;
+        for (const TileCoord& tile : mWorld.Nav().RoadTiles()) {
+            const float off = std::abs(DistanceXZ(TileCentre(tile), home) - kTakedownDistance);
+            if (off < best) {
+                best = off;
+                gather = TileCentre(tile);
+            }
+        }
+        for (int id : mPlayerIds)
+            if (Agent* a = mWorld.FindAgent(id); a && a->alive) a->position = mWorld.Nav().RandomWalkable(mRandom, gather, 3.f);
     }
+    int men = 0;
+    auto join = [&](const std::string& type, int count) {
+        for (int i = 0; i < count; ++i) {
+            const Vec3 at = mWorld.Nav().RandomWalkable(mRandom, gather, 4.f);
+            const Agent* leader = mWorld.FindAgent(you.F().capo);
+            const float yaw = leader ? leader->yaw : 0.f;
+            Agent* a = mWorld.Spawn(type, Team::Player, at, yaw);
+            if (!a) break;
+            a->family = 0;
+            you.F().members.push_back(a->id);
+            you.F().group.push_back(a->id);
+            mPlayerIds.push_back(a->id);
+            ++men;
+        }
+    };
+    if (start == "takedown") {
+        // enough for the boss and the six men in his house: friends, bullets and medikits, and a gun for the capo (the
+        // setup gives him none while he works for the boss)
+        join("BOUNCER", 4);
+        join("GUNMAN", 7);
+        const Agent* friendly = mPlayerIds.empty() ? nullptr : mWorld.FindAgent(mPlayerIds.back());
+        const std::string gun = friendly && friendly->weapon ? friendly->weapon->id : std::string();
+        if (Agent* leader = mWorld.FindAgent(you.F().capo); leader && !gun.empty() && (!leader->weapon || !leader->weapon->NeedsAmmo()))
+            mWorld.GiveWeapon(*leader, gun);
+        for (int id : mPlayerIds)   // old friends, not beginners: at their top level, the gunmen with two pistols
+            if (Agent* a = mWorld.FindAgent(id); a && id != you.F().capo) {
+                for (int level = 0; level < levels::LevelCount(a->type); ++level) levels::AddXp(*a, 1e6f, true, nullptr);   // one a gain
+                if (ToUpper(a->type->Id()) == "GUNMAN") mWorld.GiveWeapon(*a, "HANDGUN2X");
+            }
+        for (int& pool : mFamily.ammo) pool *= 3;
+        ctx.camera.target = gather;
+    } else if (start == "boss") {   // two guards (noboss.lua gives one)
+        int guards = 0;
+        for (int id : mPlayerIds) guards += id != you.F().capo;
+        join("BOUNCER", 2 - guards);
+    }
+    join(ToUpper(rules.Text("mentype")), std::clamp(rules.Int("men"), 0, 20));
     int bought = 0;
     if (economy) {
         // the nearest businesses that can be owned and are nobody's
@@ -110,6 +158,7 @@ void ConquestMode::StartSandbox(GameContext& ctx, bool restored) {
     // --- the rivals' money
     for (ScriptFamily& f : mFamilies)
         if (f.id != 0 && f.F().ai) f.F().money = std::max(0, rules.Int("rivalmoney"));
+    LogInfo("sandbox: start %s, fog of war %s", start.c_str(), rules.Text("fogofwar").c_str());
     LogInfo("sandbox: $%d, %d men (%s), %d businesses%s; rivals $%d, %d %% men%s", mFamily.money, men, rules.Text("mentype").c_str(),
             bought, car ? ", a car" : "", rules.Int("rivalmoney"), rules.Int("rivalmen"), rules.On("rivalsallied") ? ", allied" : "");
 }
@@ -122,6 +171,9 @@ void ConquestMode::UpdateSandbox() {
     mSandboxGoals.clear();
     auto goal = [&](const std::string& text, const std::string& state, bool done) { mSandboxGoals.push_back({text, state, done}); };
 
+    if (you.F().bossMode == BossMode::War && BossAgent())   // no goal of the game's: it does not count for the win
+        goal(TrF("Take down %1", {mBossName}), std::string(), false);
+    const size_t firstGoal = mSandboxGoals.size();
     if (rules.On("goalfamilies")) {
         int rivals = 0;
         for (const ScriptFamily& f : mFamilies) rivals += f.id != 0 && !f.lost;
@@ -165,17 +217,36 @@ void ConquestMode::UpdateSandbox() {
     }
     if (you.won || you.lost) return;   // decided: the lines stay, the game goes on
 
-    const bool reached = !mSandboxGoals.empty() &&
-                         std::all_of(mSandboxGoals.begin(), mSandboxGoals.end(), [](const SandboxGoal& g) { return g.done; });
+    const bool reached = mSandboxGoals.size() > firstGoal &&
+                         std::all_of(mSandboxGoals.begin() + (std::ptrdiff_t)firstGoal, mSandboxGoals.end(), [](const SandboxGoal& g) { return g.done; });
     const int limit = rules.Int("timelimit");
     if (reached) {
         LogInfo("sandbox: every goal reached after %.0f s", mGameTime);
-        const bool onlyRivals = mSandboxGoals.size() == 1 && rules.On("goalfamilies");
+        const bool onlyRivals = mSandboxGoals.size() == firstGoal + 1 && rules.On("goalfamilies");
         HostLevelEnd(true, onlyRivals ? OriginalTextRaw(text::kOtherBossesDied) : Tr("You have reached your goals!"));
     } else if (limit > 0 && mGameTime >= limit * 60.f) {
         LogInfo("sandbox: the time limit of %d minutes is over", limit);
         HostLevelEnd(false, Tr("The time is up!"));
     }
+}
+
+void ConquestMode::AppendRivalActions(GameContext& ctx, std::vector<RivalAction>& actions) {
+    (void)ctx;
+    for (const AiFamily& ai : mAi)
+        for (const AiTask& t : ai.tasks) {
+            const Agent* man = nullptr;   // the line starts at the leader, else at the first man who still lives
+            if (const Agent* leader = t.leader ? mWorld.FindAgent(t.leader) : nullptr; leader && leader->alive) man = leader;
+            for (size_t i = 0; i < t.men.size() && !man; ++i)
+                if (const Agent* a = mWorld.FindAgent(t.men[i]); a && a->alive && !a->removed) man = a;
+            if (!man) continue;
+            const char* text = t.kind == AiTask::Kind::Attack    ? "Attack"
+                               : t.kind == AiTask::Kind::Defend  ? "Defend"
+                               : t.kind == AiTask::Kind::Explore ? "Scout"
+                               : t.kind == AiTask::Kind::Recruit ? "Recruit"
+                               : t.takeOver                      ? "Takeover"
+                                                                 : "Extort";
+            actions.push_back({ai.id, man->position, t.where, text});
+        }
 }
 
 void ConquestMode::DrawSandboxGoals(GameContext& ctx) {

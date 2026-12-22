@@ -99,3 +99,12 @@ After U.6 the sandbox is playable on single districts; U.7 - U.9 turn it into th
   gangland.exe). Found on the way, for every map: the pieces of a ground catalogue that stand on a tile's ground
   piece (canal walls, bridge ends, pier walls, the freeway's blockers) were turned half round, and `Mirror = 1`
   was not read for them - the Strip's canal had both walls in its middle (game/city/city_builder.cpp).
+* **Two settings more (2026-12-22).** *Starting style* replaces the switch "Under a boss": **Arrival** (as before: a
+  capo with jobs from Vincenzo; a forced attack - Ctrl + right click - on him or his men starts the war for his place,
+  in the SANDBOX only), **Be the boss** (own safehouse, two guards, no jobs) and **Take him down** (at war with him from
+  the start: eleven experienced men, three times the bullets and medikits, 40 m from his door). At war the household
+  is its own side (`FamilyRelations::kBossSide`, `Agent::combatFamily`, saved); once the boss is dead his men are
+  yours again. *Fog of war* is a choice: **Default**, **Off** (the whole city in view, also on the minimap) and
+  **See everything** (also every rival on the minimap and the city map, and there what his family is doing: a dotted
+  line to the place with "Attack", "Defend", "Takeover", "Extort", "Recruit" or "Scout"). Rules saved with the old
+  switches are read as the new choices.

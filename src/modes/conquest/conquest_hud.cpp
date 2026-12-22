@@ -59,6 +59,7 @@ void ConquestMode::QueueMarkers(GameContext& ctx) {
         if (const Agent* a = mWorld.FindAgent(id); a && a->alive) add(a->position, Vec3(1.f, 0.25f, 0.2f));
     if (UnderBoss() && BossWaiting())   // he wants to talk to you
         if (const Agent* boss = BossAgent()) add(boss->position, Vec3(1.f, 0.85f, 0.3f));
+    if (const Agent* boss = BriefingBoss()) add(boss->position, Vec3(1.f, 0.85f, 0.3f));   // the ally you should talk to
     while (!mAlerts.empty() && mRealTime - mAlerts.front().shownAt > 2.5f) mAlerts.pop_front();
     for (const Alert& alert : mAlerts) add(alert.position, Vec3(0.3f, 0.55f, 1.f));
     // the job's buildings: the original's green arrows (Building_marker.mmo) in front of the door. The model's two
@@ -90,6 +91,7 @@ void ConquestMode::AppendMinimapMarkers(GameContext& ctx, std::vector<Minimap::M
     // 0x57f70d) gets the blue ring on the minimap and the city map, so that he can be found for his jobs
     if (const Agent* boss = UnderBoss() && BossWaiting() ? BossAgent() : nullptr)
         markers.push_back({boss->position, Kind::Favor});
+    if (const Agent* boss = BriefingBoss()) markers.push_back({boss->position, Kind::Favor});
     // 0x464a5e: the minimap marks every player's home with the boss marker in the player's colour (Family+0x110,
     // Minimap::PlayerColour) - for every player whose capo lives (0x464a60 / 0x464a6f); your own only while you
     // have a safehouse (0x464a8b -> 0x4f6520), an allied family's always, and with the level's [Misc]
@@ -97,10 +99,11 @@ void ConquestMode::AppendMinimapMarkers(GameContext& ctx, std::vector<Minimap::M
     // (0x5b085c: SinglePlayerDifficulty 3 clears the flag). The place (0x4f6590): the family's safehouse at
     // building (5, 10), without one its capo (or his car), else the map's centre - Reborn leaves that last one out.
     const bool showRivals = ctx.level.Info().GetInt("misc", "showplayersonminimap", 0) != 0 && ctx.difficulty != 2;
+    const bool everyHome = showRivals || mSeeEverything;
     const Economy* economy = ActiveEconomy();
     for (const ScriptFamily& f : mFamilies) {
         const bool you = f.id == 0;
-        if (f.lost || (!you && !showRivals && !mWorld.Relations().Allied(0, f.id))) continue;
+        if (f.lost || (!you && !everyHome && !mWorld.Relations().Allied(0, f.id))) continue;
         const Agent* capo = mWorld.FindAgent(f.F().capo);
         if (!capo || !capo->alive) continue;
         int safehouse = -1;   // 0x4f6520: the first business of the family's that is a safehouse (type 1)
@@ -120,6 +123,7 @@ void ConquestMode::AppendMinimapMarkers(GameContext& ctx, std::vector<Minimap::M
         if (!found) continue;
         Minimap::Marker marker{home, Kind::Boss};
         Minimap::PlayerColour(f.F().color, marker.r, marker.g, marker.b);
+        marker.family = f.id;
         markers.push_back(marker);
     }
     for (const Alert& alert : mAlerts) markers.push_back({alert.position, Kind::Alert});
@@ -149,7 +153,8 @@ void ConquestMode::FillHud(GameContext& ctx, HudState& state) {
     // the boss view lists the running job's mission.setdescription line (0x481493 -> 0x5a1f90, set at 0x5a4bf0);
     // fw.setobjective goes to the in-game menu (0x588bf0), which Reborn's pause menu shows
     const std::string& jobLine = mFamilies.front().description;
-    state.infoLine = underBoss && BossWaiting() ? OriginalText(text::kNeedToTalk) : mJobHandle ? jobLine : std::string();
+    state.infoLine = underBoss && BossWaiting() ? OriginalText(text::kNeedToTalk) : mJobHandle ? jobLine
+                     : BriefingBoss() ? mDescription : std::string();
     // the phone only shows while it rings (as the boss: a leader in your safehouse answers it)
     state.phoneRinging = !underBoss && !mCalls.empty() && !Modal() && !mReceiverOff;
     // the original's frame (gangland.exe 0x5bc2ef): with a safehouse, boss modes NOBOSS and WAR show the TelephoneView
@@ -161,6 +166,7 @@ void ConquestMode::FillHud(GameContext& ctx, HudState& state) {
         // the panel lists the descriptions of your running missions (0x4fd870, mission.setdescription); Reborn runs
         // one job at a time
         if (mJobHandle && !mFamilies.front().description.empty()) state.tasks.push_back(mFamilies.front().description);
+        else if (BriefingBoss()) state.tasks.push_back(mDescription);
     }
     // the scripts' messages (fw.onscreenmessage), 5 seconds each
     for (const Message& m : mMessages) {

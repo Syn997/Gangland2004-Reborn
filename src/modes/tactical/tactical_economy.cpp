@@ -840,7 +840,8 @@ void TacticalMode::UpdateLocks() {
 bool TacticalMode::PutOutContract(Agent& target) {
     // family message 0x31 (0x4f5b03): not on a man of your own, not twice; the money goes at once
     const int family = Economy::FamilyOf(target);
-    if (!target.alive || target.removed || target.police || family == kNoFamily || family == kPlayerFamily) {
+    if (!target.alive || target.removed || target.police || family == kNoFamily || family == kPlayerFamily ||
+        mWorld.Relations().Allied(kPlayerFamily, family)) {
         Say("A contract is put out on a man of another family");
         return false;
     }
@@ -900,7 +901,7 @@ void TacticalMode::AcceptFavor() {
     const int count = mFavorRandom.Index(2) + 1;
     std::vector<std::pair<float, int>> rivals;
     for (const Agent& a : mWorld.Agents())
-        if (a.alive && !a.removed && a.team == Team::Enemy && !a.police && !a.InVehicle())
+        if (a.alive && !a.removed && a.team == Team::Enemy && HostileToYou(a) && !a.police && !a.InVehicle())
             rivals.push_back({DistanceXZ(a.position, mFavor.door), a.id});
     std::sort(rivals.begin(), rivals.end());
     for (size_t i = 0; i < rivals.size() && (int)i < count; ++i) mFavor.targets.push_back(rivals[i].second);

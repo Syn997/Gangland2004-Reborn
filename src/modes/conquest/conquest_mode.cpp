@@ -134,6 +134,13 @@ bool ConquestMode::Start(GameContext& ctx) {
         LogInfo("conquest:   members:%s", types.c_str());
     }
 
+    if (restore) {
+        if (const int family = restore->GetInt("conquest", "briefing", -1); family >= 0) StartBriefing(family);
+    } else if (!mSkirmish && !mApi->alliedBossScripts.empty()) {
+        StartBriefing(mApi->alliedBossScripts.begin()->first);
+        if (BriefingBoss()) ctx.camera.yaw += kPi;   // Igor sits behind the front wall in the usual view: seen from the other side
+    }
+
     // 2. the chapter's own rules (the objective, the chapter's losing conditions ...) run for the whole game
     if (const std::string world = ini.Get("conquest", "world"); !world.empty())
         mWorldScript = mRuntime->Start(world, 0, {});
@@ -202,6 +209,7 @@ void ConquestMode::WriteSave(SaveWriter& out) {
         for (const auto& [family, script] : mApi->alliedBossScripts) allied += (allied.empty() ? "" : ";") + std::to_string(family) + "=" + script;
         out.Set("SpKeys", keys);
         out.Set("AlliedBossScripts", allied);
+        if (mBriefing.family >= 0) out.Set("Briefing", mBriefing.family);
     }
     out.Set("Contracts", join(mContracts));
     out.Set("Markers", join(mBuildingMarkers));
@@ -402,7 +410,16 @@ void ConquestMode::HostBossDialog(int family, const std::string& text, bool with
 }
 
 void ConquestMode::HostDescription(int family, const std::string& text) {
-    if (family != 0 || Trim(text) == mDescription) return;
+    if (family != 0) return;
+    if (mBriefing.family >= 0) {   // the first objective waits for your talk with the allied boss; the next means
+                                   // that things went on without him
+        if (mBriefing.objective.empty() || mBriefing.objective == Trim(text)) {
+            mBriefing.objective = Trim(text);
+            return;
+        }
+        mBriefing = Briefing{};
+    }
+    if (Trim(text) == mDescription) return;
     auto withoutClock = [](const std::string& t) { return t.substr(0, t.find(" [")); };
     if (withoutClock(Trim(text)) != withoutClock(mDescription)) LogInfo("conquest: objective \"%s\"", Trim(text).c_str());
     mDescription = Trim(text);

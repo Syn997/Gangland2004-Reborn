@@ -21,6 +21,7 @@ bool FamilyRelations::Allied(int a, int b) const {
 }
 
 int FamilyRelations::CombatFamily(const Agent& agent) {
+    if (agent.combatFamily >= 0) return agent.combatFamily;
     switch (agent.team) {
     case Team::Civilian: return kNone;
     case Team::Player:

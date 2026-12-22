@@ -57,6 +57,13 @@ original's skirmish lobby, 0x45dab5; `StartDelay` is not read by the exe at all)
 | 3.1 | **Side jobs behind locked edges never come.** The boss graphs of chapters 3 and 4 put all side jobs (chapter 4: nine of them, Mission3_1 - 3_9) on edges with `Locked = true`; Reborn's BossGraph skips locked edges for good, so only the main missions run. | fixed: the original does the same. Its advance (0x5a1b72) skips locked edges, retreat (0x5a1e35) locks the edge it goes back over, and only `mission.unlockedge` (0x5a3d80) opens one - no shipped script calls it (nor `mission.lockedge`, 0x5a3c20), so chapters 3 and 4 offer no side jobs in the original either. Reborn now has both functions (edges by key name, saved in `[Conquest] GraphLocks`). |
 | 3.2 | `mission.injectnode` is a no-op in Reborn; data/lua/npcboss/reactive_1_protect_prospect.lua calls it (a reactive job put into the graph). Belongs with 3.1. | fixed: 0x5a4700 -> EventEngine::injectDynamicNode (0x5a2dc0) adds a node (script, guard, arguments) and an open edge with the weight from the current job; Reborn does the same (job `injected<n>`, saved in `[Conquest] GraphInjections`). No shipped boss graph names the reactive jobs. |
 
+## Chapter 5: The Docks
+
+| # | Item | Status |
+|---|---|---|
+| 5.1 | **Igor's men could be attacked.** A right click asked only for the team, and an allied family's men are rivals to that rule. | fixed: `TacticalMode::HostileToYou` asks the families' alliances; an allied family's men (chapters 5 - 8, 16) get no attack cursor, no attack order (not with Ctrl either) and no contract, their bars are not red and they are pale green dots on the minimap. |
+| 5.2 | **The goal comes before Igor.** con5's world.lua calls `fw.setobjective("Kill Juan Carlos ...")` and the blue alert as soon as the map is loaded; talking to Igor (`family.setalliedbossscript`, allied.lua) changes nothing. So does the original. | Reborn's own, on the player's wish: "Talk to Igor Ivanov" with a marker on him and the view turned to his desk; the objective and its alert come when you talked to him (or he is dead). The world script itself runs from the start. ConquestMode::StartBriefing / EndBriefing, saved as `[Conquest] Briefing`. Chapters 6 - 8 register no such script and start as before. |
+
 ## Chapter 16: The Strip, "Final"
 
 The chapter's scripts (conquest/vegas/con16) put your family in boss mode NOBOSS (Vincenzo is the enemy), make the

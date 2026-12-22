@@ -165,6 +165,16 @@ protected:
     void ShowMinimap(bool on) { mMinimapVisible = on; }
     /// What the minimap marks besides people (the boss, alerts, the job's targets): conquest adds its own.
     virtual void AppendMinimapMarkers(GameContext& ctx, std::vector<Minimap::Marker>& markers);
+    /// He fights you: a family at war with yours, or a business's muscle.
+    bool HostileToYou(const Agent& agent) const;
+    bool mSeeEverything = false;  // [Scenario] FogOfWar = 2: every man of the rivals, and what they do, on the maps
+    /// What the rival families are doing right now (the SANDBOX's "See everything"; drawn on the city map).
+    struct RivalAction {
+        int family = 0;
+        Vec3 from, to;
+        std::string text;   // "Attack", "Takeover" ... (translated when drawn)
+    };
+    virtual void AppendRivalActions(GameContext& ctx, std::vector<RivalAction>& actions) { (void)ctx, (void)actions; }
     /// The boss's portrait / the ringing phone on the HUD was clicked.
     virtual void HudBossClicked() {}
     virtual void HudPhoneClicked() {}
@@ -418,8 +428,11 @@ private:
     void GiveOrder(GameContext& ctx, int windowX, int windowY, bool run, bool attack = false);
     /// The move part of an order: the men walk there (spread out), the selected cars drive there.
     void MoveUnitsTo(const std::vector<Agent*>& units, const Vec3& target, bool run);
-    /// Can the selected men be ordered to attack this man? Enemies always; neutral people with `attack`.
-    static bool Attackable(const Agent& target, bool attack);
+    /// Can the selected men be ordered to attack this man? Enemies always; neutral people with `attack`; your own
+    /// men and those of an allied family never (your boss's household: MayTurnOn).
+    bool Attackable(const Agent& target, bool attack) const;
+    /// A forced attack on this man of your boss's household is allowed (the SANDBOX: you take his place).
+    virtual bool MayTurnOn(const Agent& agent) const { (void)agent; return false; }
     Agent* AgentUnderCursor(GameContext& ctx, int windowX, int windowY);
     void UnloadSelectedCars();
     bool CarWithPassengersSelected();
@@ -707,6 +720,7 @@ private:
     /// Events while the map is open (all of them except Pause end here).
     bool CityMapEvent(GameContext& ctx, const SDL_Event& e);
     void DrawCityMap(GameContext& ctx);
+    void DrawRivals(GameContext& ctx);   // "See everything"
     void CityMapCanvas(int windowX, int windowY, float& x, float& y) const;
 
     // T.3: the roster of your men and the list of your businesses, the idle men key (tactical_roster.cpp);

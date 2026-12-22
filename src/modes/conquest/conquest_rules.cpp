@@ -64,6 +64,27 @@ void ConquestMode::FamilyRulesOnHit(Agent& victim, Agent& attacker) {
     if (mode == BossMode::NoBoss || mode == BossMode::War) return;
     you.F().bossMode = BossMode::War;
     LogInfo("conquest: you used force against your own family: war with your boss");
+    if (mSandbox) SetHouseholdHostile(true);
+}
+
+void ConquestMode::SetHouseholdHostile(bool on) {
+    const ScriptFamily& you = mFamilies.front();
+    for (int id : you.F().members) {
+        Agent* a = mWorld.FindAgent(id);
+        if (!a || !a->alive || a->team != Team::Ally || a->id == you.F().spouse) continue;
+        a->combatFamily = on ? FamilyRelations::kBossSide : -1;
+        if (!on) a->targetId = 0;
+    }
+    if (!on)   // your men stop shooting at them too
+        for (int id : mPlayerIds)
+            if (Agent* a = mWorld.FindAgent(id))
+                if (const Agent* target = a->targetId ? mWorld.FindAgent(a->targetId) : nullptr; target && target->team == Team::Ally) a->targetId = 0;
+}
+
+bool ConquestMode::MayTurnOn(const Agent& agent) const {
+    const ScriptFamily& you = mFamilies.front();
+    return mSandbox && UnderBoss() && agent.team == Team::Ally && agent.id != you.F().spouse &&
+           std::find(you.F().members.begin(), you.F().members.end(), agent.id) != you.F().members.end();
 }
 
 void ConquestMode::BossDied(ScriptFamily& f) {
@@ -71,6 +92,7 @@ void ConquestMode::BossDied(ScriptFamily& f) {
     f.F().bossMode = BossMode::NoBoss;
     LogInfo("conquest: the boss of family %d is dead", f.id);
     if (f.id != 0) return;
+    SetHouseholdHostile(false);
     const Agent* capo = mWorld.FindAgent(f.F().capo);
     if (!capo || !capo->alive) return;
     Say(OriginalText(text::kBossDead));

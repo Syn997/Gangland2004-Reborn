@@ -69,6 +69,7 @@ struct Agent {
     std::string name;
     Team team = Team::Civilian;
     int family = -1;                // the family the agent belongs to (original scripts; -1 = by team)
+    int combatFamily = -1;          // whom he fights for when that is not his family (FamilyRelations::kBossSide)
     Vec3 position;
     float yaw = 0;                  // the models face -Z: direction = (-sin yaw, 0, -cos yaw)
     int skin = 0;                   // clothing variant

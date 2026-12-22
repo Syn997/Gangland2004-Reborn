@@ -51,6 +51,46 @@ void Frame(Ui& ui, float x, float y, float w, float h, float t, UiColor c) {
 
 }  // namespace
 
+// The SANDBOX's "See everything": every rival in his family's colour, and a dotted line with a word for each thing the
+// families are doing.
+void TacticalMode::DrawRivals(GameContext& ctx) {
+    Ui& ui = ctx.ui;
+    const float zoom = std::clamp(mCityMap.PixelsPerMetre() * 0.35f, 0.7f, 2.2f);
+    std::vector<RivalAction> actions;
+    AppendRivalActions(ctx, actions);
+    const UiFont* font = ui.Font("impact", 14);
+    std::vector<std::pair<float, float>> placed;   // the words already there: the next one goes a line down
+    for (const RivalAction& action : actions) {
+        const UiColor c = FamilyColour(action.family, 0.85f);
+        float ax = 0, ay = 0, bx = 0, by = 0;
+        mCityMap.ToScreen(action.from, mCityMapScreen, ax, ay);
+        mCityMap.ToScreen(action.to, mCityMapScreen, bx, by);
+        const int dots = std::clamp((int)(std::hypot(bx - ax, by - ay) / 7.f), 1, 400);
+        for (int i = 0; i <= dots; ++i) {
+            const float f = (float)i / (float)dots;
+            ui.Rect(ax + (bx - ax) * f - 1.f, ay + (by - ay) * f - 1.f, 2.f, 2.f, c);
+        }
+        Frame(ui, bx - 5, by - 5, 10, 10, 1.5f, c);
+        const std::string text = Tr(action.text);
+        const float tx = bx + 8;
+        float ty = by - 8;
+        for (const auto& [px, py] : placed)
+            if (std::abs(px - tx) < 60 && std::abs(py - ty) < 15) ty = py + 15;
+        placed.push_back({tx, ty});
+        ui.TextRaw(font, text, tx + 1, ty + 1, {0, 0, 0, 0.9f});
+        ui.TextRaw(font, text, tx, ty, FamilyColour(action.family));
+    }
+    for (const Agent& a : mWorld.Agents()) {
+        if (!a.alive || a.removed || a.InVehicle() || a.team == Team::Player || a.team == Team::Civilian) continue;
+        if (a.team == Team::Ally && !HostileToYou(a)) continue;
+        float x = 0, y = 0;
+        mCityMap.ToScreen(a.position, mCityMapScreen, x, y);
+        const float s = 3.f * zoom;
+        ui.Rect(x - s * 0.5f - 1, y - s * 0.5f - 1, s + 2, s + 2, {0, 0, 0, 0.9f});
+        ui.Rect(x - s * 0.5f, y - s * 0.5f, s, s, FamilyColour(a.team == Team::Enemy ? std::max(1, a.family) : 1));
+    }
+}
+
 void TacticalMode::ToggleCityMap(GameContext& ctx) {
     (void)ctx;
     mCityMapOpen = !mCityMapOpen && mCityMap.HasCity();
@@ -216,7 +256,7 @@ void TacticalMode::DrawCityMap(GameContext& ctx) {
         UiColor c = {0.95f, 0.2f, 0.2f, 0.9f};
         if (m.kind == Minimap::MarkerKind::Favor) c = {0.3f, 0.55f, 1.f, 0.9f};
         else if (m.kind == Minimap::MarkerKind::Prospect) c = {0.3f, 0.95f, 0.4f, 0.9f};
-        else if (m.kind == Minimap::MarkerKind::Boss) c = {m.r / 255.f, m.g / 255.f, m.b / 255.f, 0.95f};
+        else if (m.kind == Minimap::MarkerKind::Boss) c = m.family >= 0 ? FamilyColour(m.family, 0.95f) : UiColor{m.r / 255.f, m.g / 255.f, m.b / 255.f, 0.95f};
         Frame(ui, x - pulse, y - pulse, pulse * 2, pulse * 2, 2.f, c);
     }
 
@@ -234,6 +274,7 @@ void TacticalMode::DrawCityMap(GameContext& ctx) {
         ui.Rect(x - s - 1, y - s * 0.6f - 1, s * 2 + 2, s * 1.2f + 2, {0, 0, 0, 0.9f});
         ui.Rect(x - s, y - s * 0.6f, s * 2, s * 1.2f, {0.35f, 0.86f, 0.35f, 1});
     }
+    if (mSeeEverything) DrawRivals(ctx);
     for (int id : mPlayerIds) {
         const Agent* a = mWorld.FindAgent(id);
         if (!a || !a->alive || a->removed || a->InVehicle()) continue;

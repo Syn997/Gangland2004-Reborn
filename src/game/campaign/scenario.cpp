@@ -150,16 +150,18 @@ Scenario MakeSandboxScenario(const SkirmishMap& map, const std::string& familyNa
     // the families die out as in an endless skirmish; the sandbox's goals decide who wins (ConquestMode)
     Scenario s = MakeSkirmishScenario(map, familyName, boss, computerLevels, 1);
     const int civilians = s.ini.GetInt("units", "civilians", 45) * std::clamp(rules.Int("people"), 0, 200) / 100;
-    const std::string police = ToLower(rules.Text("police"));
+    const std::string police = ToLower(rules.Text("police")), fog = ToLower(rules.Text("fogofwar"));
+    const std::string start = ToLower(rules.Text("start"));
     std::string text = "[Units]\nCivilians = " + std::to_string(civilians) + "\nPolice = " +
                        (police == "off" ? "0" : police == "strong" ? "2" : "1") + "\nChief = " + std::to_string(rules.Int("chief")) +
-                       "\n[Scenario]\nFogOfWar = " + std::to_string(rules.Int("fogofwar")) + "\n";
+                       "\n[Scenario]\nFogOfWar = " + (fog == "off" ? "0" : fog == "all" ? "2" : "1") + "\n";
     const std::string weather = ToLower(rules.Text("weather"));
     if (weather != "settings" && !weather.empty()) text += "Weather = " + weather + "\n";
-    // under a boss: the standard setup and the skirmish maps' boss graph (as the "Vincenzo Safehouse" maps); else
-    // the map's own setup without a boss, or noboss.lua
+    // arrival: the standard setup and the skirmish maps' boss graph (as the "Vincenzo Safehouse" maps); takedown: the
+    // same setup without his jobs; boss: the map's own setup without a boss, or noboss.lua
     const std::string own = s.ini.Get("conquest", "mapsetup");
-    if (rules.On("boss")) text += std::string("[Conquest]\nMapSetup = ") + kDefaultMapSetup + "\nBossGraph = " + kSkirmishBossGraph + "\n";
+    if (start != "boss") text += std::string("[Conquest]\nMapSetup = ") + kDefaultMapSetup + "\nBossGraph = " +
+                                 (start == "takedown" ? "none" : kSkirmishBossGraph) + "\n";
     else
         text += "[Conquest]\nMapSetup = " + (ToLower(own).find("noboss") != std::string::npos ? own : std::string(kNoBossMapSetup)) +
                 "\nBossGraph = none\n";

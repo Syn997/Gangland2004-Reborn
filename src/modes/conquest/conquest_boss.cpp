@@ -183,6 +183,7 @@ int ConquestMode::AlliedBossFamily(const Agent& agent) const {
 
 void ConquestMode::UpdateAlliedTalk() {
     // your men walked up to an allied boss: his script runs (once per visit)
+    if (mBriefing.family >= 0 && !BriefingBoss()) EndBriefing();   // he is dead: nobody left to ask
     if (!mAlliedTalkWith) return;
     const Agent* capo = mWorld.FindAgent(mAlliedTalkWith);
     const int family = capo ? AlliedBossFamily(*capo) : -1;
@@ -195,8 +196,41 @@ void ConquestMode::UpdateAlliedTalk() {
             LogInfo("conquest: talking to the allied boss of family %d", family);
             HostStartScript(mApi->alliedBossScripts[family], 0, {});
             mAlliedTalkWith = 0;
+            if (family == mBriefing.family) EndBriefing();
             return;
         }
+}
+
+const Agent* ConquestMode::BriefingBoss() const {
+    if (mBriefing.family < 0) return nullptr;
+    for (const ScriptFamily& f : mFamilies)
+        if (f.id == mBriefing.family)
+            if (const Agent* capo = mWorld.FindAgent(f.F().capo); capo && AlliedBossFamily(*capo) == f.id) return capo;
+    return nullptr;
+}
+
+void ConquestMode::StartBriefing(int family) {
+    mBriefing = Briefing{};
+    mBriefing.family = family;
+    const Agent* boss = BriefingBoss();
+    if (!boss) {
+        mBriefing.family = -1;
+        return;
+    }
+    mDescription = TrF("Talk to %1", {Tr(boss->name)});
+    Say(mDescription);
+    LogInfo("conquest: the first objective waits until you talked to %s", boss->name.c_str());
+}
+
+void ConquestMode::EndBriefing() {
+    if (mBriefing.family < 0) return;
+    const Briefing briefing = std::move(mBriefing);
+    mBriefing = Briefing{};
+    if (!briefing.objective.empty()) {
+        HostDescription(0, briefing.objective);
+        HostMessage(0, mDescription);
+    }
+    for (const Vec3& at : briefing.alerts) HostAlert(at.x, at.z);
 }
 
 void ConquestMode::UpdateBossTalk() {

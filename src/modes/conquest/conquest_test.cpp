@@ -101,7 +101,14 @@ void ConquestMode::TestAutopilot() {
     }
     // the automated test answers calls and reports to the boss when a job says "Talk to ..."
     const bool underBoss = UnderBoss();
-    if (BossWaiting() && mRealTime - mLastTestAction > 1.f) {
+    if (const Agent* ally = BriefingBoss()) {   // the allied boss who briefs you: the capo goes and talks to him
+        if (!mAlliedTalkWith && mRealTime - mLastTestAction > 3.f) {
+            mLastTestAction = mRealTime;
+            Agent* capo = mWorld.FindAgent(mFamilies.front().F().capo);
+            Agent* who = mWorld.FindAgent(ally->id);
+            if (capo && capo->alive && who) TalkOrder(*who, {capo}, true);
+        }
+    } else if (BossWaiting() && mRealTime - mLastTestAction > 1.f) {
         mLastTestAction = mRealTime;
         if (underBoss) TestGoToBoss();   // he wants to talk: the capo walks up to him
         else if (!mCalls.empty()) OpenCall();
@@ -203,6 +210,7 @@ std::vector<int> ConquestMode::TestTargets() {
     if (LiveContracts() > 0 && goal.find("boss") == std::string::npos) return std::vector<int>(mContracts.begin(), mContracts.end());
     std::vector<int> ids;
     if (!mJobHandle && TestFreePlay()) {   // no boss: the rival capos still in the game
+        if (Agent* boss = BossAgent(); boss && HostileToYou(*boss)) return {boss->id};   // "Take him down"
         for (const ScriptFamily& f : mFamilies)
             if (f.id != 0 && !f.lost && f.F().capo) ids.push_back(f.F().capo);
         return ids;

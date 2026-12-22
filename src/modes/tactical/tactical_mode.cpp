@@ -130,7 +130,10 @@ bool TacticalMode::Start(GameContext& ctx) {
         RestoreGuards(SaveValue(*ctx.restore, "world", "guards"));
         RestoreEmpire(*ctx.restore);   // T.3
     }
-    mFogOfWar = ini.GetInt("scenario", "fogofwar", 1) != 0 && ctx.fogOfWar;
+    const int fog = ini.GetInt("scenario", "fogofwar", 1);   // 0 off, 1 on, 2 off and the rivals on the maps
+    mFogOfWar = fog == 1 && ctx.fogOfWar;
+    mSeeEverything = fog == 2;
+    mMinimap.ShowAll(fog != 1);
     if (mFeatures.economy) StartEconomy(ctx, ctx.restore);
 
     const uint32_t seed = (uint32_t)ini.GetInt("units", "seed", 7);
@@ -335,6 +338,7 @@ void TacticalMode::WriteSave(SaveWriter& out) {
         out.Set("Selected", a->selected);
         out.Set("Idle", a->idleState);
         out.Set("Family", a->family);
+        if (a->combatFamily >= 0) out.Set("CombatFamily", a->combatFamily);
         out.Set("Stationary", a->stationary);
         out.Set("Xp", a->xp);
         if (a->level) out.Set("Level", a->level);
@@ -414,6 +418,7 @@ void TacticalMode::RestoreUnits(GameContext& ctx, const IniFile& save) {
             a->selected = section.GetInt("selected", 0) != 0;
             a->idleState = SaveValue(section, "idle", "idle");
             a->family = section.GetInt("family", -1);
+            a->combatFamily = section.GetInt("combatfamily", -1);
             a->stationary = section.GetInt("stationary", 0) != 0;
             a->stamina = std::clamp(section.GetFloat("stamina", 1.f), 0.f, 1.f);
             a->sitting = section.GetInt("sitting", 0) != 0;
@@ -1373,10 +1378,17 @@ void TacticalMode::BoxSelect(GameContext& ctx) {
     Say(TrF("%1 units selected", {std::to_string(count)}));
 }
 
-bool TacticalMode::Attackable(const Agent& target, bool attack) {
+bool TacticalMode::HostileToYou(const Agent& agent) const {
+    return agent.Muscle() ||   // a store manager's muscle
+           mWorld.Relations().Hostile(kPlayerFamily, FamilyRelations::CombatFamily(agent));
+}
+
+bool TacticalMode::Attackable(const Agent& target, bool attack) const {
     if (!target.alive || target.InVehicle()) return false;
-    if (target.team == Team::Enemy || target.Muscle()) return true;   // a store manager's muscle is hostile
-    return attack && target.team == Team::Civilian;   // never your own men or your allies (the boss's household)
+    if (HostileToYou(target)) return true;
+    if (!attack) return false;
+    // never your own men, an allied family's (chapter 5's Igor) or the boss's household
+    return target.team == Team::Civilian || MayTurnOn(target);
 }
 
 void TacticalMode::GiveOrder(GameContext& ctx, int windowX, int windowY, bool run, bool attack) {

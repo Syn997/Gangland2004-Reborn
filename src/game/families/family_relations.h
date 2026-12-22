@@ -8,6 +8,7 @@
 //
 //      A man's family   Agent::family when the scripts set it (0 = the player's), else from his team:
 //                       Player / Ally = 0 (the gang and the boss's household), Enemy = 1, Civilian = none
+//                       (Agent::combatFamily, when set, goes first: the boss's household at war with you)
 //      Hostile(a, b)    two different families without an alliance
 //
 //  Before milestone 9 every rival was on one side ("Enemy"), so rival families never fought each other.
@@ -26,6 +27,9 @@ struct Agent;
 class FamilyRelations {
 public:
     static constexpr int kNone = -1;
+    /// Your NPC boss's side once you are at war with him (Agent::combatFamily): his men stay members of your family
+    /// for the scripts, but fight you.
+    static constexpr int kBossSide = 100;
 
     void Clear() { mAlliances.clear(); }
     void SetAllied(int a, int b, bool allied);

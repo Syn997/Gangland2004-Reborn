@@ -105,6 +105,7 @@ void Minimap::LoadFog(const std::string& text) {
 }
 
 float Minimap::Fog(float x, float z) const {
+    if (mShowAll) return 1;
     if (mFog.empty()) return 0;
     const float fx = x / kFogCell - 0.5f, fz = z / kFogCell - 0.5f;
     const int x0 = (int)std::floor(fx), z0 = (int)std::floor(fz);
