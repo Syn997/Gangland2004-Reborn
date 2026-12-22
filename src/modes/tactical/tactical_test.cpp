@@ -30,7 +30,7 @@ namespace reborn {
 using namespace tactical;
 // [Test] Prospects = seconds (W.2a): the street mix (prospects / townspeople / beauties, the prospects' hidden types),
 // then for a minute every prospect who takes a place at a table, then your first man hits the nearest prospect in the
-// street (not at a table) with 200 until he joins - and what he became
+// street with 200 once - he must not join (Economy::HirableHere)
 void TacticalMode::TestProspects() {
     if (mTestProspectsStep == 0) {
         int prospects = 0, town = 0, beauties = 0;
@@ -88,45 +88,20 @@ void TacticalMode::TestProspects() {
         mTestProspectsAt = -1;
         return;
     }
-    Agent* man = mWorld.FindAgent(mTestProspectTarget);
-    if (!man && !PlayerLeaders().CanAddMan()) {   // a full gang: a hit would only hurt him - wait for room (at most 2 minutes)
-        if (mTestProspectsUntil < mWorldTime) {
-            LogInfo("test: prospects - your leaders cannot lead another man yet; waiting");
-            mTestProspectsUntil = mWorldTime + 120.f;
-        } else if (mTestProspectsUntil - mWorldTime < 1.f) {
-            LogInfo("test: prospects - your leaders could not lead another man for 2 minutes");
-            mTestProspectsAt = -1;
-        }
-        return;
+    // the nearest one in the street: a hit there wins nobody (Economy::HirableHere)
+    Agent* man = nullptr;
+    for (Agent& a : mWorld.Agents())
+        if (a.alive && !a.removed && a.team == Team::Civilian && !a.prospectType.empty() && !mEconomy.HirableHere(a) &&
+            !a.InVehicle() && (!man || DistanceXZ(a.position, lead->position) < DistanceXZ(man->position, lead->position)))
+            man = &a;
+    if (man) {
+        mWorld.Hurt(*man, 200.f, lead);
+        LogInfo("test: prospects - %s hits the street prospect %d (hidden %s); he joins: %d (must be 0)", lead->name.c_str(), man->id,
+                man->prospectType.c_str(), (int)HitHirePending(man->id));
+    } else {
+        LogInfo("test: prospects - no prospect in the street");
     }
-    if (man && man->removed && !man->prospectType.empty()) {   // he joined: the newest of your men
-        const Agent* joined = mWorld.FindAgent(mPlayerIds.back());
-        LogInfo("test: prospects - the street prospect %d (hidden %s) joined your gang as %s (%d), %d men now", man->id,
-                man->prospectType.c_str(), joined ? joined->type->Id().c_str() : "?", joined ? joined->id : 0, (int)mPlayerIds.size());
-        mTestProspectsAt = -1;
-        return;
-    }
-    if (!man || !man->alive || man->team != Team::Civilian) {
-        mTestProspectTarget = 0;
-        float best = 1e9f;
-        for (const Agent& a : mWorld.Agents())
-            if (a.alive && !a.removed && a.team == Team::Civilian && !a.prospectType.empty() && !mEconomy.HiringAt(a.id) &&
-                !a.InVehicle() && DistanceXZ(a.position, lead->position) < best) {
-                best = DistanceXZ(a.position, lead->position);
-                mTestProspectTarget = a.id;
-            }
-        man = mWorld.FindAgent(mTestProspectTarget);
-        if (!man) {
-            LogInfo("test: prospects - no prospect in the street");
-            mTestProspectsAt = -1;
-            return;
-        }
-        LogInfo("test: prospects - %s hits the street prospect %d (%s to look at, hidden %s, %.0f m away; your leaders can "
-                "lead him %d)", lead->name.c_str(), man->id, man->type->Id().c_str(), man->prospectType.c_str(), best,
-                (int)CanLeadAnother(*man));
-    }
-    mWorld.Hurt(*man, 200.f, lead);
-    mTestProspectsAt = mWorldTime + 0.5f;
+    mTestProspectsAt = -1;
 }
 
 // ================================================================================================ test sequence

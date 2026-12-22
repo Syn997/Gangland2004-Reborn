@@ -114,6 +114,12 @@ W.2a, done (2026-12-13): the prospects.
   leader-room checks use the hidden type (`World::HireType`). Hit to hire works on every prospect, in the street too.
   Not when a car hits him. On the player's wish (2026-12-22, unlike the original's townsman) a prospect shows his hidden
   type's model from the start (`World::SetLook`) and keeps its clothes when he is hired.
+  Changed on the player's wish (2026-12-22): only the men in the restaurants and bars can be hired. 10 % of the people
+  (`Economy::kProspectShare`, the original 80 %) are prospects; each makes for the nearest free table within 200 m that
+  hires his type (`Economy::ChooseTable`), and a new one comes to the street when they get too few (`CrowdArrive`; the men
+  at the tables do not count as street people). Hit to hire only works in a business part with recruits and tables
+  (`Economy::HirableHere`), for your family and the computer's. 200 s runs fill as many table places as before
+  (chapter 1: 7, before 4; chapter 6: 3, before 0; a skirmish: 9 and 9).
 * Workers and collectors: the nearest free prospect of the wanted hidden type anywhere in the city first
   (`Economy::NearestProspect`; COLLECTER, a worker type's WorkerReplacement), else Reborn's old call.
 * Reborn's choices: prospects only in scenarios with the economy and recruiting; the day curve only for the original's

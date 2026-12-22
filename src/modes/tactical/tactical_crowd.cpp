@@ -54,7 +54,7 @@ namespace {
 
 constexpr float kTick = 0.064f;              // the original's world tick: 64 ms
 constexpr int kMaxTicksPerUpdate = 8;        // Reborn: a long frame does not run a burst of ticks
-constexpr float kProspectShare = 0.8f;       // 0x5bb5e0: random >= 0.2
+constexpr float kProspectComes = 0.5f;       // Reborn: a newcomer is a prospect while the street has too few
 constexpr size_t kDoorQueue = 16;            // Reborn: the doors kept
 constexpr float kAtDoor = 1.5f;              // Reborn: he is in
 constexpr float kLeaveSeconds = 90.f;        // Reborn: not in by then, he stays
@@ -109,7 +109,7 @@ bool TacticalMode::CrowdFree(const Agent& a) const {
     if (!CrowdMember(a) || a.stationary || a.fleeing || a.targetId || a.bribedBy >= 0 || a.contractBy >= 0 || a.lastAttackerId ||
         a.health < a.maxHealth || a.Paralyzed() || a.selected || a.seated)
         return false;
-    for (int id : {mFavor.prospectId, mHireAgent, mCharInfoAgent, mTestHitToHireTarget, mTestProspectTarget})
+    for (int id : {mFavor.prospectId, mHireAgent, mCharInfoAgent, mTestHitToHireTarget})
         if (id == a.id) return false;
     return !HitHirePending(a.id);   // the men at the tables are stationary
 }
@@ -122,7 +122,8 @@ int TacticalMode::CrowdTarget(GameContext& ctx) const {
 int TacticalMode::CrowdCount() const {
     int count = 0;
     for (const Agent& a : mWorld.Agents())
-        if (CrowdMember(a)) ++count;
+        if (CrowdMember(a) && !(a.stationary && !a.prospectType.empty() && mEconomy.AtTable(a.id)))
+            ++count;   // the men at the tables are out of the street: others come
     return count - (int)mCrowdLeavers.size();   // on their way in: gone already
 }
 
@@ -142,8 +143,12 @@ void TacticalMode::CrowdArrive(GameContext& ctx) {
             found = nav.WalkableAt(at) && !nav.RoadAt(at) && (pass == 1 || !OnScreen(ctx, at));
         }
     if (!found) return;
-    // the start's mix without the beauties (World::SpawnCivilians): a prospect, his hidden type for this spot
-    const bool prospect = mCrowdRandom.Chance(kProspectShare / (1.f - Dynasty::kBeautyShare));
+    // a townsman, or a prospect (his hidden type for this spot) while fewer than their share are out in the street
+    int others = 0, prospects = 0;
+    for (const Agent& a : mWorld.Agents())
+        if (CrowdMember(a) && !mEconomy.AtTable(a.id)) ++(a.prospectType.empty() ? others : prospects);
+    const bool few = (float)prospects < Economy::kProspectShare / (1.f - Dynasty::kBeautyShare) * (float)(others + prospects);
+    const bool prospect = few && mCrowdRandom.Chance(kProspectComes);
     const std::string hidden = prospect ? mEconomy.PickProspectType(at, false) : std::string();
     const std::string type = hidden.empty() ? mCrowdTypes[(size_t)mCrowdRandom.Index((int)mCrowdTypes.size())]
                                             : World::ProspectLook(hidden);

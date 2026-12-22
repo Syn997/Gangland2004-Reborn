@@ -29,7 +29,7 @@
 //      the same or higher priority leave (Reborn: a take-over under way holds back its price), pays and hires him
 //      (0x594115 / 0x59b5c0); he learns the man's hit points (0x4978f0). Its money is MinMoney and what its
 //      businesses bring in - it grows slower than with free men (the original's pace). A prospect (W.2a: at a
-//      table or in the street) hit by one of its men may join it for nothing (W.4b, AiHitForHire).
+//      table, not in the street) hit by one of its men may join it for nothing (W.4b, AiHitForHire).
 //  AttackManager (task COMBAT_PERSON / COMBAT_BUILDING): men of hostile families within MaxPersonDist of the
 //      safehouse, a hostile safehouse; DefenceManager (DefenceBusiness / DefenceCharacter): a man of the family
 //      hurt, its business with an enemy inside; IntelligenceManager: exploration teams of MinTeamSize ..
@@ -453,14 +453,14 @@ bool ConquestMode::AiHire(ScriptFamily& f, Agent& leader, Agent& prospect) {
 }
 
 bool ConquestMode::AiHitForHire(Agent& victim, Agent& attacker, float amount) {
-    // W.4b: a man of a computer family hit a prospect (W.2a: at a table or in the street - the prospect's own
+    // W.4b: a man of a computer family hit a prospect in a restaurant or bar (Economy::HirableHere - the prospect's own
     // take-damage): with the chance damage x 0.007 he joins it for nothing if its leaders can command another; the
     // hitter learns his hit points. Men without a family (mission enemies, cops, civilians) never win anyone. He
     // joins after the agents' update (TacticalMode::JoinHitHires -> JoinFamilyByHit).
     if (HitHirePending(victim.id)) return true;
     Economy* economy = ActiveEconomy();
     if (!economy || attacker.family <= 0 || !attacker.alive || victim.team != Team::Civilian || !victim.alive ||
-        victim.prospectType.empty())
+        victim.prospectType.empty() || !economy->HirableHere(victim))
         return false;
     ScriptFamily* family = nullptr;
     for (ScriptFamily& f : mFamilies)

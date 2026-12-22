@@ -39,6 +39,7 @@ constexpr int kPartCapacity = 8;              // a part takes at most 8 customer
 constexpr float kScoreRandom = 0.3f, kScoreDistanceRandom = 8.f, kScoreDistance = 15.f;
 // --- Reborn's pacing (not in the data files)
 constexpr float kCustomerCheckSeconds = 0.6f; // how often the idle civilians are looked at
+constexpr float kTableRange = 200.f;          // Reborn: how far a man for hire goes for a free table
 constexpr float kWalkInSeconds = 40.f;        // give up if the way in takes longer
 constexpr float kCollectionCheckSeconds = 0.5f;
 // --- the original's (W.3)
@@ -248,6 +249,21 @@ Business* Economy::HiringAt(int agentId) {
         for (const Business::Recruit& r : b.recruits)
             if (r.agentId == agentId) return &b;
     return nullptr;
+}
+
+bool Economy::AtTable(int agentId) const {
+    return std::any_of(mBusinesses.begin(), mBusinesses.end(), [&](const Business& b) {
+        return std::any_of(b.recruits.begin(), b.recruits.end(), [&](const Business::Recruit& r) { return r.agentId == agentId; });
+    });
+}
+
+bool Economy::HirableHere(const Agent& agent) {
+    if (AtTable(agent.id)) return true;
+    if (agent.prospectType.empty()) return false;
+    const Business* b = At(agent.position);
+    if (!b || b->destroyed) return false;
+    const auto hires = [](const BusinessPart* part) { return part && part->tableRecruitSize > 0 && !part->recruits.empty(); };
+    return hires(b->frontPart) || hires(b->backPart);
 }
 
 Business* Economy::HiringAt(int agentId, int family) {
@@ -926,6 +942,7 @@ bool Economy::ChooseBusiness(Agent& civilian, float time) {
     const Vec3 from = home != mHome.end() ? home->second : civilian.position;
     if (home == mHome.end()) mHome[civilian.id] = civilian.position;
     if (mBusinesses.empty()) return false;
+    if (!civilian.prospectType.empty() && ChooseTable(civilian, time)) return true;
     Business* best = nullptr;
     bool bestBack = false;
     float bestScore = 0;
@@ -951,6 +968,41 @@ bool Economy::ChooseBusiness(Agent& civilian, float time) {
         }
     }
     return best && StartVisit(civilian, *best, bestBack, time);
+}
+
+bool Economy::ChooseTable(Agent& prospect, float time) {
+    Business* best = nullptr;
+    bool bestBack = false;
+    float bestDistance = kTableRange;
+    for (Business& b : mBusinesses) {
+        if (b.destroyed || !b.RecruitOn(prospect.prospectType) ||
+            std::none_of(mHiringFamilies.begin(), mHiringFamilies.end(), [&](int family) { return CanHireIn(b, family); }))
+            continue;
+        const float distance = DistanceXZ(prospect.position, mLevel->Buildings()[(size_t)b.front].centre);
+        if (distance >= bestDistance) continue;
+        for (const bool back : {false, true}) {
+            const BusinessPart* part = back ? b.backPart : b.frontPart;
+            if (!part || (back && b.back < 0) || part->tableRecruitSize <= 0 ||
+                std::none_of(part->recruits.begin(), part->recruits.end(),
+                             [&](const BusinessRecruit& r) { return ToUpper(r.type) == prospect.prospectType; }))
+                continue;
+            // the men at the tables and those on their way to one
+            const int taken = (int)std::count_if(b.recruits.begin(), b.recruits.end(),
+                                                 [&](const Business::Recruit& r) { return r.back == back; }) +
+                              (int)std::count_if(mVisitors.begin(), mVisitors.end(), [&](const Visitor& v) {
+                                  const Agent* a = v.business == b.index && v.back == back ? mWorld->FindAgent(v.agentId) : nullptr;
+                                  return a && !a->prospectType.empty();
+                              });
+            if (taken >= part->tableRecruitSize) continue;
+            best = &b;
+            bestBack = back;
+            bestDistance = distance;
+            break;
+        }
+    }
+    if (!best || !StartVisit(prospect, *best, bestBack, time)) return false;
+    mVisitors.back().giveUpAt = time + ProspectWalkSeconds(prospect, prospect.path.back());
+    return true;
 }
 
 bool Economy::StartVisit(Agent& civilian, Business& b, bool back, float time) {

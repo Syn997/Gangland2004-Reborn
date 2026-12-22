@@ -57,9 +57,10 @@
 //  ammunition every minute. The stocks are the families' (FamilySystem): the economy hands goods and
 //  ammunition over through onGoods / onUseGoods / onAmmo.
 //
-//  Recruits (milestone 7.3, W.4, W.2a): most people in the streets are prospects (World::ActivateCivilian
-//  0x5bb5e0: 80 %) - men for hire who look like townsmen and carry a hidden type they grow into (Agent::prospectType,
-//  picked by Attraction, 0x497600: PickProspectType). A prospect shops like a townsman; one who is a customer in a
+//  Recruits (milestone 7.3, W.4, W.2a): some people in the streets are prospects (kProspectShare; the original's
+//  World::ActivateCivilian 0x5bb5e0: 80 %) - men for hire who carry a hidden type they grow into (Agent::prospectType,
+//  picked by Attraction, 0x497600: PickProspectType). A prospect makes for a free table that wants his type
+//  (ChooseTable), else he shops like a townsman; one who is a customer in a
 //  part of a business a family owns or extorts takes a free place at its tables (up to TableRecruitSize per part)
 //  if his hidden type is one of its Recruit1..3 and switched on there (RecruitOn; Reborn's reading). The original keeps them in per-part table
 //  lists, business +0x90 / +0x9c, and refuses text 0x6948e0 elsewhere. They carry the original "for hire" marker;
@@ -67,8 +68,8 @@
 //  family hires only at the tables of its own businesses (CanHireIn; for the computer families Reborn's reading):
 //  you through the hire dialog, a computer family through a leader who walks up to the man and pays (task
 //  Recruiting, modes/conquest/conquest_ai.cpp). Only the men at your tables offer themselves to you (speech 37).
-//  Every prospect - at a table or in the street - hit by a family's man may join it for nothing (W.4b, the
-//  prospect's own take-damage; World::onHitForHire). Workers and collectors are called from the prospects of the
+//  A prospect in a restaurant or bar (HirableHere; the original: in the street too) hit by a family's man may join it
+//  for nothing (W.4b, the prospect's own take-damage; World::onHitForHire). Workers and collectors are called from the prospects of the
 //  wanted hidden type first (W.2a), anywhere in the city.
 // =====================================================================================================
 #pragma once
@@ -230,6 +231,10 @@ public:
     Business* HiringAt(int agentId);
     /// The business where this agent waits to be hired, if `family` may hire there (it owns or extorts it), or null.
     Business* HiringAt(int agentId, int family);
+    bool AtTable(int agentId) const;   // waits there for somebody to hire him, or is on his last steps to it
+    /// He can be won for a family where he is: he waits at a table, or he is a prospect inside a restaurant or bar (a
+    /// part with recruits and tables). A prospect in the street cannot.
+    bool HirableHere(const Agent& agent);
     /// Takes a waiting recruit off his table (he is being hired).
     void TakeRecruit(int agentId);
     /// W.2a: a man for hire is hired - off his table and out of the shops; a prospect becomes his hidden type on the
@@ -240,6 +245,9 @@ public:
     /// for every business within 50 m of `at` (at the level's start: every business) the Attraction of each of its
     /// parts' Recruit1..3 types that are switched on there (RecruitOn).
     std::string PickProspectType(const Vec3& at, bool levelStart);
+    /// How many of the people in the streets are prospects. Reborn, on the player's wish: a few, who make for the
+    /// tables - the original has 80 % (0x5bb5e0), who all look like townsmen there.
+    static constexpr float kProspectShare = 0.1f;
     /// True if the family may hire in this business (it owns or extorts it).
     static bool CanHireIn(const Business& b, int family) { return b.owner == family || b.extortioner == family; }
     /// W.4a: this family hires men at its tables (the player always; conquest adds its computer families). Tables of
@@ -323,6 +331,8 @@ private:
     void FindCustomerSpot(Business& b);
     /// The original's choice of the next business (0x48fc8f); false if none would take him (or no way in).
     bool ChooseBusiness(Agent& civilian, float time);
+    /// Reborn: a prospect goes to the nearest free table that hires his hidden type (UpdateRecruits seats him).
+    bool ChooseTable(Agent& prospect, float time);
     bool StartVisit(Agent& civilian, Business& b, bool back, float time);
     int VisitorsIn(const Business& b, bool back) const;
     void EndVisit(Visitor& v, bool walkOut);

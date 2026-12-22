@@ -501,6 +501,7 @@ void TacticalMode::UpdateMinimap(GameContext& ctx) {
     // the picture itself 20 times a second (it costs more than everything else of the HUD)
     if (mTime - mMinimapComposedAt < 0.05f && mTime >= mMinimapComposedAt) return;
     mMinimapComposedAt = mTime;
+    UpdateMinimapBusinesses(ctx);
     for (const Agent& a : mWorld.Agents()) {
         if (!a.alive || a.removed || a.InVehicle() || a.team == Team::Player) continue;
         if (mMinimap.Explored(a.position) < 0.5f) continue;
@@ -536,6 +537,63 @@ void TacticalMode::UpdateMinimap(GameContext& ctx) {
     std::vector<Minimap::Marker> markers;
     AppendMinimapMarkers(ctx, markers);
     mMinimap.Compose(ctx.camera.target, ctx.camera.yaw, dots, markers, viewOk ? &view : nullptr, SDL_GetTicks() * 0.001f);
+}
+
+// Minimap::UpdateBuildings (0x462e50): every business (front and back as one) has an outline - your own and the ones you
+// extort always in your colour, a rival's in his while you see one of the two corners at its front (0x5115f0: your men
+// or an ally's), else grey. An extorted one is dashed, in the colour of the family that extorts it.
+void TacticalMode::UpdateMinimapBusinesses(GameContext& ctx) {
+    std::vector<Minimap::Outline> outlines;
+    if (const Economy* economy = ActiveEconomy()) {
+        std::vector<std::pair<Vec3, float>> eyes;   // where, and how far he sees
+        for (const Agent& a : mWorld.Agents()) {
+            if (!a.alive || a.removed) continue;
+            if (a.bribedBy == kPlayerFamily) eyes.push_back({a.position, kBribedReveal});
+            else if (a.team == Team::Player || (a.team == Team::Enemy && !HostileToYou(a))) eyes.push_back({a.position, kMinimapReveal});
+        }
+        const std::vector<LevelBuilding>& buildings = ctx.level.Buildings();
+        for (const Business& b : economy->Businesses()) {
+            if (b.front < 0 || b.front >= (int)buildings.size()) continue;
+            const LevelBuilding& front = buildings[(size_t)b.front];
+            const int partner = ctx.level.BuildingPartner(b.front);
+            float x0 = 1e9f, z0 = 1e9f, x1 = -1e9f, z1 = -1e9f;
+            for (const int id : {b.front, partner}) {
+                if (id < 0) continue;
+                const LevelBuilding& part = buildings[(size_t)id];
+                x0 = std::min(x0, part.centre.x - part.tilesX * kTileSize * 0.5f);
+                x1 = std::max(x1, part.centre.x + part.tilesX * kTileSize * 0.5f);
+                z0 = std::min(z0, part.centre.z - part.tilesZ * kTileSize * 0.5f);
+                z1 = std::max(z1, part.centre.z + part.tilesZ * kTileSize * 0.5f);
+            }
+            Minimap::Outline o;
+            o.x0 = (int)std::lround(x0);
+            o.x1 = (int)std::lround(x1);
+            o.z0 = (int)std::lround(z0);
+            o.z1 = (int)std::lround(z1);
+            const auto seen = [&] {
+                if (mSeeEverything || !mFogOfWar) return true;
+                const float half = kTileSize * 0.5f, width = std::min(front.tilesX, front.tilesZ) * kTileSize;
+                const float depth = std::max(front.tilesX, front.tilesZ) * kTileSize * (partner >= 0 ? 2.f : 1.f);
+                for (const float x : {half, width - half}) {
+                    Vec3 corner;
+                    if (!ctx.level.BuildingToWorld(b.front, x, depth - half, corner)) continue;
+                    for (const auto& [from, sight] : eyes)
+                        if (DistanceXZ(from, corner) < sight) return true;
+                }
+                return false;
+            };
+            const bool yours = b.owner == kPlayerFamily || b.extortioner == kPlayerFamily;
+            const bool rivals = b.owner > kPlayerFamily || b.extortioner > kPlayerFamily;
+            const bool see = rivals && seen();
+            if (b.owner >= 0 && (b.owner == kPlayerFamily || see)) Minimap::PlayerColour(b.owner, o.r, o.g, o.b);
+            if (b.extortioner >= 0 && (yours || see)) {
+                Minimap::PlayerColour(b.extortioner, o.r, o.g, o.b);
+                o.dashed = b.extortioner == kPlayerFamily || see;
+            }
+            outlines.push_back(o);
+        }
+    }
+    mMinimap.SetOutlines(std::move(outlines));
 }
 
 void TacticalMode::UpdateInteriorFocus(GameContext& ctx, float dt) {

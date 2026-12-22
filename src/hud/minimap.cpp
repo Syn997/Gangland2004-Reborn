@@ -49,6 +49,32 @@ void Minimap::SetMap(int cellsX, int cellsZ, float cellSize, std::vector<uint8_t
     if (!sameSize) ClearFog();   // a new level; an update of the same level keeps what was explored
 }
 
+void Minimap::SetOutlines(std::vector<Outline> outlines) {
+    const int inkX = (int)std::ceil(mCellsX * mCellSize), inkZ = (int)std::ceil(mCellsZ * mCellSize);
+    if (inkX == mInkX && inkZ == mInkZ && outlines == mOutlines) return;
+    mOutlines = std::move(outlines);
+    mInkX = inkX;
+    mInkZ = inkZ;
+    mInk.assign((size_t)inkX * inkZ, 0);
+    for (const Outline& o : mOutlines) {
+        const uint32_t colour = 0xff000000u | (uint32_t)o.b << 16 | (uint32_t)o.g << 8 | o.r;
+        const auto put = [&](int x, int z) {
+            if (x >= 0 && z >= 0 && x < mInkX && z < mInkZ) mInk[(size_t)z * mInkX + x] = colour;
+        };
+        const auto drawn = [&](int i) { return !o.dashed || (i / 3) % 2 == 0; };   // 0x463566
+        for (int i = 0; i < o.x1 - o.x0; ++i)
+            if (drawn(i)) {
+                put(o.x0 + i, o.z0);
+                put(o.x0 + i, o.z1 - 1);
+            }
+        for (int i = 0; i < o.z1 - o.z0; ++i)
+            if (drawn(i)) {
+                put(o.x0, o.z0 + i);
+                put(o.x1 - 1, o.z0 + i);
+            }
+    }
+}
+
 void Minimap::ClearFog() {
     mFogX = std::max(1, (int)std::ceil(mCellsX * mCellSize / kFogCell));
     mFogZ = std::max(1, (int)std::ceil(mCellsZ * mCellSize / kFogCell));
@@ -220,7 +246,24 @@ void Minimap::Compose(const Vec3& centre, float yaw, const std::vector<Dot>& dot
             if (cellX >= 0 && cellZ >= 0 && cellX < mCellsX && cellZ < mCellsZ)
                 shade = mShades[(size_t)cellZ * mCellsX + cellX] / 255.f * Fog(wx, wz);
             const uint8_t v = (uint8_t)(6 + shade * 190);
-            Blend(x, y, v, v, v, std::clamp(kMapRadius + 1 - d, 0.f, 1.f));
+            const float edge = std::clamp(kMapRadius + 1 - d, 0.f, 1.f);
+            Blend(x, y, v, v, v, edge);
+            // the businesses' outlines, smoothed between their pixels as the original's map texture
+            const float ix = wx - 0.5f, iz = wz - 0.5f;
+            const int x0 = (int)std::floor(ix), z0 = (int)std::floor(iz);
+            if (x0 < 0 || z0 < 0 || x0 + 1 >= mInkX || z0 + 1 >= mInkZ) continue;
+            float r = 0, g = 0, b = 0, cover = 0;
+            for (int k = 0; k < 4; ++k) {
+                const uint32_t ink = mInk[(size_t)(z0 + k / 2) * mInkX + x0 + k % 2];
+                if (!ink) continue;
+                const float w = (k % 2 ? ix - x0 : 1 - ix + x0) * (k / 2 ? iz - z0 : 1 - iz + z0);
+                r += w * (ink & 255);
+                g += w * (ink >> 8 & 255);
+                b += w * (ink >> 16 & 255);
+                cover += w;
+            }
+            if (cover <= 0.01f) continue;
+            Blend(x, y, (uint8_t)(r / cover), (uint8_t)(g / cover), (uint8_t)(b / cover), std::min(1.f, cover) * edge * Fog(wx, wz));
         }
 
     // 2. what the screen shows

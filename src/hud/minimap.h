@@ -7,6 +7,8 @@
 //
 //      the city        streets and pavements grey, buildings black - only where your men have been (fog of war,
 //                      soft edges)
+//      businesses      a 1 m outline each (Minimap::UpdateBuildings 0x462e50): grey, in the owner's colour, dashed in
+//                      the colour of the family that extorts it (SetOutlines)
 //      your men        green dots; other people small white dots; enemies near your men red
 //      the boss        a red square with the cross-hair (boss_marker.png); outside the disc an arrow on the rim
 //                      (boss_marker_arrow.png)
@@ -50,6 +52,15 @@ public:
         uint8_t r, g, b;
         float radius;   // pixels
     };
+    /// The outline of a business on the map (metres, along the axes).
+    struct Outline {
+        int x0 = 0, z0 = 0, x1 = 0, z1 = 0;
+        uint8_t r = 0x9b, g = 0x9b, b = 0x9b;   // 0x9b9b9b: free, or a rival's you do not see
+        bool dashed = false;                    // extorted: 3 m on, 3 m off
+        bool operator==(const Outline& o) const {
+            return x0 == o.x0 && z0 == o.z0 && x1 == o.x1 && z1 == o.z1 && r == o.r && g == o.g && b == o.b && dashed == o.dashed;
+        }
+    };
     enum class MarkerKind { Boss, Alert, Favor, Prospect };
     struct Marker {
         Vec3 position;
@@ -72,6 +83,8 @@ public:
     /// The city: one grey value per walk cell (0 = blocked: buildings, walls), x along +X, rows along +Z.
     void SetMap(int cellsX, int cellsZ, float cellSize, std::vector<uint8_t> shades);
     bool HasMap() const { return mCellsX > 0; }
+    /// The businesses' outlines, later ones over earlier ones (drawn anew only when they changed).
+    void SetOutlines(std::vector<Outline> outlines);
     /// Lifts the fog of war around a point (soft edge).
     void Reveal(const Vec3& position, float radius);
     void ClearFog();
@@ -117,6 +130,9 @@ private:
     int mCellsX = 0, mCellsZ = 0;
     float mCellSize = 1;
     std::vector<uint8_t> mShades;
+    std::vector<Outline> mOutlines;
+    int mInkX = 0, mInkZ = 0;
+    std::vector<uint32_t> mInk;   // the outlines, a pixel a metre: 0xffbbggrr, 0 = none
     int mFogX = 0, mFogZ = 0;
     std::vector<uint8_t> mFog;
     unsigned mFogVersion = 0;

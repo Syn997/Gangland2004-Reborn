@@ -139,16 +139,15 @@ bool TacticalMode::Start(GameContext& ctx) {
     const uint32_t seed = (uint32_t)ini.GetInt("units", "seed", 7);
     const float poorPercentage = ctx.level.Info().GetFloat("environment", "poorpercentage", 20.f);
     {
-        // W.2a (World::ActivateCivilian 0x5bb5e0): of the people 80 % are prospects (men for hire who look like
-        // townsmen), 20 % townspeople - of those 37 % Civilian Beauties (SpawnBeauties: 7.4 % of all), the others the
-        // scenario's civilian types. Prospects only where men are hired (economy and recruiting).
+        // W.2a (World::ActivateCivilian 0x5bb5e0): of the people a few are prospects (Economy::kProspectShare; the
+        // original 80 %), 7.4 % Civilian Beauties (SpawnBeauties), the others the scenario's civilian types. Prospects
+        // only where men are hired (economy and recruiting).
         const int people = StreetPeople(ctx);
         const bool prospects = mFeatures.economy && mFeatures.recruiting && mEconomy.Ready();
-        constexpr float kProspectShare = 0.8f;
         const int street = prospects ? people - (int)std::lround(people * Dynasty::kBeautyShare) : people;
         mWorld.SpawnCivilians(street, seed, poorPercentage,
                               ListOrDefault(ini.Get("units", "civiliantypes"), World::DefaultCivilianTypes()),
-                              prospects ? kProspectShare / (1.f - Dynasty::kBeautyShare) : 0.f,
+                              prospects ? Economy::kProspectShare / (1.f - Dynasty::kBeautyShare) : 0.f,
                               [this](const Vec3& at) { return mEconomy.PickProspectType(at, true); });
         StartCrowd(ctx, prospects);   // W.2b
     }
@@ -255,7 +254,7 @@ bool TacticalMode::Start(GameContext& ctx) {
     // W.2d: a civilian does not stop to talk while a dialog or window is about him, he is about to join, or he is
     // on his way into a building (the crowd)
     mWorld.talkAllowed = [this](const Agent& a) {
-        for (int id : {mFavor.prospectId, mHireAgent, mCharInfoAgent, mTestHitToHireTarget, mTestProspectTarget})
+        for (int id : {mFavor.prospectId, mHireAgent, mCharInfoAgent, mTestHitToHireTarget})
             if (id == a.id) return false;
         if (HitHirePending(a.id)) return false;
         return std::none_of(mCrowdLeavers.begin(), mCrowdLeavers.end(), [&](const CrowdLeaver& l) { return l.agentId == a.id; });

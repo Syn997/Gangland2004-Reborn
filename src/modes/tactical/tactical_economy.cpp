@@ -541,7 +541,9 @@ bool TacticalMode::HitForHire(Agent& victim, Agent& attacker, float amount) {
     if (HitHirePending(victim.id)) return true;   // he joins somebody already
     Economy* economy = ActiveEconomy();
     if (!economy || !mFeatures.recruiting || attacker.team != Team::Player || !attacker.alive) return false;
-    if (victim.team != Team::Civilian || victim.prospectType.empty() || !victim.alive || !CanLeadAnother(victim)) return false;
+    if (victim.team != Team::Civilian || victim.prospectType.empty() || !victim.alive ||
+        !economy->HirableHere(victim) || !CanLeadAnother(victim))   // not in the street (Reborn)
+        return false;
     if (mHireRandom.Next01() >= std::min(1.f, amount * kChancePerDamage)) return false;
     victim.targetId = 0;
     mHitHires.push_back({victim.id, attacker.id, kPlayerFamily, amount});

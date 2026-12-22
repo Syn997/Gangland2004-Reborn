@@ -239,11 +239,10 @@ protected:
     float mTestHitToHireAt = -1;                   // [Test] HitToHire = seconds (W.4b)
     int mTestHitToHireTarget = 0;                  // ... the man for hire your first man hits
     // [Test] Prospects = seconds (W.2a): the street mix then, the table places taken over the next minute, then your
-    // first man hits the nearest prospect in the street until he joins
+    // first man hits the nearest prospect in the street once: he must not join
     float mTestProspectsAt = -1;
     float mTestProspectsUntil = 0;                 // ... the end of the minute watching the tables
     int mTestProspectsStep = 0;                    // 1: watching the tables, 2: hitting
-    int mTestProspectTarget = 0;
     std::vector<int> mTestTableMen;                // the men at the tables already reported
     void TestProspects();
     // [Test] Crowd = seconds (W.2b): from then on the clock runs from 20 h at 12 game hours in 3 minutes; target and
@@ -707,6 +706,7 @@ private:
     /// False where your men have never been (with the fog of war on): nothing there is shown.
     bool Seen(const Vec3& position) const;
     void UpdateMinimap(GameContext& ctx);
+    void UpdateMinimapBusinesses(GameContext& ctx);   // whose business is whose, as outlines
 
     // T.1: the map of the whole city (M), tactical_city_map.cpp; the game runs on behind it
     CityMap mCityMap;
