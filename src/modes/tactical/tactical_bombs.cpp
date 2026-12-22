@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 
 namespace reborn {
 
@@ -212,11 +213,23 @@ void TacticalMode::DoorsInUse(const std::vector<Vec3>& doors, const std::vector<
     // plays dooropening / doorclosing.wav for whoever walks through, 0x5776e0 / 0x5788e0)
     open.assign(doors.size(), 0);
     constexpr float kReach = 1.4f;
+    // the doors by squares, so that a man looks only at those beside him (the joined city: 2900 men, 800 buildings)
+    constexpr float kSquare = 8.f;
+    const auto square = [](float v) { return (int)std::floor(v / kSquare); };
+    const auto key = [](int x, int z) { return (int64_t)x << 32 | (uint32_t)z; };
+    std::unordered_map<int64_t, std::vector<size_t>> squares;
+    for (size_t i = 0; i < doors.size(); ++i)
+        if (has[i]) squares[key(square(doors[i].x), square(doors[i].z))].push_back(i);
     for (const Agent& a : mWorld.Agents()) {
         if (!a.alive || a.removed || a.InVehicle()) continue;
-        for (size_t i = 0; i < doors.size(); ++i)
-            if (has[i] && !open[i] && std::fabs(a.position.x - doors[i].x) < kReach && std::fabs(a.position.z - doors[i].z) < kReach)
-                open[i] = 1;
+        const Vec3& p = a.position;
+        for (int z = square(p.z - kReach); z <= square(p.z + kReach); ++z)
+            for (int x = square(p.x - kReach); x <= square(p.x + kReach); ++x) {
+                const auto here = squares.find(key(x, z));
+                if (here == squares.end()) continue;
+                for (const size_t i : here->second)
+                    if (std::fabs(p.x - doors[i].x) < kReach && std::fabs(p.z - doors[i].z) < kReach) open[i] = 1;
+            }
     }
 }
 

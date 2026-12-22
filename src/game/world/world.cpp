@@ -21,6 +21,7 @@ namespace reborn {
 
 namespace {
 
+constexpr float kFarStep = 0.14f;   // the longest step of a man far from the camera (World::SetFullDetail)
 const char* const kSelectionRingModel = "data/models/general/characters/character_selection/character_selection.mmo";
 // the original's marks on the ground: a ring in the family colour under the selected men (white texture tinted),
 // corner brackets under the man the mouse points at (character_selection.mmo: layers "own" green, "npc" yellow,
@@ -559,15 +560,29 @@ void World::Update(float dt) {
         mLaterLines.erase(mLaterLines.begin() + (long)i);
         if (const Agent* a = FindAgent(line.speakerId); a && a->alive) Say(*a, line.event, line.forPlayer);
     }
-    for (Agent& a : mAgents) UpdateAgent(a, dt);
+    mFarStride = 1;
+    if (mFullDetail > 0)
+        while (mFarStride < 16 && (float)(mFarStride * 2) * dt <= kFarStep) mFarStride *= 2;
+    for (Agent& a : mAgents) {
+        // (mFrame ^ id, as the staggered checks inside: a far man's turn is always one of theirs)
+        a.farTime += dt;
+        if (mFarStride > 1 && LivesCoarsely(a) && ((mFrame ^ (uint32_t)a.id) & (mFarStride - 1)) != 0) continue;
+        const float lived = a.farTime;
+        a.farTime = 0;
+        UpdateAgent(a, lived);
+    }
     probe::Mark("people");
     mShake = std::max(0.f, mShake - dt * std::max(0.6f, mShake * 4.f));   // T.6: a crash's shake dies away in 0.3 s
     for (Car& c : mCars) {
-        UpdateCar(c, dt);
-        UpdateCarDamage(c, dt);
-        UpdateCarObstacle(c, dt);
+        c.farTime += dt;
+        if (mFarStride > 1 && LivesCoarsely(c) && ((mFrame ^ (uint32_t)c.id) & (mFarStride - 1)) != 0) continue;
+        const float lived = c.farTime;
+        c.farTime = 0;
+        UpdateCar(c, lived);
+        UpdateCarDamage(c, lived);
+        UpdateCarObstacle(c, lived);
         UpdateCarSound(c);
-        UpdateDriveBy(c, dt);
+        UpdateDriveBy(c, lived);
     }
     mProps.Update(dt, mParticles, mListener);
     probe::Mark("cars");
@@ -735,6 +750,16 @@ void World::Remove(Agent& agent) {
     agent.pathIndex = 0;
 }
 
+bool World::LivesCoarsely(const Agent& a) const {
+    return a.team != Team::Player && !a.targetId && !a.fleeing && !a.seekingCover && !a.selected && !a.oneShotPlaying &&
+           a.pushLeft <= 0 && DistanceXZ(a.position, mListener) > mFullDetail;
+}
+
+bool World::LivesCoarsely(const Car& car) const {   // the traffic; a car somebody of the game drives does not
+    return car.traffic && !car.physics && !car.keyDriven && car.burnLeft <= 0 && car.passengers.empty() &&
+           DistanceXZ(car.vehicle.position, mListener) > mFullDetail;
+}
+
 void World::UpdateAgent(Agent& a, float dt) {
     if (a.removed) return;
     if (!a.alive) {   // the die animation plays once and holds; the blood pool spreads at its blood frame
@@ -797,7 +822,9 @@ void World::UpdateAgent(Agent& a, float dt) {
             // the original slows a man while he turns (0x4c4660: x (1 - |turn| x 0.382), 0 from 150 degrees):
             // he turns on the spot at a sharp corner instead of sliding sideways
             const float turn = std::fabs(AngleDifference(a.yaw, wantedYaw));
-            velocity = direction * (MoveSpeed(a) * std::clamp(1.f - turn * kTurnSlowdown, 0.f, 1.f));
+            // (never past the waypoint: the steps of a man far from the camera are long)
+            const float speed = MoveSpeed(a) * std::clamp(1.f - turn * kTurnSlowdown, 0.f, 1.f);
+            velocity = direction * (dt > 0 ? std::min(speed, distance / dt) : speed);
             a.yaw += AngleDifference(a.yaw, wantedYaw) * std::min(1.f, dt * 10.f);   // turn smoothly
         }
     } else if (a.team == Team::Civilian && !a.oneShotPlaying && !a.fleeing && !a.stationary && !a.targetId) {

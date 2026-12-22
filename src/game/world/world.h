@@ -175,6 +175,7 @@ struct Agent {
     // movement
     std::vector<Vec3> path;
     size_t pathIndex = 0;
+    float farTime = 0;       // seconds not yet lived through, far from the camera (World::SetFullDetail)
     float blockedTime = 0;   // seconds walking without getting anywhere (World::UpdateAgent finds a new way)
     bool running = false;           // runs now
     bool wantsRun = false;          // was told to run (he walks while out of breath, then runs on)
@@ -250,6 +251,7 @@ struct Car {
     bool traffic = true;            // drives around on its own
     bool parked = false;
     bool selected = false;
+    float farTime = 0;              // as Agent::farTime
     float stuckTime = 0;
     bool reversing = false;         // backing up during a three-point turn
     float blockedByCarTime = 0;     // seconds waiting for another car (jam detection)
@@ -398,6 +400,10 @@ public:
     bool PlaySoundAt(const std::string& path, const Vec3& at, SoundKind kind, float minDistance = 1.f,
                      bool cull = true, float volume = 1.f) const;
     const Vec3& Listener() const { return mListener; }
+    /// The joined city (some 2900 people): only what is within `radius` metres of where the camera looks lives every
+    /// frame. Further off people and traffic live in steps of about an eighth of a second - the same lives, only
+    /// coarser. Your men and whoever fights always live every frame. 0 (the campaign, single districts): everybody.
+    void SetFullDetail(float radius) { mFullDetail = radius; }
 
     // --- the police's wanted level of each family (gangland.exe Family+0x160: 0-999)
     float Wanted(int family) const;
@@ -815,6 +821,10 @@ private:
     std::unordered_map<int, float> mWanted;   // family -> wanted level
     Speech mSpeech;
     Vec3 mListener;
+    float mFullDetail = 0;
+    uint32_t mFarStride = 1;   // this frame: how many frames a far man's step is long (a power of two)
+    bool LivesCoarsely(const Agent& a) const;
+    bool LivesCoarsely(const Car& car) const;
     struct LaterLine {
         int speakerId, event;
         float at;

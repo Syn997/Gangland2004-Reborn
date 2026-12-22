@@ -354,6 +354,20 @@ private:
     std::vector<bool> mBuildingHasLid;   // per building: it has a "ceiling" (needed to be cut away)
     std::vector<float> mBuildingTops;    // per building: its highest point (BuildingTops)
     std::vector<Item> mItems;
+    // the items by where they stand: a pass looks only at the squares it sees, not at the whole city (the joined city
+    // has some 60000 items, and every lamp's shadow is six passes)
+    struct Sector {
+        Vec3 centre;                 // a sphere around all its items' spheres
+        float radius = 0;
+        std::vector<uint32_t> items;
+    };
+    std::vector<Sector> mSectors;
+    std::vector<uint32_t> mSeenItems;   // SeenItems' last answer, for the passes that share a view
+    Mat4 mSeenViewProj;
+    bool mSeenValid = false;
+    void BuildSectors();
+    /// The items in the view of the pass (all of them without culling), in mItems' order.
+    const std::vector<uint32_t>& SeenItems();
     bool mItemsShowHelpers = false;
     bool mOpenAll = false;            // RenderSettings::openAllBuildings of the current frame
     bool mShadowsThisFrame = false;
@@ -415,6 +429,7 @@ private:
     void PreparePictureTarget();
     static constexpr int kShadowMapSize = 4096;
     size_t mDrawCalls = 0;
+    size_t mCharactersFar = 0;   // left out before any pass
     size_t mCharactersDrawn = 0, mCharactersCulled = 0, mShadowDrawCalls = 0;
     // frustum culling of people and dynamic models (review 7.6 item 3): the pass's view x projection
     Mat4 mCullViewProj = Mat4::Identity();

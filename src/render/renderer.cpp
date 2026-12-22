@@ -254,6 +254,17 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     mRainMapOn = mRainMapValid && mRainMapTexture;
     UpdateTrails(light, settings.time);   // milestone G.11
 
+    // the people anywhere near the picture (their shadows and those of the lamps beside it fall into it): the passes -
+    // every lamp's shadow is six - do not go through a whole city's
+    {
+        const Mat4 view = camera.Projection((float)width / (float)std::max(1, height)) * camera.View();
+        const size_t all = characters.size();
+        characters.erase(std::remove_if(characters.begin(), characters.end(),
+                                        [&](const CharacterDraw& c) { return !SphereInView(view, c.position, kPeopleAround); }),
+                         characters.end());
+        mCharactersFar = all - characters.size();
+    }
+
     // 1. shadow map, fitted around what the camera looks at
     Mat4 shadowViewProj = Mat4::Identity();
     const bool useShadows = settings.shadows && (vulkan ? mShadowTexture != 0 : mShadowFramebuffer != 0);
@@ -394,7 +405,8 @@ void Renderer::Draw(const RtsCamera& camera, int width, int height, const Render
     mCull = true;
     mCullViewProj = viewProj;
     mCountCharacters = true;
-    mCharactersDrawn = mCharactersCulled = 0;
+    mCharactersDrawn = 0;
+    mCharactersCulled = mCharactersFar;
     ChooseLights(camera.target, std::max(40.f, camera.EyeDistance() * 1.5f));
     ModernPost modernPost;
     // (milestone S.5: traced, the lamps need no shadow cubes)

@@ -226,6 +226,8 @@ private:
         VkBufferView view = VK_NULL_HANDLE;
         VkDeviceAddress address = 0;   // milestone S.5 (0: none)
         VkDeviceSize size = 0;
+        VkFormat texelFormat = VK_FORMAT_UNDEFINED;
+        bool spare = false;            // to mSpareLists when deleted, not freed
     };
     /// Memory for a buffer (device-local or mapped), with an address when the usage asks for one.
     bool AllocateBuffer(DeviceBuffer& out, VkBufferUsageFlags usage, size_t bytes, VkMemoryPropertyFlags flags);
@@ -239,6 +241,7 @@ private:
         VkFormat format = VK_FORMAT_UNDEFINED;
         VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
         uint32_t layers = 1;
+        uint32_t levels = 1;
         std::vector<VkImageView> layerViews;               // one per layer (cube arrays: drawn a face at a time)
         VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;   // a depth target's, as last recorded
         VkImageUsageFlags usage = 0;
@@ -308,6 +311,12 @@ private:
     /// every frame (uniforms, vertices); else, or where there is none, the PC's.
     bool CreateHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage, HostBuffer& out, bool inVideoMemory = false);
     void DestroyHostBuffer(HostBuffer& buffer);
+    /// What every frame uploads and drops again (staging memory, the lights' lists) is kept and taken again: giving
+    /// memory back to the driver took 15-140 ms now and then.
+    bool TakeStaging(VkDeviceSize size, HostBuffer& out);
+    void KeepStaging(HostBuffer& buffer);
+    std::vector<HostBuffer> mSpareStaging;
+    std::vector<DeviceBuffer> mSpareLists;
     uint32_t MemoryType(uint32_t bits, VkMemoryPropertyFlags flags) const;
     Image MakeTexture(TextureFormat format, int width, int height, const void* pixels);
     Image MakeImage(TextureFormat format, const std::vector<TextureLevel>& levels);

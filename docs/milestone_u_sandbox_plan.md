@@ -108,3 +108,13 @@ After U.6 the sandbox is playable on single districts; U.7 - U.9 turn it into th
   **See everything** (also every rival on the minimap and the city map, and there what his family is doing: a dotted
   line to the place with "Attack", "Defend", "Takeover", "Extort", "Recruit" or "Scout"). Rules saved with the old
   switches are read as the new choices.
+* **The whole city runs smoothly (2026-12-22).** Measured with 8 families, a moving camera, 2560 x 1440, Modern look
+  with ray tracing: 25.7 ms a frame before (95 %: 28.9), 6.0 ms after (95 %: 9.0). *Only near the camera everything
+  moves every frame* (`World::SetFullDetail`, joined city only): people and traffic further away than about 80 m live on in
+  steps of up to 0.14 s, with the same time passing; your men and whoever fights, flees or takes cover always move
+  fully, and so does a car somebody sits in. *Drawing* looks through 40 m squares instead of every one of the 84000
+  things (`Renderer::SeenItems`), rays see 220 m, people outside the view and further than 60 m are dropped first.
+  *Found on the way, good for every map:* the check which doors stand open compared every man with every door; the
+  connected areas of the walk grid took 12 ms after every change (now 3, stretches of a row instead of cells); and
+  the Vulkan device gave upload memory back to the driver every frame, which took 15 - 140 ms now and then - it is
+  kept and used again, and a picture of the same size (minimap) is written over instead of made anew.

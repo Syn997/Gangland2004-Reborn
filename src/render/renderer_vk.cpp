@@ -154,12 +154,20 @@ int Renderer::RayModel(const GpuModel& model, const GpuLayer& layer, int kind) {
 }
 
 // Milestone S.5: what the sun's shadow map draws (the city's opaque items as DrawStaticItems' shadow pass picks
-// them, the opaque dynamics), but all of it - a ray may start anywhere in the picture and end anywhere in the city -
+// them, the opaque dynamics), but all of it around - a ray may start anywhere in the picture and end far outside it -
 // and the men within `radius` of `centre`, each in his pose of this frame (as DrawCrowd poses him).
 bool Renderer::BuildRayScene(bool night, const Vec3& centre, float radius) {
     vk::RayScene& rays = vk::GetRayScene();
     rays.BeginFrame();
-    for (const Item& item : mItems) {
+    // the city within kRayReach of where the camera looks (a whole district): further off nothing shows in a puddle or
+    // shades what is in the picture, and the joined city would be some 60000 instances a frame
+    constexpr float kRayReach = 220.f;
+    std::vector<const Item*> around;
+    for (const Sector& sector : mSectors)
+        if (std::hypot(sector.centre.x - centre.x, sector.centre.z - centre.z) - sector.radius < kRayReach)
+            for (uint32_t i : sector.items) around.push_back(&mItems[i]);
+    for (const Item* one : around) {
+        const Item& item = *one;
         if (item.classicOnly || !ItemVisible(item, night) || !PartVisible(item)) continue;
         // what glows in a reflection (milestone S.5b): the lit windows, the lit lamps' heads; milestone X.A.3: the
         // unlit items (neon signs), drawn at their texture's colour (not the rooms: Modern lights them)

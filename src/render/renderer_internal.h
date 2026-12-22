@@ -30,6 +30,7 @@ constexpr GLuint kInstanceFloats = 24;
 // milestone S.5: the sun's disc for the traced shadows, its radius in radians (the real one is 0.0047; a little wider
 // gives edges as soft as the remastered look's)
 constexpr float kRaySunSize = 0.012f;
+constexpr float kPeopleAround = 60.f;     // how far outside the picture people still count
 constexpr float kDynamicRadius = 6.f;      // cars, markers, weapons, blood: generous
 
 constexpr float kOpaqueAlphaRef = 0.45f;    // alpha-tested cut-outs (fences, leaves)

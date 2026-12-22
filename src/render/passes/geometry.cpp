@@ -18,12 +18,12 @@ void Renderer::DrawStaticItems(ShaderProgram& program, BlendMode blend, bool nig
     int material = -1;
     // see-through batches (glass) of opaque objects are drawn with the blended objects
     const bool glassPass = blend == BlendMode::Alpha && !shadowPass;
-    for (const Item& item : mItems) {
+    for (const uint32_t index : SeenItems()) {   // only what is in the view
+        const Item& item = mItems[index];
         const bool glassOnly = glassPass && item.blend == BlendMode::Opaque;
         if ((item.blend != blend && !glassOnly) || !ItemVisible(item, night) || !PartVisible(item)) continue;
         if (mPointShadowPass && item.lampSwitch >= 0) continue;   // a lamp's own post and head do not hide its light
         if (item.classicOnly && (mRemasterThisFrame || shadowPass)) continue;
-        if (mCull && !InView(item.centre, item.radius)) continue;   // outside the view
         program.Set("uModel", item.world);
         if (!shadowPass && mModernThisFrame) program.Set("uPrevModel", item.world);   // milestone S.2: the city stands still
         if (!shadowPass) {
@@ -65,9 +65,9 @@ void Renderer::DrawStaticItems(ShaderProgram& program, BlendMode blend, bool nig
 
 void Renderer::DrawWater(ShaderProgram& program, bool night) {
     program.Set("uEmissive", 0.f);
-    for (const Item& item : mItems) {
+    for (const uint32_t index : SeenItems()) {
+        const Item& item = mItems[index];
         if (item.waterLayers.empty() || !ItemVisible(item, night) || !PartVisible(item)) continue;
-        if (mCull && !InView(item.centre, item.radius)) continue;
         program.Set("uModel", item.world);
         if (mModernThisFrame) program.Set("uPrevModel", item.world);
         gfx::BindModel(*item.model);

@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <map>
+#include <tuple>
 
 namespace reborn {
 
@@ -247,8 +249,49 @@ void Renderer::BuildItems(const RenderSettings& settings) {
                 mItems.push_back(std::move(glow));
             }
     }
+    BuildSectors();
     MakeRoomLights();
     LogInfo("Renderer: %zu objects, %zu models, %zu textures", mItems.size(), mModels->Count(), mTextures->Count());
+}
+
+void Renderer::BuildSectors() {
+    constexpr float kSector = 40.f, kLarge = 30.f;   // large models apart: they would blow up a square's sphere
+    mSectors.clear();
+    mSeenValid = false;
+    std::map<std::tuple<int, int, bool>, std::vector<uint32_t>> squares;
+    for (size_t i = 0; i < mItems.size(); ++i) {
+        const Item& item = mItems[i];
+        squares[{(int)std::floor(item.centre.x / kSector), (int)std::floor(item.centre.z / kSector), item.radius > kLarge}]
+            .push_back((uint32_t)i);
+    }
+    for (auto& [key, items] : squares) {
+        Sector sector;
+        Vec3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
+        for (uint32_t i : items) {
+            const Vec3& c = mItems[i].centre;
+            lo = Vec3(std::min(lo.x, c.x), std::min(lo.y, c.y), std::min(lo.z, c.z));
+            hi = Vec3(std::max(hi.x, c.x), std::max(hi.y, c.y), std::max(hi.z, c.z));
+        }
+        sector.centre = (lo + hi) * 0.5f;
+        for (uint32_t i : items) sector.radius = std::max(sector.radius, Length(mItems[i].centre - sector.centre) + mItems[i].radius);
+        sector.items = std::move(items);
+        mSectors.push_back(std::move(sector));
+    }
+}
+
+const std::vector<uint32_t>& Renderer::SeenItems() {
+    // (the sun's shadow pass also depends on the camera's view: not kept)
+    if (mCull && !mShadowCulling && mSeenValid && std::equal(mCullViewProj.m, mCullViewProj.m + 16, mSeenViewProj.m)) return mSeenItems;
+    mSeenItems.clear();
+    for (const Sector& sector : mSectors) {
+        if (mCull && !InView(sector.centre, sector.radius)) continue;
+        for (uint32_t i : sector.items)
+            if (!mCull || InView(mItems[i].centre, mItems[i].radius)) mSeenItems.push_back(i);
+    }
+    std::sort(mSeenItems.begin(), mSeenItems.end());   // the see-through ones are drawn in the scene's order
+    mSeenValid = mCull && !mShadowCulling;
+    mSeenViewProj = mCullViewProj;
+    return mSeenItems;
 }
 
 void Renderer::SetInteriorFocus(const std::vector<int>& buildings, const std::vector<std::array<float, 4>>& areas,

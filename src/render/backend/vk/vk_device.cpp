@@ -546,6 +546,10 @@ void Device::Shutdown() {
         mSamplingOf.clear();
         for (auto& entry : mBuffers) DestroyBuffer(entry.second);
         mBuffers.clear();
+        for (HostBuffer& b : mSpareStaging) DestroyHostBuffer(b);
+        mSpareStaging.clear();
+        for (DeviceBuffer& b : mSpareLists) DestroyBuffer(b);
+        mSpareLists.clear();
         for (auto& entry : mSamplers) vkDestroySampler(mDevice, entry.second, nullptr);
         mSamplers.clear();
         DestroyImage(mBlack);
@@ -628,6 +632,36 @@ bool Device::CreateHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage, HostB
 void Device::DestroyHostBuffer(HostBuffer& buffer) {
     if (buffer.buffer) vkDestroyBuffer(mDevice, buffer.buffer, nullptr);
     if (buffer.memory) vkFreeMemory(mDevice, buffer.memory, nullptr);   // unmaps too
+    buffer = HostBuffer{};
+}
+
+namespace {
+
+constexpr VkDeviceSize kSpareLargest = 8ull << 20;   // a staging buffer worth keeping (loading's big textures go)
+constexpr size_t kSpareStaging = 32, kSpareLists = 16;
+
+VkDeviceSize RoundedUp(VkDeviceSize bytes, VkDeviceSize least) {   // to a power of two, so that the spare ones fit again
+    while (least < bytes) least *= 2;
+    return least;
+}
+
+}  // namespace
+
+bool Device::TakeStaging(VkDeviceSize size, HostBuffer& out) {
+    auto best = mSpareStaging.end();
+    for (auto it = mSpareStaging.begin(); it != mSpareStaging.end(); ++it)
+        if (it->size >= size && (best == mSpareStaging.end() || it->size < best->size)) best = it;
+    if (best != mSpareStaging.end()) {
+        out = *best;
+        mSpareStaging.erase(best);
+        return true;
+    }
+    return CreateHostBuffer(size > kSpareLargest ? size : RoundedUp(size, 64 << 10), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, out);
+}
+
+void Device::KeepStaging(HostBuffer& buffer) {
+    if (buffer.size <= kSpareLargest && mSpareStaging.size() < kSpareStaging) mSpareStaging.push_back(buffer);
+    else DestroyHostBuffer(buffer);
     buffer = HostBuffer{};
 }
 
@@ -785,6 +819,8 @@ Device::Image Device::MakeImage(TextureFormat format, const std::vector<TextureL
     out.width = std::max(1, levels[0].width);
     out.height = std::max(1, levels[0].height);
     const VkFormat vkFormat = ToVkFormat(format);
+    out.format = vkFormat;
+    out.levels = (uint32_t)levels.size();
     VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     info.imageType = VK_IMAGE_TYPE_2D;
     info.format = vkFormat;
@@ -840,7 +876,7 @@ Device::Image Device::MakeImage(TextureFormat format, const std::vector<TextureL
         hasData &= level.data != nullptr;
     }
     HostBuffer staging;
-    if (hasData && total > 0 && CreateHostBuffer(total, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, staging)) {
+    if (hasData && total > 0 && TakeStaging(total, staging)) {
         mSlots[mSlot].staging.push_back(staging);
         std::vector<VkBufferImageCopy> regions;
         size_t at = 0;
@@ -942,8 +978,23 @@ uint32_t Device::CreateBuffer(VkBufferUsageFlags usage, const void* data, size_t
     if (mHasRayQuery && (usage & (VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT)))
         usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                  VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
-    if (!AllocateBuffer(out, usage, bytes, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) return 0;
-    if (texelFormat != VK_FORMAT_UNDEFINED) {
+    // a list made anew every frame (the lights'): a spare one, or one with room for the next frames' too
+    const bool list = usage == (VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+    size_t room = bytes;
+    if (list) {
+        for (auto it = mSpareLists.begin(); it != mSpareLists.end(); ++it) {
+            if (it->texelFormat != texelFormat || it->size < bytes) continue;
+            out = *it;
+            mSpareLists.erase(it);
+            break;
+        }
+        room = (size_t)RoundedUp(bytes, 64 << 10);
+        if (room / 4 > MaxTexelBufferElements()) room = bytes;   // (4 bytes: the smallest element used)
+    }
+    if (!out.buffer && !AllocateBuffer(out, usage, room, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) return 0;
+    out.texelFormat = texelFormat;
+    out.spare = list;
+    if (texelFormat != VK_FORMAT_UNDEFINED && !out.view) {
         VkBufferViewCreateInfo view{VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO};
         view.buffer = out.buffer;
         view.format = texelFormat;
@@ -955,7 +1006,7 @@ uint32_t Device::CreateBuffer(VkBufferUsageFlags usage, const void* data, size_t
     }
     if (data) {
         HostBuffer staging;
-        if (CreateHostBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, staging)) {
+        if (TakeStaging(bytes, staging)) {
             std::memcpy(staging.mapped, data, bytes);
             mSlots[mSlot].staging.push_back(staging);
             VkBufferCopy region{0, 0, bytes};
@@ -1038,6 +1089,12 @@ uint32_t Device::CreateTexture(TextureFormat format, int width, int height, cons
 void Device::UpdateTexture(uint32_t id, TextureFormat format, int width, int height, const void* pixels) {
     auto it = mTextures.find(id);
     if (it == mTextures.end()) return;
+    const Image& old = it->second;
+    if (pixels && old.width == width && old.height == height && old.levels == 1 && old.format == ToVkFormat(format) &&
+        (format == TextureFormat::R8 || format == TextureFormat::Rgba8)) {
+        UpdateTextureRegion(id, format, 0, 0, width, height, pixels, width);   // the minimap, many times a second
+        return;
+    }
     // a new image: the old one may still be read by a frame in flight (it goes when this slot comes round again)
     Image image = MakeTexture(format, width, height, pixels);
     if (!image.image) return;
@@ -1053,7 +1110,7 @@ void Device::UpdateTextureRegion(uint32_t id, TextureFormat format, int x, int y
     const size_t pixel = format == TextureFormat::R8 ? 1 : 4;
     const size_t row = (size_t)w * pixel, bytes = row * h;
     HostBuffer staging;
-    if (!CreateHostBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, staging)) return;
+    if (!TakeStaging(bytes, staging)) return;
     for (int r = 0; r < h; ++r)
         std::memcpy(staging.mapped + r * row, (const uint8_t*)pixels + (size_t)r * rowPixels * pixel, row);
     mSlots[mSlot].staging.push_back(staging);
@@ -1322,9 +1379,12 @@ bool Device::WaitFence(VkFence fence, double& ms) {
 void Device::ReleaseSlot(Slot& slot) {
     for (Image& image : slot.deadImages) DestroyImage(image);
     slot.deadImages.clear();
-    for (DeviceBuffer& buffer : slot.deadBuffers) DestroyBuffer(buffer);
+    for (DeviceBuffer& buffer : slot.deadBuffers) {
+        if (buffer.spare && mSpareLists.size() < kSpareLists) mSpareLists.push_back(buffer);
+        else DestroyBuffer(buffer);
+    }
     slot.deadBuffers.clear();
-    for (HostBuffer& b : slot.staging) DestroyHostBuffer(b);
+    for (HostBuffer& b : slot.staging) KeepStaging(b);
     slot.staging.clear();
     for (HostBuffer& b : slot.vertexChunks) b.used = 0;
     for (HostBuffer& b : slot.uniformChunks) b.used = 0;

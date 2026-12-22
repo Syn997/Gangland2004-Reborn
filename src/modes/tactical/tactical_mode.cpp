@@ -711,6 +711,8 @@ void TacticalMode::Update(GameContext& ctx, float dt) {
     const float scale = DialogOpen() || mPaused ? 0.f : TimeScale();   // a dialog stops the game (P.4), so does P
     mWorldTime += dt * scale;
     mWorld.SetListener(ctx.camera.target, ctx.camera.yaw);   // the sounds are heard from where the camera looks
+    // the joined city lives in full around the camera only (the zoom's whole view and a good way beyond)
+    mWorld.SetFullDetail(ctx.level.Districts().size() > 1 ? std::max(80.f, ctx.camera.distance * 2.5f) : 0.f);
     probe::Mark("start");
     UpdateMarches();
     mWorld.Tuning().runOver = ctx.runOver;   // T.6 (Settings, Keys and mouse)

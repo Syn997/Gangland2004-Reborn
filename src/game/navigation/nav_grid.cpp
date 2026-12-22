@@ -532,29 +532,42 @@ Vec3 NavGrid::RandomWalkable(Random& random, const Vec3& centre, float radius) c
 }
 
 void NavGrid::UpdateComponents() const {
-    // 4-neighbour flood fill: a diagonal step needs both side cells free, so it never joins two areas
-    const size_t n = (size_t)mCellsX * mCellsZ;
-    mComponent.assign(n, -1);
-    std::vector<int> stack;
-    int next = 0;
-    for (size_t seed = 0; seed < n; ++seed) {
-        if (mComponent[seed] >= 0 || !mWalkable[seed] || mObstacle[seed]) continue;
-        mComponent[seed] = next;
-        stack.assign(1, (int)seed);
-        while (!stack.empty()) {
-            const int cell = stack.back();
-            stack.pop_back();
-            const int x = cell % mCellsX, z = cell / mCellsX;
-            const int around[4][2] = {{x + 1, z}, {x - 1, z}, {x, z + 1}, {x, z - 1}};
-            for (const auto& c : around) {
-                if (!Walkable(c[0], c[1])) continue;
-                const int index = c[1] * mCellsX + c[0];
-                if (mComponent[index] >= 0) continue;
-                mComponent[index] = next;
-                stack.push_back(index);
-            }
+    // 4-neighbours: a diagonal step needs both side cells free, so it never joins two areas. The walkable stretches of
+    // each row, joined with those they touch in the row before (the joined city has about 900000 cells, and every
+    // parked car changes the grid: a flood from cell to cell took 14 ms)
+    struct Run {
+        int from, to;   // cells of the row, both included
+    };
+    std::vector<Run> runs;
+    std::vector<int> parent;
+    std::vector<size_t> rowStart((size_t)mCellsZ + 1, 0);
+    const auto root = [&](int r) {
+        while (parent[(size_t)r] != r) r = parent[(size_t)r] = parent[(size_t)parent[(size_t)r]];
+        return r;
+    };
+    for (int z = 0; z < mCellsZ; ++z) {
+        const size_t row = (size_t)z * mCellsX;
+        size_t above = z > 0 ? rowStart[(size_t)z - 1] : 0;
+        const size_t aboveEnd = runs.size();
+        rowStart[(size_t)z] = aboveEnd;
+        for (int x = 0; x < mCellsX; ++x) {
+            if (!mWalkable[row + x] || mObstacle[row + x]) continue;
+            Run run{x, x};
+            while (run.to + 1 < mCellsX && mWalkable[row + run.to + 1] && !mObstacle[row + run.to + 1]) ++run.to;
+            x = run.to;
+            const int self = (int)runs.size();
+            runs.push_back(run);
+            parent.push_back(self);
+            while (above < aboveEnd && runs[above].to < run.from) ++above;
+            for (size_t a = above; a < aboveEnd && runs[a].from <= run.to; ++a) parent[(size_t)root((int)a)] = root(self);
         }
-        ++next;
+    }
+    rowStart[(size_t)mCellsZ] = runs.size();
+    mComponent.assign((size_t)mCellsX * mCellsZ, -1);
+    for (int z = 0; z < mCellsZ; ++z) {
+        int* const row = mComponent.data() + (size_t)z * mCellsX;
+        for (size_t r = rowStart[(size_t)z]; r < rowStart[(size_t)z + 1]; ++r)
+            std::fill(row + runs[r].from, row + runs[r].to + 1, root((int)r));
     }
     mComponentsVersion = mVersion;
 }
